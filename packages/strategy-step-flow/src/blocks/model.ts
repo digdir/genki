@@ -158,7 +158,17 @@ const extractParams = z.strictObject({
   maxContextLength: z.number().int().positive().default(24000),
   maxWindows: z.number().int().positive().max(40).default(6),
   reasoning: reasoningEffort.default('low'),
+  role: z.enum(['verifier', 'judge', 'synthesis', 'planner']).optional(),
 });
+
+export const inRole = (ctx: BlockContext, role: string | undefined): BlockContext => {
+  const roles = (ctx.config.model as { roles?: Record<string, string | undefined> } | undefined)
+    ?.roles;
+  const id = role ? roles?.[role] : undefined;
+  return id && ctx.config.model
+    ? { ...ctx, config: { ...ctx.config, model: { ...ctx.config.model, primary: id } } }
+    : ctx;
+};
 
 const requiredOf = (schema: Record<string, unknown>) =>
   Array.isArray(schema.required)
@@ -409,7 +419,8 @@ export const extractBlock: Block<z.infer<typeof extractInput>, z.infer<typeof ex
   params: extractParams,
   output: z.record(z.string(), z.unknown()),
   framesStepText: true,
-  run: async function* (ctx, input, params) {
+  run: async function* (blockCtx, input, params) {
+    const ctx = inRole(blockCtx, params.role);
     const chunks = (input.chunks ?? []) as FlowChunk[];
     const cited = chunks.length > 0;
     if (cited && isRecord(params.schema.properties) && 'citations' in params.schema.properties)

@@ -336,6 +336,7 @@ export const evalRun = z.strictObject({
       model: z.string().optional(),
       /** The cases the run was limited to; such a run is no evidence for a gate. */
       selected: z.array(z.string()).optional(),
+      answers: z.string().optional(),
     })
     .optional(),
   owner: z.string().optional(),

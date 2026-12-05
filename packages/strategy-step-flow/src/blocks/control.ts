@@ -39,6 +39,7 @@ export const approvalBlock: Block<Record<string, unknown>, z.infer<typeof approv
   name: 'approval',
   version: '1',
   description: 'Pause the flow until a person answers, then continue with their answer',
+  pauses: true,
   input: z.looseObject({}),
   params: approvalParams,
   output: z.looseObject({ approved: z.boolean() }),

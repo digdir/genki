@@ -5,6 +5,7 @@ const nbT = translator('nb');
 
 const actionKeys: Record<string, PlainKey> = {
   'platform.service.publish': 'changes.publish',
+  'platform.service.publish.earlier-run': 'changes.publishEarlierRun',
   'platform.setting.set': 'changes.settingSet',
   'platform.setting.unset': 'changes.settingUnset',
   'platform.setting.pin': 'changes.settingPin',

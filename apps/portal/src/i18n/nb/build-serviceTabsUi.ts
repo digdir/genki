@@ -311,7 +311,7 @@ export const serviceTabsUi = {
     diffCounts: '{added} linjer lagt til, {removed} fjernet',
     diffLabel: 'Endringer',
     savedAt: 'Lagret {when}',
-    noEnvironments: 'Tjenesten har ingen testutgave og ingen utgave i bruk.',
+    noEnvironments: 'Tjenesten har ingen utgave i bruk.',
     versionsEmptyTitle: 'Ingen utgaver ennå',
     versionsEmptyBody: 'Utgavene kommer her når tjenesten publiseres første gang.',
     yamlEmptyTitle: 'Ingen teknisk tekst ennå',

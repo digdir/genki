@@ -86,6 +86,7 @@ const GuestView = z
 const InviteView = z
   .object({
     id: z.string(),
+    name: z.string().nullable().describe('Who the invite is for; dropped when it is used'),
     reason: z.string(),
     createdBy: z.string(),
     createdAt: z.string(),
@@ -1293,10 +1294,9 @@ export const accessRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'put',
     path: '/tenants/{tenant}/clients/{id}/login',
-    summary:
-      'Choose who can log in to a hosted app (manage-services; anyone-with-id needs a platform operator; audited)',
+    summary: 'Choose who can log in to a hosted app (manage-services, audited)',
     description:
-      'organisation (default) lets in people with rights in the owning organisation. invited also lets in guests through one-time invite links. anyone-with-id lets in anyone with BankID or MinID as a guest. open is refused with 400 `urn:genai:problem:login-mode-not-offered`. Guest modes need `guestLimit` and a hosted client on the platform login. Switching on anyone-with-id without being a platform operator answers 403 `urn:genai:problem:operator-approval-needed`. See ADR 0086.',
+      'organisation (default) lets in people with rights in the owning organisation. invited also lets in guests through one-time invite links. anyone-with-id lets in anyone with BankID or MinID as a guest. open is refused with 400 `urn:genai:problem:login-mode-not-offered`. Guest modes need `guestLimit` and a hosted client on the platform login, and answer 400 `urn:genai:problem:service-not-for-guests` for a service with high risk, one that decides about people or an internal one. See ADR 0086.',
     request: {
       params: z.object({ tenant, id: pathParam('id', 'klarsprak-host') }),
       headers: reason,
@@ -1321,6 +1321,11 @@ export const accessRoutes: RouteConfig[] = withContentReasons([
       headers: reason,
       body: body(
         z.object({
+          name: z
+            .string()
+            .max(100)
+            .optional()
+            .describe('Who the invite is for, shown to the owner'),
           expiresInDays: z.number().int().min(1).max(30).optional(),
           guestEndsAt: z
             .string()

@@ -573,6 +573,7 @@ const migrations: string[] = [
      primary key (tenant, client, id),
      unique (tenant, client, code_hash)
    )`,
+  `alter table app_invites add column if not exists name text`,
   ...tenantIsolation('app_invites'),
   `create table if not exists app_guest_usage (
      tenant text not null,

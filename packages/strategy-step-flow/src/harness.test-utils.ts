@@ -186,6 +186,7 @@ export const setup = (options: RunOptions) => {
         grants: [
           { port: 'model', ref: modelRef('primary') },
           { port: 'model', ref: modelRef('fallback') },
+          { port: 'model', ref: modelRef('cheap') },
           ...((options.config?.tools as string[] | undefined) ?? []).map((id) => ({
             port: 'tools',
             ref: { kind: 'tool', id, tenant },

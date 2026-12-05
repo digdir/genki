@@ -43,7 +43,7 @@ import {
 } from './background-lease.js';
 import { actorOf } from './admin.js';
 import { appendVersion } from './config-store.js';
-import { definitionSubject } from './definition-subject.js';
+import { answerSubject, definitionSubject } from './definition-subject.js';
 import {
   connectionsCovering,
   deliveryGate,
@@ -1324,6 +1324,8 @@ export const serviceEval = (
         ? await deps.traceSinks.experimentUrl(tenant, sink, runId).catch(() => undefined)
         : undefined;
     const startedAt = leases.now().toISOString();
+    const validated = validateDefinition(subject.definition, deps.plugins);
+    const spec = validated.ok ? validated.definition.spec : subject.definition.spec;
     const first: EvalRun = {
       id: runId,
       testSet: { tenant, id: set.metadata.id, version: set.metadata.version },
@@ -1356,11 +1358,10 @@ export const serviceEval = (
         ...(subject.environment ? { environment: subject.environment } : {}),
         ...(model ? { model } : {}),
         ...(only ? { selected: only } : {}),
+        answers: answerSubject(spec, subject.files),
       },
       ...leases.stamp(),
     };
-    const validated = validateDefinition(subject.definition, deps.plugins);
-    const spec = validated.ok ? validated.definition.spec : subject.definition.spec;
     const record = { tenant, service, subject: definitionSubject(spec) };
     let task = '';
     const lease = leases.hold(`${tenant}/${first.id}`, first, (run) =>

@@ -67,7 +67,7 @@ export const explainSteps = (steps: TimelineStep[], t: T, ctx: ExplainContext): 
   const href = (tab: 'setup' | 'advanced', rest: string) =>
     v3Href(ctx.routeId, tab, ctx.edition, rest);
   const lines: ExplainLine[] = [];
-  const written = steps.filter((s) => s.type === 'model').at(-1);
+  const written = steps.filter((s) => s.type === 'model' && !s.role).at(-1);
   let searched = false;
   for (const step of steps) {
     switch (step.type) {
@@ -89,7 +89,14 @@ export const explainSteps = (steps: TimelineStep[], t: T, ctx: ExplainContext): 
         searched = true;
         break;
       case 'model':
-        if (step === written)
+        if (step.role && step.model)
+          lines.push({
+            text: t(step.role === 'planner' ? 'v3Try.explainPlanned' : 'v3Try.explainChecked', {
+              model: ctx.modelName(step.model),
+            }),
+            deciding: false,
+          });
+        else if (step === written)
           lines.push({
             text: step.model
               ? t('v3Try.explainWrote', { model: ctx.modelName(step.model) })
@@ -172,4 +179,4 @@ export const answerOf = (steps: TimelineStep[]) =>
     .at(-1)?.text;
 
 export const modelOfSteps = (steps: TimelineStep[]) =>
-  steps.filter((s) => s.type === 'model' && s.model).at(-1)?.model;
+  steps.filter((s) => s.type === 'model' && s.model && !s.role).at(-1)?.model;

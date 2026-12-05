@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exampleServices } from '../../mock';
 import { renderLive } from '../../test-utils';
 import type { TaskRow } from '../../types';
@@ -41,6 +41,15 @@ const questions = (table: HTMLElement) =>
   within(table)
     .getAllByRole('button')
     .map((b) => b.textContent);
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
@@ -95,6 +104,55 @@ describe('Logg › Svar', () => {
     await waitFor(() => expect(row.getAttribute('aria-current')).toBe('true'));
     expect(screen.getByRole('complementary', { name: 'Prøv og Spør' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Prøv og spør' })).toBeTruthy();
+  });
+
+  it('shows «Venter» only when a run waits for approval, and asks the API for interrupted runs', async () => {
+    const waiting: TaskRow = {
+      ...run('run-waiting', 1, 'Vedtak om tilskudd', 'interrupted'),
+      endedAt: null,
+      cancellable: true,
+      interrupt: { id: 'run-waiting-approval', reason: 'approval' },
+    };
+    const urls = await renderLive('#/services/rapportassistenten/log', {
+      ...v3On,
+      tasks: [...tasks, waiting],
+    });
+    await screen.findByRole('table', {}, { timeout: 10000 });
+    fireEvent.click(await screen.findByRole('radio', { name: /^Venter/ }));
+    await waitFor(() =>
+      expect(questions(screen.getByRole('table'))).toEqual(['Vedtak om tilskudd']),
+    );
+    expect(urls.some((u) => /\/tasks\?.*status=interrupted/.test(u))).toBe(true);
+  });
+
+  it('hides «Venter» when no run waits for approval', async () => {
+    await renderLive('#/services/rapportassistenten/log', v3On);
+    await screen.findByRole('table', {}, { timeout: 10000 });
+    await screen.findByRole('radio', { name: /^Feilet\s*\d/ });
+    expect(screen.queryByRole('radio', { name: /^Venter/ })).toBeNull();
+  });
+
+  it('approves a waiting run from the drawer, refreshes the list and links to the run page', async () => {
+    const waiting: TaskRow = {
+      ...run('t2', 1, 'Vedtak om tilskudd', 'interrupted'),
+      endedAt: null,
+      cancellable: true,
+      interrupt: { id: 't2-approval', reason: 'approval' },
+    };
+    await renderLive('#/services/rapportassistenten/log', { ...v3On, tasks: [...tasks, waiting] });
+    const table = await screen.findByRole('table', {}, { timeout: 10000 });
+    fireEvent.click(await within(table).findByRole('button', { name: 'Vedtak om tilskudd' }));
+    const link = await screen.findByRole('link', { name: 'Åpne kjøringen ›' });
+    expect(link.getAttribute('href')).toBe('#/log/t2?service=rapportassistenten');
+    expect(screen.getByRole('button', { name: 'Stopp kjøringen' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Godkjenn' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Begrunnelse'), {
+      target: { value: 'Utkastet er sjekket mot regelverket' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Godkjenn' }));
+    expect(await screen.findByText('Godkjent. Kjøringen fortsetter.')).toBeTruthy();
+    await waitFor(() => expect(within(table).getByText('Kjører')).toBeTruthy());
   });
 
   it('says honestly that «Dekker ikke» cannot be filtered yet', async () => {

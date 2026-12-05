@@ -158,7 +158,7 @@ echo '{"msg":"login keys not fetched","issuer":"drill","uri":"drill","status":50
 
 If the shell cannot write to `/proc/1/fd/1`, lower the rule's threshold instead, as for `api-errors` below. The lines take a few minutes to reach the workspace, and the rule fires on its next evaluation: within about 10 minutes, 25 for `worker-jobs`. The alert resolves by itself once the window has passed.
 
-`api-errors`: there is no safe way to make the API answer 5xx on purpose. In the portal, open the rule `genai-test-api-errors`, set its threshold to 0, take `and failed >= 10` out of its query and save. Make at least 100 requests (`for i in $(seq 110); do curl -s -o /dev/null https://api.genki-test.digdir.cloud/health; done`) and wait for the alert. Then set the threshold back to 5 and put the condition back, or run the infra workflow.
+`api-errors`: there is no safe way to make the API answer 5xx on purpose. In the portal, open the rule `genai-test-api-errors`, set its threshold to 0, take `and failed >= 10` out of its query and save. Make at least 100 requests (`for i in $(seq 110); do curl -s -o /dev/null https://api.genki.digdir.cloud/health; done`) and wait for the alert. Then set the threshold back to 5 and put the condition back, or run the infra workflow.
 
 `api-down`: in the portal, open Application Insights `genai-test-insights` → Availability → `genai-test-api-health` → Edit, and change the URL to `https://api.genki.digdir.cloud/health-drill`, which answers 404. The alert fires after the next test run, within about 10 minutes. Then change the URL back, or run the infra workflow.
 
@@ -454,12 +454,12 @@ The example, as found on 2026-11-19: the container app `ka-app` in `ka-app-env` 
 
 ### First, a name in genki's zone
 
-A service can be drawn on a name genki assigns before its own domain moves, and keep it after. Where the binder is on, publishing the service with an interface gives it that name, and steps 1 to 3 are not needed. The manual route, as used for `kunnskap.apps.genki-test.digdir.cloud`:
+A service can be drawn on a name genki assigns before its own domain moves, and keep it after. Where the binder is on, publishing the service with an interface gives it that name, and steps 1 to 3 are not needed. The manual route, as used for `kunnskap.apps.genki.digdir.cloud`:
 
 1. A pull request adds `{ subdomain: 'kunnskap', tenant: '<organisation number>', stage: 'none' }` to `hostedHostnames` in `infra/env/test.bicepparam`. The deploy that follows applies the whole template (the parameter file changed), which writes `CNAME kunnskap.apps` and `TXT asuid.kunnskap.apps` in genki's zone (in the zone `apps.<zone>`, as `kunnskap` and `asuid.kunnskap`, while the binder is on).
-2. Add `kunnskap.apps.genki-test.digdir.cloud` to the service's hosted Client (`spec.hostnames`).
+2. Add `kunnskap.apps.genki.digdir.cloud` to the service's hosted Client (`spec.hostnames`).
 3. Pull requests set the entry's `stage` to `hostnames`, then `certificates`, each merged and deployed.
-4. Check that `https://kunnskap.apps.genki-test.digdir.cloud/` draws the service and that sign-in works. On genki's platform login nothing is registered per hostname; a Client with its own `oidc` needs `https://kunnskap.apps.genki-test.digdir.cloud/auth/callback` as a redirect URI and the hostname's root as post-logout URI in its Ansattporten client.
+4. Check that `https://kunnskap.apps.genki.digdir.cloud/` draws the service and that sign-in works. On genki's platform login nothing is registered per hostname; a Client with its own `oidc` needs `https://kunnskap.apps.genki.digdir.cloud/auth/callback` as a redirect URI and the hostname's root as post-logout URI in its Ansattporten client.
 
 Then move the team's own domain with the steps below.
 
@@ -493,7 +493,7 @@ Then move the team's own domain with the steps below.
    ]
    ```
 
-   Merge and deploy. Then add the hostname to the service's hosted Client in the portal (or `spec.hostnames` through the API). `GET https://api.genki-test.digdir.cloud/v1/hosts/qa.kunnskap.digdir.cloud` now answers the service. The old app still serves the domain.
+   Merge and deploy. Then add the hostname to the service's hosted Client in the portal (or `spec.hostnames` through the API). `GET https://api.genki.digdir.cloud/v1/hosts/qa.kunnskap.digdir.cloud` now answers the service. The old app still serves the domain.
 
 3. **Add genki's validation record** beside the old one. Read the values from the deploy's output `assistantHost.dnsRecords`. `asuid.qa` gets genki's verification id as a second value, so both apps validate:
 

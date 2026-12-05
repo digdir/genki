@@ -82,7 +82,7 @@ describe('the way out of a Norway requirement', () => {
     render(<ResidencyActions fix={fix} />);
     expect(
       screen.getByText(
-        'Tjenesten tillater bare behandling i Norge. Det endres i Avansert, Tilgang og risiko.',
+        'Tjenesten tillater bare behandling i Norge. Det endres i Avansert, Risiko og sikkerhet.',
       ),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Bytt til en modell i Norge/ })).toBeNull();

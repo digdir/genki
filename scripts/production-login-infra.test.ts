@@ -88,7 +88,7 @@ describe.skipIf(!hasAz && !process.env.CI)('genki on production Ansattporten', (
     });
   }, 120_000);
 
-  it('refuses the production issuer while the login host is still login.apps.genki-test.digdir.cloud', () => {
+  it('refuses the production issuer while the login host is still login.apps.genki.digdir.cloud', () => {
     for (const stage of ['', 'none', 'hostnames']) {
       const { values, error } = testParams({
         ANSATTPORTEN_ISSUER: PRODUCTION_ISSUER,

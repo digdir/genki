@@ -148,19 +148,16 @@ export const profile = {
   notStored: 'The choice lasts until you close the page. The browser does not let us store it.',
   newFeatures: 'New features',
   newFeaturesLead:
-    'Try features before they are finished. Your choice applies only to you and can be changed at any time.',
+    'Try features before they are finished. You can turn them off again at any time.',
   flagBlockStudio: 'New design tools',
-  flagBlockStudioText:
-    "Build and edit the design elements of a service's look, with or without code.",
-  flagServiceV3: 'New service page and Katalog',
-  flagServiceV3Text:
-    'The service page with five tabs and Try and Ask in a rail on the right, and Katalog with recipes.',
-  flagServiceV4: 'New catalogue, playground and service page',
+  flagBlockStudioText: "Make your own design elements for a service's app, with or without code.",
+  flagServiceV3: 'New service page',
+  flagServiceV3Text: 'Change a service and try it on the same page.',
+  flagServiceV4: 'New Katalog and playground',
   flagServiceV4Text:
-    'Katalog gathers everything services are built from, with one page per part. The Playground lets you try models, knowledge and services side by side.',
+    'Everything services are built from in Katalog, document collections too. Try models and services side by side. Also turns on the new service page.',
   flagTechniques: 'Techniques',
-  flagTechniquesText:
-    'Prototype: the service answers with a technique from Katalog that you can open, copy and change step by step.',
+  flagTechniquesText: 'Choose how a service works, for example agent, deep research or sparring.',
   flagForYou: 'Turn on for me',
   flagForOrganisation: 'On for all of {name}',
   flagFollowOrganisation: "Follow the organisation's choice",
@@ -168,6 +165,7 @@ export const profile = {
   flagOffForYou: 'Off for you',
   flagOnForOrganisation: 'On for the whole organisation',
   flagOn: 'On',
+  flagOnThrough: 'On with {name}',
   flagOff: 'Off',
   flagFailed: 'The change was not saved. Try again.',
 } satisfies Translation<typeof profileSource>;

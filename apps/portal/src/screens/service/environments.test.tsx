@@ -107,39 +107,7 @@ const reasonOf = (call: Call | undefined) =>
   decodeURIComponent(call?.headers.get('change-reason') ?? '');
 
 describe('service environments in the portal', () => {
-  it('adds a test edition with a reason and says the edition in use stays on the edition it ran', async () => {
-    let added = false;
-    const { api, calls } = platform({
-      [`GET ${definitionPath}`]: history,
-      [`GET ${environmentsPath}`]: () =>
-        added ? staged() : { latestVersion: 3, environments: [env('prod', 3, true)] },
-      [`POST ${environmentsPath}`]: () => {
-        added = true;
-        return staged();
-      },
-    });
-    render(asManager(<EnvironmentsSection api={api} tenant={tenant} serviceId="klarsprak" />));
-
-    expect(await screen.findByText(/Tjenesten har ingen testutgave/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til testutgave' }));
-    expect((screen.getByLabelText('Navn') as HTMLInputElement).value).toBe('test');
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Testerne skal prøve nye utgaver' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til' }));
-
-    expect(
-      await screen.findByText(
-        'test er lagt til. Nye utgaver fra kodeagenter går dit, og utgave 3 er fortsatt i bruk.',
-      ),
-    ).toBeTruthy();
-    const post = calls.find((c) => c.method === 'POST' && c.path === environmentsPath);
-    expect(post?.body).toEqual({ name: 'test' });
-    expect(reasonOf(post)).toBe('Testerne skal prøve nye utgaver');
-    expect(await screen.findByRole('button', { name: 'Flere valg for test' })).toBeTruthy();
-  });
-
-  it('refuses an environment name that is not lowercase letters, digits and dashes before sending it', async () => {
+  it('offers no second testutgave: a service with only the edition in use says changes wait in the testutgave, and adds no environment', async () => {
     const { api, calls } = platform({
       [`GET ${definitionPath}`]: history,
       [`GET ${environmentsPath}`]: () => ({
@@ -149,14 +117,13 @@ describe('service environments in the portal', () => {
     });
     render(asManager(<EnvironmentsSection api={api} tenant={tenant} serviceId="klarsprak" />));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Legg til testutgave' }));
-    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Test miljø' } });
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Testerne skal prøve nye utgaver' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til' }));
-
-    expect(await screen.findByText(/Navnet må begynne med en liten bokstav/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        'Brukerne har utgave 3. Endringer lagres i testutgaven til noen publiserer.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Legg til/ })).toBeNull();
+    expect(screen.queryByText(/testutgave/i, { selector: 'h2, h3, button' })).toBeNull();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
@@ -171,14 +138,14 @@ describe('service environments in the portal', () => {
     });
     render(asManager(<EnvironmentsSection api={api} tenant={tenant} serviceId="klarsprak" />));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Publiser utgaven test kjører' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ta i bruk utgaven test kjører' }));
     expect(
       screen.getByText(/Utgaven i bruk går fra utgave 2 til utgave 3, som test kjører nå/),
     ).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Begrunnelse'), {
       target: { value: 'Testerne er fornøyde' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Publiser' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
 
     expect(await screen.findByText('Utgave 3 er i bruk nå.')).toBeTruthy();
     const promote = calls.find((c) => c.path.endsWith('/prod/promote'));
@@ -235,14 +202,14 @@ describe('service environments in the portal', () => {
     );
     render(asManager(<EnvironmentsSection api={api} tenant={tenant} serviceId="klarsprak" />));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Publiser utgaven test kjører' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ta i bruk utgaven test kjører' }));
     fireEvent.change(screen.getByLabelText('Begrunnelse'), {
       target: { value: 'Testerne er fornøyde' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Publiser' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
 
     expect(await screen.findByText('Utgave 3 er i bruk nå.')).toBeTruthy();
-    const list = screen.getByRole('list', { name: 'Testutgave og i bruk' });
+    const list = screen.getByRole('list', { name: 'Utgaver i bruk' });
     await waitFor(() => expect(within(list).getAllByText('Kjører utgave 3')).toHaveLength(2));
     expect(screen.getByText('Utgave 3 er i bruk nå.')).toBeTruthy();
   });
@@ -276,7 +243,7 @@ describe('service environments in the portal', () => {
     const remove = calls.find((c) => c.method === 'DELETE');
     expect(remove?.path).toBe(`${environmentsPath}/test`);
     expect(reasonOf(remove)).toBe('Testutgaven trengs ikke lenger');
-    expect(await screen.findByText(/Tjenesten har ingen testutgave/)).toBeTruthy();
+    expect(await screen.findByText(/Brukerne har utgave 3\./)).toBeTruthy();
   });
 
   it('keeps Angre publisering and Fjern for a test edition in a menu that works by keyboard', async () => {
@@ -427,34 +394,6 @@ describe('service environments in the portal', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('sends who uses a new test edition with it when the owner says', async () => {
-    const { api, calls } = platform({
-      [`GET ${definitionPath}`]: history,
-      [`GET ${environmentsPath}`]: () => ({
-        latestVersion: 3,
-        environments: [env('prod', 3, true)],
-      }),
-      [`POST ${environmentsPath}`]: staged,
-    });
-    render(asManager(<EnvironmentsSection api={api} tenant={tenant} serviceId="klarsprak" />));
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Legg til testutgave' }));
-    fireEvent.change(screen.getByLabelText('Hvem bruker det (valgfritt)'), {
-      target: { value: ' testerne i HR ' },
-    });
-    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
-      target: { value: 'Testerne skal prøve nye utgaver' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til' }));
-
-    await waitFor(() =>
-      expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
-        name: 'test',
-        description: 'testerne i HR',
-      }),
-    );
-  });
-
   it('says on the card who uses a test edition apart from its runs today, which may come from anyone', async () => {
     const { api } = platform({
       [`GET ${definitionPath}`]: history,
@@ -469,7 +408,7 @@ describe('service environments in the portal', () => {
     });
     render(asManager(<EnvironmentsSection api={api} tenant={tenant} serviceId="klarsprak" />));
 
-    const list = await screen.findByRole('list', { name: 'Testutgave og i bruk' });
+    const list = await screen.findByRole('list', { name: 'Utgaver i bruk' });
     await waitFor(() =>
       expect(list.textContent).toContain('14 kjøringer i dag. Brukes av testerne i HR.'),
     );
@@ -522,7 +461,7 @@ describe('service environments in the portal', () => {
     ]);
   });
 
-  it('keeps Publiser disabled with the reason when the edition in use is that edition', async () => {
+  it('keeps Ta i bruk disabled with the reason when the edition in use is that edition', async () => {
     const { api, calls } = platform({
       [`GET ${definitionPath}`]: history,
       [`GET ${environmentsPath}`]: () => ({
@@ -533,7 +472,7 @@ describe('service environments in the portal', () => {
     render(asManager(<EnvironmentsSection api={api} tenant={tenant} serviceId="klarsprak" />));
 
     const promote = await screen.findByRole('button', {
-      name: 'Publiser utgaven test kjører',
+      name: 'Ta i bruk utgaven test kjører',
     });
     expect(promote.getAttribute('aria-disabled')).toBe('true');
     expect(promote.getAttribute('aria-describedby')).toBeTruthy();
@@ -545,7 +484,7 @@ describe('service environments in the portal', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
-  it('puts the menu for a test edition right after Publiser, before the reason', async () => {
+  it('puts the menu for a test edition right after Ta i bruk, before the reason', async () => {
     const { api } = platform({
       [`GET ${definitionPath}`]: history,
       [`GET ${environmentsPath}`]: () => ({
@@ -556,7 +495,7 @@ describe('service environments in the portal', () => {
     render(asManager(<EnvironmentsSection api={api} tenant={tenant} serviceId="klarsprak" />));
 
     const promote = await screen.findByRole('button', {
-      name: 'Publiser utgaven test kjører',
+      name: 'Ta i bruk utgaven test kjører',
     });
     const more = screen.getByRole('button', { name: 'Flere valg for test' });
     const reason = screen.getByText('Utgave 3 er allerede i bruk.');
@@ -571,9 +510,8 @@ describe('service environments in the portal', () => {
     });
     render(<EnvironmentsSection api={api} tenant={tenant} serviceId="klarsprak" />);
 
-    const list = await screen.findByRole('list', { name: 'Testutgave og i bruk' });
+    const list = await screen.findByRole('list', { name: 'Utgaver i bruk' });
     expect(within(list).getByText('Kjører utgave 2')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Legg til testutgave' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Angre publisering/ })).toBeNull();
   });
 

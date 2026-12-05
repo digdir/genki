@@ -165,8 +165,7 @@ export const adminActionRights: Readonly<
   'platform.clients.save': 'manage-services',
   'platform.clients.remove': 'manage-services',
   'platform.client.hosted': 'operator',
-  'platform.client.login': (input) =>
-    input.operatorNeeded === true ? 'operator' : 'manage-services',
+  'platform.client.login': 'manage-services',
   'platform.client.invite': 'manage-services',
   'platform.client.invite.revoke': 'manage-services',
   'platform.client.guest.update': 'manage-services',

@@ -4,6 +4,8 @@ import { parse } from 'yaml';
 import {
   figuresOf,
   figuresPart,
+  planFrom,
+  planPart,
   textPart,
   type Event,
   type Figure,
@@ -39,7 +41,7 @@ import {
   type AgentRetrieval,
   type Chunk,
 } from '@genai/strategy-agent-loop';
-import { builtinBlocks, createStepFlow } from '@genai/strategy-step-flow';
+import { builtinBlocks, createStepFlow, planLead } from '@genai/strategy-step-flow';
 import { guardedResult, withGuarantees } from './guarantees.js';
 
 const tenant = '991825827';
@@ -305,6 +307,55 @@ describe('technique runtime', () => {
     });
     expect(steps.some((n) => n.step === 'polish' && n.status === 'started')).toBe(false);
     expect((result as Part[])[0]?.body).toEqual({ kind: 'json', json: { text: 'Utkast' } });
+  });
+
+  it('a plan turn is not withheld by citations@1', async () => {
+    const sparring = seeded('sparring');
+    for (const preset of sparring.spec.technique?.presets ?? []) delete preset.models;
+    const drafted = answer(
+      JSON.stringify({
+        broad: true,
+        questions: ['Hva sier Skatteetaten om KI?', 'Hva sier Nav om KI?'],
+        types: ['Årsrapport'],
+        bodies: ['Skatteetaten', 'Nav', 'Lånekassen'],
+        years: [2023],
+        format: 'table',
+      }),
+    );
+    const planner: PortProvider<ModelPort> = {
+      open: (ref, ctx) => ({
+        info: () => ({ id: ref.id, residency: 'norway', capabilities: ['tools'] }),
+        chat: async () => {
+          await ctx.meter(drafted.usage, ref);
+          return drafted;
+        },
+        chatStream: async function* () {
+          yield { kind: 'done' as const, result: drafted };
+        },
+      }),
+    };
+    const { result, events } = await invoke(
+      kernelFor(
+        [stepFlowWith([sparring])],
+        {
+          strategy: { id: 'step-flow', version: '1' },
+          config: {
+            strategy: { flow: 'sparring@1', vars: {} },
+            model: { primary: 'primary', tenant },
+          },
+        },
+        planner,
+      ),
+      'Hva sier årsrapportene 2023 for Skatteetaten, NAV og Lånekassen om KI?',
+    );
+
+    const parts = result as Part[];
+    expect(planFrom(parts)?.questions).toHaveLength(2);
+    expect(parts.find((p) => p.mime === 'text/plain')?.body).toEqual({
+      kind: 'text',
+      text: planLead.nb,
+    });
+    expect(notices(events).filter((n) => n.kind === 'guarantee')).toEqual([]);
   });
 
   it('a technique run cannot exceed the seconds of its preset budget', async () => {
@@ -696,6 +747,27 @@ describe('guarantees on the final answer', () => {
     const out = guardedResult(cited(figure('extracted', { '0': { goal: ['c7'] } })), bound);
     expect(figuresOf(out.parts)).toEqual([]);
     expect(out.notices[0]?.data).toMatchObject({ cells: 2, figures: 1 });
+  });
+
+  it('a question that needs sources is never answered without a search step', () => {
+    const plan = planPart({
+      questions: ['Hva sier Nav om KI?'],
+      scope: {},
+      format: 'answer',
+      depth: 'thorough',
+    });
+    const unsearched = [
+      [textPart('Nav bruker KI i saksbehandlingen.'), sources([])],
+      [textPart('Nav bruker KI i saksbehandlingen.'), sources([]), plan],
+      [textPart(planLead.nb), textPart('Nav bruker KI i saksbehandlingen.'), sources([]), plan],
+    ];
+    for (const parts of unsearched) {
+      const out = guardedResult(parts, bound);
+      expect(out.parts).toEqual([
+        textPart('Jeg fant ikke kilder som støtter et svar, så jeg svarer ikke på dette.'),
+      ]);
+      expect(out.notices[0]?.data).toMatchObject({ guarantee: 'citations@1', status: 'refused' });
+    }
   });
 
   it("withGuarantees leaves a tool's figure untouched", () => {

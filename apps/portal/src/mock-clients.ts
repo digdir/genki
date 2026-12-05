@@ -206,7 +206,7 @@ export const clientMock = (
   });
   if (example)
     hostnames.push(
-      hostnameOf('rapportassistenten-host', 'rapportassistenten.apps.genki-test.digdir.cloud', {
+      hostnameOf('rapportassistenten-host', 'rapportassistenten.apps.genki.digdir.cloud', {
         assigned: true,
         state: 'active',
       }),
@@ -319,11 +319,11 @@ export const clientMock = (
               },
             },
             version: 1,
-            updatedAt: '2026-10-07T12:00:00Z',
+            updatedAt: new Date().toISOString(),
             updatedBy: 'platform:hostnames',
             deliveries: [],
           });
-        const claim = hostnameOf(id, `${service}.apps.genki-test.digdir.cloud`, {
+        const claim = hostnameOf(id, `${service}.apps.genki.digdir.cloud`, {
           assigned: true,
           state: 'binding',
         });
@@ -362,7 +362,13 @@ export const clientMock = (
     }
     const test = /^\/tenants\/([^/]+)\/clients\/([^/]+)\/webhook\/test$/.exec(path);
     if (test && method === 'POST')
-      return reply({ id: 'd1', event: 'ping', at: '2026-10-07T12:00:00Z', ok: true, status: 200 });
+      return reply({
+        id: 'd1',
+        event: 'ping',
+        at: new Date().toISOString(),
+        ok: true,
+        status: 200,
+      });
     const serviceKeys = /^\/tenants\/([^/]+)\/services\/([^/]+)\/api-keys$/.exec(path);
     if (serviceKeys && method === 'GET')
       return reply({ keys: keys.filter((k) => k.service === serviceKeys[2]) });
@@ -383,7 +389,7 @@ export const clientMock = (
         scopes: ['query'],
         datasets: [],
         agents: [],
-        createdAt: '2026-10-07T12:00:00Z',
+        createdAt: new Date().toISOString(),
         expiresAt: null,
         revokedAt: null,
         service: serviceKeys[2] ?? null,
@@ -416,7 +422,7 @@ export const clientMock = (
     const revoked = revoke && keys.find((k) => k.id === revoke[1]);
     if (revoked && method === 'POST') {
       if (needsReason()) return invalid('change-reason', 'a reason is required');
-      const after = { ...revoked, revokedAt: '2026-10-07T12:00:00Z' };
+      const after = { ...revoked, revokedAt: new Date().toISOString() };
       keys = keys.map((k) => (k === revoked ? after : k));
       return reply(after);
     }

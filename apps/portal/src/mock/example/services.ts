@@ -420,7 +420,7 @@ export const exampleHostedClients = (now = new Date()): ClientView[] => [
     '999888777',
     'horing-assistent',
     'horingsoppsummering',
-    ['horingsoppsummering.apps.genki-test.digdir.cloud'],
+    ['horingsoppsummering.apps.genki.digdir.cloud'],
     now,
   ),
   hostedClient(
@@ -466,7 +466,7 @@ export const exampleHostnames = (now = new Date()): HostnameView[] => [
   claim(
     'claim-horing-1',
     'horing-assistent',
-    'horingsoppsummering.apps.genki-test.digdir.cloud',
+    'horingsoppsummering.apps.genki.digdir.cloud',
     { assigned: true, managed: true },
     now,
     40,

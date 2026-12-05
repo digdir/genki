@@ -11,8 +11,8 @@ export const loginModes: readonly LoginMode[] = [
 
 export const guestModes: readonly LoginMode[] = ['invited', 'anyone-with-id'];
 
-export const operatorApprovalNeededType = 'urn:genai:problem:operator-approval-needed';
 export const loginModeNotOfferedType = 'urn:genai:problem:login-mode-not-offered';
+export const serviceNotForGuestsType = 'urn:genai:problem:service-not-for-guests';
 export const appHasNoGuestsType = 'urn:genai:problem:app-has-no-guests';
 
 export interface GuestLimit {
@@ -30,6 +30,7 @@ export interface AppGuest {
 
 export interface AppInvite {
   id: string;
+  name: string | null;
   reason: string;
   createdBy: string;
   createdAt: string;
@@ -51,6 +52,7 @@ export interface LoginChange {
 }
 
 export interface NewInvite {
+  name?: string;
   expiresInDays?: number;
   guestEndsAt?: string;
   hostname?: string;

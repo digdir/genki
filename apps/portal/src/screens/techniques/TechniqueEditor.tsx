@@ -28,6 +28,7 @@ import {
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../../components/Icon';
+import { AdvancedIds } from './AdvancedIds';
 import {
   hasRunNumbers,
   roleModelOf,
@@ -583,10 +584,7 @@ export const TechniqueEditor = ({
                         </Tag>
                       ) : null}
                     </span>
-                    <span className="tq-lib-meta">
-                      {l.uses}
-                      {l.tierNote ? `. ${d(l.tierNote)}` : ''}
-                    </span>
+                    {l.tierNote ? <span className="tq-lib-meta">{d(l.tierNote)}</span> : null}
                   </button>
                 ))}
               </div>
@@ -600,14 +598,7 @@ export const TechniqueEditor = ({
         <div className="tq-panel">
           {panelHeading(d(shownGuarantee.name))}
           <Paragraph data-size="sm">{t('tech.guaranteeLine')}</Paragraph>
-          <dl className="tq-facts">
-            <div>
-              <dt>{t('tech.factId')}</dt>
-              <dd>
-                <code>{shownGuarantee.id}</code>
-              </dd>
-            </div>
-          </dl>
+          <AdvancedIds rows={[[t('tech.factId'), shownGuarantee.id]]} />
         </div>
       );
     if (!sel) return null;
@@ -639,44 +630,31 @@ export const TechniqueEditor = ({
             })}
           </Paragraph>
         ) : null}
-        <dl className="tq-facts">
-          <div>
-            <dt>{t('tech.factId')}</dt>
-            <dd>
-              <code>{sel.id}</code>
-            </dd>
-          </div>
-          {sel.uses ? (
-            <div>
-              <dt>{t('tech.factUses')}</dt>
-              <dd>
-                <code>{sel.uses}</code>
-              </dd>
-            </div>
-          ) : null}
-          {slot ? (
-            <div>
-              <dt>{t('tech.factInterface')}</dt>
-              <dd>
-                <code>{slot.iface}</code>
-              </dd>
-            </div>
-          ) : null}
-          {model ? (
-            <div>
-              <dt>{t('tech.factModel')}</dt>
-              <dd>
-                {model[0]}, {t(`tech.residency_${model[1]}`)}
-              </dd>
-            </div>
-          ) : null}
-          {sel.tierNote ? (
-            <div>
-              <dt>{t('tech.factCode')}</dt>
-              <dd>{d(sel.tierNote)}</dd>
-            </div>
-          ) : null}
-        </dl>
+        {model || sel.tierNote ? (
+          <dl className="tq-facts">
+            {model ? (
+              <div>
+                <dt>{t('tech.factModel')}</dt>
+                <dd>
+                  {model[0]}, {t(`tech.residency_${model[1]}`)}
+                </dd>
+              </div>
+            ) : null}
+            {sel.tierNote ? (
+              <div>
+                <dt>{t('tech.factCode')}</dt>
+                <dd>{d(sel.tierNote)}</dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+        <AdvancedIds
+          rows={[
+            [t('tech.factId'), sel.id],
+            [t('tech.factUses'), sel.uses],
+            [t('tech.factInterface'), slot?.iface],
+          ]}
+        />
         {sel.stepRef ? (
           <Link href={`#/building-blocks/stepdef/${encodeURIComponent(sel.stepRef)}`}>
             {t('tech.openStep')}

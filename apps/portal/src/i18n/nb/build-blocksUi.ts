@@ -4,7 +4,7 @@ import { defineNamespace } from '@genai/i18n';
 export const blocksUi = {
   builderBlocks: defineNamespace({
     residencyWhy:
-      'Tjenesten tillater bare behandling i {where}. Det endres i Avansert, Tilgang og risiko.',
+      'Tjenesten tillater bare behandling i {where}. Det endres i Avansert, Risiko og sikkerhet.',
     residencyAllow: 'Tillat {where}',
     residencyAllowAnywhere: 'Tillat hvor som helst',
     residencyNorwayModel: 'Bytt til en modell i Norge ({name})',
@@ -30,7 +30,9 @@ export const blocksUi = {
     panelMainShort: 'Midten',
     panelRightShort: 'Høyre',
     plannedNote: '{block} kommer senere.',
-    noFileSearch: '{option}: fremgangsmåten tjenesten bruker, kan ikke søke i filer.',
+    filesWhole:
+      'Personen kan laste opp dokumenter med spørsmålet. Teknikken søker ikke i filer, så et dokument som er for langt til å leses helt, blir avvist.',
+    filesRemote: 'Ikke mulig: tjenesten svarer fra et annet system, som ikke får filene.',
     optionsFor: 'Valg for {block}',
     templatesIntro:
       'Malene er vanlige sammensetninger av designelementene. Malen fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte mal erstatter oppsettet du har nå.',

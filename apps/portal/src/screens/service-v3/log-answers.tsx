@@ -10,11 +10,12 @@ import { ErrorState, Loading } from '../../states';
 import type { TaskRow } from '../../types';
 import { shortWhen } from '../service/dev-format';
 import { useServiceV3 } from './context';
+import { useRunChanges } from './run-changes';
 
 const dayMs = 86_400_000;
 const pageSize = 25;
 
-export const answerFilters = ['all', 'uncovered', 'failed', 'trial'] as const;
+export const answerFilters = ['all', 'waiting', 'uncovered', 'failed', 'trial'] as const;
 export type AnswerFilter = (typeof answerFilters)[number];
 
 export const answerPeriods = ['today', 'week', 'month', 'all'] as const;
@@ -22,6 +23,7 @@ export type AnswerPeriod = (typeof answerPeriods)[number];
 
 const filterKeys: Record<AnswerFilter, PlainKey> = {
   all: 'v3Log.filterAll',
+  waiting: 'v3Log.filterWaiting',
   uncovered: 'v3Log.filterUncovered',
   failed: 'v3Log.filterFailed',
   trial: 'v3Log.filterTrial',
@@ -74,6 +76,7 @@ export const LogAnswers = ({
   const [from] = useState(() => new Map<AnswerPeriod, string | undefined>());
   if (!from.has(period)) from.set(period, periodStart(period, now()));
   const since = from.get(period);
+  const changed = useRunChanges();
 
   const query = (extra: Partial<TaskQuery>): TaskQuery =>
     ({ service: id, from: since, limit: 1, offset: 0, ...extra }) as TaskQuery;
@@ -87,22 +90,24 @@ export const LogAnswers = ({
               limit: pageSize,
               offset,
               ...(filter === 'failed' ? { status: 'failed' } : {}),
+              ...(filter === 'waiting' ? { status: 'interrupted' } : {}),
               ...(filter === 'trial' ? { origin: 'playground' } : {}),
             }),
             signal,
           ),
-    [api, tenant, id, filter, since, offset],
+    [api, tenant, id, filter, since, offset, changed],
     { keepPreviousFor: `${id}/${filter}` },
   );
   const [counts] = useAsync(
     async (signal) => {
-      const [failed, trial] = await Promise.all([
+      const [failed, trial, waiting] = await Promise.all([
         api.serviceTabs.taskPage(tenant, query({ status: 'failed' }), signal),
         api.serviceTabs.taskPage(tenant, query({ origin: 'playground' }), signal),
+        api.serviceTabs.taskPage(tenant, query({ status: 'interrupted' }), signal),
       ]);
-      return { failed: failed.total, trial: trial.total };
+      return { failed: failed.total, trial: trial.total, waiting: waiting.total };
     },
-    [api, tenant, id, since],
+    [api, tenant, id, since, changed],
   );
   const count = (key: AnswerFilter) =>
     counts.status !== 'ready'
@@ -111,7 +116,9 @@ export const LogAnswers = ({
         ? counts.data.failed
         : key === 'trial'
           ? counts.data.trial
-          : undefined;
+          : key === 'waiting'
+            ? counts.data.waiting
+            : undefined;
 
   const choose = (next: AnswerFilter) => {
     setFilter(next);
@@ -141,6 +148,7 @@ export const LogAnswers = ({
           <legend className="visually-hidden">{t('v3Log.filterLabel')}</legend>
           {answerFilters.map((key) => {
             const n = count(key);
+            if (key === 'waiting' && !n && filter !== 'waiting') return null;
             return (
               <Chip.Radio
                 key={key}

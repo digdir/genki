@@ -4,6 +4,7 @@ import type { audit as source } from '../nb/audit';
 export const audit = {
   targetVersion: 'version {version}',
   actionServicePublish: 'Published service',
+  actionServicePublishEarlierRun: 'Published without a new quality run',
   actionServiceShare: 'Shared service',
   actionSettingSet: 'Changed setting',
   actionSettingPin: 'Pinned default version',
