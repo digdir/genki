@@ -391,7 +391,8 @@ export interface Section {
   points: string[];
 }
 
-const retiredWord = /(?<!\p{L})(?:oppskrift(ene|en|er)?|arbeidsmåte(ne|n|r)?)/giu;
+const retiredWord =
+  /(?:oppskrift(ene|en|er|sk|s(?=\p{L}))?|(?<!sam)arbeidsmåte(ne|n|r|sk|s(?=\p{L}))?)/giu;
 
 const teknikkEnding: Record<string, string> = {
   ene: 'ene',
@@ -400,13 +401,15 @@ const teknikkEnding: Record<string, string> = {
   ne: 'ene',
   n: 'en',
   r: 'er',
+  s: '',
+  sk: '',
 };
 
 export const retireWords = (text: string) =>
   text.replace(retiredWord, (match, oppskrift?: string, arbeidsmåte?: string) => {
-    const ending = teknikkEnding[(oppskrift ?? arbeidsmåte ?? '').toLowerCase()] ?? '';
+    const suffix = (oppskrift ?? arbeidsmåte ?? '').toLowerCase();
     const upper = match === match.toUpperCase();
-    const word = `teknikk${ending}`;
+    const word = `teknikk${teknikkEnding[suffix] ?? ''}`;
     if (upper) return word.toUpperCase();
     return /^\p{Lu}/u.test(match) ? `T${word.slice(1)}` : word;
   });
@@ -421,14 +424,10 @@ const pointsOf = (
     .filter((p): p is string => typeof p === 'string')
     .map((p) => wholeSentences(p, limits.pointChars));
   dropped.count += kept.filter((p) => p === '').length;
-  return kept
-    .filter((p) => p !== '')
-    .map((p) => {
-      const clean = retireWords(p);
-      if (clean !== p) rewritten.count += 1;
-      return clean;
-    })
-    .slice(0, max);
+  const original = kept.filter((p) => p !== '').slice(0, max);
+  const points = original.map(retireWords);
+  rewritten.count += points.filter((p, i) => p !== original[i]).length;
+  return points;
 };
 
 const itemsOf = (value: unknown) =>
@@ -467,7 +466,7 @@ export const parseWeekly = (
   const services: Record<string, string[]> = {};
   for (const item of itemsOf(value?.services)) {
     const name = names.find((n) => n === item.name);
-    const points = pointsOf(item.points, maxServicePoints, tooLong, rewritten);
+    const points = name ? pointsOf(item.points, maxServicePoints, tooLong, rewritten) : [];
     if (name && points.length)
       services[name] = [...(services[name] ?? []), ...points].slice(0, maxServicePoints);
   }
