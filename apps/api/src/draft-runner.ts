@@ -444,7 +444,14 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
       await tail;
       const spent = quotaExhaustedProblem(error);
       if (spent)
-        return { ...failure(429, 'quota', spent.detail), code: 'quota_exhausted', quota: spent };
+        return {
+          ...failure(429, 'quota', spent.detail),
+          code:
+            spent.type === 'urn:genai:problem:service-cost-cap-reached'
+              ? 'service_cost_cap_reached'
+              : 'quota_exhausted',
+          quota: spent,
+        };
       if (!task && error instanceof KernelError && error.code === 'forbidden')
         return failure(403, 'service', error.message);
       const failed = failureFromError(error);

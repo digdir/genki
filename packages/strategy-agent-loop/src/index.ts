@@ -765,6 +765,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : '') +
         `\n\n${untrustedDataNote(config.languages)}`,
       search: searchSettings,
+      toolSources,
       synthesize: async (system, user, writesAnswer = false) => {
         const shown =
           citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
@@ -1116,6 +1117,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               call.name,
               args.ok ? args.value : {},
               returned ?? '',
+              language === 'en' ? 'en' : 'nb',
             ),
           );
         results.push({ name: call.name, callId: call.id, content: `${content}${cited}` });

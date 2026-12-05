@@ -504,7 +504,7 @@ export const useSourceSubtitle = (source: SourceDocument): string => {
   const meta = source.meta?.filter(Boolean) ?? [];
   if (meta.length) return meta.join(' · ');
   if (isOwn(source)) return t('sources.ownDocument');
-  if (isToolResult(source)) return t('sources.toolResult', { tool: source.title });
+  if (isToolResult(source)) return t('sources.toolResult');
   return [
     sourceDataset(source),
     published && !Number.isNaN(published.getTime())

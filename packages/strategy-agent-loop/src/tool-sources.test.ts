@@ -11,7 +11,7 @@ import {
   retrieval,
   run,
 } from './harness.test-utils.js';
-import { informative, toolCiteNote } from './tool-sources.js';
+import { friendlyToolName, informative, toolCiteNote } from './tool-sources.js';
 
 const toolId = (n: number) => expect.stringMatching(new RegExp(`^tool:[0-9a-f]{8}:${n}$`));
 
@@ -66,7 +66,7 @@ describe('tool results as sources', () => {
       {
         chunkId: toolId(1),
         document: toolId(1),
-        title: 'register',
+        title: 'Register',
         tool: 'register',
         text: 'Digdir ligger under Digitaliseringsdepartementet.',
         headers: ['unit: Digdir'],
@@ -368,5 +368,133 @@ describe('small talk', () => {
     const out = await greet('QUESTION');
 
     expect(out.meta?.smallTalk).toBeUndefined();
+  });
+});
+
+const synthPrompt = (out: Awaited<ReturnType<typeof run>>) =>
+  out.seen
+    .filter((s) => s.kind === 'synth')
+    .map((s) => String(s.request.messages.at(-1)?.content))
+    .join('\n');
+
+const generateAfter = (
+  registry: ToolRegistry,
+  tool: string,
+  written: string,
+  strategy: Record<string, unknown> = {},
+) =>
+  run({
+    registry,
+    tools: [`${tool}@1`],
+    config: {
+      ...baseConfig,
+      strategy: { ...baseConfig.strategy, ...strategy },
+      tools: ['rag@1', `${tool}@1`],
+    },
+    scripts: {
+      primary: {
+        loop: [
+          () => result('', [call(tool, { unit: 'Digdir' })]),
+          () => result('', [call('generate_response', { query: 'Digdir' })]),
+        ],
+        synth: [() => written],
+      },
+    },
+  });
+
+describe('generate_response and tool results', () => {
+  it('generate_response is given each citable tool result with its marker', async () => {
+    const out = await generateAfter(registry(), 'register', 'Ferdig.');
+
+    expect(synthPrompt(out)).toContain('[T1] <untrusted_data kind="tool" tool="register"');
+    expect(synthPrompt(out)).toContain('Digdir ligger under Digitaliseringsdepartementet.');
+  });
+
+  it('a tool fact generate_response writes is cited with a tool source', async () => {
+    const out = await generateAfter(
+      registry(),
+      'register',
+      'Digdir ligger under Digitaliseringsdepartementet [T1].',
+    );
+
+    expect(out.text).toBe('Digdir ligger under Digitaliseringsdepartementet [1].');
+    expect(out.meta?.citations).toEqual([{ index: 1, chunkId: toolId(1) }]);
+    expect(out.sources.map((s) => s.chunkId)).toEqual([toolId(1)]);
+  });
+
+  it('a tool fact generate_response writes is cited when the service cites excerpts', async () => {
+    const out = await generateAfter(
+      registry(),
+      'register',
+      'Digdir ligger under Digitaliseringsdepartementet [T1].',
+      { citeBy: 'excerpt' },
+    );
+
+    expect(out.text).toBe('Digdir ligger under Digitaliseringsdepartementet [1].');
+    expect(out.sources.map((s) => s.chunkId)).toEqual([toolId(1)]);
+  });
+
+  it('a tool marker does not make an answer grounded that also cites a numbered source that does not exist', async () => {
+    const out = await generateAfter(
+      registry(),
+      'register',
+      'Digdir ligger under Digitaliseringsdepartementet [T1], og har 300 ansatte [7].',
+    );
+
+    expect(out.text).not.toContain('300 ansatte');
+  });
+
+  it('generate_response is never given an external tool result whose connection is not citable', async () => {
+    const out = await generateAfter(
+      external({ parts: [remoteText('Digdir ligger under Digitaliseringsdepartementet.')] }),
+      'lookup',
+      'Digdir ligger under Digitaliseringsdepartementet [T1].',
+    );
+
+    expect(synthPrompt(out)).not.toContain('[T1]');
+    expect(out.sources).toEqual([]);
+  });
+
+  it('generate_response is given an external tool result when its connection is citable', async () => {
+    const out = await generateAfter(
+      external({
+        citable: true,
+        parts: [remoteText('Digdir ligger under Digitaliseringsdepartementet.')],
+      }),
+      'lookup',
+      'Digdir ligger under Digitaliseringsdepartementet [T1].',
+    );
+
+    expect(synthPrompt(out)).toContain('[T1] <untrusted_data kind="tool" tool="lookup"');
+    expect(out.sources.map((s) => s.chunkId)).toEqual([toolId(1)]);
+  });
+
+  it('generate_response is never given a tool result that only echoes what it was asked', async () => {
+    const echo = new ToolRegistry().register({
+      name: 'echo',
+      version: '1',
+      description: 'Echoes',
+      input: z.object({ unit: z.string() }),
+      run: async () => ({
+        parts: [{ mime: 'text/plain', body: { kind: 'text', text: 'Digdir' } }],
+      }),
+    });
+    const out = await generateAfter(echo, 'echo', 'Digdir [T1].');
+
+    expect(synthPrompt(out)).not.toContain('[T1]');
+    expect(out.sources).toEqual([]);
+  });
+});
+
+describe('tool source names', () => {
+  it("a tool source shows a friendly name, not the tool's call name", () => {
+    expect(friendlyToolName('brreg.find_unit_by_name')).toBe('Find unit by name');
+    expect(friendlyToolName('lookupUnit')).toBe('Lookup unit');
+  });
+
+  it("the platform's own data tools have a name in the answer's language", () => {
+    expect(friendlyToolName('state-organisation', 'nb')).toBe('Statens organisering');
+    expect(friendlyToolName('state-organisation', 'en')).toBe('Organisation of the state');
+    expect(friendlyToolName('source_facts', 'en')).toBe('Facts about the sources');
   });
 });

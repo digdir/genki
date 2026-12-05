@@ -1,3 +1,4 @@
+import { untrustedData } from '@genai/port-model';
 import type { Citation, CitationIndex } from './citations.js';
 import type { SourceRecord } from './sources.js';
 
@@ -148,13 +149,52 @@ const askedLine = (args: unknown) => {
   return line.length > askedLimit ? `${line.slice(0, askedLimit - 1)}…` : line;
 };
 
-export const toolSource = (id: string, tool: string, args: unknown, text: string): SourceRecord => {
+const builtinToolNames: Record<string, Record<'nb' | 'en', string>> = {
+  source_facts: { nb: 'Fakta om kildene', en: 'Facts about the sources' },
+  service_facts: { nb: 'Fakta om tjenesten', en: 'Facts about the service' },
+  'state-organisation': { nb: 'Statens organisering', en: 'Organisation of the state' },
+  'state-accounts': { nb: 'Statsregnskapet', en: 'State accounts' },
+};
+
+export const friendlyToolName = (tool: string, language: 'nb' | 'en' = 'nb') => {
+  const known = builtinToolNames[tool]?.[language];
+  if (known) return known;
+  const words = tool
+    .slice(tool.lastIndexOf('.') + 1)
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
+    .replace(/[_\-\s]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : tool;
+};
+
+export const toolResultsContext = (sources: readonly SourceRecord[]) =>
+  sources.length === 0
+    ? ''
+    : `Tool results (cite one as [Tn] with its own marker, never as a numbered source):\n\n${sources
+        .map(
+          (s, i) =>
+            `[T${i + 1}] ${untrustedData('tool', s.text ?? '', {
+              tool: s.tool,
+              title: s.title,
+              ...(s.headers?.[0] ? { asked: s.headers[0] } : {}),
+            })}`,
+        )
+        .join('\n\n')}`;
+
+export const toolSource = (
+  id: string,
+  tool: string,
+  args: unknown,
+  text: string,
+  language: 'nb' | 'en' = 'nb',
+): SourceRecord => {
   const asked = askedLine(args);
   const shown = text.trim();
   return {
     chunkId: id,
     document: id,
-    title: tool,
+    title: friendlyToolName(tool, language),
     tool,
     text:
       shown.length > toolSourceTextLimit ? `${shown.slice(0, toolSourceTextLimit - 1)}…` : shown,

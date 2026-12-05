@@ -19,6 +19,9 @@ import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin, type AuditEntry } from './admin.js';
 import { resolveCatalog } from './catalogs.js';
 import { confirmedAs } from './risk-confirmation.js';
+import { InMemoryConfigEntryStore, type ConfigEntryStore } from './config-store.js';
+import { serviceEnvironmentsKind } from './service-environments.js';
+import { serviceLock } from './service-lock.js';
 import { createPlatform, definitionSubject } from './composition.js';
 import { seededKnowledge, seedOnMemory } from '@genai/composition/memory-seed.test-utils';
 
@@ -73,8 +76,20 @@ const completion = (content: string) => ({
   usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
 });
 
-const boot = async ({ auditFails = false } = {}) => {
-  const state = { answer: 'Svar uten kilde.', delayMs: 0 };
+const boot = async ({
+  auditFails = false,
+  configStore,
+  prices,
+}: {
+  auditFails?: boolean;
+  configStore?: ConfigEntryStore;
+  prices?: Record<string, { inputPerThousand: number; outputPerThousand: number }>;
+} = {}) => {
+  const state: {
+    answer: string;
+    delayMs: number;
+    usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  } = { answer: 'Svar uten kilde.', delayMs: 0 };
   const model = await fakeHttp((body) => {
     if (!body.messages)
       return {
@@ -110,6 +125,20 @@ const boot = async ({ auditFails = false } = {}) => {
               choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
             },
           },
+          ...(state.usage
+            ? [
+                {
+                  data: {
+                    id: 'c1',
+                    object: 'chat.completion.chunk',
+                    created: 0,
+                    model: 'gpt-test',
+                    choices: [],
+                    usage: state.usage,
+                  },
+                },
+              ]
+            : []),
           { data: '[DONE]' },
         ],
       };
@@ -153,6 +182,8 @@ const boot = async ({ auditFails = false } = {}) => {
   };
   const audits: AuditEntry[] = [];
   const platform = await createPlatform({
+    ...(configStore ? { configurables: { store: configStore } } : {}),
+    ...(prices ? { prices } : {}),
     audit: async (entry) => {
       if (auditFails) throw new Error('audit store down');
       audits.push(entry);
@@ -1093,6 +1124,182 @@ describe('the integrated platform', () => {
       ok: false,
       errors: [{ path: 'spec.evaluation' }],
     });
+  });
+
+  it('refuses a run of a service once it has spent its cost cap, set by its owner with a reason and audited', async () => {
+    const { platform, app, audits, admin, state } = await boot({
+      prices: { 'foundry-openai/gpt-4o-2m-tps': { inputPerThousand: 100, outputPerThousand: 100 } },
+    });
+    expect((await platform.definitions.publish(singleCall('tak'), 'test', 'test')).ok).toBe(true);
+    const cap = (krPerMonth: unknown, headers: Record<string, string> = {}, who = 'kari') =>
+      app.request(`/tenants/${tenant}/services/tak/cost-cap`, {
+        method: 'PUT',
+        headers: as(who, headers),
+        body: JSON.stringify({ krPerMonth }),
+      });
+
+    expect((await cap(0.01)).status).toBe(400);
+    expect((await cap(-1, { 'change-reason': 'tester kostnadstak' })).status).toBe(400);
+    expect((await cap(0.004, { 'change-reason': 'tester kostnadstak' })).status).toBe(400);
+    expect((await cap(1_000_001, { 'change-reason': 'tester kostnadstak' })).status).toBe(400);
+    expect((await cap(0.01, { 'change-reason': 'tester kostnadstak' }, 'per')).status).toBe(403);
+    const set = await cap(0.01, { 'change-reason': 'tester kostnadstak' });
+    expect(set.status).toBe(200);
+    expect(await set.json()).toMatchObject({ krPerMonth: 0.01, spentKr: 0 });
+    expect(
+      (await admin.audit(tenant)).find(
+        (a) => a.action === 'platform.service.cost-cap' && a.outcome === 'applied',
+      ),
+    ).toMatchObject({
+      outcome: 'applied',
+      reason: 'tester kostnadstak',
+    });
+
+    state.usage = { prompt_tokens: 1000, completion_tokens: 1000, total_tokens: 2000 };
+    expect(await chat(app, 'tak__default', 'hei')).toBeTruthy();
+    const refused = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: as('kari'),
+      body: JSON.stringify({ model: 'tak__default', messages: [{ role: 'user', content: 'hei' }] }),
+    });
+    const shown = await app.request(`/tenants/${tenant}/services/tak/cost-cap`, {
+      headers: as('kari'),
+    });
+
+    expect(refused.status).toBe(429);
+    expect(JSON.stringify(await refused.json())).toContain('used its cost cap');
+    expect(audits.find((a) => a.action === 'platform.service.cost-cap.refused')).toMatchObject({
+      outcome: 'rejected',
+      target: `service:${tenant}/tak`,
+    });
+    expect(((await shown.json()) as { spentKr: number }).spentKr).toBeGreaterThan(0);
+    expect(
+      await (
+        await app.request(`/tenants/${tenant}/services/tak/cost-cap`, { headers: as('per') })
+      ).json(),
+    ).not.toHaveProperty('spentKr');
+  });
+
+  it('never counts a quality run on another model as the measurement for the model being published', async () => {
+    const { platform, app, state } = await boot();
+    const gated = await gatedService(platform, 'annen-modell');
+    expect((await gated.publish({})).ok).toBe(true);
+    state.answer = 'Den er publisert.';
+    await evalRun(app, 'annen-modell', await gated.subjectOfLatest());
+    const otherModel = { model: { primary: 'foundry-openai/gpt-5.6-terra', residency: 'global' } };
+    const refused = await gated.publish(otherModel);
+    const subject =
+      /subject (spec:[0-9a-f]+)/.exec(refused.ok ? '' : (refused.errors[0]?.message ?? ''))?.[1] ??
+      '';
+    await evalRun(app, 'annen-modell', subject);
+
+    expect(await gated.publish(otherModel)).toMatchObject({
+      ok: false,
+      errors: [{ path: 'spec.evaluation' }],
+    });
+  });
+
+  it('a rollback waits for a publish of the same service to finish', async () => {
+    const { platform, app } = await boot();
+    expect((await platform.definitions.publish(singleCall('laas'), 'test', 'test')).ok).toBe(true);
+    const environments = `/tenants/${tenant}/services/laas/environments`;
+    const change = (path: string, body: unknown) =>
+      app.request(path, {
+        method: 'POST',
+        headers: as('kari', { 'change-reason': 'tester laas' }),
+        body: JSON.stringify(body),
+      });
+    expect((await change(environments, { name: 'test' })).status).toBe(201);
+    expect(
+      (await platform.definitions.publish(singleCall('laas', shorter), 'test', 'test')).ok,
+    ).toBe(true);
+    expect((await change(`${environments}/prod/promote`, {})).status).toBe(200);
+    let release: () => void = () => undefined;
+    const held = serviceLock(platform.configEntries)(
+      tenant,
+      'laas',
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    let settled = false;
+    const rollback = Promise.resolve(change(`${environments}/prod/rollback`, {})).then((res) => {
+      settled = true;
+      return res;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(settled).toBe(false);
+    release();
+    await held;
+    expect((await rollback).status).toBe(200);
+    expect(settled).toBe(true);
+  });
+
+  it('a publish waits while an environment change of the same service holds its lock', async () => {
+    const { platform } = await boot();
+    let release: () => void = () => undefined;
+    const held = serviceLock(platform.configEntries)(
+      tenant,
+      'venter',
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    let settled = false;
+    const publish = platform.definitions
+      .publish(singleCall('venter'), 'test', 'test')
+      .then((result) => {
+        settled = true;
+        return result;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(settled).toBe(false);
+    release();
+    await held;
+    expect((await publish).ok).toBe(true);
+  });
+
+  const movingEnvironments = async (moves: (read: number) => boolean) => {
+    const inner = new InMemoryConfigEntryStore();
+    let armed = false;
+    let reads = 0;
+    const configStore: ConfigEntryStore = {
+      append: (entry) => inner.append(entry),
+      latest: (filter) => inner.latest(filter),
+      history: async (kind, scope, id) => {
+        const history = await inner.history(kind, scope, id);
+        const last = history.at(-1);
+        if (!armed || kind !== serviceEnvironmentsKind || !last) return history;
+        reads += 1;
+        if (!moves(reads)) return history;
+        await inner.append({ ...last, version: last.version + 1 });
+        return inner.history(kind, scope, id);
+      },
+    };
+    const { platform, app } = await boot({ configStore });
+    expect((await platform.definitions.publish(singleCall('flytter'), 'test', 'test')).ok).toBe(
+      true,
+    );
+    expect(
+      (
+        await app.request(`/tenants/${tenant}/services/flytter/environments`, {
+          method: 'POST',
+          headers: as('kari', { 'change-reason': 'tester flytting' }),
+          body: JSON.stringify({ name: 'test' }),
+        })
+      ).status,
+    ).toBe(201);
+    armed = true;
+    return platform.definitions.publish(singleCall('flytter', shorter), 'test', 'test');
+  };
+
+  it('a publish is refused as stale when the environments of the service keep changing while it is checked', async () => {
+    expect(await movingEnvironments(() => true)).toMatchObject({
+      ok: false,
+      stale: true,
+    });
+  });
+
+  it('a publish checks again and goes through when the environments of the service changed once while it was checked', async () => {
+    expect((await movingEnvironments((read) => read === 2)).ok).toBe(true);
   });
 
   it('needs a quality run to publish again the answers of a version an environment was promoted back from', async () => {

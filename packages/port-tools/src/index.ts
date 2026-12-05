@@ -60,6 +60,29 @@ export const sharedToolSource = (
   },
 });
 
+export const refusingToolSource = (
+  source: ToolSource,
+  refusal: (
+    ctx: PortContext,
+    connection: { tenant: string; id: string },
+  ) => Promise<string | undefined>,
+): ToolSource => ({
+  resolve: (name, version, ctx, owner) => {
+    const port = source.resolve(name, version, ctx, owner);
+    if (!port) return undefined;
+    return {
+      definition: () => port.definition(),
+      call: async (input) => {
+        const refused = await refusal(ctx, {
+          tenant: owner,
+          id: name.slice(0, Math.max(name.indexOf('.'), 0)),
+        });
+        return refused ? errorResult(refused) : port.call(input);
+      },
+    };
+  },
+});
+
 export type ToolErrorCode = 'not_found' | 'bad_input' | 'failed' | 'cancelled';
 
 export class ToolError extends Error {

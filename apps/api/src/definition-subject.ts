@@ -73,3 +73,14 @@ export const ranOn =
   (answers: string, hasFiles: boolean) =>
   (run: { tested?: { answers?: string | undefined } | undefined }) =>
     run.tested?.answers === undefined ? !hasFiles : run.tested.answers === answers;
+
+export const ranOnModel =
+  (model: string | undefined) =>
+  (run: {
+    tested?: { model?: string | undefined } | undefined;
+    provenance?: { servedModels?: readonly string[] | undefined } | undefined;
+  }) => {
+    if (!model) return false;
+    if (run.tested?.model !== undefined) return run.tested.model === model;
+    return (run.provenance?.servedModels ?? []).includes(model);
+  };
