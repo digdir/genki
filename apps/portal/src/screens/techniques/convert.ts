@@ -21,6 +21,7 @@ export const agentSlots: Record<string, string> = {
   stopRule: 'StopRule@1',
   context: 'ContextPolicy@1',
   afterTools: 'ToolResultFilter@1',
+  reranker: 'Reranker@1',
 };
 
 export const classicFills: Record<string, string> = {
@@ -29,6 +30,7 @@ export const classicFills: Record<string, string> = {
   stopRule: 'model-answers@1',
   context: 'keep-all@1',
   afterTools: 'untrusted-note@1',
+  reranker: 'service-reranker@1',
 };
 
 export const agentBlock = 'agent@2';

@@ -182,6 +182,8 @@ export const catalogErrors = {
   tracingNoConnection: 'no connection {id}',
   tracingNotCovered: 'no trace connection covers the service {service}',
   tracingCoveredTwice: 'two trace connections cover the service {service}: {ids}',
+  tracingOtherServiceSet:
+    "the test set belongs to {owner}, so its cases stay out of {service}'s trace connection",
   tracingResidencyForbids:
     "the service's residency {residency} does not allow the connection's {connection}",
   gateOnSinkJudge:

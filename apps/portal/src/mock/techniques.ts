@@ -1757,6 +1757,12 @@ export const slotInterfacesCopy: SlotInterfaceView[] = [
     title: { nb: 'Rangering', en: 'Ranking' },
     options: [
       { ref: 'rerank@1', title: { nb: 'Ranger treffene', en: 'Rank the results' }, honoured: true },
+      {
+        ref: 'service-reranker@1',
+        title: { nb: 'Tjenestens rangering', en: "The service's ranking" },
+        honoured: true,
+      },
+      { ref: 'no-reranker@1', title: { nb: 'Ingen rangering', en: 'No ranking' }, honoured: true },
     ],
   },
 ];
@@ -1767,6 +1773,7 @@ const agentIfaces: Record<string, string> = {
   stopRule: 'StopRule@1',
   context: 'ContextPolicy@1',
   afterTools: 'ToolResultFilter@1',
+  reranker: 'Reranker@1',
 };
 
 const flowStepOf = (
