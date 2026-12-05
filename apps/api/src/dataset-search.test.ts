@@ -91,7 +91,7 @@ const boot = async (
     timeoutMs?: number;
     fail?: (request: SearchRequest) => Error | undefined;
     clock?: () => number;
-    pages?: Record<string, Record<string, number>>;
+    pages?: Record<string, Record<string, unknown>>;
     refuse?: Error;
     blobs?: InMemoryBlobStore;
     ingestion?: DatasetSearchDeps['ingestion'];
@@ -120,6 +120,11 @@ const boot = async (
             hits: r.hits.map((h) => ({ ...h, fields: { ...h.fields, ...options.pages?.[h.id] } })),
           }));
         },
+        range: async (dataset, document, from, to, s) =>
+          (await connection.range(dataset as never, document, from, to, s)).map((h) => ({
+            ...h,
+            fields: { ...h.fields, ...options.pages?.[h.id] },
+          })),
       };
     },
   } as KnowledgeAdapter;
@@ -1157,6 +1162,24 @@ describe("listing a dataset's documents", () => {
     expect(doc.chunks?.map((c) => c.position)).toEqual([0, 1]);
     expect(doc.chunks?.every((c) => c.text.length > 0)).toBe(true);
     expect(doc.excerpt?.length).toBeGreaterThan(0);
+  });
+
+  it('a chunk of a file read by section gives its heading, and no page', async () => {
+    const { app } = await boot();
+    const first = (await (
+      await get(app, `${documentsPath('filer')}/dok-1?chunks=0-0`, 'kari')
+    ).json()) as DatasetDocumentDetail;
+    const id = first.chunks?.[0]?.id as string;
+    const { app: sections } = await boot({
+      pages: { [id]: { page: undefined, headingPath: ['Tilskudd', 'Søknad'] } },
+    });
+
+    const doc = (await (
+      await get(sections, `${documentsPath('filer')}/dok-1?chunks=0-0`, 'kari')
+    ).json()) as DatasetDocumentDetail;
+
+    expect(doc.chunks?.[0]).toMatchObject({ heading: 'Søknad' });
+    expect(doc.chunks?.[0]?.page).toBeUndefined();
   });
 
   it('refuses a chunks range that is not from-to or spans more than 50 positions', async () => {

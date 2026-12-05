@@ -35,11 +35,13 @@ import {
   type SendOptions,
 } from '@genai/jobs';
 import {
+  docxBodyBytes,
   docxBytes,
   InMemoryNativeOutputContainer,
   nativeOutputEntry,
   nativeOutputStore,
   settingsHash,
+  storeZip,
 } from '@genai/port-blob';
 import type { EmbeddingPort } from '@genai/port-embedding';
 import {
@@ -49,6 +51,7 @@ import {
   doclingPartsDerivation,
   doclingPartsHeadersDerivation,
   doclingPartsLevelledDerivation,
+  docxPartsDerivation,
   htmlConverter,
   htmlPartsDerivation,
   textLayerDerivation,
@@ -4641,32 +4644,50 @@ describe('parts chunking (issue 635)', () => {
     );
     expect(rows).toEqual([{ state: 'skipped', reason: 'unsupported_type' }]);
     const parts = await admin.query(
-      `select derivation, failure from src_conversions where sha256 = $1 and derivation like '%-parts'`,
+      `select derivation, failure from src_conversions where sha256 = $1 and derivation like '%-parts'
+        order by derivation`,
       [await sha(docx)],
     );
-    expect(parts.rows).toEqual([{ derivation: 'text-layer-parts', failure: 'unsupported_type' }]);
+    expect(parts.rows).toEqual([
+      { derivation: 'docx-parts', failure: null },
+      { derivation: 'text-layer-parts', failure: 'unsupported_type' },
+    ]);
   }, 60_000);
 
-  it('a Word file in a new parts generation is chunked with the heading split from its pages', async () => {
+  it('a zip that is no Word file is refused by docx-parts as any file without parts, not as a Word file it could not read', async () => {
     await clearConvertJobs();
-    const s = await scenario({ chunking: partsChunking, include: ['**/*.docx'] });
-    const tag = randomBytes(8).toString('hex');
-    await s.file('brev.docx', docxBytes(['Brev om tilskudd', `Et brev ${tag}.`]));
+    // A converter that reads spreadsheets: a parts job on one derives no parts from its pages.
+    const s = await scenario({
+      chunking: partsChunking,
+      include: ['**/*.xlsx'],
+      converter: {
+        extensions: ['.xlsx'],
+        convert: async () => ({
+          pages: ['Ark 1'],
+          converter: textLayerIdentity,
+        }),
+      },
+    });
+    // A zip with no word/document.xml.
+    const sheet = storeZip([
+      {
+        name: 'xl/workbook.xml',
+        data: new TextEncoder().encode(`<workbook>${randomBytes(8).toString('hex')}</workbook>`),
+      },
+    ]);
+    await s.file('regneark.xlsx', sheet);
 
     await ingest(s);
     await drain(s);
 
     const { rows } = await admin.query(
-      `select state, reason from src_documents where dataset = $1`,
-      [s.dataset.id],
+      `select failure from src_conversions where sha256 = $1 and derivation = 'docx-parts'`,
+      [await sha(sheet)],
     );
-    expect(rows).toEqual([{ state: 'stored', reason: null }]);
-    const written = await partsChunks(s.generation);
-    expect(written.map((c) => c.text).join('\n')).toContain(`Et brev ${tag}.`);
-    expect(written.every((c) => c.conversion === null)).toBe(true);
+    expect(rows).toEqual([{ failure: 'unsupported_type' }]);
   }, 60_000);
 
-  it('a Word file has its pages stored before its parts refusal, so the index job the refusal sends finds them', async () => {
+  it('a Word file has its pages and parts stored before its parts refusal, so the index job the refusal sends finds them', async () => {
     await clearConvertJobs();
     const s = await scenario({ chunking: partsChunking, include: ['**/*.docx'] });
     const docx = docxBytes(['Brev om tilskudd', `Et brev ${randomBytes(8).toString('hex')}.`]);
@@ -4682,6 +4703,7 @@ describe('parts chunking (issue 635)', () => {
       [await sha(docx)],
     );
     expect(rows).toEqual([
+      { derivation: 'docx-parts', failure: null },
       { derivation: 'text-layer', failure: null },
       { derivation: 'text-layer-parts', failure: 'unsupported_type' },
     ]);
@@ -4712,13 +4734,20 @@ describe('parts chunking (issue 635)', () => {
       'brev.docx',
       docxBytes(['Brev om tilskudd', `Et brev ${randomBytes(8).toString('hex')}.`]),
     );
+    // A Word file nested too deep for its parts falls back to the heading split.
+    const deep = `${'<w:sdt><w:sdtContent>'.repeat(600)}<w:p><w:r><w:t>Dypt.</w:t></w:r></w:p>${'</w:sdtContent></w:sdt>'.repeat(600)}`;
+    await s.file(
+      'dypt.docx',
+      docxBodyBytes(`<w:p><w:r><w:t>${randomBytes(8).toString('hex')}</w:t></w:r></w:p>${deep}`),
+    );
 
     const { run } = await ingest(s);
     await drain(s);
 
     expect((await runRecords.find(run))?.report).toMatchObject({
-      stored: 2,
+      stored: 3,
       'parts.text-layer-parts': 1,
+      'parts.docx-parts': 1,
       'fallback.header-based': 1,
     });
   }, 60_000);
@@ -4914,6 +4943,7 @@ describe('parts chunking (issue 635)', () => {
     expect(rows[0]?.chunking).toMatchObject({
       strategy: { kind: 'parts-unit', splitMaxLength: 4000 },
       reads: [
+        { converter: 'docx', derivation: 'docx-parts', version: 1 },
         { converter: 'docling', derivation: 'docling-parts', version: 3 },
         { converter: 'docling', derivation: 'docling-parts', version: 2 },
         { converter: 'docling', derivation: 'docling-parts', version: 1 },
@@ -5326,5 +5356,172 @@ describe('HTML parts (issue 1306)', () => {
       expect.stringMatching(/^Article 25/),
       'Article 26',
     ]);
+  }, 60_000);
+});
+
+describe('Word parts (issue 1277)', () => {
+  const sectionChunking = {
+    minimumLength: 1,
+    maximumLength: 4000,
+    strategy: { kind: 'parts-section', splitMaxLength: 4000 },
+  };
+  /** A generation's recipe kept before docx-parts: a parts chunking with the fallback (issue 1275). */
+  const recipeBeforeDocxParts = {
+    ...sectionChunking,
+    metadataStyle: 'pr',
+    fallback: 'header-based',
+    reads: [
+      { converter: 'docling', derivation: 'docling-parts', version: 3 },
+      { converter: 'docling', derivation: 'docling-parts', version: 2 },
+      { converter: 'docling', derivation: 'docling-parts', version: 1 },
+      { converter: 'text-layer', derivation: 'text-layer-parts', version: 1 },
+      { converter: 'html', derivation: 'html-parts', version: 1 },
+    ],
+  };
+  const docxOnly: AcceptedConverter[] = [
+    { converter: 'docx', derivation: docxPartsDerivation, kept: true },
+  ];
+  const xml = (text: string) =>
+    text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const heading = (text: string) =>
+    `<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>${xml(text)}</w:t></w:r></w:p>`;
+  const paragraph = (text: string) => `<w:p><w:r><w:t>${xml(text)}</w:t></w:r></w:p>`;
+  /** A Word file with two chapters, its first heading made unique by `tag`. */
+  const report = (tag: string) =>
+    docxBodyBytes(
+      [
+        heading(`Tilskudd ${tag}`),
+        paragraph('Om ordningen.'),
+        heading('Søknad'),
+        paragraph('Slik søker du.'),
+      ].join(''),
+    );
+  const wordScenario = (options: ScenarioOptions = {}) =>
+    scenario({ chunking: sectionChunking, include: ['**/*.docx'], ...options });
+  const sectionChunks = async (generation: string) =>
+    (
+      await admin.query<{
+        text: string;
+        heading_path: string[];
+        conversion: string | null;
+        page_from: number | null;
+      }>(
+        `select text, heading_path, conversion::text, page_from
+           from ${partitionOf('kn_chunks', generation)} order by position`,
+      )
+    ).rows;
+
+  it('parts-section chunks a Word file from its parts', async () => {
+    await clearConvertJobs();
+    const s = await wordScenario();
+    const tag = randomBytes(6).toString('hex');
+    const bytes = report(tag);
+    await s.file('tilskudd.docx', bytes);
+
+    const { run } = await ingest(s);
+    await drain(s);
+
+    const written = await sectionChunks(s.generation);
+    expect(written.map((c) => [c.heading_path, c.text])).toEqual([
+      [[`Tilskudd ${tag}`], `Tilskudd ${tag}\n\nOm ordningen.`],
+      [['Søknad'], 'Søknad\n\nSlik søker du.'],
+    ]);
+    const parts = await conversions.find(await sha(bytes), docxOnly);
+    expect(written.every((c) => c.conversion === parts?.id)).toBe(true);
+    // A section is cited by its heading: no chunk of a Word file has a page.
+    expect(written.map((c) => c.page_from)).toEqual([null, null]);
+    expect((await runRecords.find(run))?.report).toMatchObject({ 'parts.docx-parts': 1 });
+  }, 60_000);
+
+  it('a generation whose recipe does not name docx-parts keeps the heading split for a Word file', async () => {
+    await clearConvertJobs();
+    const s = await wordScenario();
+    await knowledgeRecordsOf(writer()).chunking(s.generation, 'docs', recipeBeforeDocxParts);
+    const tag = randomBytes(6).toString('hex');
+    await s.file('tilskudd.docx', report(tag));
+
+    const { run } = await ingest(s);
+    await drain(s);
+
+    const written = await sectionChunks(s.generation);
+    expect(written.map((c) => c.text).join('\n')).toContain('Slik søker du.');
+    expect(written.every((c) => c.conversion === null)).toBe(true);
+    expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
+  }, 60_000);
+
+  it('a Word file whose parts were refused before gets parts when a docx-parts pipeline asks', async () => {
+    await clearConvertJobs();
+    const bytes = report(randomBytes(6).toString('hex'));
+    const file = await sha(bytes);
+    // What a parts job stored for a Word file before it had parts (issue 1275).
+    const target = {
+      sha256: file,
+      converter: textLayerIdentity.name,
+      version: textLayerIdentity.version,
+      settings: textLayerIdentity.settings,
+    };
+    await conversions.store(
+      { ...target, derivation: textLayerDerivation, pages: ['# Gammel tekst'] },
+      async () => undefined,
+    );
+    await conversions.store(
+      { ...target, derivation: textLayerPartsDerivation, pages: [], failure: 'unsupported_type' },
+      async () => undefined,
+    );
+    const s = await wordScenario();
+    await s.file('tilskudd.docx', bytes);
+
+    const { sent } = await ingest(s);
+    await drain(s);
+
+    expect(sent.map((j) => [j.queue, j.data.parts])).toEqual([['knowledge.convert', true]]);
+    const parts = await conversions.find(file, docxOnly);
+    expect(parts?.units?.length).toBe(2);
+    expect((await sectionChunks(s.generation)).map((c) => c.conversion)).toEqual([
+      parts?.id,
+      parts?.id,
+    ]);
+  }, 60_000);
+
+  it("a Word file's own parts are read before a seeded Docling conversion's", async () => {
+    await clearConvertJobs();
+    const bytes = report(randomBytes(6).toString('hex'));
+    const file = await sha(bytes);
+    // A seeded Docling conversion of a Word file: no pages, so its parts have no units.
+    const blob = seedContainer();
+    await blob.put(file, []);
+    const s = await wordScenario({ nativeOutputs: blob.store });
+    await seed(s, file.slice(0, 2));
+    await seedParts(s, file.slice(0, 2));
+    await s.file('tilskudd.docx', bytes);
+
+    await ingest(s);
+    await drain(s);
+
+    const parts = await conversions.find(file, docxOnly);
+    const written = await sectionChunks(s.generation);
+    expect(written.map((c) => c.text)).toEqual([
+      expect.stringMatching(/^Tilskudd/),
+      'Søknad\n\nSlik søker du.',
+    ]);
+    expect(written.every((c) => c.conversion === parts?.id)).toBe(true);
+  }, 60_000);
+
+  it('a Word file nested too deep has its parts refused and is read with the heading split', async () => {
+    await clearConvertJobs();
+    const s = await wordScenario();
+    const tag = randomBytes(6).toString('hex');
+    const deep = `${'<w:sdt><w:sdtContent>'.repeat(600)}${paragraph(`Dypt ${tag}.`)}${'</w:sdtContent></w:sdt>'.repeat(600)}`;
+    const bytes = docxBodyBytes(heading('Innledning') + paragraph('Først.') + deep);
+    await s.file('dyp.docx', bytes);
+
+    const { run } = await ingest(s);
+    await drain(s);
+
+    expect((await conversions.find(await sha(bytes), docxOnly))?.failure).toBe('conversion_failed');
+    const written = await sectionChunks(s.generation);
+    expect(written.map((c) => c.text).join('\n')).toContain('Først.');
+    expect(written.every((c) => c.conversion === null)).toBe(true);
+    expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
   }, 60_000);
 });
