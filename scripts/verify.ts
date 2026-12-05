@@ -183,6 +183,7 @@ export const verifySteps = ({ scope, base, staticOnly, changedFiles, ...rest }: 
   const steps: Step[] = [
     npmStep('format', ['run', 'format:check']),
     npmStep('api changes', ['run', 'api:changes:check']),
+    npmStep('component changes', ['run', 'components:changes:check']),
     npmStep('comments', ['run', 'comments:check', '--', base]),
   ];
   if (scope.static)

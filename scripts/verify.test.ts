@@ -214,6 +214,7 @@ describe('the steps verify runs', () => {
     expect(names(plan())).toEqual([
       'format',
       'api changes',
+      'component changes',
       'comments',
       'lint',
       'typecheck',
@@ -260,10 +261,11 @@ describe('the steps verify runs', () => {
     expect(rerunsEverything.test('apps/api/src/package-json.ts')).toBe(false);
   });
 
-  it('runs only format, the API change check and the comment check for a docs-only change, as CI does', () => {
+  it('runs only format, the API and component change checks and the comment check for a docs-only change, as CI does', () => {
     expect(names(plan({ scope: scopeOf([{ status: 'M', path: 'README.md' }]) }))).toEqual([
       'format',
       'api changes',
+      'component changes',
       'comments',
     ]);
   });
