@@ -11,7 +11,7 @@ import {
   retrieval,
   run,
 } from './harness.test-utils.js';
-import { friendlyToolName, informative, toolCiteNote } from './tool-sources.js';
+import { friendlyToolName, informative, plainToolMarkers, toolCiteNote } from './tool-sources.js';
 
 const toolId = (n: number) => expect.stringMatching(new RegExp(`^tool:[0-9a-f]{8}:${n}$`));
 
@@ -496,5 +496,20 @@ describe('tool source names', () => {
     expect(friendlyToolName('state-organisation', 'nb')).toBe('Statens organisering');
     expect(friendlyToolName('state-organisation', 'en')).toBe('Organisation of the state');
     expect(friendlyToolName('source_facts', 'en')).toBe('Facts about the sources');
+  });
+});
+
+describe('a plain [n] for a tool (#758)', () => {
+  const none = () => false;
+
+  it('reads a plain [n] as [Tn] only when the answer has no [T] marker', () => {
+    expect(plainToolMarkers('A [1]. B [2].', 2, none)).toBe('A [T1]. B [T2].');
+    expect(plainToolMarkers('A [T1]. B [2].', 2, none)).toBe('A [T1]. B [2].');
+  });
+
+  it('leaves a link text [1](…) and code `[1]` as they are', () => {
+    expect(plainToolMarkers('Se [1](https://x.no) og `[1]`.', 1, none)).toBe(
+      'Se [1](https://x.no) og `[1]`.',
+    );
   });
 });

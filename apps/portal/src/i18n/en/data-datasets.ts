@@ -20,6 +20,7 @@ const datasets = {
   sourceFolder: 'Folder on the server',
   sourceDatabase: 'Database',
   sourceParquet: 'Parquet',
+  sourceCellar: 'EU acts from CELLAR',
   sourceNone: 'No source yet',
   sourceSharedWithYou: '{source}, shared with you',
   statusReady: 'Ready',
@@ -50,6 +51,8 @@ const datasets = {
   skipOutsideAccess: 'The document is outside what the platform has access to.',
   skipTooLarge: 'The file is larger than 50 MB.',
   skipUnreachable: 'The file could not be fetched from its source.',
+  skipNotConsolidated:
+    'The act is amended, but CELLAR has no consolidated text of it yet. It is read when the text comes.',
   skipDefault: 'Was skipped.',
   scheduleNone: 'Not scheduled',
   scheduleDaily: 'Daily',

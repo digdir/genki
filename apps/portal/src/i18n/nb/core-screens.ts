@@ -336,6 +336,8 @@ export const changes = defineNamespace({
   environmentPromote: 'publiserte en utgave av tjenesten',
   environmentRollback: 'angret en publisering av tjenesten',
   environmentDescribe: 'endret beskrivelsen av en utgave av tjenesten',
+  serviceCostCap: 'endret kostnadstaket for tjenesten',
+  serviceCostCapRefused: 'avviste en kjøring fordi tjenesten hadde brukt kostnadstaket',
   serviceRiskConfirm: 'bekreftet risikovurderingen for tjenesten',
   serviceShare: 'delte tjenesten',
   skillAttachmentUpload: 'lastet opp et vedlegg til arbeidsinstruksen',

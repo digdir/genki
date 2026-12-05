@@ -154,6 +154,7 @@ const builtinToolNames: Record<string, Record<'nb' | 'en', string>> = {
   service_facts: { nb: 'Fakta om tjenesten', en: 'Facts about the service' },
   'state-organisation': { nb: 'Statens organisering', en: 'Organisation of the state' },
   'state-accounts': { nb: 'Statsregnskapet', en: 'State accounts' },
+  stortinget: { nb: 'Stortinget', en: 'The Storting' },
 };
 
 export const friendlyToolName = (tool: string, language: 'nb' | 'en' = 'nb') => {
@@ -213,6 +214,18 @@ export const dropUnknownToolMarkers = (text: string, given: number) =>
     if (known.length === numbersIn(inside).length) return whole;
     return known.length ? `${space}[${known.map((n) => `T${n}`).join(', ')}]` : '';
   });
+
+/**
+ * A plain [n] the model wrote for a tool result, as a service that cites [n] teaches it (#758):
+ * when it names no excerpt and the answer has no [T] marker, it can only mean [Tn]. A number past
+ * the results, a link's text «[1](…)» and inline code «`[1]`» stay as they are.
+ */
+export const plainToolMarkers = (text: string, given: number, isExcerpt: (n: number) => boolean) =>
+  given === 0 || citesTools(text, given)
+    ? text
+    : text.replace(/(?<!`)\[(\d{1,3})\](?![(`])/g, (whole, n: string) =>
+        isExcerpt(Number(n)) || Number(n) < 1 || Number(n) > given ? whole : `[T${n}]`,
+      );
 
 export const citesTools = (text: string, given: number) =>
   [...text.matchAll(toolMarkers)].some((m) =>

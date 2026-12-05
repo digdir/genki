@@ -154,8 +154,9 @@ const qualifier = (id: string | undefined) => (id?.includes('::') ? id.split('::
 export const isOwn = (source: SourceDocument) =>
   source.documentId?.startsWith('attached:') ?? false;
 
+/** What a tool returned, shown as such; a data tool's lookup is shown as «Oppslag» instead (#758). */
 export const isToolResult = (source: SourceDocument) =>
-  source.documentId?.startsWith('tool:') ?? false;
+  source.kind !== 'lookup' && (source.documentId?.startsWith('tool:') ?? false);
 
 export const sourceDataset = (source: SourceDocument) =>
   qualifier(source.documentId) ?? qualifier(source.excerpts[0]?.chunkId);
@@ -188,11 +189,24 @@ export const distinctNames = (
   const counts = new Map<string, number>();
   for (const source of sources.filter((s) => !isOwn(s)))
     counts.set(titleKey(source.title), (counts.get(titleKey(source.title)) ?? 0) + 1);
-  return sources.map((source) =>
-    !isOwn(source) && source.documentId && (counts.get(titleKey(source.title)) ?? 0) > 1
+  // A tool's lookups with one title are told apart by their order: their ids mean nothing to a reader (#758).
+  const lookupCounts = new Map<string, number>();
+  for (const source of sources.filter((s) => s.kind === 'lookup'))
+    lookupCounts.set(titleKey(source.title), (lookupCounts.get(titleKey(source.title)) ?? 0) + 1);
+  const lookupsSoFar = new Map<string, number>();
+  return sources.map((source) => {
+    const key = titleKey(source.title);
+    if (isOwn(source) || (counts.get(key) ?? 0) < 2) return source.title.trim();
+    if (source.kind === 'lookup') {
+      if ((lookupCounts.get(key) ?? 0) < 2) return source.title.trim();
+      const n = (lookupsSoFar.get(key) ?? 0) + 1;
+      lookupsSoFar.set(key, n);
+      return `${source.title.trim()} (${n})`;
+    }
+    return source.documentId
       ? name(source.title.trim(), source.documentId.split('::').at(-1) ?? source.documentId)
-      : source.title.trim(),
-  );
+      : source.title.trim();
+  });
 };
 
 const prepare = (
@@ -207,7 +221,8 @@ const prepare = (
     const key = keys[i] ?? `@${i}`;
     const passages: { text: string; excerpt?: SourceExcerpt }[] = source.excerpts.length
       ? (order.excerpts[i] ?? source.excerpts).map((excerpt) => ({
-          text: excerptMarkdown(excerpt.text),
+          // A tool's own Markdown keeps its tables; a document's PDF Markdown is made fit to quote.
+          text: source.kind === 'lookup' ? excerpt.text : excerptMarkdown(excerpt.text),
           excerpt,
         }))
       : [{ text: excerptMarkdown(source.excerpt ?? '') }].filter((p) => p.text);
@@ -303,6 +318,7 @@ export const ExcerptTitle = ({
   uses,
   back,
   sectionFirst,
+  lookup,
 }: {
   id?: string | undefined;
   level: number;
@@ -317,9 +333,14 @@ export const ExcerptTitle = ({
    * boards' excerpt (dev-kilder-hoyre). Without a section, «Utdrag N» as before.
    */
   sectionFirst?: boolean | undefined;
+  /** A tool's data rather than a document's text: «Oppslag N» (#758). */
+  lookup?: boolean | undefined;
 }) => {
   const t = useT();
-  const number = n === undefined ? undefined : t('sources.excerptNumber', { n });
+  const number =
+    n === undefined
+      ? undefined
+      : t(lookup ? 'sources.lookupNumber' : 'sources.excerptNumber', { n });
   const bySection = sectionFirst && section !== undefined;
   return (
     <Heading
@@ -334,7 +355,9 @@ export const ExcerptTitle = ({
         <ExcerptNumber n={n} label={bySection ? section : number} uses={uses} back={back} />
       )}
       {section && !(bySection && n !== undefined) ? <span>{section}</span> : null}
-      {!section && n === undefined ? t('sources.excerptUnnumbered') : null}
+      {!section && n === undefined
+        ? t(lookup ? 'sources.lookupUnnumbered' : 'sources.excerptUnnumbered')
+        : null}
     </Heading>
   );
 };
@@ -342,12 +365,16 @@ export const ExcerptTitle = ({
 /** What a link or a button names an excerpt: «utdrag 2», «utdrag fra Ressursbruk» or «utdrag». */
 export const useExcerptName = () => {
   const t = useT();
-  return (n: number | undefined, section: string | undefined) =>
-    n !== undefined
-      ? t('sources.excerptName', { n })
-      : section
-        ? t('sources.excerptNameSection', { section })
-        : t('sources.excerptNameUnnumbered');
+  return (n: number | undefined, section: string | undefined, lookup = false) =>
+    lookup
+      ? n !== undefined
+        ? t('sources.lookupName', { n })
+        : t('sources.lookupNameUnnumbered')
+      : n !== undefined
+        ? t('sources.excerptName', { n })
+        : section
+          ? t('sources.excerptNameSection', { section })
+          : t('sources.excerptNameUnnumbered');
 };
 
 /** «Les side N på Kudos», named in one piece: a hidden box would add a space before a comma. */
@@ -543,7 +570,13 @@ export const DocumentLink = ({
             : t('sources.noPublicLink')}
       </Paragraph>
     );
-  const readDocument = corpus ? t('sources.readDocumentOn', { corpus }) : t('sources.readDocument');
+  // A tool's data is no document in the collection: its link leads to the data's own site (#758).
+  const readDocument =
+    source.kind === 'lookup'
+      ? t('sources.openData')
+      : corpus
+        ? t('sources.readDocumentOn', { corpus })
+        : t('sources.readDocument');
   return (
     // Named in one piece: a hidden box after the words makes a browser read a space before a comma.
     <Link
@@ -833,7 +866,8 @@ const SourceItem = ({
             const path = headingText(excerpt?.heading);
             const section = sectionOf(path);
             // Named as it is titled: an unnumbered excerpt gets no number from its place either.
-            const name = excerptName(n, section);
+            const lookup = source.kind === 'lookup';
+            const name = excerptName(n, section, lookup);
             const page = excerpt?.page;
             const fetching = !excerpt?.textUnavailable && excerpt?.textLoading && !text;
             const pageLink =
@@ -876,6 +910,7 @@ const SourceItem = ({
                     uses={uses}
                     back={excerpt ? backFor(excerpt) : undefined}
                     sectionFirst={sectionFirst}
+                    lookup={lookup}
                   />
                   <div className="uib-sources-excerpt-controls">
                     <Button
@@ -923,6 +958,11 @@ const SourceItem = ({
                     <Markdown
                       text={text}
                       links={false}
+                      // An open tool's table scrolls sideways in a box named as its entry, rather than
+                      // break its amounts; a closed preview keeps no box in the tab order.
+                      {...(source.kind === 'lookup' && isOpen
+                        ? { tableName: () => t('sources.lookupTable', { title: given }) }
+                        : {})}
                       className={classes(
                         'uib-markdown uib-sources-quote',
                         !isOpen && 'uib-sources-preview',
@@ -949,7 +989,7 @@ const SourceItem = ({
                       className="uib-sources-link"
                     />
                   ) : null}
-                  {isOpen && excerpt && excerptActions ? (
+                  {isOpen && excerpt && excerptActions && source.kind !== 'lookup' ? (
                     <div className="uib-sources-actions">{excerptActions({ source, excerpt })}</div>
                   ) : null}
                   {isOpen && here && onReturn ? <BackButton onClick={onReturn} /> : null}
@@ -1201,6 +1241,8 @@ export const Sources = ({
       ? { 'aria-labelledby': titleId }
       : { 'aria-label': t('sources.title') };
   const own = hasOwnDocuments ?? sources?.some(isOwn) ?? false;
+  // A tool's data is not quoted from a document: the footer says so when one is listed (#758).
+  const data = sources?.some((s) => s.kind === 'lookup') ?? false;
   const searching =
     !excerptView && (search ?? variant !== 'compact') && !empty && Boolean(sources?.length);
   const describedBy = disclaimer && sources?.length ? (disclaimerId ?? madeId) : undefined;
@@ -1286,8 +1328,17 @@ export const Sources = ({
       {disclaimer && (waiting || (!empty && sources?.length)) ? (
         <Paragraph id={disclaimerId ?? madeId} data-size="xs" className="uib-sources-disclaimer">
           {corpus
-            ? t(own ? 'sources.disclaimerWithOwn' : 'sources.disclaimer', { corpus })
-            : t('sources.disclaimerNoCorpus')}
+            ? t(
+                own
+                  ? data
+                    ? 'sources.disclaimerWithOwnData'
+                    : 'sources.disclaimerWithOwn'
+                  : data
+                    ? 'sources.disclaimerData'
+                    : 'sources.disclaimer',
+                { corpus },
+              )
+            : t(data ? 'sources.disclaimerNoCorpusData' : 'sources.disclaimerNoCorpus')}
         </Paragraph>
       ) : null}
       {waiting ? (

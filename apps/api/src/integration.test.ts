@@ -80,10 +80,12 @@ const boot = async ({
   auditFails = false,
   configStore,
   prices,
+  now,
 }: {
   auditFails?: boolean;
   configStore?: ConfigEntryStore;
   prices?: Record<string, { inputPerThousand: number; outputPerThousand: number }>;
+  now?: () => number;
 } = {}) => {
   const state: {
     answer: string;
@@ -172,6 +174,13 @@ const boot = async ({
       tenant,
       authorizedFor: [{ org: tenant, actions: ['use-services'] }],
     } as Principal,
+    lise: {
+      kind: 'employee',
+      issuer: 'test',
+      subject: 'lise',
+      tenant,
+      authorizedFor: [{ org: tenant, actions: ['use-services', 'manage-services'] }],
+    } as Principal,
     ola: {
       kind: 'employee',
       issuer: 'test',
@@ -184,6 +193,7 @@ const boot = async ({
   const platform = await createPlatform({
     ...(configStore ? { configurables: { store: configStore } } : {}),
     ...(prices ? { prices } : {}),
+    ...(now ? { now } : {}),
     audit: async (entry) => {
       if (auditFails) throw new Error('audit store down');
       audits.push(entry);
@@ -1126,9 +1136,48 @@ describe('the integrated platform', () => {
     });
   });
 
+  it('shows the spend of a service in the answer to a cost cap change only to a member who may see usage', async () => {
+    const { platform, app } = await boot();
+    expect((await platform.definitions.publish(singleCall('takvis'), 'test', 'test')).ok).toBe(
+      true,
+    );
+
+    const set = await app.request(`/tenants/${tenant}/services/takvis/cost-cap`, {
+      method: 'PUT',
+      headers: as('lise', { 'change-reason': 'tester kostnadstak' }),
+      body: JSON.stringify({ krPerMonth: 50 }),
+    });
+
+    expect(set.status).toBe(200);
+    const body = (await set.json()) as Record<string, unknown>;
+    expect(body.krPerMonth).toBe(50);
+    expect(body).not.toHaveProperty('spentKr');
+  });
+
+  it('answers a refused cost cap change with a genki problem type', async () => {
+    const { platform, app } = await boot();
+    expect((await platform.definitions.publish(singleCall('taktype'), 'test', 'test')).ok).toBe(
+      true,
+    );
+    const put = (id: string, krPerMonth: unknown) =>
+      app.request(`/tenants/${tenant}/services/${id}/cost-cap`, {
+        method: 'PUT',
+        headers: as('kari', { 'change-reason': 'tester kostnadstak' }),
+        body: JSON.stringify({ krPerMonth }),
+      });
+
+    expect(await (await put('taktype', -1)).json()).toMatchObject({
+      type: 'urn:genai:problem:invalid-request',
+    });
+    expect(await (await put('finnes-ikke', 5)).json()).toMatchObject({
+      type: 'urn:genai:problem:not-found',
+    });
+  });
+
   it('refuses a run of a service once it has spent its cost cap, set by its owner with a reason and audited', async () => {
     const { platform, app, audits, admin, state } = await boot({
       prices: { 'foundry-openai/gpt-4o-2m-tps': { inputPerThousand: 100, outputPerThousand: 100 } },
+      now: () => Date.parse('2026-01-15T10:00:00Z'),
     });
     expect((await platform.definitions.publish(singleCall('tak'), 'test', 'test')).ok).toBe(true);
     const cap = (krPerMonth: unknown, headers: Record<string, string> = {}, who = 'kari') =>
@@ -1145,7 +1194,11 @@ describe('the integrated platform', () => {
     expect((await cap(0.01, { 'change-reason': 'tester kostnadstak' }, 'per')).status).toBe(403);
     const set = await cap(0.01, { 'change-reason': 'tester kostnadstak' });
     expect(set.status).toBe(200);
-    expect(await set.json()).toMatchObject({ krPerMonth: 0.01, spentKr: 0 });
+    expect(await set.json()).toEqual({
+      krPerMonth: 0.01,
+      spentKr: 0,
+      since: '2026-01-01T00:00:00.000Z',
+    });
     expect(
       (await admin.audit(tenant)).find(
         (a) => a.action === 'platform.service.cost-cap' && a.outcome === 'applied',

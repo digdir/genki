@@ -110,13 +110,20 @@ const capInput = (value: unknown): number | null | false => {
   return kr > 0 && kr <= maxCostCapKr ? kr : false;
 };
 
+const problemTypes = {
+  400: 'urn:genai:problem:invalid-request',
+  401: 'urn:genai:problem:unauthorized',
+  403: 'urn:genai:problem:forbidden',
+  404: 'urn:genai:problem:not-found',
+} as const;
+
 const problem = (
   c: Context,
   status: 400 | 401 | 403 | 404,
   title: string,
   errors: { path: string; message: string }[] = [],
 ) =>
-  c.json({ type: 'about:blank', title, status, errors }, status, {
+  c.json({ type: problemTypes[status], title, status, errors }, status, {
     'content-type': 'application/problem+json',
   });
 
@@ -177,7 +184,7 @@ export const serviceCostCapModule: PlatformModuleFactory = (deps) => {
       });
       return {
         ok: true,
-        value: await view(tenant, id),
+        value: await view(tenant, id, seesUsage(principal, tenant)),
         target,
         audit: { before: { krPerMonth: before }, after: { krPerMonth } },
       };

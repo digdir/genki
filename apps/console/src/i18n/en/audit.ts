@@ -98,6 +98,8 @@ export const audit = {
   actionServiceEnvironmentPromote: 'Published edition of service',
   actionServiceEnvironmentRollback: 'Undid publishing of service',
   actionServiceEnvironmentDescribe: 'Changed edition description',
+  actionServiceCostCap: "Changed the service's cost cap",
+  actionServiceCostCapRefused: 'Refused a run at the cost cap',
   actionSkillShareDecide: 'Decided work instruction sharing',
   actionRecipeShare: 'Shared a technique with every organisation',
   actionRecipeUnshare: 'Stopped sharing a technique',
