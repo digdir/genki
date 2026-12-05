@@ -2188,6 +2188,12 @@ const DocumentChunk = z
     position: z.number().int().optional(),
     page: z.number().int().optional(),
     pageEnd: z.number().int().optional(),
+    heading: z
+      .string()
+      .optional()
+      .describe(
+        'The innermost heading of the section the chunk is cut from. A chunk of a file read by section, such as a Word file or a web page, has a heading and no page',
+      ),
     text: z.string(),
   })
   .openapi('DatasetDocumentChunk');
