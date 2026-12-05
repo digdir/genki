@@ -76,7 +76,7 @@ const setup = (parts: Part[]) => {
 
 const frames = (text: string) =>
   text
-    .split('\n\n')
+    .split('\n')
     .filter((line) => line.startsWith('data: {'))
     .map((line) => JSON.parse(line.slice('data: '.length)) as Record<string, unknown>);
 

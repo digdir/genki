@@ -118,6 +118,7 @@ export const threadsLook = {
     'threads.deleteWarning': ['title'],
     'threads.deleteConfirm': [],
     'threads.close': [],
+    'threads.done': [],
     'threads.deleted': ['title'],
     'threads.deleteFailed': ['title'],
     'threads.signedInAs': [],

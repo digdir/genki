@@ -1,4 +1,9 @@
-export async function* dataFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+export interface SseFrame {
+  id?: string;
+  data: string;
+}
+
+export async function* sseFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<SseFrame> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -12,12 +17,16 @@ export async function* dataFrames(body: ReadableStream<Uint8Array>): AsyncGenera
         if (end < 0) break;
         const frame = buffer.slice(0, end);
         buffer = buffer.slice(end + 2);
-        const data = frame
-          .split('\n')
+        const lines = frame.split('\n');
+        const data = lines
           .filter((line) => line.startsWith('data:'))
           .map((line) => line.slice(5).trimStart())
           .join('\n');
-        if (data !== '') yield data;
+        const id = lines
+          .findLast((line) => line.startsWith('id:'))
+          ?.slice(3)
+          .trim();
+        if (data !== '') yield id === undefined ? { data } : { id, data };
       }
     }
   } finally {

@@ -539,6 +539,12 @@ const StoredMessage = z
       .describe(
         'Assistant messages whose run was cancelled: `text` is what the run had made by then, without sources. A stopped answer is left out of the history later questions get.',
       ),
+    failure: z
+      .object({ code: z.string() })
+      .optional()
+      .describe(
+        'Assistant messages whose streamed run failed while its instance streamed it: `code` is the `failure_code` the stream ended with, such as `deadline_exceeded` or `model_error`, and `text` is empty. Left out of the history later questions get.',
+      ),
     runState: z
       .enum(['running', 'failed', 'cancelled'])
       .optional()
@@ -649,6 +655,35 @@ export const frontendRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'get',
+    path: '/v1/tasks/{task}/stream',
+    summary: 'Pick up a dropped answer stream where it stopped',
+    description:
+      'The same `chat.completion.chunk` frames as a streamed `POST /v1/chat/completions`, for a run the caller started there in a conversation. Every frame after the opening one carries its number in the answer as its SSE `id`; send the last one you got as `Last-Event-ID` (or `after`), and the numbered frames up to it are left out. Follows a run on another instance until it ends or 330 s pass, then ends with `deadline_exceeded`.',
+    request: {
+      params: z.object({
+        task: z.string().openapi({ param: { name: 'task', in: 'path' } }),
+      }),
+      query: z.object({
+        after: z.string().optional().openapi({ example: '41' }),
+        live: z.enum(['true', 'false']).optional().describe('As `genai_stream: "live"`.'),
+        steps: z.enum(['true', 'false']).optional().describe('As `genai_steps`.'),
+      }),
+      headers: z.object({ 'last-event-id': z.string().optional() }),
+    },
+    responses: {
+      200: {
+        description: 'Server-sent events, ending with `data: [DONE]`.',
+        content: { 'text/event-stream': { schema: z.string() } },
+      },
+      400: v1Error('invalid_event_id: the last event id is not a whole number from 0'),
+      401: v1Error('Invalid or missing credentials'),
+      404: v1Error(
+        'task_not_found: no such run, another caller or organisation started it, it was not started through /v1, it has no conversation, or its conversation belongs to another `X-User-Id`',
+      ),
+    },
+  }),
+  createRoute({
+    method: 'get',
     path: '/v1/tasks/{task}/media/{id}',
     summary: 'Fetch media an answer returned in `attachments`',
     request: {
@@ -666,7 +701,9 @@ export const frontendRoutes: RouteConfig[] = [
         },
       },
       401: v1Error('Invalid or missing credentials'),
-      404: v1Error('not_found: no such media, or the caller may not read the run'),
+      404: v1Error(
+        'not_found: no such media, or the caller may not read the run: another caller or organisation started it, it was not started through /v1, its conversation belongs to another `X-User-Id`, or it has no conversation and the request names an `X-User-Id`',
+      ),
     },
   }),
   createRoute({

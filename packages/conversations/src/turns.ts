@@ -200,7 +200,10 @@ export const conversationTurns = (
         ...(project?.goal ? { instructions: project.goal } : {}),
         ...(project ? { project: project.id } : {}),
         history: activeBranch(messages).flatMap((m): PriorTurn[] =>
-          (m.role === 'user' || m.role === 'assistant') && m.text.trim() !== '' && !m.stopped
+          (m.role === 'user' || m.role === 'assistant') &&
+          m.text.trim() !== '' &&
+          !m.stopped &&
+          !m.failure
             ? [{ role: m.role, text: m.text }]
             : [],
         ),
@@ -218,6 +221,7 @@ export const conversationTurns = (
         message.role === 'assistant' &&
         message.task &&
         !message.stopped &&
+        !message.failure &&
         request.headers.get(memoryLineHeader) === 'learn' &&
         remembersOnePerson(caller, request)
       )
@@ -244,7 +248,7 @@ export const conversationTurns = (
       const conversation = await store.get(found.owner, conversationId).catch(() => undefined);
       if (conversation?.agentId !== agentId) return undefined;
       const answer = (await store.messages(found.owner, conversationId))?.find(
-        (m) => m.role === 'assistant' && m.task === task && !m.stopped,
+        (m) => m.role === 'assistant' && m.task === task && !m.stopped && !m.failure,
       );
       return answer ? { text: answer.text, sources: answer.sources ?? [] } : undefined;
     },

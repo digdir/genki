@@ -176,6 +176,7 @@ export interface AskTurn {
   plan?: ResearchPlan;
   task?: string;
   stopped?: true;
+  failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
 }
@@ -320,6 +321,8 @@ export interface OpenAiAdapterOptions {
   now?: () => Date;
   newId?: () => string;
   cancelWaitMs?: number;
+  followMs?: number;
+  followPollMs?: number;
   overridePolicy?: {
     check(
       principal: Principal,
@@ -588,9 +591,18 @@ const stoppedTurn = (events: Event[], task: string): AskTurn => ({
   stopped: true,
 });
 
+const failedTurn = (code: string, task: string): AskTurn => ({
+  role: 'assistant',
+  task,
+  text: '',
+  failure: { code },
+});
+
 export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
   const { kernel, resolver, auth } = options;
   const cancelWaitMs = options.cancelWaitMs ?? 2_000;
+  const followMs = options.followMs ?? 330_000;
+  const followPollMs = options.followPollMs ?? 1_000;
   const now = () => Math.floor((options.now ?? (() => new Date()))().getTime() / 1000);
   const newId = options.newId ?? nanoId;
   const modelsOf = async (task: string) => {
@@ -752,16 +764,77 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       onError: (c) => fail(c, 'request_too_large', tooLarge(bodyLimits.chat), 413),
     }),
   );
-  app.get('/v1/tasks/:task/media/:id', async (c) => {
-    const notFound = () => fail(c, 'not_found', 'No such media for this caller', 404);
-    let task: Task;
+  const readTask = async (principal: Principal, id: string) => {
     try {
-      task = await kernel.task(c.get('principal'), c.req.param('task'));
+      return await kernel.task(principal, id);
     } catch (error) {
       if (error instanceof KernelError && ['not_found', 'forbidden'].includes(error.code))
-        return notFound();
+        return undefined;
       throw error;
     }
+  };
+  const ownRun = async (request: Request, principal: Principal, id: string) => {
+    const found = await readTask(principal, id);
+    const reachable =
+      found !== undefined &&
+      startedBy(found, principal) &&
+      (found.thread === undefined ||
+        ((await options.conversations?.owns?.(request, found.thread)) ?? false));
+    return reachable ? found : undefined;
+  };
+
+  const followed = (principal: Principal, task: Task, signal: AbortSignal): Run => {
+    let settle: { resolve(parts: Part[]): void; reject(error: Error): void } | undefined;
+    const result = new Promise<Part[]>((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+    result.catch(() => undefined);
+    const until = Date.now() + followMs;
+    const ending = (ended: Task) => {
+      if (ended.status === 'completed') return () => settle?.resolve(ended.result ?? []);
+      if (ended.status === 'cancelled')
+        return () => settle?.reject(new KernelError('cancelled', 'The run was stopped.'));
+      if (ended.status === 'interrupted')
+        return () => settle?.reject(new KernelError('interrupted', 'The run waits for approval.'));
+      if (ended.status === 'failed') return () => settle?.reject(new Error('The run failed.'));
+      if (signal.aborted || Date.now() >= until)
+        return () =>
+          settle?.reject(new KernelError('deadline_exceeded', 'The run did not end in time.'));
+      return undefined;
+    };
+    async function* events() {
+      let next = 0;
+      try {
+        for (;;) {
+          const end = ending(await kernel.task(principal, task.id));
+          for await (const e of await kernel.events(principal, task.id, { fromSeq: next })) {
+            next = e.seq + 1;
+            yield e;
+          }
+          if (end) return end();
+          await new Promise((resolve) => setTimeout(resolve, followPollMs));
+        }
+      } catch {
+        settle?.reject(new Error('The run could not be followed.'));
+      }
+    }
+    return { task: task.id, events: events(), result };
+  };
+
+  app.get('/v1/tasks/:task/media/:id', async (c) => {
+    const notFound = () => fail(c, 'not_found', 'No such media for this caller', 404);
+    const principal = c.get('principal');
+    const task =
+      principal.kind === 'operator'
+        ? await readTask(principal, c.req.param('task'))
+        : await ownRun(c.req.raw, principal, c.req.param('task'));
+    if (
+      !task ||
+      (principal.kind !== 'operator' &&
+        (task.entryPoint !== 'openai' ||
+          (task.thread === undefined && c.req.header('x-user-id') !== undefined)))
+    )
+      return notFound();
     const attachment = mediaAttachments(task.result ?? []).find(
       (a) => a.id === c.req.param('id') && a.tenant === task.tenant,
     );
@@ -779,25 +852,48 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     });
   });
 
+  app.get('/v1/tasks/:task/stream', async (c) => {
+    const principal = c.get('principal');
+    const found = await ownRun(c.req.raw, principal, c.req.param('task'));
+    if (!found || found.entryPoint !== 'openai' || found.thread === undefined)
+      return fail(c, 'task_not_found', 'No such run for this caller.', 404);
+    const raw = c.req.header('last-event-id') ?? c.req.query('after');
+    const after = raw === undefined || raw === '' ? undefined : Number(raw);
+    if (after !== undefined && !(Number.isSafeInteger(after) && after >= 0))
+      return fail(c, 'invalid_event_id', 'The last event id is not a run event.', 400);
+    const run = followed(principal, found, c.req.raw.signal);
+    return new Response(
+      streamCompletion(run, `chatcmpl-${newId()}`, now(), found.service.capability.id, {
+        live: c.req.query('live') === 'true',
+        steps: c.req.query('steps') === 'true',
+        locale: negotiate(c.req.header('accept-language')) ?? 'nb',
+        conversationId: found.thread,
+        skipped: [],
+        searched: async () => [],
+        remember: async () => undefined,
+        stopped: async () => undefined,
+        failed: async () => undefined,
+        ...(after === undefined ? {} : { after }),
+      }),
+      {
+        status: 200,
+        headers: {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-cache, no-transform',
+          'x-accel-buffering': 'no',
+          'genai-task': found.id,
+          ...(found.thread ? { 'genai-conversation': found.thread } : {}),
+        },
+      },
+    );
+  });
+
   app.post('/v1/tasks/:task/cancel', async (c) => {
     const principal = c.get('principal');
     const id = c.req.param('task');
-    const read = async () => {
-      try {
-        return await kernel.task(principal, id);
-      } catch (error) {
-        if (error instanceof KernelError && ['not_found', 'forbidden'].includes(error.code))
-          return undefined;
-        throw error;
-      }
-    };
-    const found = await read();
-    const reachable =
-      found !== undefined &&
-      startedBy(found, principal) &&
-      (found.thread === undefined ||
-        ((await options.conversations?.owns?.(c.req.raw, found.thread)) ?? false));
-    if (!found || !reachable) return fail(c, 'task_not_found', 'No such run for this caller.', 404);
+    const read = () => readTask(principal, id);
+    const found = await ownRun(c.req.raw, principal, id);
+    if (!found) return fail(c, 'task_not_found', 'No such run for this caller.', 404);
     if (found.entryPoint !== 'openai')
       return fail(
         c,
@@ -1184,6 +1280,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       searched: () => searchedOf(searched),
       remember: (parts: Part[]) => keep(assistantTurn(parts, run.task)),
       stopped: (events: Event[]) => keep(stoppedTurn(events, run.task)),
+      failed: (code: string) => keep(failedTurn(code, run.task)),
     });
     const streamHeaders = {
       'content-type': 'text/event-stream',
@@ -1406,6 +1503,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       searched(): Promise<SearchedDocument[]>;
       remember(parts: Part[]): Promise<void>;
       stopped(events: Event[]): Promise<void>;
+      failed(code: string): Promise<void>;
+      after?: number;
     },
   ) => {
     const { live } = stream;
@@ -1429,7 +1528,13 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             open = false;
           }
         };
-        const send = (data: unknown) => write(`data: ${JSON.stringify(data)}\n\n`);
+        let frame = 0;
+        const send = (data: unknown, numbered = true) => {
+          if (!numbered) return write(`data: ${JSON.stringify(data)}\n\n`);
+          frame += 1;
+          if (stream.after !== undefined && frame <= stream.after) return;
+          write(`id: ${frame}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
         const keepAlive = setInterval(() => write(': keep-alive\n\n'), keepAliveMs);
         const events: Event[] = [];
         const progress = new FlowProgress(stream.locale);
@@ -1444,8 +1549,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
               null,
               stream.conversationId ? { conversation_id: stream.conversationId } : {},
             ),
+            false,
           );
-          if (stream.skipped.length) send(chunk({}, null, skippedField(stream.skipped)));
+          if (stream.skipped.length) send(chunk({}, null, skippedField(stream.skipped)), false);
           const draining = (async () => {
             for await (const e of run.events) {
               events.push(e);
@@ -1506,15 +1612,18 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             const followUpQuestions = followUpsOf(parts);
             if (followUpQuestions.length) send(chunk({}, null, { follow_ups: followUpQuestions }));
             const searched = await stream.searched().catch(() => []);
-            if (searched.length) send(chunk({}, null, searchedField(searched)));
+            if (searched.length) send(chunk({}, null, searchedField(searched)), false);
             send(chunk({}, 'stop'));
           } else if (wasCancelled(failure)) {
             await stream.stopped(events);
             send(chunk({}, 'error', failureError(events, failure)));
           } else {
+            const reported = failureError(events, failure);
+            if (!(failure instanceof KernelError && failure.code === 'interrupted'))
+              await stream.failed(reported.error.failure_code);
             answer.settle('');
             send(chunk({ content: `Error: ${failureMessage(events, failure)}` }, null));
-            send(chunk({}, 'error', failureError(events, failure)));
+            send(chunk({}, 'error', reported));
           }
         } catch (error) {
           send(

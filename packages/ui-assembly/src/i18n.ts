@@ -7,6 +7,9 @@ import { defineTranslations } from '@genai/i18n/react';
 import { uiBlocksEn, uiBlocksNb } from '@genai/ui-blocks';
 
 const nbAssembly = defineNamespace({
+  finished: 'Svaret i «{title}» er klart.',
+  finishedOpen: 'Åpne',
+  finishedClose: 'Lukk',
   threadNotFoundTitle: 'Fant ikke tråden',
   threadNotFound: 'Den kan være slettet, eller lenken kan være feil.',
   threadFailed: 'Kunne ikke hente tråden',
@@ -74,6 +77,9 @@ const nbAssembly = defineNamespace({
 });
 
 const enAssembly = {
+  finished: 'The answer in “{title}” is ready.',
+  finishedOpen: 'Open',
+  finishedClose: 'Close',
   threadNotFoundTitle: 'Thread not found',
   threadNotFound: 'It may have been deleted, or the link may be wrong.',
   threadFailed: 'Could not load the thread',

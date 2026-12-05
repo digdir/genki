@@ -270,7 +270,7 @@ interface Spec {
 const sse = async (response: Response) =>
   (await response.text())
     .split('\n\n')
-    .filter((f) => f.startsWith('data: '))
+    .flatMap((f) => f.split('\n').filter((line) => line.startsWith('data: ')))
     .map((f) => f.slice(6));
 
 const frames = async (response: Response) =>
