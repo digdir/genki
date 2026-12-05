@@ -188,6 +188,7 @@ const SkippedDocument = z.object({
     'conversion_failed',
     'unreachable',
     'too_large',
+    'not_consolidated',
   ]),
 });
 
@@ -204,6 +205,7 @@ const DatasetWithStatus = Dataset.extend({
     'database',
     'parquet',
     'episerver',
+    'cellar',
     'endpoint',
     'none',
   ]),
