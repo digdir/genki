@@ -21,17 +21,26 @@ const fileToken = /^\S*_\S*$/;
 
 /**
  * Titles a tool or a letter template writes when the author gave none, matched on the whole title,
- * in bokmål and English: «Untitled», «Uten tittel», «Document1», «PowerPoint Presentation», and from
- * real hearing responses «TIL», «Vår dato», «NIM brev», «Mal blank norsk» and «Xxx».
+ * in bokmål and English: «Untitled», «Uten tittel», «Document1», «Dokument 2», «PowerPoint
+ * Presentation», and from real hearing responses «TIL», «Vår dato», «Mal blank norsk» and «Xxx».
+ * Only the template forms: a tool's number has at most two digits, so «Presentasjon 2024» is kept,
+ * and «Mal for risikovurdering» and «Åpent brev» are real titles.
  */
 const placeholder =
-  /^(untitled|uten\s+tittel|ingen\s+tittel|no\s+title|title|tittel|(microsoft\s+)?(word\s+)?(document|dokument)\s*\d*|powerpoint[\s-]+(presentation|presentasjon)|(presentation|presentasjon)\s*\d*|new\s+document|nytt\s+dokument|template|mal(\s.*)?|(\S+\s+)?brev(mal)?|til|to|fra|from|dato|date|(vår|deres)\s+(dato|ref|referanse)|x{2,})$/i;
+  /^(untitled|uten\s+tittel|ingen\s+tittel|no\s+title|title|tittel|(microsoft\s+)?(word\s+)?(document|dokument)\s*\d{0,2}|powerpoint[\s-]+(presentation|presentasjon)|(presentation|presentasjon)\s*\d{0,2}|new\s+document|nytt\s+dokument|template|mal|mal\s+blank(\s.*)?|brev(mal)?|til|to|fra|from|dato|date|(vår|deres)\s+(dato|ref|referanse)|x{2,})$/i;
+
+/** An organisation's letter template, named by its short form in capitals: «NIM brev». */
+const letterTemplate = /^\p{Lu}{2,6}\s+brev(mal)?$/u;
+
+/** A title made comparable to a cleaned file name, without cutting it at a dot: «Rapport 2.1». */
+const comparableTitle = (title: string) => single(title.replace(/[-_]+/g, ' '));
 
 /**
  * The file's own name, compared after cleaning both and with case: a file named from its title in
  * lower case, «digdirs-arsrapport-2024.pdf», keeps «Digdirs årsrapport 2024» (#1377 Q3's list).
  */
-const sameName = (a: string, b: string) => cleanFileName(a) === cleanFileName(b);
+const sameName = (title: string, fileName: string) =>
+  comparableTitle(title) === cleanFileName(fileName);
 
 /**
  * Whether a PDF's Title is one a PDF tool wrote rather than a real title (#1377 Q2): empty or with
@@ -43,7 +52,7 @@ export const isJunkTitle = (title: string, fileName: string): boolean => {
   if (!/\p{L}/u.test(text)) return true;
   if (sameName(text, fileName)) return true;
   if (fileExtension.test(text) || toolPrefix.test(text) || fileToken.test(text)) return true;
-  return placeholder.test(text);
+  return placeholder.test(text) || letterTemplate.test(text);
 };
 
 /**

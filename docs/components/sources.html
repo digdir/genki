@@ -142,7 +142,10 @@
                 underscores), and its cards are titled by the heading Docling read above the
                 excerpt, in the prompt and searched alike; an excerpt with no heading is «Utdrag». A
                 kept document is «Eget dokument» from the API, and the hosted assistant names it by
-                its cleaned file name from the reader's own list (<a
+                its cleaned file name from the reader's own list. Every own file, a kept one too, is
+                «Ditt dokument» under its name, says it has no link, and turns the disclaimer to the
+                one that names the person's own documents; two kept documents with the same title
+                are still told apart by their id where the host does not name them (<a
                   href="https://github.com/digdir/genki/issues/1377"
                   >genki#1377</a
                 >).
@@ -1046,11 +1049,13 @@
                 yellow, and both show when a search hit falls inside them (#971).
               </li>
               <li>
-                Of 35 public PDFs from hearings on regjeringen.no, Digdir and Kudos, 21 had a Title
-                that is no title: empty, the file name, «Microsoft Word - …», «PowerPoint
+                Of 36 public PDFs from hearings on regjeringen.no, Digdir and Kudos, 23 had no Title
+                or one that is no title: empty, the file name, «Microsoft Word - …», «PowerPoint
                 Presentation», or a letter template's «TIL», «Vår dato» or «Mal blank norsk». So a
-                file's own title is used only when a filter finds it real, and one PDF still carried
-                another document's title, which no filter can see (#1377).
+                file's own title is used only when a filter finds it real. One of them carried
+                another document's title, which no filter can see, so the tests judge the other 35
+                (22 no title, 13 real). The filter takes only a template's own form: «Mal for
+                risikovurdering», «Åpent brev» and «Presentasjon 2024» are kept (#1377).
               </li>
             </ul>
           </div>
@@ -1059,8 +1064,10 @@
             <ul>
               <li>Should less relevant sources be hidden by default?</li>
               <li>
-                Every card now writes its page «(side 2)». The reference list and the document view
-                still write «s. 2»: should they follow (#1377)?
+                Every card now writes its page «(side 2)». The reference list, the document view and
+                «Kopier» (the copied answer's «Årsrapport, s. 2») still write «s. 2»: should they
+                follow (#1377)? A tenant's block-look edition of the card's page form, written for
+                «, s. 2», now stands after the name with a space and no comma.
               </li>
               <li>
                 A source with a link, such as an EU act whose listing gives its EUR-Lex page, opens

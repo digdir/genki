@@ -64,6 +64,18 @@ describe('naming a conversation file (#1377)', () => {
       expect(isJunkTitle('Dokumentasjon av fellesløsninger', fileName)).toBe(false);
       expect(isJunkTitle('Brev til departementet om KI', fileName)).toBe(false);
     });
+
+    it('a real title that starts like a template or ends in a number is kept', () => {
+      expect(isJunkTitle('Mal for risikovurdering', fileName)).toBe(false);
+      expect(isJunkTitle('Åpent brev', fileName)).toBe(false);
+      expect(isJunkTitle('Presentasjon 2024', fileName)).toBe(false);
+      expect(isJunkTitle('Dokumentasjon 2024', fileName)).toBe(false);
+    });
+
+    it('a title is compared with its file name without cutting it at a dot', () => {
+      expect(isJunkTitle('Rapport 2.1', 'Rapport 2.pdf')).toBe(false);
+      expect(isJunkTitle('Rapport 2', 'Rapport 2.pdf')).toBe(true);
+    });
   });
 
   it('a title that is its file name in other letter case is kept as the author wrote it', () => {

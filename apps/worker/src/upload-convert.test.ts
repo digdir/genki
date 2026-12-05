@@ -640,8 +640,10 @@ describe("an upload's own title (#1377)", () => {
     const { convert } = setup({ pdfTitle });
 
     const { paths } = await convert('svar.pdf', pdfWithBrokenPages(['x'], []));
+    const fromWord = await convert('svar.docx', docxBytes(['Fristen er 1. mars.']));
 
     expect(paths.some((p) => p.endsWith(uploadTitleName))).toBe(false);
+    expect(fromWord.paths.some((p) => p.endsWith(uploadTitleName))).toBe(false);
   });
 
   it('a conversation deleted while its upload is read keeps no title', async () => {

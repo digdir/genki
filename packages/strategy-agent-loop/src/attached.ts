@@ -121,7 +121,8 @@ export const attachedNote = (chunks: Chunk[], answerTool: boolean, input?: Input
 
 /**
  * The attached files' whole text, as their pages give it: a file cited by section still gives the
- * model its pages, so its prompt is the one it was before #1377.
+ * model its page text, not its sections. Its lead and names changed in #1377: each file is named
+ * «readable name (file name)», inside an untrusted-data block.
  */
 const wholeTexts = (chunks: Chunk[], input?: Input) => {
   const texts = new Map<string, { label: string; text: string }>();

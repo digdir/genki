@@ -249,6 +249,12 @@ const Source = z
       .describe(
         "On a `lookup`: whom the data is credited to and under which licence, such as NLOD 2.0. The excerpt's text already ends with `text`, so a client that shows the excerpt need not show it again.",
       ),
+    own: z
+      .enum(['conversation', 'kept'])
+      .optional()
+      .describe(
+        "Present only on the person's own file: `conversation` for a file sent in this conversation, `kept` for a kept document or a project's document. Absent on answers stored before it was added.",
+      ),
   })
   .passthrough()
   .openapi('Source');
