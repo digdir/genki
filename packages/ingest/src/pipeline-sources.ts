@@ -132,9 +132,11 @@ const metaNames = z
   .describe('Meta tags kept as fields of each HTML file');
 
 /** A field an upload or website source takes from each HTML file's content (issue 1307). */
+const pageFieldPattern = /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/;
+
 const pageFieldName = z
   .string()
-  .regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/, 'a field name such as celex or eea_stage')
+  .regex(pageFieldPattern, 'a field name such as celex or eea_stage')
   .refine((name) => !isReservedFieldName(name), {
     message: 'is a field the source or search sets itself',
   });
@@ -143,7 +145,8 @@ const pageFieldName = z
 // "Invalid key in record", so a refused name says which rule it breaks.
 const pageFieldMap = (value: z.ZodType<string>, description: string) =>
   z
-    .record(z.string(), value)
+    // The pattern stays in the API schema, though the check itself is below.
+    .record(z.string().meta({ pattern: pageFieldPattern.source }), value)
     .superRefine((map, ctx) => {
       const names = Object.keys(map);
       if (names.length < 1 || names.length > 32)
@@ -182,20 +185,16 @@ interface PageFieldSource {
 }
 
 /**
- * A field named in two of meta, labels and select, whatever its case. A repeat within one list is
- * not refused: `meta` took repeats before labels and select, and a stored pipeline must keep
- * parsing (expand, then contract).
+ * A field named twice across meta, labels and select, whatever its case. A repeat within `meta`
+ * alone is not refused: `meta` took repeats before labels and select, and a stored pipeline must
+ * keep parsing (expand, then contract).
  */
 const twiceNamedField = (source: PageFieldSource) => {
-  const seen = new Set<string>();
-  for (const names of [
-    source.meta ?? [],
-    Object.keys(source.labels ?? {}),
-    Object.keys(source.select ?? {}),
-  ]) {
-    const keys = new Set(names.map((name) => name.toLowerCase()));
-    for (const key of keys) if (seen.has(key)) return names.find((n) => n.toLowerCase() === key);
-    for (const key of keys) seen.add(key);
+  const seen = new Set((source.meta ?? []).map((name) => name.toLowerCase()));
+  for (const name of [...Object.keys(source.labels ?? {}), ...Object.keys(source.select ?? {})]) {
+    const key = name.toLowerCase();
+    if (seen.has(key)) return name;
+    seen.add(key);
   }
   return undefined;
 };

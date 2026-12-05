@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { isSupportedSelector, labelFields, selectFields } from './html-fields.js';
 import { pipelineSpec } from './pipeline-sources.js';
 import { InMemoryBlobStore } from '@genai/port-blob';
@@ -199,6 +200,23 @@ describe('labels and selectors as document fields', () => {
     expect(accepts({ ...site, meta: ['celex', 'CELEX'], labels: { Celex: 'Celexnr.' } })).toBe(
       false,
     );
+  });
+
+  it('labels or select naming one field twice in different case is refused', () => {
+    expect(accepts({ ...site, labels: { celex: 'Celexnr.', CELEX: 'CELEX' } })).toBe(false);
+    expect(accepts({ kind: 'upload', select: { Stage: 'li', stage: 'p' } })).toBe(false);
+  });
+
+  it('the API schema states the field name rule for labels and select keys', () => {
+    const keyRules: unknown[] = [];
+    JSON.stringify(z.toJSONSchema(pipelineSpec, { io: 'input' }), (key, value: unknown) => {
+      if ((key === 'labels' || key === 'select') && typeof value === 'object' && value !== null)
+        keyRules.push((value as { propertyNames?: unknown }).propertyNames);
+      return value;
+    });
+    expect(keyRules.length).toBeGreaterThanOrEqual(4);
+    for (const rule of keyRules)
+      expect(rule).toMatchObject({ pattern: '^[A-Za-z][A-Za-z0-9_.:-]{0,63}$' });
   });
 
   it('a label or selector field name outside the name rules is refused with the rule', () => {
