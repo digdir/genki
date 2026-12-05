@@ -423,7 +423,7 @@ resource worker 'Microsoft.App/containerApps@2025-02-02-preview' = if (!candidat
 // route and polls its task every 30 s on one connection, since TCP ingress closes a connection idle for 300 s
 // (issue 906). One conversion per replica (one Docling worker on 4 vCPU), and replicas start on open
 // connections, from zero: a connection to the app's name is held until the first replica is up (74 s in test,
-// issue 867). It keeps nothing past a replica: no volume, results dropped once fetched, OCR page images
+// issue 867; 60-64 s in 9 of 10 starts from zero, issue 1316). One replica waits on weekdays 07-17 Oslo time. It keeps nothing past a replica: no volume, results dropped once fetched, OCR page images
 // in /tmp deleted after each region, and WARNING logs, which still name the file and page when Tesseract fails on
 // one. The platform identity is there only to pull the image and read the key: code in the container, which
 // parses untrusted PDFs, cannot get a token for it.
@@ -478,9 +478,10 @@ resource docling 'Microsoft.App/containerApps@2025-02-02-preview' = if (!candida
             { name: 'DOCLING_SERVE_OTEL_ENABLE_PROMETHEUS', value: 'false' }
           ]
           probes: [
-            // 503 until the models are loaded
-            { type: 'Startup', httpGet: { path: '/ready', port: 5001 }, periodSeconds: 10, failureThreshold: 30 }
-            { type: 'Readiness', httpGet: { path: '/ready', port: 5001 }, periodSeconds: 10 }
+            // 503 until the models are loaded. Every 2 s, so a ready replica takes a file within 2 s, not up
+            // to 10; the start-up budget stays 300 s, and readiness still allows 30 s of failed checks (#1316)
+            { type: 'Startup', httpGet: { path: '/ready', port: 5001 }, periodSeconds: 2, failureThreshold: 150 }
+            { type: 'Readiness', httpGet: { path: '/ready', port: 5001 }, periodSeconds: 2, failureThreshold: 15 }
             { type: 'Liveness', httpGet: { path: '/livez', port: 5001 }, periodSeconds: 30 }
           ]
         }
@@ -491,7 +492,24 @@ resource docling 'Microsoft.App/containerApps@2025-02-02-preview' = if (!candida
       scale: {
         minReplicas: 0
         maxReplicas: doclingMaxReplicas
-        rules: [{ name: 'connections', tcp: { metadata: { concurrentConnections: '1' } } }]
+        rules: [
+          { name: 'connections', tcp: { metadata: { concurrentConnections: '1' } } }
+          // One replica waits on weekdays 07-17 Oslo time, so a file sent with a question in working hours
+          // is read within seconds, not after a 60-70 s start from zero (#1316). Nights and weekends start
+          // from zero; a public holiday on a weekday is warm like any weekday.
+          {
+            name: 'working-hours'
+            custom: {
+              type: 'cron'
+              metadata: {
+                timezone: 'Europe/Oslo'
+                start: '0 7 * * 1-5'
+                end: '0 17 * * 1-5'
+                desiredReplicas: '1'
+              }
+            }
+          }
+        ]
       }
     }
   }

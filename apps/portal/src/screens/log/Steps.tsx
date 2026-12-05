@@ -7,6 +7,7 @@ import {
   FileCheckmarkIcon,
   FileXMarkIcon,
   FileTextIcon,
+  HourglassIcon,
   InformationSquareIcon,
   LightningIcon,
   MagnifyingGlassIcon,
@@ -41,6 +42,8 @@ export const stepIcons: Record<string, IconComponent> = {
   step: BulletListIcon,
   note: InformationSquareIcon,
   searchnote: FileXMarkIcon,
+  // The files a question waited on before its run started (#1316).
+  reading: HourglassIcon,
 };
 const unknownIcon = QuestionmarkCircleIcon;
 
@@ -57,6 +60,7 @@ export const stepTypes: Record<string, PlainKey> = {
   result: 'steps.typeResult',
   error: 'steps.typeError',
   searchnote: 'steps.typeSearchnote',
+  reading: 'steps.typeReading',
   step: 'steps.typeStep',
   note: 'steps.typeNote',
 };

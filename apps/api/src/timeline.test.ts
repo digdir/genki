@@ -547,3 +547,35 @@ describe('run timeline for techniques', () => {
     ]);
   });
 });
+
+describe('the reading step in Logg (#1316)', () => {
+  it("Logg's run list keeps the run's own time", () => {
+    const events = [
+      {
+        seq: 0,
+        ts: '2026-10-07T12:32:00.000Z',
+        type: 'kernel.task.status',
+        data: { status: 'queued' },
+      },
+      {
+        seq: 1,
+        ts: '2026-10-07T12:32:00.010Z',
+        type: 'kernel.task.input',
+        audience: 'audit',
+        data: {
+          input: { data: { query: 'Hva står i rapporten?' } },
+          reading: { waitedMs: 79_000, files: [{ name: 'rapport.pdf', by: 'docling' }] },
+        },
+      },
+    ] as unknown as Event[];
+
+    const timeline = toTimeline(task, events, new Date('2026-10-07T12:32:04.000Z'));
+
+    // The run's own start and length, as the list shows them; only its steps count from the question.
+    expect(timeline).toMatchObject({ startedAt: task.createdAt, durationSeconds: 3.4 });
+    expect(timeline.steps.map((s) => [s.type, s.at])).toEqual([
+      ['reading', 0],
+      ['trigger', 79],
+    ]);
+  });
+});

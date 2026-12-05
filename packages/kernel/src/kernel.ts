@@ -915,6 +915,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
           data: {
             input,
             ...(invokeOptions.evaluation ? { evaluation: invokeOptions.evaluation } : {}),
+            ...(invokeOptions.reading ? { reading: invokeOptions.reading } : {}),
           },
           audience: 'audit',
         },
