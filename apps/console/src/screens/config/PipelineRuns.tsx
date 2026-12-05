@@ -13,7 +13,7 @@ import {
   Tag,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { ReasonField } from '../../components/ReasonField';
 import { useAsync } from '../../hooks';
@@ -29,6 +29,9 @@ const scheduledActor = 'platform:ingestion-schedule';
 const replacementActor = 'replacement';
 
 type Action = 'cancel' | 'redrive' | 'readmit';
+
+/** A run's row, for the links between a replacement run and the run that started it. */
+const rowId = (run: string) => `pipeline-run-${run}`;
 
 const isOpen = (run: PipelineRun) =>
   run.status === 'queued' || run.status === 'running' || run.status === 'waiting';
@@ -100,28 +103,41 @@ const refusalOf = (error: unknown) => {
 };
 
 /**
- * What an open run is doing, from its report alone: listing until the listing has set its counts,
- * then how many of the documents it sends are done (new and changed, stored or skipped).
+ * What an open run is doing, from its report alone. A run in the API's process writes its report
+ * when it ends, and a replacement run lists nothing. A run that runs as jobs lists first, then
+ * stores or skips each document it sends. Those are its new and changed documents, and also any
+ * unchanged one it sends again (a website page re-checked after 7 days, or a document an earlier
+ * run left unapplied), so the total is known only while the listing found no unchanged documents.
  */
-const Progress = ({ run }: { run: PipelineRun }) => {
+const Progress = ({ run, now }: { run: PipelineRun; now: () => number }) => {
   const t = useT();
   if (run.status === 'queued') return <span className="meta">{t('config.runQueuedText')}</span>;
+  if (run.status === 'waiting') return <span className="meta">{t('config.runWaitingText')}</span>;
+  const elapsed = durationOf(t, run.startedAt, now());
   const report = run.report;
+  const done = (report?.stored ?? 0) + (report?.skipped ?? 0);
+  const indeterminate = (text: string) => (
+    <span className="run-progress">
+      <progress aria-label={t('config.runProgressLabel')} />
+      <span className="meta">{text}</span>
+    </span>
+  );
+  if (!run.runsAsJobs) return indeterminate(t('config.runInProcess', { elapsed }));
+  if (run.replaces) return indeterminate(t('config.runDoneSoFar', { count: done }));
   if (!report || (report.new === undefined && report.changed === undefined))
-    return (
-      <span className="run-progress">
-        <progress aria-label={t('config.runProgressLabel')} />
-        <span className="meta">
-          {t('config.runListing', { elapsed: durationOf(t, run.startedAt, Date.now()) })}
-        </span>
-      </span>
-    );
+    return indeterminate(t('config.runListing', { elapsed }));
+  if ((report.unchanged ?? 0) > 0) return indeterminate(t('config.runDoneSoFar', { count: done }));
   const total = (report.new ?? 0) + (report.changed ?? 0);
-  const done = Math.min(total, report.stored + report.skipped);
   return (
     <span className="run-progress">
-      <progress aria-label={t('config.runProgressLabel')} value={done} max={total} />
-      <span className="meta">{t('config.runProgress', { done, total })}</span>
+      <progress
+        aria-label={t('config.runProgressLabel')}
+        value={Math.min(done, total)}
+        max={total}
+      />
+      <span className="meta">
+        {t('config.runProgress', { done: Math.min(done, total), total })}
+      </span>
     </span>
   );
 };
@@ -298,11 +314,14 @@ export const PipelineRuns = ({
   id,
   pollMs = runsPollMs,
   started = 0,
+  now = Date.now,
 }: {
   api: ApiClient;
   base: string;
   id: string;
   pollMs?: number;
+  /** The clock an open run's elapsed time is read from. */
+  now?: () => number;
   /** Counts the runs started from this screen, so the list is read again after each start. */
   started?: number;
 }) => {
@@ -314,7 +333,11 @@ export const PipelineRuns = ({
   const [acting, setActing] = useState<{ run: PipelineRun; action: Action }>();
   // Kept here, outside the list, so a refetch while the dialog is open keeps what was typed.
   const [reason, setReason] = useState('');
-  const runs = state.status === 'ready' ? state.data : undefined;
+  // The last list read stays on screen while a poll fails or is read again, so an open dialog
+  // stays and polling goes on.
+  const last = useRef<PipelineRun[]>(undefined);
+  if (state.status === 'ready') last.current = state.data;
+  const runs = state.status === 'ready' ? state.data : last.current;
   const anyOpen = runs?.some(isOpen) ?? false;
 
   useEffect(() => {
@@ -322,21 +345,24 @@ export const PipelineRuns = ({
   }, [started, reload]);
 
   useEffect(() => {
-    if (!anyOpen) return;
+    if (!anyOpen || state.status === 'loading') return;
     const timer = setTimeout(reload, pollMs);
     return () => clearTimeout(timer);
-  }, [runs, anyOpen, pollMs, reload]);
+  }, [state, anyOpen, pollMs, reload]);
 
-  if (state.status === 'loading')
-    return <Loading label={t('config.runsLoading')} shape="list" onRetry={reload} />;
-  if (state.status === 'error') return <ErrorState error={state.error} onRetry={reload} />;
+  if (!runs)
+    return state.status === 'error' ? (
+      <ErrorState error={state.error} onRetry={reload} />
+    ) : (
+      <Loading label={t('config.runsLoading')} shape="list" onRetry={reload} />
+    );
 
-  const list = state.data;
+  const list = runs;
   const byId = new Map(list.map((r) => [r.id, r]));
   const goTo = (target: string) => {
     setExpanded(target);
     requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`[data-testid="run-${CSS.escape(target)}"]`);
+      const row = document.getElementById(rowId(target));
       row?.scrollIntoView?.({ block: 'nearest' });
       row?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
     });
@@ -360,6 +386,11 @@ export const PipelineRuns = ({
         </Button>
       </div>
       {anyOpen ? <Paragraph data-size="sm">{t('config.runsSelfUpdate')}</Paragraph> : null}
+      {state.status === 'error' ? (
+        <Alert data-color="warning" data-size="sm">
+          {t('config.runsRefreshFailed')}
+        </Alert>
+      ) : null}
       {list.length === 0 ? (
         <Paragraph data-size="sm">{t('config.runsNone')}</Paragraph>
       ) : (
@@ -383,7 +414,7 @@ export const PipelineRuns = ({
                 const failed = failedDocuments(run);
                 return (
                   <Fragment key={run.id}>
-                    <TableRow data-testid={`run-${run.id}`}>
+                    <TableRow id={rowId(run.id)}>
                       <TableCell>
                         <span className="stack-sm">
                           <span>{f.dateTime(run.startedAt)}</span>
@@ -394,13 +425,15 @@ export const PipelineRuns = ({
                         </span>
                       </TableCell>
                       <TableCell>
-                        <Tag data-size="sm" data-color={status.color} data-testid="run-status">
+                        <Tag data-size="sm" data-color={status.color}>
                           {status.text}
                         </Tag>
                       </TableCell>
                       <TableCell>
                         <span className="stack-sm">
-                          {isOpen(run) && !run.cancelRequestedAt ? <Progress run={run} /> : null}
+                          {isOpen(run) && !run.cancelRequestedAt ? (
+                            <Progress run={run} now={now} />
+                          ) : null}
                           {!isOpen(run) && failed > 0 ? (
                             <span>{t('config.runFailedDocuments', { count: failed })}</span>
                           ) : null}

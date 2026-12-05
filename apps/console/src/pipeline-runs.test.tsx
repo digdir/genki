@@ -99,8 +99,9 @@ describe('a pipeline run list in the console', () => {
     render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
     const table = await screen.findByRole('table', { name: 'Innlesinger' });
     const statuses = within(table)
-      .getAllByTestId('run-status')
-      .map((s) => s.textContent);
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[1]?.textContent);
     expect(statuses).toEqual([
       'I kø',
       'Pågår',
@@ -116,19 +117,83 @@ describe('a pipeline run list in the console', () => {
   it('shows an open run as listing while its report is empty, then as N of M documents done', async () => {
     let runs = [run('r1', { status: 'running', endedAt: undefined })];
     const { api } = platform({ [`GET ${list}`]: () => listing(runs)({} as Call) });
-    render(<PipelineRuns api={api} base={base} id="filer" pollMs={30} />);
-    expect(await screen.findByText(/Lister dokumenter/)).toBeTruthy();
+    const now = () => Date.parse('2026-11-20T08:02:05Z');
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={30} now={now} />);
+    expect(await screen.findByText('Lister dokumenter … (2 min 5 s)')).toBeTruthy();
     runs = [
       run('r1', {
         status: 'running',
         endedAt: undefined,
-        report: { stored: 3, skipped: 1, failed: [], new: 6, changed: 4, unchanged: 90 },
+        report: { stored: 3, skipped: 1, failed: [], new: 6, changed: 4, unchanged: 0 },
       }),
     ];
     expect(await screen.findByText('4 av 10 dokumenter ferdige')).toBeTruthy();
     const bar = screen.getByRole('progressbar', { name: 'Dokumenter ferdige' });
     expect(bar.getAttribute('value')).toBe('4');
     expect(bar.getAttribute('max')).toBe('10');
+  });
+
+  it('shows documents done without a total once the listing found unchanged documents, since some of them may be sent again', async () => {
+    const { api } = platform({
+      [`GET ${list}`]: listing([
+        run('r1', {
+          status: 'running',
+          endedAt: undefined,
+          report: { stored: 12, skipped: 1, failed: [], new: 2, changed: 3, unchanged: 400 },
+        }),
+      ]),
+    });
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
+    expect(await screen.findByText('13 dokumenter ferdige så langt')).toBeTruthy();
+    expect(screen.queryByText(/av 5 dokumenter/)).toBeNull();
+    expect(
+      screen.getByRole('progressbar', { name: 'Dokumenter ferdige' }).hasAttribute('value'),
+    ).toBe(false);
+  });
+
+  it('shows a replacement run as documents done so far, since it has no listing', async () => {
+    const { api } = platform({
+      [`GET ${list}`]: listing([
+        run('r1', {
+          status: 'running',
+          endedAt: undefined,
+          startedBy: 'replacement',
+          replaces: 'r0',
+          report: { stored: 120, skipped: 0, failed: [] },
+        }),
+      ]),
+    });
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
+    expect(await screen.findByText('120 dokumenter ferdige så langt')).toBeTruthy();
+    expect(screen.queryByText(/Lister dokumenter/)).toBeNull();
+  });
+
+  it('shows a waiting run as waiting for approval, not as documents done', async () => {
+    const { api } = platform({
+      [`GET ${list}`]: listing([
+        run('r1', {
+          status: 'waiting',
+          endedAt: undefined,
+          report: { stored: 0, skipped: 0, failed: [], new: 5000, changed: 0, unchanged: 0 },
+        }),
+      ]),
+    });
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
+    expect(await screen.findByText(/Den venter på godkjenning/)).toBeTruthy();
+    expect(screen.queryByText(/dokumenter ferdige/)).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('shows a run that does not run as jobs as running with its elapsed time, since its report comes when it ends', async () => {
+    const { api } = platform({
+      [`GET ${list}`]: listing([
+        run('r1', { status: 'running', endedAt: undefined, runsAsJobs: false }),
+      ]),
+    });
+    const now = () => Date.parse('2026-11-20T08:00:40Z');
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} now={now} />);
+    expect(await screen.findByText(/Pågår \(40 s\)/)).toBeTruthy();
+    expect(screen.queryByText(/Lister dokumenter/)).toBeNull();
   });
 
   it('shows the count of failed documents of an ended run', async () => {
@@ -166,21 +231,19 @@ describe('a pipeline run list in the console', () => {
           replaces: 'r-sender',
         }),
         run('r-push', { push: true, startedAt: '2026-11-20T12:00:00Z' }),
-        run('r-sender', { startedAt: '2026-11-20T08:00:00Z' }),
+        run('r-sender', { startedAt: '2026-11-20T08:00:00Z', startedByName: 'Kari Sender' }),
       ]),
     });
     render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
     const push = await rowOf('Opplasting');
     expect(push.getByText('Opplasting')).toBeTruthy();
     const replacement = await rowOf(/Erstatningsløp/);
+    const sender = await rowOf('Kari Sender');
     fireEvent.click(
       replacement.getByRole('button', { name: /Gå til innlesingen som startet det/ }),
     );
-    const sender = screen.getByTestId('run-r-sender');
     expect(
-      within(sender)
-        .getByRole('button', { name: /Skjul detaljer/ })
-        .getAttribute('aria-expanded'),
+      sender.getByRole('button', { name: /Skjul detaljer/ }).getAttribute('aria-expanded'),
     ).toBe('true');
   });
 
@@ -209,7 +272,10 @@ describe('a pipeline run list in the console', () => {
           endedAt: undefined,
           report: { stored: 1, skipped: 0, failed: [], failedDocuments: 1 },
         }),
-        run('r-dead', { report: { stored: 4, skipped: 0, failed: [], failedDocuments: 2 } }),
+        run('r-dead', {
+          startedByName: 'Kari Død',
+          report: { stored: 4, skipped: 0, failed: [], failedDocuments: 2 },
+        }),
       ]),
       [`POST ${action('r-dead', 'redrive')}`]: () => [202, run('r-dead', { status: 'running' })],
     });
@@ -218,7 +284,9 @@ describe('a pipeline run list in the console', () => {
     expect(buttons).toHaveLength(1);
     const [resend] = buttons;
     if (!resend) throw new Error('no resend button');
-    expect(screen.getByTestId('run-r-dead').contains(resend)).toBe(true);
+    expect((await rowOf('Kari Død')).getByRole('button', { name: 'Send feilede på nytt' })).toBe(
+      resend,
+    );
     fireEvent.click(resend);
     typeReason('Docling er oppe igjen');
     fireEvent.click(screen.getByRole('button', { name: 'Send på nytt' }));
@@ -236,6 +304,7 @@ describe('a pipeline run list in the console', () => {
           status: 'running',
           endedAt: undefined,
           admissionRunsOutAt: '2026-11-21T08:00:00Z',
+          startedByName: 'Kari Låst',
         }),
         run('r-free', { status: 'running', endedAt: undefined }),
       ]),
@@ -244,7 +313,7 @@ describe('a pipeline run list in the console', () => {
     render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
     const buttons = await screen.findAllByRole('button', { name: 'Slipp inn igjen' });
     expect(buttons).toHaveLength(1);
-    const locked = within(screen.getByTestId('run-r-locked'));
+    const locked = await rowOf('Kari Låst');
     expect(locked.getByText(/Slipp inn utløper/)).toBeTruthy();
     fireEvent.click(locked.getByRole('button', { name: 'Slipp inn igjen' }));
     typeReason('Fyllingen må gå ferdig i natt');
@@ -256,26 +325,74 @@ describe('a pipeline run list in the console', () => {
     );
   });
 
-  it.each([400, 403, 409])(
-    "shows the API's own message when it refuses an action with %i",
-    async (status) => {
+  const refusable = [
+    run('r-open', {
+      status: 'running',
+      endedAt: undefined,
+      admissionRunsOutAt: '2026-11-21T08:00:00Z',
+      startedByName: 'Kari Åpen',
+    }),
+    run('r-ended', {
+      startedByName: 'Kari Ferdig',
+      report: { stored: 1, skipped: 0, failed: [], failedDocuments: 1 },
+    }),
+  ];
+  const actions = [
+    {
+      name: 'cancel',
+      run: 'r-open',
+      who: 'Kari Åpen',
+      button: 'Avbryt',
+      confirm: 'Avbryt innlesingen',
+    },
+    {
+      name: 'redrive',
+      run: 'r-ended',
+      who: 'Kari Ferdig',
+      button: 'Send feilede på nytt',
+      confirm: 'Send på nytt',
+    },
+    {
+      name: 'readmit',
+      run: 'r-open',
+      who: 'Kari Åpen',
+      button: 'Slipp inn igjen',
+      confirm: 'Slipp inn',
+    },
+  ];
+  it.each(actions.flatMap((a) => [400, 403, 409].map((status) => ({ ...a, status }))))(
+    "shows the API's own message when it refuses $name with $status",
+    async ({ name, run: target, who, button, confirm, status }) => {
       const message = `refused with ${status}: wait for the open run`;
       const { api } = platform({
-        [`GET ${list}`]: listing([
-          run('r1', { report: { stored: 1, skipped: 0, failed: [], failedDocuments: 1 } }),
-        ]),
-        [`POST ${action('r1', 'redrive')}`]: () => [
+        [`GET ${list}`]: listing(refusable),
+        [`POST ${action(target, name)}`]: () => [
           status,
           { title: 'Refused', status, errors: [{ path: 'execution', message }] },
         ],
       });
       render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Send feilede på nytt' }));
+      fireEvent.click((await rowOf(who)).getByRole('button', { name: button }));
       typeReason('Docling er oppe igjen');
-      fireEvent.click(screen.getByRole('button', { name: 'Send på nytt' }));
+      fireEvent.click(screen.getByRole('button', { name: confirm }));
       expect((await screen.findByRole('alert')).textContent).toContain(message);
     },
   );
+
+  it("shows the API's own title when a refusal carries no errors", async () => {
+    const { api } = platform({
+      [`GET ${list}`]: listing(refusable),
+      [`POST ${action('r-open', 'cancel')}`]: () => [
+        409,
+        { title: 'The run has already ended', status: 409 },
+      ],
+    });
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
+    fireEvent.click((await rowOf('Kari Åpen')).getByRole('button', { name: 'Avbryt' }));
+    typeReason('Feil filter i kilden');
+    fireEvent.click(screen.getByRole('button', { name: 'Avbryt innlesingen' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('The run has already ended');
+  });
 
   it('explains why a cancelled run cannot be sent again instead of hiding the button', async () => {
     const { api } = platform({
@@ -287,8 +404,7 @@ describe('a pipeline run list in the console', () => {
       ]),
     });
     render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
-    const row = within(await screen.findByTestId('run-r1'));
-    expect(row.getByText(/En avbrutt innlesing kan ikke sendes på nytt/)).toBeTruthy();
+    const row = await rowOf(/En avbrutt innlesing kan ikke sendes på nytt/);
     expect(row.queryByRole('button', { name: 'Send feilede på nytt' })).toBeNull();
   });
 
@@ -300,19 +416,20 @@ describe('a pipeline run list in the console', () => {
           startedAt: '2026-11-21T02:00:00Z',
           replaces: 'r-sender',
         }),
-        run('r-sender', { report: { stored: 4, skipped: 0, failed: [], failedDocuments: 2 } }),
+        run('r-sender', {
+          startedByName: 'Kari Sender',
+          report: { stored: 4, skipped: 0, failed: [], failedDocuments: 2 },
+        }),
         run('r-other', {
+          startedByName: 'Kari Annen',
           startedAt: '2026-11-19T08:00:00Z',
           report: { stored: 4, skipped: 0, failed: [], failedDocuments: 1 },
         }),
       ]),
     });
     render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
-    await screen.findByTestId('run-r-other');
     fireEvent.click(
-      within(screen.getByTestId('run-r-other')).getByRole('button', {
-        name: 'Send feilede på nytt',
-      }),
+      (await rowOf('Kari Annen')).getByRole('button', { name: 'Send feilede på nytt' }),
     );
     let dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByText(/arbeideren starte et erstatningsløp av seg selv/)).toBeTruthy();
@@ -321,9 +438,7 @@ describe('a pipeline run list in the console', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     fireEvent.click(
-      within(screen.getByTestId('run-r-sender')).getByRole('button', {
-        name: 'Send feilede på nytt',
-      }),
+      (await rowOf('Kari Sender')).getByRole('button', { name: 'Send feilede på nytt' }),
     );
     dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByText(/arbeideren starte et erstatningsløp av seg selv/)).toBeTruthy();
@@ -344,6 +459,31 @@ describe('a pipeline run list in the console', () => {
     expect(
       (screen.getByRole('textbox', { name: /Begrunnelse/ }) as HTMLTextAreaElement).value,
     ).toBe('Feil filter i kilden');
+  });
+
+  it('keeps the list, the open dialog and its reason, and goes on polling, when one poll fails', async () => {
+    let fail = false;
+    const { api, calls } = platform({
+      [`GET ${list}`]: () =>
+        fail
+          ? [500, { title: 'Internal error', status: 500 }]
+          : listing([run('r1', { status: 'running', endedAt: undefined })])({} as Call),
+    });
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={20} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Avbryt' }));
+    typeReason('Feil filter i kilden');
+    const before = calls.filter((c) => c.path === list).length;
+    fail = true;
+    expect(await screen.findByText(/Klarte ikke å oppdatere listen/)).toBeTruthy();
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === list).length).toBeGreaterThan(before + 2),
+    );
+    expect(screen.getByRole('table', { name: 'Innlesinger' })).toBeTruthy();
+    expect(
+      (screen.getByRole('textbox', { name: /Begrunnelse/ }) as HTMLTextAreaElement).value,
+    ).toBe('Feil filter i kilden');
+    fail = false;
+    await waitFor(() => expect(screen.queryByText(/Klarte ikke å oppdatere listen/)).toBeNull());
   });
 
   it('polls the run list while a run is open, and stops when none is', async () => {
@@ -373,8 +513,7 @@ describe('a pipeline run list in the console', () => {
       ]),
     });
     render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
-    const row = within(await screen.findByTestId('run-r-fill'));
-    expect(row.getByText('Motorbytte')).toBeTruthy();
+    const row = await rowOf('Motorbytte');
     expect(row.getByText(/Styres av byttet av søkemotor/)).toBeTruthy();
     for (const name of ['Avbryt', 'Send feilede på nytt', 'Slipp inn igjen'])
       expect(row.queryByRole('button', { name })).toBeNull();
@@ -390,7 +529,7 @@ describe('a pipeline run list in the console', () => {
       ]),
     });
     render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
-    const row = within(await screen.findByTestId('run-r-listing'));
+    const row = await rowOf('Feilet');
     expect(row.getByRole('button', { name: 'Send feilede på nytt' })).toBeTruthy();
   });
 
@@ -415,6 +554,6 @@ describe('a pipeline run list in the console', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Åpne/ }));
     await screen.findByText('Ingen innlesinger ennå.');
     fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
-    expect(await screen.findByTestId('run-r-new')).toBeTruthy();
+    expect(await rowOf(/Lister dokumenter/)).toBeTruthy();
   });
 });

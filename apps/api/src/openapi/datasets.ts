@@ -404,14 +404,22 @@ const Execution = z
           .int()
           .optional()
           .describe(
-            "A run on the knowledge database: documents its listing found that the pipeline's records lack, set once the listing ends",
+            "A run on the knowledge database: documents its listing found that the pipeline's records lack, set once the listing ends; a push run adds them one document at a time",
           ),
         changed: z
           .number()
           .int()
           .optional()
-          .describe('Documents the listing found changed since the last run'),
-        deleted: z.number().int().optional().describe('Documents the listing no longer found'),
+          .describe(
+            'Documents the listing found changed since the last run; a push run adds them one document at a time',
+          ),
+        deleted: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "Documents the run deletes: those the source no longer holds by its delete rule, after enough complete listings without them, or a push run's deleted files",
+          ),
         unchanged: z
           .number()
           .int()

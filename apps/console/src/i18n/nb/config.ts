@@ -70,6 +70,7 @@ export const config = defineNamespace({
   runsNone: 'Ingen innlesinger ennå.',
   runsRefresh: 'Oppdater',
   runsSelfUpdate: 'Listen oppdaterer seg selv mens en innlesing pågår.',
+  runsRefreshFailed: 'Klarte ikke å oppdatere listen. Prøver igjen om litt.',
   runColStarted: 'Startet',
   runColStatus: 'Status',
   runColProgress: 'Fremdrift',
@@ -85,7 +86,13 @@ export const config = defineNamespace({
   runCancelled: 'Avbrutt',
   runPush: 'Opplasting',
   runEngineSwitch: 'Motorbytte',
-  runReplacement: 'Erstatningsløp',
+  runWaitingText:
+    'Stoppet før den skrev noe, fordi den ville endre mange dokumenter. Den venter på godkjenning.',
+  runInProcess: 'Pågår ({elapsed}). Tallene kommer når innlesingen er ferdig.',
+  runDoneSoFar: {
+    one: '{count} dokument ferdig så langt',
+    other: '{count} dokumenter ferdige så langt',
+  },
   runListing: 'Lister dokumenter … ({elapsed})',
   runProgress: '{done} av {total} dokumenter ferdige',
   runProgressLabel: 'Dokumenter ferdige',
