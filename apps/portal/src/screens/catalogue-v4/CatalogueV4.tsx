@@ -43,6 +43,7 @@ import { AddToolDialog } from './AddTool';
 import { Detail } from './Detail';
 import { buildItems, itemHref } from './items';
 import { UsePanel } from './UsePanel';
+import { ForService, NewServiceDialog } from './ServiceStart';
 import { CatalogueEnvContext, useCatalogueEnv, type CatalogueEnv } from './env';
 import './catalogue-v4.css';
 
@@ -173,7 +174,8 @@ const Card = ({
   );
 };
 
-type Creating = Creatable | 'pick' | undefined;
+type Pickable = Creatable | 'service';
+type Creating = Pickable | 'pick' | undefined;
 
 const CreateFlows = ({
   creating,
@@ -188,7 +190,11 @@ const CreateFlows = ({
 }) => {
   const { t } = x;
   const { proto, techniques } = useCatalogueEnv();
-  const [pick, setPick] = useState<Creatable>(creatablesFor(proto, techniques)[0] ?? 'knowledge');
+  const choices: Pickable[] = [
+    ...(techniques && !proto ? (['service'] as const) : []),
+    ...creatablesFor(proto, techniques),
+  ];
+  const [pick, setPick] = useState<Pickable>(choices[0] ?? 'knowledge');
   if (creating === 'pick')
     return (
       <Dialog
@@ -205,7 +211,7 @@ const CreateFlows = ({
           </Heading>
           <fieldset className="tq-kinds">
             <legend className="visually-hidden">{t('cat4.whatToMake')}</legend>
-            {creatablesFor(proto, techniques).map((c) => (
+            {choices.map((c) => (
               <label key={c} className="tq-kind" data-picked={pick === c || undefined}>
                 <input
                   type="radio"
@@ -230,6 +236,8 @@ const CreateFlows = ({
         </div>
       </Dialog>
     );
+  if (creating === 'service')
+    return <NewServiceDialog x={x} onClose={() => setCreating(undefined)} />;
   if (creating === 'technique')
     return (
       <TechniqueChooser mode="new" tenantName={tenantName} onClose={() => setCreating(undefined)} />
@@ -430,10 +438,10 @@ const Browse = ({
 }) => {
   const { t } = x;
   const { proto, techniques } = useCatalogueEnv();
+  const { service } = useCatalogueEnv();
   const shownKinds = kindsFor(proto, techniques);
-  const type = (shownKinds as string[]).includes(route.query.get('type') ?? '')
-    ? (route.query.get('type') as Kind)
-    : undefined;
+  const rawType = route.query.get('type') === 'recipe' ? 'technique' : route.query.get('type');
+  const type = (shownKinds as string[]).includes(rawType ?? '') ? (rawType as Kind) : undefined;
   const owner = (ownerChoices as readonly string[]).includes(route.query.get('owner') ?? '')
     ? (route.query.get('owner') as OwnerChoice)
     : 'all';
@@ -453,6 +461,7 @@ const Browse = ({
     inuse: inUse ? '1' : undefined,
     sub,
     q: q || undefined,
+    service,
   };
   const set = (p: Partial<typeof state>) => window.location.replace(queryOf({ ...state, ...p }));
   const shown = items
@@ -577,6 +586,7 @@ const Browse = ({
           </ToggleGroup>
         ) : null}
       </div>
+      {service && shownKinds.includes('technique') ? <ForService service={service} x={x} /> : null}
       {type ? section(type) : shownKinds.map((k) => section(k, 4))}
     </div>
   );
@@ -608,6 +618,7 @@ export const CatalogueV4 = (
   const proto = useTechniquesPrototype();
   const techniques = useFlag('techniques');
   const studio = useFlag('blockStudio');
+  const service = route.query.get('service') || undefined;
   const env = useMemo<CatalogueEnv>(
     () => ({
       api: props.api,
@@ -616,8 +627,9 @@ export const CatalogueV4 = (
       techniques,
       studio,
       reload: props.onRetry,
+      service,
     }),
-    [props.api, props.tenant, proto, techniques, studio, props.onRetry],
+    [props.api, props.tenant, proto, techniques, studio, props.onRetry, service],
   );
   useCatalogueV4State();
   const store = useTechniqueState(
@@ -626,6 +638,7 @@ export const CatalogueV4 = (
   const [using, setUsing] = useState<CatItem>();
   const [creating, setCreatingRaw] = useState<Creating>();
   const setCreating = (c: Creating) => {
+    if (c === 'service') return setCreatingRaw(c);
     const real = c && c !== 'pick' && !proto ? realCreate[c] : undefined;
     const keep = c === 'technique' && techniques;
     if (c && c !== 'pick' && !proto && !real && !keep) setCreatingRaw(undefined);
