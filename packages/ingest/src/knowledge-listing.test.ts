@@ -14,6 +14,7 @@ import {
   parquetListingMaxBytes,
   parquetRecordMaxBytes,
   pipelineSpec,
+  sourceOf,
   type IngestSourceOptions,
   type PipelineSpec,
   uploadPrefix,
@@ -371,6 +372,93 @@ describe('knowledge listings', () => {
       path: 'AI-Act-32024R1689.xhtml',
       contentType: 'application/xhtml+xml',
     });
+  });
+
+  it('a new labels or select list reads every page again', async () => {
+    const pages = {
+      'https://www.example.no/sitemap.xml': sitemap([
+        { loc: 'https://www.example.no/a.html', lastmod: '2026-10-30' },
+      ]),
+    };
+    const hashes = async (source: Record<string, unknown>) => {
+      const listing = await knowledgeListingOf(
+        spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml', ...source }),
+        { web: site(pages, []) },
+        scope,
+        signal,
+      );
+      return (await all(listing)).map((d) => metadataHash(d.metadata));
+    };
+    const none = await hashes({});
+    const labels = await hashes({ labels: { celex: 'Celexnr.' } });
+    const moreLabels = await hashes({ labels: { celex: 'Celexnr.', ministry: 'Departement' } });
+    const select = await hashes({ select: { eea_stage: 'li.selected' } });
+    const otherSelect = await hashes({ select: { eea_stage: '.eos-sakstrinn li.selected' } });
+    expect(new Set([none, labels, moreLabels, select, otherSelect].map(String)).size).toBe(5);
+    expect(await hashes({ labels: { celex: 'Celexnr.' } })).toEqual(labels);
+  });
+
+  it("the API's index writer and the worker's listing both keep the labelled and selected fields", async () => {
+    const html =
+      '<html><body><ol class="eos-sakstrinn"><li>Faktanotat</li><li class="selected">Posisjonsnotat</li></ol>' +
+      '<table><tr><td>Celexnr.:</td><td>32024R1689</td></tr></table><p>Teksten.</p></body></html>';
+    const pages = {
+      'https://www.example.no/sitemap.xml': sitemap([
+        { loc: 'https://www.example.no/notatene/ki/', lastmod: '2026-10-30' },
+      ]),
+      'https://www.example.no/notatene/ki/': html,
+    };
+    const pipeline = spec({
+      kind: 'website',
+      sitemap: 'https://www.example.no/sitemap.xml',
+      labels: { celex: 'Celexnr.' },
+      select: { eea_stage: 'ol.eos-sakstrinn li.selected' },
+    });
+    const web = {
+      resolve: async () => ['93.184.216.34'],
+      fetch: (async (url: string | URL | Request) =>
+        new Response(pages[String(url) as keyof typeof pages], {
+          headers: {
+            'content-type': String(url).endsWith('.xml') ? 'application/xml' : 'text/html',
+          },
+        })) as typeof fetch,
+    };
+    const listing = await knowledgeListingOf(pipeline, { web }, scope, signal);
+    const loaded = await listing.load(first(await all(listing)).record);
+    const written = await sourceOf(pipeline, { web }, scope, signal);
+    const fromWriter: unknown[] = [];
+    for await (const doc of written.documents()) fromWriter.push(doc.stored([]));
+
+    const expected = { celex: '32024R1689', eea_stage: 'Posisjonsnotat' };
+    expect(loaded.stored([])).toMatchObject(expected);
+    expect(fromWriter).toEqual([expect.objectContaining(expected)]);
+  });
+
+  it("both website callers count the entry cap after the dataset's include filter", async () => {
+    const excluded = Array.from({ length: 100_001 }, (_, i) => ({
+      loc: `https://www.example.no/aktuelt/${i}/`,
+    }));
+    const pages = {
+      'https://www.example.no/sitemap.xml': sitemap([
+        ...excluded,
+        { loc: 'https://www.example.no/notatene/ki/', lastmod: '2026-10-30' },
+      ]),
+      'https://www.example.no/notatene/ki/': '<html><body><p>Teksten.</p></body></html>',
+    };
+    const pipeline = spec({
+      kind: 'website',
+      sitemap: 'https://www.example.no/sitemap.xml',
+      include: ['**/notatene/**'],
+    });
+    const web = site(pages, []);
+    const listing = await knowledgeListingOf(pipeline, { web }, scope, signal);
+    expect((await all(listing)).map((d) => d.metadata.loc)).toEqual([
+      'https://www.example.no/notatene/ki/',
+    ]);
+    const written = await sourceOf(pipeline, { web }, scope, signal);
+    const names: (string | undefined)[] = [];
+    for await (const doc of written.documents()) names.push(doc.name);
+    expect(names).toEqual(['https://www.example.no/notatene/ki/']);
   });
 });
 
