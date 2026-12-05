@@ -216,7 +216,7 @@ const paced = async (
   init: Omit<Parameters<CellarFetch>[1], 'signal' | 'redirect'>,
   timeoutMs: number,
   signal: AbortSignal,
-  refused?: (response: CellarResponse) => Promise<Error | undefined>,
+  refused?: (response: CellarResponse) => Promise<CellarQueryRefused | undefined>,
 ): Promise<CellarResponse> => {
   let last = '';
   let heldMs = 0;
@@ -260,7 +260,17 @@ const paced = async (
 
 const sparqlResult = z.object({
   results: z.object({
-    bindings: z.array(z.record(z.string(), z.object({ value: z.string() }))),
+    bindings: z.array(
+      z.record(
+        z.string(),
+        z.object({
+          type: z.string().optional(),
+          value: z.string(),
+          datatype: z.string().optional(),
+          'xml:lang': z.string().optional(),
+        }),
+      ),
+    ),
   }),
 });
 
@@ -610,21 +620,26 @@ const sparqlRows = async (
     );
     if (response.status !== 200)
       throw new CellarUnavailable(`CELLAR's SPARQL endpoint answered HTTP ${response.status}`);
-    const page = sparqlResult
-      .parse(JSON.parse(await response.text()))
-      .results.bindings.map((b) =>
-        Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value])),
-      );
+    const bindings = sparqlResult.parse(JSON.parse(await response.text())).results.bindings;
     // SPARQL does not promise the order across pages: a repeated row means another was left out.
     if (!aggregate)
-      for (const row of page) {
-        const key = JSON.stringify(variables.map((v) => row[v.slice(1)] ?? null));
+      for (const binding of bindings) {
+        // A whole term, as DISTINCT compares it: "T"@en and "T"^^xsd:string are two rows.
+        const key = JSON.stringify(
+          variables.map((v) => {
+            const term = binding[v.slice(1)];
+            return term ? [term.type, term.datatype, term['xml:lang'], term.value] : null;
+          }),
+        );
         if (seen.has(key))
           throw new CellarListingIncomplete(
             `the cellar query ${name} gave a row twice at offset ${offset}: its pages were not in one order`,
           );
         seen.add(key);
       }
+    const page = bindings.map((b) =>
+      Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value])),
+    );
     rows.push(...page);
     if (aggregate || page.length < size) return rows;
   }

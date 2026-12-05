@@ -150,6 +150,15 @@ interface FakeCellar {
   throws?: (url: string, sentBefore: number) => Error | undefined;
   /** The Retry-After a failed query answers with. */
   retryAfter?: string;
+  /** A query's whole answer as SPARQL terms, by its `what:slice`, in place of the works' rows. */
+  terms?: Record<string, Record<string, SparqlTerm>[]>;
+}
+
+interface SparqlTerm {
+  type?: string;
+  value: string;
+  datatype?: string;
+  'xml:lang'?: string;
 }
 
 /** Virtuoso's answer to a sorted query over its cap, as CELLAR gave it on 5 Dec 2026. */
@@ -192,21 +201,18 @@ const fakeCellar = (fake: FakeCellar) => {
       )
         return plain(500, sr353(offset + limit));
       let rows = answer(fake.works, what, slice);
-      // A query's row count, which no short page changes.
-      if (rowCount)
-        return json(200, { results: { bindings: [{ n: { value: String(rows.length) } }] } });
       if (what === 'count')
         rows = [{ n: String(Number(rows[0]?.n) + (fake.countOff?.[slice] ?? 0)) }];
+      const bindings =
+        fake.terms?.[name] ??
+        rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v }])));
+      // A query's row count, which no short page changes.
+      if (rowCount)
+        return json(200, { results: { bindings: [{ n: { value: String(bindings.length) } }] } });
       const from = Math.max(0, offset - (fake.shift?.(name, offset) ?? 0));
-      const page = rows.slice(from, from + limit);
+      const page = bindings.slice(from, from + limit);
       const kept = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
-      return json(200, {
-        results: {
-          bindings: kept.map((r) =>
-            Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v }])),
-          ),
-        },
-      });
+      return json(200, { results: { bindings: kept } });
     }
     const celex = url.slice(url.lastIndexOf('/') + 1);
     const text = fake.texts?.[celex];
@@ -408,6 +414,28 @@ describe('the cellar listing', () => {
     expect(run.listed).toEqual([]);
   });
 
+  it("keeps two rows that differ only in a value's datatype or language as two rows, as CELLAR's DISTINCT does", async () => {
+    const row = (title: SparqlTerm) => ({
+      celex: { type: 'literal', value: aiAct.celex },
+      title,
+    });
+    const run = await listOrFail({
+      works: [aiAct],
+      terms: {
+        'works:REG': [
+          row({ type: 'literal', value: 'T', 'xml:lang': 'en' }),
+          row({
+            type: 'literal',
+            value: 'T',
+            datatype: 'http://www.w3.org/2001/XMLSchema#string',
+          }),
+        ],
+      },
+    });
+    expect(run.error).toBeUndefined();
+    expect(run.complete).toBe(true);
+  });
+
   it("fails an SR353 answer at once without retrying, naming the query part and quoting CELLAR's message", async () => {
     const run = await listOrFail({
       works: [aiAct],
@@ -442,13 +470,15 @@ describe('the cellar listing', () => {
     expect(run.sent.filter((s) => s.query?.startsWith('# cellar:works:REG\n'))).toHaveLength(1);
   });
 
-  it('still retries a 500 without a query error class, a 502, 503 and 504, a timeout and a lost connection', async () => {
+  it('still retries a 500 without a query error class, a 502, 503 and 504, a 429, a 408, a timeout and a lost connection', async () => {
     const outages: (number | { status: number; text: string })[] = [
       { status: 500, text: 'Virtuoso S1T00 Error SR171: Transaction timed out' },
       { status: 500, text: 'Internal Server Error' },
       502,
       503,
       504,
+      429,
+      408,
     ];
     for (const outage of outages) {
       let failures = 1;
