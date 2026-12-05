@@ -2,6 +2,7 @@ import type { UiText } from '@genai/contracts';
 import { serviceFactsToolRef, sourceFactsToolRef } from '@genai/strategy-agent-loop';
 import { stateAccountsToolRef } from './state-accounts-tool.js';
 import { stateOrganisationToolRef } from './state-organisation-tool.js';
+import { stortingetToolRef } from './stortinget-tool.js';
 
 /** What a service must have before a platform tool can answer anything. */
 export type PlatformToolNeed = 'dataset';
@@ -60,6 +61,16 @@ export const platformTools: readonly PlatformTool[] = [
     description: {
       nb: 'Summer fra statsregnskapet hos DFØ, og en posts bevilgning mot det som er brukt.',
       en: "Sums from DFØ's state accounts, and a post's appropriation against what was spent.",
+    },
+    strategies: toolStrategies,
+    needs: [],
+  },
+  {
+    ref: stortingetToolRef,
+    name: { nb: 'Stortinget', en: 'Stortinget' },
+    description: {
+      nb: 'Stortingets saker med komité og voteringer, og skriftlige spørsmål med statsrådens svar, fra data.stortinget.no.',
+      en: "Stortinget's cases with their committee and votes, and written questions with the minister's answer, from data.stortinget.no.",
     },
     strategies: toolStrategies,
     needs: [],
