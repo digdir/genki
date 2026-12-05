@@ -126,10 +126,7 @@ export interface StortingetStore {
     cases: Map<number, string | null>;
     questions: Map<number, string | null>;
   }>;
-  /**
-   * At once: removes the session's cases and questions whose ids the read no longer lists, stores
-   * those read again, and records the read. If any of it fails, the session stays as it was.
-   */
+  /** In one transaction: drops ids no longer listed, stores those read, records the read. */
   applySession(read: SessionRead): Promise<void>;
   find(query: StortingetFind): Promise<StortingetFound>;
   /** The case in the newest session that lists it. */

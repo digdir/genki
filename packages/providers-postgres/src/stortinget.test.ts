@@ -157,27 +157,25 @@ describe('Stortinget in Postgres', () => {
   });
 
   it('a case listed in two sessions is found once, as the newest session has it', async () => {
-    await store().applySession({
-      record: record('2025-2026', 1, 0),
-      caseIds: [20],
-      questionIds: [],
-      cases: [
-        kase(
-          20,
-          '2025-2026',
-          'Riksrevisjonens undersøkelse av digitale tjenester',
-          '2026-02-03T23:00:00.000Z',
-        ),
-      ],
-      questions: [],
-    });
+    const title = 'Stortingets kontroll med samordnede fellestjenester';
+    for (const [session, updated] of [
+      ['2021-2022', '2022-03-01T10:00:00.000Z'],
+      ['2022-2023', '2022-11-01T10:00:00.000Z'],
+    ] as const)
+      await store().applySession({
+        record: record(session, 1, 0),
+        caseIds: [40],
+        questionIds: [],
+        cases: [kase(40, session, title, updated)],
+        questions: [],
+      });
 
-    const found = await store().find({ words: 'riksrevisjonen', kinds: ['case'], limit: 50 });
+    const found = await store().find({ words: 'fellestjenester', kinds: ['case'], limit: 50 });
 
     expect(found.cases?.total).toBe(1);
-    expect(found.cases?.hits[0]).toMatchObject({ id: 20, session: '2025-2026' });
-    expect((await store().caseById(20))?.session).toBe('2025-2026');
-    expect((await store().caseById(20))?.votes[0]).toEqual({
+    expect(found.cases?.hits[0]).toMatchObject({ id: 40, session: '2022-2023' });
+    expect((await store().caseById(40))?.session).toBe('2022-2023');
+    expect((await store().caseById(40))?.votes[0]).toEqual({
       topic: 'Innstillingens tilråding',
       adopted: true,
       result: 'Enstemmig vedtatt',

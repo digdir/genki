@@ -251,16 +251,17 @@ describe('the stortinget tool', () => {
   });
   it('find without a session names a session missing inside the stored range as no data', async () => {
     const data = twoSessions();
-    delete data.sessions['2025-2026'];
+    data.sessions['2023-2024'] = { cases: [], questions: [] };
+    delete data.sessions['2024-2025'];
     const { answer, call } = await synced(data);
 
     const found = await answer({ action: 'find', words: 'KI' });
     const notFound = await call({ action: 'case', id: 999999 });
 
-    expect(found.period).toEqual({ from: '2024-2025', to: '2026-2027' });
-    expect(found.not_stored).toEqual(['2025-2026']);
-    expect(found.note).toMatch(/no data for 2025-2026/);
-    expect(textOf(notFound)).toMatch(/2025-2026 not stored/);
+    expect(found.period).toEqual({ from: '2023-2024', to: '2026-2027' });
+    expect(found.not_stored).toEqual(['2024-2025']);
+    expect(found.note).toMatch(/no data for 2024-2025/);
+    expect(textOf(notFound)).toMatch(/2024-2025 not stored/);
   });
 
   it('says per kind what find searches, and that only answered written questions are listed', () => {
