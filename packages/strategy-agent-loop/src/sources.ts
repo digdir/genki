@@ -19,6 +19,11 @@ export interface SourceRecord {
   publisher?: string;
   documentType?: string;
   tool?: string;
+  /** A tool source from a tool's own data, «Oppslag» in «Kilder» (#758). */
+  kind?: 'lookup';
+  credit?: { text: string; licence?: string; url?: string };
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 export interface Clarification {

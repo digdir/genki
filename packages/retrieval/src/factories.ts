@@ -61,6 +61,8 @@ export interface RetrievedSummary {
   documentType?: string;
   /** Hits on the same page of other records of this report, left out for this one (issue 677). */
   copies?: { chunkId: string; document?: string }[];
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 export interface SearchHitSummary extends RetrievedSummary {
@@ -182,6 +184,9 @@ const headingPathOf = (value: unknown) =>
     ? (value as string[])
     : undefined;
 
+const ownOf = (value: unknown): 'conversation' | 'kept' | undefined =>
+  value === 'conversation' || value === 'kept' ? value : undefined;
+
 const describe = (
   id: string,
   base: {
@@ -217,6 +222,7 @@ const describe = (
     ...optional('publishedAt', publishedAtOf(base.fields)),
     ...optional('publisher', publisherOf(base.fields)),
     ...optional('documentType', documentTypeOf(base.fields)),
+    ...optional('own', ownOf(base.fields.own)),
   };
 };
 

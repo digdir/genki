@@ -1539,11 +1539,18 @@ export const useAssistant = ({
           const frame = event.step as StepFrame;
           // The run has started: its files are read (#1316).
           update((a) => (a.reading ? { ...a, reading: undefined } : a));
+          // A frame genki sends again under its id, retitled, takes the old one's place (#758).
+          const replaces = (f: StepFrame) => frame.id !== undefined && f.id === frame.id;
           change((t) =>
             t.approach
               ? {
                   ...t,
-                  approach: { ...t.approach, frames: withStepFrame(t.approach.frames, frame) },
+                  approach: {
+                    ...t.approach,
+                    frames: t.approach.frames.some(replaces)
+                      ? t.approach.frames.map((f) => (replaces(f) ? frame : f))
+                      : withStepFrame(t.approach.frames, frame),
+                  },
                 }
               : t,
           );

@@ -66,6 +66,7 @@ import {
   InMemoryJobQueue,
   keptDeleteQueue,
   keptDeleteWork,
+  schedule,
   workQueues,
   type RunJobs,
 } from '@genai/jobs';
@@ -84,6 +85,7 @@ import {
   doclingConverter,
   fetchKudosFile,
   knowledgeListingOf,
+  cellarPacer,
   parquetSourcesOf,
   kudosClient,
   kudosDownloads,
@@ -104,6 +106,7 @@ import { nativeOutputStoreFromEnv } from '@genai/providers-azure-blob';
 import {
   createLocalConverter,
   pdfNeedsPassword,
+  pdfTitle,
   pdfPageCount,
   readPdfLayout,
 } from '@genai/providers-documents';
@@ -147,6 +150,7 @@ import {
 } from './boot-guard.js';
 import { followPublished } from './follow.js';
 import { afterRegisterSync, onRegisterStale, syncRegisterAtStart } from './state-register-job.js';
+import { stortingetJob } from './stortinget-job.js';
 import {
   knowledgeRuntimeInput,
   startHealthServer,
@@ -192,6 +196,12 @@ import { createWorker, ownTenantOnly, triggerLock } from './worker.js';
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ msg, ...extra }));
 keepRunningOnRejection(log);
+
+/**
+ * One request a second to CELLAR from this worker, its listings and index jobs alike (issue 1376).
+ * The worker runs one replica, so this is the platform's pace.
+ */
+const cellarRequests = cellarPacer();
 
 /** One pacing for every KUDOS file download this worker runs; each wait is logged (issue 931). */
 const kudosFileDownloads = kudosDownloads({
@@ -368,6 +378,8 @@ const work = [
     concurrency: uploadConvertConcurrency,
     // A conversation file's parts, kept beside it for its section chunks (#1170 Q20).
     parts: uploadParts,
+    // Its PDF's own Title, which names it when it is a real one (#1377).
+    pdfTitle,
     log,
   }),
   ...(db && polledSources.length > 0
@@ -630,6 +642,7 @@ const knowledgeHandlers =
               parquet: parquetSourcesOf(parquetAccess, uploadBlobs),
               converter: converter ?? createLocalConverter(),
               kudos: { downloads: kudosFileDownloads },
+              cellar: { pacer: cellarRequests },
               ...(process.env.INGEST_FOLDER_ROOT
                 ? { folderRoot: process.env.INGEST_FOLDER_ROOT }
                 : {}),
@@ -937,6 +950,7 @@ const runtime = await createRuntime({
         configEntries: db.configEntries,
         datasetDrops: db.datasetDrops,
         stateAccounts: db.stateAccounts,
+        stortinget: db.stortinget,
       }
     : {}),
   definitions: (plugins, sharedSkill) =>
@@ -1246,6 +1260,38 @@ if (stateJob)
       : {}),
   }).catch((error: unknown) => log('state register sync failed', { error: String(error) }));
 
+// Stortinget's cases and written questions (ADR 0082): data.stortinget.no nightly, on one replica.
+const stortingetLease = leases?.lease('genai-worker-stortinget');
+const stortinget = db
+  ? stortingetJob({
+      configEntries: db.configEntries,
+      store: db.stortinget,
+      guard: stateRegisterGuard(),
+      log,
+      ...(stortingetLease ? { lease: stortingetLease } : {}),
+    })
+  : undefined;
+const stortingetNightly = stortinget
+  ? schedule(
+      '10 3 * * *',
+      async () => {
+        if (stortingetLease && !(await stortingetLease.tryAcquire())) return;
+        await stortinget.nightly();
+      },
+      {
+        timeZone: 'Europe/Oslo',
+        onError: (error) => log('stortinget sync failed', { error: String(error) }),
+      },
+    )
+  : undefined;
+if (stortinget)
+  void stortinget
+    .atStart(stortingetLease, {
+      times: 12,
+      wait: () => new Promise<void>((done) => setTimeout(done, 5 * 60_000).unref()),
+    })
+    .catch((error: unknown) => log('stortinget sync failed', { error: String(error) }));
+
 const sweepLease = leases?.lease('genai-worker-provider-objects');
 const providerObjectSweep = db
   ? scheduleProviderObjectSweep({
@@ -1382,6 +1428,7 @@ const stop = () => {
   retention?.stop();
   exchangeRate?.stop();
   stateRegister?.stop();
+  stortingetNightly?.stop();
   providerObjectSweep?.stop();
   hostnameDns?.stop();
   if (stoppedRunSweep) clearInterval(stoppedRunSweep);

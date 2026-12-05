@@ -1,4 +1,5 @@
 import { takesConversationFiles } from '@genai/definitions';
+import { storedDocumentName } from '@genai/ingest';
 import {
   conversationChunks,
   conversationChunksName,
@@ -139,7 +140,7 @@ export const conversationKnowledge = async (
     await sleep(deps.pollMs ?? 1000);
     files = await ownFiles();
   }
-  const names = new Map(files.map((f) => [f.id, f.name]));
+  const names = new Map(files.map((f) => [f.id, storedDocumentName(f.name)]));
   const reach: PrivateReach = { tenant: ctx.tenant, scopes: [`conversation:${conversation}`] };
   const ofOwn = (hit: PrivateHit) => names.has(hit.document);
   const hitOf = (hit: PrivateHit): Hit => ({
@@ -151,7 +152,10 @@ export const conversationKnowledge = async (
     position: hit.position,
     fields: {
       conversationFile: hit.document,
+      // The person's own file, which the card marks with a document icon (#1377 Q8).
+      own: 'conversation',
       ...(hit.page === undefined ? {} : { page: hit.page }),
+      ...(hit.headingPath ? { headingPath: hit.headingPath } : {}),
     },
   });
   const search = async (request: { query: string; limit?: number }) => {

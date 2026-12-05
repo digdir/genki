@@ -532,3 +532,124 @@ describe('the state-accounts tool', () => {
     expect(asked).toEqual([['artskonto'], ['agency']]);
   });
 });
+
+describe('the state-accounts tool as a source in «Kilder» (#758)', () => {
+  it('counts every code the words match in the source, and says only the first 30 are listed', async () => {
+    const store = new MemoryStateAccounts();
+    const { call } = await synced(false, dfoFiles(), store);
+    const synced2025 = await store.codes([2025]);
+    const many = Array.from({ length: 35 }, (_, i) => ({
+      year: 2025,
+      kind: 'artskonto' as const,
+      code: String(900 + i),
+      name: `Testtjeneste ${i}`,
+    }));
+    store.codes = async (years, kinds) =>
+      years.includes(2025) && !kinds ? [...synced2025, ...many] : [];
+
+    const codes = await call({ action: 'codes', year: 2025, words: 'testtjeneste' });
+
+    expect(codes.sources?.[0]?.lookup?.text.nb.split('\n')[0]).toBe(
+      '«testtjeneste»: 35 treff, de første 30 vises',
+    );
+    expect(codes.sources?.[0]?.lookup?.text.en.split('\n')[0]).toBe(
+      '"testtjeneste": 35 matches, the first 30 shown',
+    );
+  });
+
+  it('gives one source per state-accounts call with its figures, period and credit in bokmål and English', async () => {
+    const { call } = await synced();
+
+    const sum = await call({
+      action: 'sum',
+      year: 2024,
+      filters: { agency: ['991825827'], artskonto: ['670', '671'] },
+    });
+    const grouped = await call({ action: 'sum', year: 2024, group_by: 'month', limit: 3 });
+    const codes = await call({ action: 'codes', words: 'konsulent' });
+
+    for (const result of [sum, grouped, codes]) {
+      expect(result.sources).toHaveLength(1);
+      expect(result.sources?.[0]?.lookup).toMatchObject({
+        source: 'Statsregnskapet (DFØ)',
+        credit: {
+          text: accountsCreditText,
+          licence: 'https://data.norge.no/nlod/no/2.0',
+          url: 'https://statsregnskapet.dfo.no/',
+        },
+      });
+    }
+    const lookup = sum.sources?.[0]?.lookup;
+    expect(lookup?.cite).toEqual({
+      nb: 'Kilde: Statsregnskapet (DFØ), 2024.',
+      en: 'Source: Statsregnskapet (DFØ), 2024.',
+    });
+    expect(lookup?.title.nb).toMatch(/^Statsregnskapet \(DFØ\), 2024: sum/);
+    // Kept on one line: non-breaking spaces, so a narrow «Kilder» never splits an amount.
+    expect(lookup?.text.nb).toContain('Utgifter: 4\u00a0500\u00a0001,50\u00a0kr');
+    expect(lookup?.text.en).toContain('Expenses: NOK\u00a04,500,001.50');
+    expect(lookup?.text.nb).toContain('991825827');
+    expect(lookup?.text.nb).toContain('670');
+    expect(grouped.sources?.[0]?.lookup?.text.nb).toMatch(/\| Måned \| Utgifter \| Inntekter \|/);
+    expect(grouped.sources?.[0]?.lookup?.text.nb).toContain('| 2024-');
+  });
+
+  it('titles each state-accounts source by what it looked up, so two calls in one answer differ', async () => {
+    const { call } = await synced();
+
+    const consultants = await call({
+      action: 'sum',
+      year: 2024,
+      filters: { agency: ['991825827'], artskonto: ['670'] },
+    });
+    const other = await call({ action: 'sum', year: 2024, filters: { artskonto: ['671'] } });
+    const monthly = await call({ action: 'sum', year: 2024, group_by: 'month', limit: 3 });
+    const codes = await call({ action: 'codes', words: 'konsulent' });
+    const title = (r: typeof codes, l: 'nb' | 'en' = 'nb') => r.sources?.[0]?.lookup?.title[l];
+
+    expect(title(consultants)).toBe(
+      'Statsregnskapet (DFØ), 2024: sum for Digitaliseringsdirektoratet, 670 Konsulenttjenester innen økonomi, revisjon og juss',
+    );
+    expect(title(consultants)).not.toBe(title(other));
+    expect(title(monthly)).toBe('Statsregnskapet (DFØ), 2024: sum per måned');
+    expect(title(monthly, 'en')).toBe('Statsregnskapet (DFØ), 2024: sum per month');
+    expect(title(codes)).toMatch(/: koder for «konsulent»$/);
+    expect(title(codes, 'en')).toMatch(/: codes for "konsulent"$/);
+  });
+
+  it('keeps the words the model asked for on one line, as typed in the title and their Markdown as plain text in the text', async () => {
+    const { call } = await synced();
+    const asked = ['julebord', '| falsk | rad |'].join('\n');
+
+    const codes = await call({ action: 'codes', words: asked });
+    const lookup = codes.sources?.[0]?.lookup;
+
+    expect(lookup?.title.nb).toMatch(/: koder for «julebord \| falsk \| rad \|»$/);
+    expect(lookup?.text.nb.split('\n')[0]).toMatch(
+      /^«julebord \\\| falsk \\\| rad \\\|»: \d+ treff$/,
+    );
+  });
+
+  it('gives a budget source with its parts per post', async () => {
+    const { call } = await synced();
+
+    const result = await call({ action: 'budget', year: 2024, filters: { chapter: ['1540'] } });
+
+    expect(result.isError, textOf(result)).toBeFalsy();
+    expect(result.sources?.[0]?.lookup?.text.nb).toMatch(/\| Post \| Navn \| Saldert \|/);
+    expect(result.sources?.[0]?.lookup?.title.en).toMatch(
+      /^Statsregnskapet \(DFØ\), 2024: budget for .*1540/,
+    );
+  });
+
+  it('gives no source for a refusal', async () => {
+    const { call } = await synced();
+
+    const result = await call({ action: 'sum', year: 2014 });
+
+    expect(result.isError).toBe(true);
+    expect(result.sources).toBeUndefined();
+  });
+});
+
+const accountsCreditText = { nb: accountsCredit.nb, en: accountsCredit.en };

@@ -206,7 +206,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`spec.interface`: the layout, the menu and the pages; `theme`: the effective theme of that version in the environment, `{ css: \"/v1/themes/{hash}.css\", colorScheme, shell }` and `decorations: { christmas, until }` when the service turns them on, or `null` for Digdir's default; `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`; and `looks`, null when no built-in edition the layout pins has a look: `css`, the public stylesheet `/v1/looks/{sha256}.css` of their variables (null when they only change words), and `blocks`, the variables and own words keyed by the built-in block they draw, as `BuiltInLooks`; and `assembly`: this deploy's `version`, its `script` and its `styles`, each at `/v1/assembly/{sha256}.{js|css}`, for a frontend that draws the assistant with genki's own code; and `ownDocuments`: `{ maxBytes }`, only when the service has `uploads.kept` on and this genki keeps documents, for «Egne dokumenter» in projects",
+            "description": "`spec.interface`: the layout, the menu and the pages; `theme`: the effective theme of that version in the environment, `{ css: \"/v1/themes/{hash}.css\", colorScheme, shell }` and `decorations: { christmas, until }` when the service turns them on, or `null` for Digdir's default; `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`; and `looks`, null when no built-in edition the layout pins has a look: `css`, the public stylesheet `/v1/looks/{sha256}.css` of their variables (null when they only change words), and `blocks`, the variables and own words keyed by the built-in block they draw, as `BuiltInLooks`; and `assembly`: this deploy's `version`, its `script` and its `styles`, each at `/v1/assembly/{sha256}.{js|css}`, for a frontend that draws the assistant with genki's own code; and `ownDocuments`: `{ maxBytes }`, only when the service has `uploads.kept` on, its technique searches (not single-call or remote-agent) and this genki keeps documents, for «Dine dokumenter»; and `projectDocuments`: `{ maxBytes }`, only when the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`), its technique searches and this genki keeps documents, for «Egne dokumenter» in projects",
             "content": {
               "application/json": {
                 "schema": {
@@ -2127,6 +2127,42 @@
           "document_type": {
             "type": "string",
             "description": "The document's type, such as «Årsrapport»: its `document_type` field. Present only when the document's fields name one; on Kudos stored in the knowledge database, the type Kudos gives."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "lookup"
+            ],
+            "description": "`lookup` for a source from a tool's own data rather than a document, such as a sum in the state accounts or a lookup in Enhetsregisteret. Its one excerpt is Markdown in the answer's language (a line, a table or a list) that ends with the data's cite line and credit. The answer cites it `[N]` like a document when it uses its figures; uncited, it has no `index` and is listed after the answer's other sources."
+          },
+          "credit": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The credit the data's licence asks for, in the answer's language."
+              },
+              "licence": {
+                "type": "string",
+                "description": "The licence's address."
+              },
+              "url": {
+                "type": "string",
+                "description": "The data's own address."
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "description": "On a `lookup`: whom the data is credited to and under which licence, such as NLOD 2.0. The excerpt's text already ends with `text`, so a client that shows the excerpt need not show it again."
+          },
+          "own": {
+            "type": "string",
+            "enum": [
+              "conversation",
+              "kept"
+            ],
+            "description": "Present only on the person's own file: `conversation` for a file sent in this conversation, `kept` for a kept document or a project's document. Absent on answers stored before it was added."
           }
         },
         "required": [

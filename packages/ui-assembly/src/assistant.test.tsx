@@ -253,6 +253,25 @@ describe('the assistant a layout describes', () => {
     expect(drawn.textContent).toContain('Rapporteringen er fast');
   });
 
+  it('retitles a step genki names again by its id, rather than adding one (#758)', async () => {
+    const { api } = fakeApi();
+    const ask0 = api.ask;
+    api.ask = async function* (params): AsyncGenerator<StreamEvent, void> {
+      yield { type: 'step', step: { event: 'step', id: 'e16', label: 'Verktøy «state-accounts»' } };
+      yield {
+        type: 'step',
+        step: { event: 'step', id: 'e16', label: 'Slo opp i Statsregnskapet (DFØ)' },
+      };
+      yield* ask0({ ...params, steps: false });
+    };
+    draw(state('knowledge-assistant').layout, api);
+    await ask();
+    const card = document.querySelector('.uib-approach-card');
+
+    expect(card?.textContent).toContain('Slo opp i Statsregnskapet (DFØ)');
+    expect(card?.textContent).not.toContain('Verktøy');
+  });
+
   it('asks for no steps without Fremgangsmåte, and draws none', async () => {
     const { api, asked } = fakeApi();
     draw(state('sources-only').layout, api);

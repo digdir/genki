@@ -22,6 +22,7 @@ import {
   RETRIEVAL_MIME,
   resourceLinks,
   searchAttribution,
+  sourceChunk,
   structuredContent,
 } from './tools.js';
 
@@ -1473,6 +1474,29 @@ describe('MCP wire parity with headless-rag streams and KA', () => {
     expect(other.result).toMatchObject({
       isError: true,
       _meta: { code: 'dataset_not_authorized' },
+    });
+  });
+});
+
+describe('a source from a tool with its own data (#758)', () => {
+  it("keeps a tool source's credit in its text through MCP", () => {
+    const credit =
+      'Inneholder data under norsk lisens for offentlige data (NLOD) tilgjengeliggjort av DFØ.';
+    const text = `Utgifter: 428 682,00 kr\n\nKilde: Statsregnskapet (DFØ), 2022.\n${credit}`;
+
+    const chunk = sourceChunk({
+      chunkId: 'state-accounts:abc',
+      document: 'state-accounts:abc',
+      title: 'Statsregnskapet (DFØ), 2022: sum',
+      text,
+      kind: 'lookup',
+      credit: { text: credit, licence: 'https://data.norge.no/nlod/no/2.0' },
+    });
+
+    expect(chunk).toMatchObject({
+      content_markdown: text,
+      kind: 'lookup',
+      credit: { text: credit, licence: 'https://data.norge.no/nlod/no/2.0' },
     });
   });
 });

@@ -183,4 +183,9 @@ describe("a step flow's answer sources", () => {
     expect(named.publisher).toBe('Justis- og beredskapsdepartementet');
     expect(sourceRecord({ chunkId: 'c2', content: 'Tekst' })).not.toHaveProperty('publisher');
   });
+
+  it("a step flow's answer source says it is the person's own file (#1377)", () => {
+    expect(sourceRecord({ chunkId: 'k1#0', content: 'Tekst', own: 'kept' }).own).toBe('kept');
+    expect(sourceRecord({ chunkId: 'c2', content: 'Tekst' })).not.toHaveProperty('own');
+  });
 });
