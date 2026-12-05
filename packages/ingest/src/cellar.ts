@@ -166,18 +166,12 @@ export class CellarUnavailable extends Error {
   override readonly name = 'CellarUnavailable';
 }
 
-/**
- * A query CELLAR's Virtuoso refuses as a query, not as an outage: asking again gets the same answer, so
- * it fails at once, naming the query and quoting CELLAR's message.
- */
+/** A query Virtuoso refuses as a query, not an outage: asking again gets the same answer (issue 1404). */
 export class CellarQueryRefused extends Error {
   override readonly name = 'CellarQueryRefused';
   /** Virtuoso's error code, such as SR353, or the HTTP status when CELLAR's text names none. */
   readonly code: string;
-  /**
-   * The query part, its offset and CELLAR's message: text from a public endpoint about a query genki
-   * wrote, so the failed-job log may print it, as it prints no other error's message.
-   */
+  /** The query part, its offset and CELLAR's public message: safe for the failed-job log to print. */
   readonly detail: string;
   constructor(query: string, offset: number, status: number, message: string) {
     const detail = `${query} at offset ${offset}, HTTP ${status}: ${message}`;
@@ -190,11 +184,7 @@ export class CellarQueryRefused extends Error {
 /** The most of CELLAR's message a refusal quotes. */
 const refusalChars = 400;
 
-/**
- * Whether an answer to a SPARQL query is a refusal of the query itself: HTTP 400, or a 500 whose text
- * names Virtuoso's error class 22023 (a bad argument, such as SR353's sort cap) or 37000 (syntax).
- * Any other 500, a Virtuoso timeout (S1T00) too, is an outage and retried.
- */
+/** CELLAR's message when it refuses the query itself: a 400, or a 500 naming Virtuoso class 22023 or 37000. */
 const queryRefusal = async (response: CellarResponse) => {
   if (response.status !== 400 && response.status !== 500) return undefined;
   const text = await response.text();
@@ -219,11 +209,7 @@ const retryable = (status: number) => status >= 500 || status === 429 || status 
 const isAbort = (error: unknown) =>
   error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
 
-/**
- * One request, paced, retried with backoff on a server error, a timeout or a lost connection, and
- * failed after the last attempt. The run's own abort is never retried, nor an answer `refused` turns
- * into an error.
- */
+/** One request, paced and retried on an outage; never on the run's abort or what `refused` turns into an error. */
 const paced = async (
   access: Required<Pick<CellarAccess, 'fetch' | 'pacer' | 'sleep'>>,
   url: string,
@@ -582,13 +568,7 @@ const accessOf = (access: CellarAccess) => ({
   sleep: access.sleep ?? wait,
 });
 
-/**
- * One SPARQL query's rows, read page by page until a page comes back short. Each page sorts the
- * query's distinct rows inside a subquery and cuts its window outside it: Virtuoso refuses to sort
- * more than 10,000 rows for a LIMIT beside an ORDER BY (SR353), so a sort beside the window fails
- * once the offset passes 10,000. SPARQL does not promise the order holds across pages, so a page that
- * repeats a row fails the listing rather than leave another row out unseen.
- */
+/** One query's distinct rows, sorted in a subquery and paged outside it, as Virtuoso sorts at most 10,000 (SR353). */
 const sparqlRows = async (
   access: ReturnType<typeof accessOf>,
   query: string,
@@ -635,6 +615,7 @@ const sparqlRows = async (
       .results.bindings.map((b) =>
         Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value])),
       );
+    // SPARQL does not promise the order across pages: a repeated row means another was left out.
     if (!aggregate)
       for (const row of page) {
         const key = JSON.stringify(variables.map((v) => row[v.slice(1)] ?? null));

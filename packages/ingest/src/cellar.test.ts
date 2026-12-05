@@ -397,7 +397,7 @@ describe('the cellar listing', () => {
   });
 
   it('fails the listing as incomplete when a page repeats a row', async () => {
-    // Four subject rows, and the second page starts one row early, and the third is empty: one row comes twice, one never, and four are read, as CELLAR counts.
+    // Page two starts a row early: one row comes twice, one never, and the count still matches.
     const run = await listOrFail({
       works: [{ ...aiAct, subjects: ['3030', '4486', '5181', '5595'] }],
       shift: (q, offset) => (q === 'subjects:REG' && offset === 2 ? 1 : 0),

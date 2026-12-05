@@ -91,8 +91,7 @@ const errorKind = (error: unknown) => {
   return {
     error: error instanceof Error ? error.name : typeof error,
     ...(typeof code === 'string' || typeof code === 'number' ? { code: String(code) } : {}),
-    // Only genki's own detail: a library's, such as node-postgres's, can quote a row. CELLAR's refusal
-    // of a query names the query part and quotes a public endpoint's message (issue 1404).
+    // Only genki's own detail and CELLAR's public refusal text: a library's detail can quote a row.
     ...((error instanceof KnowledgeJobFailed || error instanceof CellarQueryRefused) && error.detail
       ? { detail: error.detail }
       : {}),
