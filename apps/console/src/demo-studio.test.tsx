@@ -660,7 +660,7 @@ describe('recorder commands', () => {
       ['wait', '--text', 'Hva vil du prøve?', '--timeout', '30000'],
       ['select', 'select[id$="-svc"]', 'smoke'],
       ['fill', '#q', 'Navn: Kari, # 2'],
-      ['open', 'https://portal.genki-test.digdir.cloud/#/playground'],
+      ['open', 'https://portal.genki.digdir.cloud/#/playground'],
     ])
       expect(parseCommands(commandLine(command))).toEqual({ ok: true, commands: [command] });
   });
@@ -893,7 +893,7 @@ describe('a new film from an idea', () => {
       target: { value: 'kunnskapsassistenten' },
     });
     expect(
-      (await screen.findAllByText('Tas opp på kunnskap.apps.genki-test.digdir.cloud')).length,
+      (await screen.findAllByText('Tas opp på kunnskap.apps.genki.digdir.cloud')).length,
     ).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText('Melding til regissøren'), {
       target: { value: 'Vis hvordan assistenten svarer med kilder' },

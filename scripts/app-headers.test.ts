@@ -92,11 +92,11 @@ describe.skipIf(process.platform === 'win32')('the app headers', () => {
     headersFor({
       APP: 'portal',
       GENAI_REDIRECT_HOSTS:
-        'portal.genki-test.digdir.cloud=portal.genki.digdir.cloud,a.example.test=b.example.test',
+        'portal.genki.digdir.cloud=portal.genki.digdir.cloud,a.example.test=b.example.test',
     });
     const dir = dirs.at(-1) ?? '';
     expect(readFileSync(join(dir, 'tmp/redirects.conf'), 'utf8')).toBe(
-      'portal.genki-test.digdir.cloud portal.genki.digdir.cloud;\na.example.test b.example.test;\n',
+      'portal.genki.digdir.cloud portal.genki.digdir.cloud;\na.example.test b.example.test;\n',
     );
     headersFor({ APP: 'portal' });
     expect(readFileSync(join(dirs.at(-1) ?? '', 'tmp/redirects.conf'), 'utf8')).toBe('');

@@ -30,10 +30,10 @@ const TESTER_PID = '24681357913';
 const MEMBER_GROUP = '789b5488-39ec-47b3-9217-840e5cd957fd';
 const PLATFORM_CLIENT = 'genki-platform-login';
 const PLATFORM_SECRET = 'platform-secret-value';
-const LOGIN_HOST = 'login.apps.genki-test.digdir.cloud';
+const LOGIN_HOST = 'login.apps.genki.digdir.cloud';
 const HOSTS: Record<PlatformApp, string> = {
-  portal: 'portal.genki-test.digdir.cloud',
-  console: 'console.genki-test.digdir.cloud',
+  portal: 'portal.genki.digdir.cloud',
+  console: 'console.genki.digdir.cloud',
 };
 const start = Date.parse('2026-11-25T10:00:00Z');
 const backchannelEvent = 'http://schemas.openid.net/event/backchannel-logout';
@@ -441,7 +441,7 @@ describe('the portal and console sign in through the platform login', () => {
     it.each([
       ['no Origin', {}],
       ['another app’s origin', { origin: `https://${HOSTS.console}` }],
-      ['a sibling subdomain', { origin: 'https://evil.genki-test.digdir.cloud' }],
+      ['a sibling subdomain', { origin: 'https://evil.genki.digdir.cloud' }],
     ])('refuses a POST with %s', async (_, headers: Record<string, string>) => {
       const { id } = await s.signIn(HOSTS.portal);
       const before = s.calls.length;

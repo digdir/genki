@@ -2,7 +2,7 @@ title: Lag en tjeneste
 language: nb-NO
 voice: nb-NO-PernilleNeural
 viewport: [1920, 1080]
-start: https://portal.genki-test.digdir.cloud/#/services/smoke/setup
+start: https://portal.genki.digdir.cloud/#/services/smoke/setup
 signedIn: true
 ready: Formål og målgruppe
 steps:
@@ -16,13 +16,13 @@ steps:
       - [find, role, navigation, hover, --name, Deler av oppsettet]
   - say: Under Kilder velger dere datasettene tjenesten skal svare fra. Nettsider og egne dokumenter vises allerede her, men lagres ikke ennå. De er merket med kommer senere.
     do:
-      - [open, https://portal.genki-test.digdir.cloud/#/services/smoke/setup/sources]
+      - [open, https://portal.genki.digdir.cloud/#/services/smoke/setup/sources]
       - [wait, --text, Nettsider, --timeout, '30000']
       - [find, role, textbox, hover, --name, Nettsider]
     hold: 1
   - say: Under Sluttresultat beskriver dere med egne ord hva brukeren skal sitte igjen med, og velger om svaret er tekst, felter, et dokument eller en tabell.
     do:
-      - [open, https://portal.genki-test.digdir.cloud/#/services/smoke/setup/result]
+      - [open, https://portal.genki.digdir.cloud/#/services/smoke/setup/result]
       - [wait, --text, Hva ønsker dere å få ut av tjenesten?, --timeout, '30000']
     hold: 1
   - say: Byggeassistenten ved siden av kan gjøre endringene for dere. Alt lagres som et utkast til dere velger å publisere.
