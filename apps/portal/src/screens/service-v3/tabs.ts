@@ -31,6 +31,7 @@ export const v3AdvancedItems = [
   'variants',
   'limits',
   'channels',
+  'app',
   'access',
   'config',
 ] as const;
@@ -39,7 +40,7 @@ export type V3AdvancedItem = (typeof v3AdvancedItems)[number];
 
 export const v3AdvancedItemOf = (detail: string | undefined): V3AdvancedItem =>
   v3AdvancedItems.find((item) => item === detail?.split('/')[0]) ??
-  (detail === 'yaml' || detail === 'json' ? 'config' : 'how');
+  (detail === 'yaml' ? 'config' : 'how');
 
 const sectionTabs: Partial<Record<ServiceSection, V3Tab>> = {
   overview: 'overview',
@@ -51,7 +52,7 @@ const sectionTabs: Partial<Record<ServiceSection, V3Tab>> = {
   batch: 'quality',
   versions: 'log',
   log: 'log',
-  environments: 'advanced',
+  environments: 'log',
   channels: 'advanced',
   definition: 'advanced',
   advanced: 'advanced',
@@ -93,8 +94,8 @@ const v3Target = (
   if (section === 'channels')
     return v3Path(id, 'advanced', detail ? `/channels/${detail}` : '/channels');
   if (section === 'batch') return v3Path(id, 'quality');
-  if (section === 'environments') return v3Path(id, 'advanced', '/channels');
-  if (section === 'advanced' && (detail === 'yaml' || detail === 'json'))
-    return v3Path(id, 'advanced', '/config');
+  if (section === 'environments') return v3Path(id, 'log', '/changes');
+  if (section === 'advanced' && detail === 'yaml') return v3Path(id, 'advanced', '/config');
+  if (section === 'advanced' && detail === 'json') return v3Path(id, 'interface');
   return undefined;
 };

@@ -197,6 +197,7 @@ export const areas = {
     'integrationsArea',
     'settingsArea',
     'qualityArea',
+    'accessArea',
   ],
   settings: ['batchUi', 'playgroundUi', 'skillsLane', 'settingsArea'],
   sharedServices: ['blocksLane', 'configLane'],

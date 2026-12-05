@@ -95,26 +95,26 @@ describe('Avansert', () => {
     expect(screen.queryByText('arkiv.sok', { selector: 'strong, b, .item-name, h3' })).toBeNull();
   });
 
-  it('lands on Arbeidsmåte and never redirects to another tab', async () => {
+  it('lands on Teknikk and never redirects to another tab', async () => {
     await renderLive('#/services/rapportassistenten/advanced', { features: flags });
-    expect(await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Teknikk' })).toBeTruthy();
     await waitFor(() =>
       expect(
-        within(menu()).getByRole('link', { name: 'Arbeidsmåte' }).getAttribute('aria-current'),
+        within(menu()).getByRole('link', { name: 'Teknikk' }).getAttribute('aria-current'),
       ).toBe('page'),
     );
     expect(window.location.hash).toBe('#/services/rapportassistenten/advanced');
   });
 
-  it('names the model each phase calls under Arbeidsmåte instead of one model for the service', async () => {
+  it('names the model each phase calls under Teknikk instead of one model for the service', async () => {
     await renderLive('#/services/rapportassistenten/advanced', { features: flags });
-    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' });
+    await screen.findByRole('heading', { level: 2, name: 'Teknikk' });
     const phases = await screen.findAllByText(/^Modell: /, undefined, { timeout: 12000 });
     expect(phases.length).toBeGreaterThan(1);
     expect(screen.queryByText(/^Som tjenesten/)).toBeNull();
   });
 
-  it('Tilgang og risiko has a control for where data may be processed', async () => {
+  it('Risiko og sikkerhet has a control for where data may be processed', async () => {
     await renderLive('#/services/rapportassistenten/advanced/access', { features: flags });
     const control = await screen.findByRole('combobox', { name: 'Hvor data kan behandles' });
     expect(within(control).getAllByRole('option').length).toBe(3);
@@ -122,17 +122,18 @@ describe('Avansert', () => {
 
   it('shows the other items as links in the submenu', async () => {
     await renderLive('#/services/rapportassistenten/advanced/how', { features: flags });
-    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' });
+    await screen.findByRole('heading', { level: 2, name: 'Teknikk' });
     const links = within(menu())
       .getAllByRole('link')
       .map((a) => a.textContent);
     expect(links).toEqual([
-      'Arbeidsmåte',
+      'Teknikk',
       'Verktøy',
       'Varianter',
       'Begrensninger',
       'Nøkler og kanaler',
-      'Tilgang og risiko',
+      'App og innlogging',
+      'Risiko og sikkerhet',
       'Effektiv konfigurasjon',
     ]);
   });

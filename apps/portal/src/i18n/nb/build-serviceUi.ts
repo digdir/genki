@@ -418,6 +418,7 @@ export const serviceUi = {
     cancel: 'Avbryt',
   }),
   serviceKeys: defineNamespace({
+    noChannel: 'Ingen kanal fra et system er på, så nøkkelen når ikke tjenesten ennå.',
     wrong: 'Noe gikk galt. Prøv igjen.',
     nameRequired: 'Gi nøkkelen et navn.',
     rotateReason: 'Roterer nøkkelen {name}',

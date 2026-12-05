@@ -497,3 +497,11 @@ button.v3-adv-handle {
 .v3-adv-content :is(.ds-field, .ds-switch, .ds-fieldset) {
   max-inline-size: var(--v3-text, 72ch);
 }
+
+.v3-adv-legacy .settings-table tbody td:nth-of-type(1) .cell.set {
+  border-color: transparent;
+}
+
+.v3-adv-legacy .chip-fieldset > .meta {
+  margin: 0;
+}

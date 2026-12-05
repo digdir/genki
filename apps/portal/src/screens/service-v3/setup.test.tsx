@@ -1024,7 +1024,7 @@ describe('the I bruk view says what the testutgave changed', { timeout: 30_000 }
     await renderLive('#/services/rapportassistenten/advanced/how', v3On, withCatalog());
     const heading = await screen.findByRole(
       'heading',
-      { level: 2, name: /^Arbeidsmåte/ },
+      { level: 2, name: /^Teknikk/ },
       { timeout: 15_000 },
     );
     const section = heading.closest('section') as HTMLElement;

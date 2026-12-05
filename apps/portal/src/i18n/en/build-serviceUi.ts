@@ -420,6 +420,7 @@ export const serviceUi = {
     cancel: 'Cancel',
   },
   serviceKeys: {
+    noChannel: 'No system channel is on, so the key cannot reach the service yet.',
     wrong: 'Something went wrong. Please try again.',
     nameRequired: 'Give the key a name.',
     rotateReason: 'Rotating the key {name}',

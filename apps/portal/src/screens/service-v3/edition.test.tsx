@@ -285,7 +285,7 @@ describe('the edition on the v3 service page', () => {
   });
 
   it('every preview and open link names its edition', { timeout: 30000 }, async () => {
-    await renderLive('#/services/rapportassistenten/advanced/channels', v3On, withHost);
+    await renderLive('#/services/rapportassistenten/advanced/app', v3On, withHost);
     const open = await screen.findByRole(
       'link',
       { name: /^Åpne det brukerne har/ },
