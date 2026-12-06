@@ -34,6 +34,7 @@ responsibilities:
   - In knowledge.check, list the datasets with data on the knowledge server that the catalog has never known, live or deleted, in knowledge_orphans on the platform server, replaced as a whole each night; never drop them (issue 250)
   - Work knowledge.drop on the platform server - one generation an engine switch left, never the active one, or a deleted dataset whose latest catalog version is its deletion - all its generations and records, shared conversions kept, then a dataset_drops row that frees its id (issue 250)
   - Work knowledge.fields on the platform server - write new fields, and a url when the fill gives one, on a dataset's stored documents in every generation holding them, nothing embedded (ADR 0042)
+  - Hand a running knowledge.ingest job back on shutdown, and give way to one that comes while the worker starts, without using a retry, at most 10 hand-backs per run; keep a listing's pages in listing_pages so the run's next attempt reads on, deleted when the run ends, its dataset is dropped or after 2 days (issue 1416)
   - End a knowledge run with VACUUM (ANALYZE), and send a run's documents as fill jobs past knowledge.heavyThreshold
   - Cancel a knowledge run whose document dead letters reach its pipeline's failure budget
   - Check that the knowledge server is bound to its platform server, and answer /readyz with 503 while it is not
