@@ -5,6 +5,7 @@ import {
   type PromptFiles,
   type ServiceDefinition,
 } from '@genai/definitions';
+import { translatorFor } from './i18n/index.js';
 
 export interface ResearchSpendStore {
   spent(tenant: string, service: string, person: string, month: string): Promise<number>;
@@ -55,8 +56,9 @@ export const researchServiceOf = (capability: string) => {
   return tenant && service ? { tenant, service } : undefined;
 };
 
-export const researchLimitReached =
-  "This month's deep research allowance for this service is used up.";
+export const researchLimitReached = translatorFor('en')('adapterErrors.researchLimitReached');
+
+export const researchOff = translatorFor('en')('adapterErrors.researchOff');
 
 export type ResearchTurn =
   { capability: string } | { refused: 'research_off' | 'research_limit_reached'; message: string };
@@ -84,10 +86,7 @@ export const researchTurn =
     principal: Principal,
     entry: { capability: string; version?: number },
   ): Promise<ResearchTurn> => {
-    const off = {
-      refused: 'research_off',
-      message: 'This service has no deep research.',
-    } as const;
+    const off = { refused: 'research_off', message: researchOff } as const;
     const base = entry.capability.replace(pinned, '');
     const [tenant, service] = base.split('/');
     if (!tenant || !service) return off;
