@@ -21,6 +21,7 @@ export const problems = {
   conflict: 'Conflict',
   conversionsTooSlow: 'Counting conversions took too long',
   conversionsNotYet: 'The knowledge server cannot count conversions yet',
+  knowledgeNotAnswering: 'The knowledge server did not answer',
   badGateway: 'Bad gateway',
   changedElsewhere: 'Changed elsewhere',
   notAccessDataset: 'You do not have access to the dataset',

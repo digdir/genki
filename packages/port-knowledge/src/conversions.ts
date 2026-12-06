@@ -377,6 +377,6 @@ export interface ConversionState {
   short: number;
   /** Files with a conversion whose page count and blank end are not measured yet. */
   unmeasured: number;
-  /** Convert dead letters on the dataset's files, shared files in each dataset; null with no job queue. */
+  /** Files with an open convert dead letter, each once, shared files in each dataset; null with no job queue. */
   failed: number | null;
 }

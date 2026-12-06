@@ -470,17 +470,17 @@ describe("a dataset's conversion state in the console", () => {
       [
         'Bare tekstlag',
         '90',
-        'Docling har ikke lest filen ennå. Neste erstatningskjøring sender den dit.',
+        'Docling har ikke lest filen ennå. Der plattformen har Docling, sender neste erstatningskjøring den dit.',
       ],
       [
         'Korte sider',
         '7',
-        'Doclings konvertering stoppet før slutten, så de siste sidene er tomme.',
+        'Filer der Doclings konvertering stoppet før slutten, så de siste sidene er tomme.',
       ],
       [
         'Ikke målt',
         '0',
-        'Sidetall og tomme sider er ikke telt ennå. Neste erstatningskjøring måler dem.',
+        'Filer der sidetall og tomme sider ikke er telt ennå. Der plattformen har Docling, måler neste erstatningskjøring dem.',
       ],
       ['Feilet', '3', 'Konverteringen feilet og ligger i feilkøen.'],
     ]) {

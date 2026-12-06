@@ -331,6 +331,16 @@ describe('kn_conversion_state', () => {
     expect((await stateOf(other)).failed).toBe(1);
   });
 
+  it('counts a file with two dead convert jobs once', async () => {
+    await installJobs();
+    const dataset = newDataset();
+    const file = sha();
+    await record(dataset, 'a', [file]);
+    await deadLetter(file, dataset);
+    await deadLetter(file, dataset, 'retry');
+    expect((await stateOf(dataset)).failed).toBe(1);
+  });
+
   it('leaves out dead convert jobs on files the dataset does not hold', async () => {
     await installJobs();
     const dataset = newDataset();

@@ -59,7 +59,7 @@ const conversionState = `create or replace function kn_conversion_state(
            select 1 from src_conversions c where c.sha256 = f.sha256 and c.page_count is null)))
          into v_state;
        if to_regclass('pgboss.job') is not null then
-         select count(*) into v_failed from pgboss.job j
+         select count(distinct j.data ->> 'file') into v_failed from pgboss.job j
           where j.name = '${convertDeadLetters}' and j.state in ('created', 'retry')
             and j.data ->> 'file' in (select unnest(v_files));
        end if;

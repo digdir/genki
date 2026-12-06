@@ -1055,7 +1055,7 @@ const ConversionState = z
       .number()
       .int()
       .nullable()
-      .describe("Convert dead letters on the dataset's files; null without a job queue"),
+      .describe('Files with an open convert dead letter, each once; null without a job queue'),
   })
   .openapi('ConversionState');
 
@@ -1118,7 +1118,10 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
       responses: {
         200: json(ConversionState, 'Counts'),
         ...guarded(base),
-        ...(isTenant(base) ? {} : { 404: either('Not found, or not on the knowledge server') }),
+        ...(isTenant(base)
+          ? { 403: either('The API key does not reach this dataset') }
+          : { 404: either('Not found, or not on the knowledge server') }),
+        502: either('The knowledge server did not answer'),
         503: either('The knowledge server cannot count conversions yet'),
         504: either('Counting took too long'),
       },

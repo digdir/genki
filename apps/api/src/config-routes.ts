@@ -83,6 +83,8 @@ export interface ConfigDeps {
     dataset: string;
     tenant: string;
     principal: Principal;
+    /** A platform dataset, read as the first tenant it is shared with when it lists them. */
+    platform?: boolean;
   }) => Promise<ConversionState | undefined>;
   connectorConnection?: (
     tenant: string,
@@ -694,7 +696,7 @@ const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) =
 
 const problem = (
   c: Context,
-  status: 400 | 401 | 403 | 404 | 409 | 422 | 503 | 504,
+  status: 400 | 401 | 403 | 404 | 409 | 422 | 502 | 503 | 504,
   title: string,
   errors: unknown[] = [],
 ) =>
@@ -1310,6 +1312,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
           dataset: item.id,
           tenant: guard.scope === platformScope ? deps.platformTenant : guard.scope,
           principal: guard.principal,
+          ...(guard.scope === platformScope ? { platform: true } : {}),
         });
         return state ? c.json(state) : problem(c, 404, 'Not found');
       } catch (error) {
@@ -1318,6 +1321,8 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
           return problem(c, 504, 'Counting conversions took too long');
         if (error.code === 'unsupported')
           return problem(c, 503, 'The knowledge server cannot count conversions yet');
+        if (error.code === 'unavailable')
+          return problem(c, 502, 'The knowledge server did not answer');
         if (['bad_request', 'forbidden', 'residency'].includes(error.code))
           return problem(c, 404, 'Not found');
         throw error;

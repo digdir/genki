@@ -87,9 +87,14 @@ export const conversionStateOf =
     dataset: string;
     tenant: string;
     principal: Principal;
+    platform?: boolean;
   }): Promise<ConversionState | undefined> => {
+    // As the operator's dataset search does: usage stays the platform's.
+    const sharedWith = input.platform
+      ? knowledge.datasets().get(input.dataset)?.tenants?.[0]
+      : undefined;
     const port = knowledge.open(
-      { kind: 'dataset', id: input.dataset, tenant: input.tenant },
+      { kind: 'dataset', id: input.dataset, tenant: sharedWith ?? input.tenant },
       {
         tenant: input.tenant,
         principal: input.principal,

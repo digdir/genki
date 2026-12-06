@@ -276,7 +276,9 @@ const Conversions = ({
         {t('datasets.conversionKinds')}
       </Heading>
       {data.conversions.length === 0 ? (
-        <Paragraph data-size="sm">{t('datasets.conversionNone')}</Paragraph>
+        <Paragraph data-size="sm" className="meta">
+          {t('datasets.conversionNone')}
+        </Paragraph>
       ) : (
         <dl className="def-list">
           {data.conversions.map((c) => (

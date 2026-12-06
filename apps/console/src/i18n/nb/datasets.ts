@@ -52,12 +52,13 @@ export const datasets = defineNamespace({
   },
   conversionTextLayer: 'Bare tekstlag',
   conversionTextLayerHelp:
-    'Docling har ikke lest filen ennå. Neste erstatningskjøring sender den dit.',
+    'Docling har ikke lest filen ennå. Der plattformen har Docling, sender neste erstatningskjøring den dit.',
   conversionShort: 'Korte sider',
-  conversionShortHelp: 'Doclings konvertering stoppet før slutten, så de siste sidene er tomme.',
+  conversionShortHelp:
+    'Filer der Doclings konvertering stoppet før slutten, så de siste sidene er tomme.',
   conversionUnmeasured: 'Ikke målt',
   conversionUnmeasuredHelp:
-    'Sidetall og tomme sider er ikke telt ennå. Neste erstatningskjøring måler dem.',
+    'Filer der sidetall og tomme sider ikke er telt ennå. Der plattformen har Docling, måler neste erstatningskjøring dem.',
   conversionFailed: 'Feilet',
   conversionFailedHelp: 'Konverteringen feilet og ligger i feilkøen.',
   conversionNoQueue: 'Kunnskapsserveren har ingen jobbkø.',

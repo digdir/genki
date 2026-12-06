@@ -85,6 +85,7 @@ const boot = async (answer: () => Promise<ConversionState> = async () => counted
         datasets: [
           { id: 'digdir/kudos', endpoint: 'kunnskap', residency: 'norway' },
           { id: 'digdir/annet', endpoint: 'annet', residency: 'norway' },
+          { id: 'digdir/delt', endpoint: 'kunnskap', residency: 'norway', tenants: [other] },
         ],
       },
       rerank: { endpoints: {}, rerankers: [] },
@@ -184,6 +185,28 @@ describe("a dataset's conversion state", () => {
         )
       ).status,
     ).toBe(404);
+  });
+
+  it('the operator route reads a platform dataset shared only with listed tenants as the first of them', async () => {
+    const { call, asked } = await boot();
+    const answered = await call(
+      `/operator/datasets/${encodeURIComponent('digdir/delt')}/conversions`,
+      'drift',
+    );
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual(counted);
+    expect(asked).toEqual([{ dataset: 'digdir/delt', current: doclingKey }]);
+  });
+
+  it('answers 502 when the knowledge server cannot be reached, apart from the 503 of a server not migrated yet', async () => {
+    const { call } = await boot(async () => {
+      throw new KnowledgeError('unavailable', 'connect ECONNREFUSED');
+    });
+    const response = await call(
+      `/operator/datasets/${encodeURIComponent('digdir/kudos')}/conversions`,
+      'drift',
+    );
+    expect(response.status).toBe(502);
   });
 
   it('answers that conversion counts are not available yet when the knowledge server has no kn_conversion_state', async () => {
