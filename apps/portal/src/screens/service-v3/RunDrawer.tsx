@@ -22,7 +22,7 @@ import { logHash } from '../log/RunsTab';
 import type { TimelineStep } from '../../types';
 import { useServiceV3 } from './context';
 import { MetaLine, SideAnswer, useModelName } from './run-answer';
-import { answerOf, explainSteps, modelOfSteps, questionOf } from './run-explain';
+import { answerOf, explainSteps, modelOfSteps, questionOf, techniqueLine } from './run-explain';
 import { ExplainList } from './run-explain-list';
 import { runChanged } from './run-changes';
 import { RunSteps } from './run-steps';
@@ -248,7 +248,12 @@ export const RunDrawer = ({ taskId, onClose }: { taskId: string; onClose: () => 
             </div>
             <h3 className="v3-try-explain-title">{t('v3Try.explainTitle')}</h3>
             {techniquesOn ? (
-              <TechniqueRun />
+              <>
+                {techniqueLine(run.steps) ? (
+                  <p className="v3-run-meta">{techniqueLine(run.steps)}</p>
+                ) : null}
+                <TechniqueRun />
+              </>
             ) : (
               <ExplainList lines={lines} label={t('v3Try.explainTitle')} />
             )}

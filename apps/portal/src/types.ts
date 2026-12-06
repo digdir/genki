@@ -121,6 +121,7 @@ export interface TimelineStep {
   refusalCategory?: string;
   iteration?: number;
   phase?: string;
+  phaseTitle?: string;
   role?: 'planner' | 'checker';
   warning?: true;
   raw?: unknown;

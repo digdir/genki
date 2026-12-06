@@ -57,6 +57,8 @@ export const runs = {
   stepFailed: 'The step "{step}" failed',
   flowContinued: 'The flow continued after the error.',
   stepTitle: 'Step "{step}"{block}',
+  techniqueTitle: 'Technique: {name} ({ref})',
+  techniqueFromChat: 'Started as "{research}" from the chat',
   doneWithSkipped: { one: 'Done, {count} item skipped', other: 'Done, {count} items skipped' },
   runFailed: 'The run failed',
   providerAnswered: 'The provider answered {status}',

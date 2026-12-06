@@ -41,6 +41,7 @@ export const stepIcons: Record<string, IconComponent> = {
   error: ExclamationmarkTriangleIcon,
   step: BulletListIcon,
   note: InformationSquareIcon,
+  technique: InformationSquareIcon,
   searchnote: FileXMarkIcon,
   // The files a question waited on before its run started (#1316).
   reading: HourglassIcon,
@@ -63,6 +64,7 @@ export const stepTypes: Record<string, PlainKey> = {
   reading: 'steps.typeReading',
   step: 'steps.typeStep',
   note: 'steps.typeNote',
+  technique: 'steps.typeTechnique',
 };
 
 const listRows = (block: TimelineBlock): [string, string][] =>
