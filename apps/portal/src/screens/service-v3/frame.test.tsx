@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
@@ -40,6 +40,14 @@ const openNeverPublished = async (id: string, rest = '/setup') => {
   render(<App auth={auth} fetch={base} live />);
 };
 
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   window.localStorage.clear();
@@ -243,6 +251,56 @@ describe('the v3 service page', () => {
     );
     await screen.findByRole('button', { name: 'Kjør på mange dokumenter', hidden: true });
     expect(screen.queryByRole('button', { name: 'Lagre som teknikk', hidden: true })).toBeNull();
+  });
+
+  it("offers to discard the testutgave's changes only when it differs from the version in use", async () => {
+    await renderLive('#/services/rapportassistenten/setup', v3On);
+    await serviceTabs();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Flere valg for Rapportassistenten' }),
+    );
+    await screen.findByRole('button', { name: 'Kjør på mange dokumenter', hidden: true });
+    expect(screen.queryByRole('button', { name: 'Forkast endringer', hidden: true })).toBeNull();
+    cleanup();
+    await renderLive('#/services/rapportassistenten/setup', {
+      features: { ...v3On.features, quality: { example: true } },
+    });
+    await screen.findByRole('button', { name: /endringer? ikke publisert/ }, { timeout: 12000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Flere valg for Rapportassistenten' }));
+    expect(
+      await screen.findByRole('button', { name: 'Forkast endringer', hidden: true }),
+    ).toBeTruthy();
+  });
+
+  it('goes back to the version in use after the owner confirms the discard', async () => {
+    const deletes: string[] = [];
+    await renderLive(
+      '#/services/rapportassistenten/setup',
+      { features: { ...v3On.features, quality: { example: true } } },
+      (url, method) => {
+        if (method === 'DELETE' && url.endsWith('/rapportassistenten/draft')) deletes.push(url);
+        return undefined;
+      },
+    );
+    const status = await screen.findByRole(
+      'button',
+      { name: /endringer? ikke publisert/ },
+      { timeout: 12000 },
+    );
+    const count = status.textContent?.match(/\d+/)?.[0];
+    fireEvent.click(screen.getByRole('button', { name: 'Flere valg for Rapportassistenten' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forkast endringer', hidden: true }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/går tilbake til utgave \d+, som er i bruk/)).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: new RegExp(`^Forkast ${count} endring`) }),
+    );
+    expect(await screen.findByText(/^Endringene er forkastet\./)).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(deletes).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /endringer? ikke publisert/ })).toBeNull();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    expect(within(head).getByText('Alt er publisert')).toBeTruthy();
   });
 
   it('in I bruk, Publiser keeps its place, disabled with a short reason', async () => {

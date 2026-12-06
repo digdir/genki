@@ -17,7 +17,15 @@ import {
   TrashIcon,
 } from '@navikt/aksel-icons';
 import { Icon } from '../../components/Icon';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import type { AssistantProposal } from '../../api/assistant';
 import { PlaygroundPanel } from '../../components/playground/PlaygroundPanel';
@@ -356,6 +364,17 @@ class ShownRefusal extends Error {}
 
 // New services whose Publiser was pressed this page session; the publish page remounts the Builder.
 const publishTriedFor = new Set<string>();
+
+const closeMenuOf = (item: Element | null): HTMLElement | null => {
+  const menu = item?.closest<HTMLElement>('[popover]');
+  if (!menu?.id) return null;
+  menu.hidePopover?.();
+  return (
+    [...document.querySelectorAll<HTMLElement>('[popovertarget]')].find(
+      (trigger) => trigger.getAttribute('popovertarget') === menu.id,
+    ) ?? null
+  );
+};
 
 export const Builder = ({
   api,
@@ -2796,6 +2815,7 @@ export const Builder = ({
       </ServicePageContext.Provider>
     ) : null;
   if (v3) {
+    const v3ChangeList = v3Changes(listedChanges, inUseDefinition ?? publishedDefinition, service);
     const v3Base: ServiceV3Base = {
       api,
       tenant,
@@ -2815,7 +2835,7 @@ export const Builder = ({
       inUseFiles: inUseBase?.files ?? liveVersion?.files ?? {},
       inUseVersion: inUseVersion ?? liveVersion?.version,
       draftRevision,
-      changes: v3Changes(listedChanges, inUseDefinition ?? publishedDefinition, service),
+      changes: v3ChangeList,
       changeNames: {
         ...changeNames,
         model: (mid) =>
@@ -2929,16 +2949,31 @@ export const Builder = ({
           <DiscardDialog
             name={name}
             version={liveVersion.version}
-            items={changeList.map((c) => ({
-              label: changeLabel(t, c),
-              text: changeText(t, c, changeNames),
-            }))}
+            items={[
+              ...new Map(
+                v3ChangeList.map((c) => {
+                  const item = { label: changeLabel(t, c), text: changeText(t, c, changeNames) };
+                  return [`${item.label}\n${item.text}`, item] as const;
+                }),
+              ).values(),
+            ]}
             savedAt={savedAt ? dayAndTime(savedAt) : undefined}
             savedBy={saverOf(savedBy, self)}
             detailsHref={publishHref}
             onKeep={() => setDiscarding(false)}
             onConfirm={discardDraft}
           />
+        ) : null}
+        {discardedTo !== undefined ? (
+          <Alert
+            ref={discardedAlert}
+            tabIndex={-1}
+            data-color="success"
+            data-size="sm"
+            role="status"
+          >
+            {t('serviceDraft.discarded', { n: discardedTo })}
+          </Alert>
         ) : null}
         {archived && lifecycle ? (
           <ArchivedBanner
@@ -2981,6 +3016,18 @@ export const Builder = ({
                     key: 'open',
                     label: t('v3Frame.openInUse'),
                     onSelect: () => window.open(address, '_blank', 'noopener,noreferrer'),
+                  },
+                ]
+              : []),
+            ...(draftBar && !readOnly && liveVersion && v3ChangeList.length
+              ? [
+                  {
+                    key: 'discard',
+                    label: t('serviceDraft.discard'),
+                    onSelect: (event: MouseEvent<HTMLButtonElement>) => {
+                      discardTrigger.current = closeMenuOf(event.currentTarget);
+                      setDiscarding(true);
+                    },
                   },
                 ]
               : []),
