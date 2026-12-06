@@ -44,7 +44,7 @@ export const rawPresetsOf = (definition: unknown): RawPreset[] => {
   return Array.isArray(presets) ? (presets as RawPreset[]) : [];
 };
 
-const runOf = (
+export const runOf = (
   spec: ServiceSpec,
   variant: VariantSpec,
   techniqueOf: TechniqueOf,

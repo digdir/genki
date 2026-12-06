@@ -62,6 +62,17 @@ export const useQualityRunNeeded = (): boolean | undefined => {
   return needsQualityRun(draft, history.data.map(editionOf));
 };
 
+export const measuredStale = (
+  comparisonStale: boolean,
+  runNeeded: boolean | undefined,
+  published: boolean,
+) => comparisonStale && (!published || runNeeded !== false);
+
+export const useMeasuredStale = (comparisonStale: boolean) => {
+  const { inUseVersion } = useServiceV3();
+  return measuredStale(comparisonStale, useQualityRunNeeded(), inUseVersion !== undefined);
+};
+
 const notAnsweringTopics = new Set([
   'name',
   'audience',

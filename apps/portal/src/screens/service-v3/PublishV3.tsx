@@ -24,7 +24,13 @@ import { useServiceV3 } from './context';
 import { useKr } from './money';
 import { useRunPrice } from './quality-run';
 import { PublishChanges } from './publish-changes';
-import { changesAnswers, noRunText, skipsQualityRun, useQualityRunNeeded } from './publish-gate';
+import {
+  changesAnswers,
+  measuredStale,
+  noRunText,
+  skipsQualityRun,
+  useQualityRunNeeded,
+} from './publish-gate';
 import { suggestedReason } from './publish-reason';
 import type { PublishSetup } from './publish-setup';
 import { appliesTo, gateName, gateStopText, judgeGate } from './quality-gates';
@@ -53,11 +59,13 @@ const riskText = {
 export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const { t, f } = usePortalFormat();
   const { definition, routeId, changes, changeNames, id, patch, inUseVersion } = useServiceV3();
-  const sameAnswers = useQualityRunNeeded() === false;
+  const runNeeded = useQualityRunNeeded();
+  const sameAnswers = runNeeded === false;
   const answerChanges = changes.filter(changesAnswers);
   const riskClass = definition.spec.riskClass;
   const audience = (definition.spec.audience ?? []) as string[];
   const store = useQualityStore();
+  const stale = measuredStale(store.comparison.stale, runNeeded, inUseVersion !== undefined);
   const kr = useKr();
   const priceOf = useRunPrice(store);
   const estimate = (store.testSet && priceOf(store.testSet)) || undefined;
@@ -170,7 +178,7 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   ];
   const at = measuredAt(store.comparison);
   const qualityMeta = at
-    ? t(store.comparison.stale ? 'v3Publish.qualityMetaStale' : 'v3Publish.qualityMeta', {
+    ? t(stale ? 'v3Publish.qualityMetaStale' : 'v3Publish.qualityMeta', {
         count: store.testSet?.cases ?? 0,
         when: whenOf(t, f, at),
       })
@@ -179,7 +187,7 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
     noRunNeeded && inUseVersion !== undefined && changes.length > 0 && judged.length > 0;
   const anyway =
     !noRunNeeded &&
-    (store.comparison.stale || !store.comparison.draft) &&
+    (stale || !store.comparison.draft) &&
     store.ready &&
     stopping.length === 0 &&
     waiting.length === 0 &&

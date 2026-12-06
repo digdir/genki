@@ -667,6 +667,13 @@
                 week, is forgotten, and «Logg ut» forgets them all.
               </li>
               <li>
+                A stream cut by the network (a <code>TypeError</code>) after genki took the question
+                and named its thread is not a failure: genki goes on with the run and stores the
+                answer. The turn says the answer may still be on its way, and the assembly reads the
+                thread again every 5 seconds until the answer is stored or five minutes have passed
+                since the question, then says the question got no answer.
+              </li>
+              <li>
                 An assistant that goes stops every answer still coming, in the threads left too, and
                 reports nothing after. «Logg ut» stops them all too, and deleting a thread stops its
                 answer.

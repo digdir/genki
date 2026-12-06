@@ -111,6 +111,17 @@ describe('suggested follow-up questions in the hosted assistant', () => {
       expect(asked[1]?.question).toBe(suggested[0]);
     });
 
+  for (const on of [true, false])
+    it(`ends an answer without the fixed closing question, with follow-ups ${on ? 'on' : 'off'}`, async () => {
+      const { api } = fake();
+      render(<Assistant api={api} layout={layout(on)} service="ka" tenant="digdir" />);
+      await ask('Hva sier årsrapportene om ventetid?');
+
+      await screen.findByText('Ventetiden gikk ned.');
+      if (on) await screen.findByRole('button', { name: suggested[0] });
+      expect(screen.queryByText('Er det noe mer jeg kan hjelpe deg med?')).toBeNull();
+    });
+
   it('asks genki for follow-up questions only when the owner turned them on', async () => {
     const { api, asked } = fake();
     render(<Assistant api={api} layout={layout(false)} service="ka" tenant="digdir" />);

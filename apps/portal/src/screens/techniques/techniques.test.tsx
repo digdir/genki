@@ -161,6 +161,15 @@ describe('techniques against the mock API client', { timeout: 20_000 }, () => {
     await waitFor(() => expect(window.location.hash).toMatch(/technique\/agent-kopi/));
   });
 
+  it('serves Sparring as a Digdir technique, with its plan and rewrite steps', async () => {
+    vi.stubEnv('VITE_API', 'mock');
+    const { calls } = await open(techniquePath('sparring'), { serviceV4: true, techniques: true });
+    await screen.findByRole('heading', { level: 1, name: 'Sparring' }, { timeout: 10_000 });
+    expect(calls.some((c) => /\/techniques\/sparring\?owner=digdir$/.test(c.url))).toBe(true);
+    expect(screen.getAllByText('Vis en plan ved brede spørsmål').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Skriv om svaret uten nytt søk').length).toBeGreaterThan(0);
+  });
+
   it('serves the slot registry the definitions package declares', () => {
     const fromDefinitions = Object.values(slotInterfaces).map((i) => ({
       id: i.id,

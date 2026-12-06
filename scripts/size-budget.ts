@@ -10,8 +10,8 @@ const repo = join(import.meta.dirname, '..');
 export const budgets: Record<string, number> = {
   portal: 400_000,
   console: 200_000,
-  // 274 kB since durable runs (#1396): resuming a dropped stream and the «Ferdig» notice load up front.
-  assistant: 274_000,
+  // 278 kB since screening, durable runs and julepynt (#1393, #1396, #1407) load up front.
+  assistant: 278_000,
   docs: 300_000,
 };
 

@@ -695,7 +695,6 @@ const AssistantBody = ({
             const asked = question?.text ?? own?.question;
             if (asked) a.send(asked, { replaces: own?.id ?? turn.id, ...own?.steering });
           }}
-          closingQuestion
           onAtEndChange={setAtEnd}
           actions={(turn, parts) => (
             <>
@@ -1639,7 +1638,9 @@ const AssistantBody = ({
             }
           : {})}
         note={a.profile?.settingsNote}
-      />
+      >
+        {a.memory ? <SettingsAboutYou {...aboutYouProps(a)} headingLevel={framed ? 3 : 2} /> : null}
+      </Settings>
     );
   } else {
     // Chat alone is the shell's child, as in kunnskapsassistenten, with no wrapper around it. With

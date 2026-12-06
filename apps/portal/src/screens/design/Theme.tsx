@@ -33,6 +33,7 @@ import { useT, type PlainKey, type T } from '../../i18n';
 import type { ScreenProps } from '../../screen';
 import { ErrorState, Loading } from '../../states';
 import { ApiError } from '../../api/error';
+import { openOrStartDraft } from '../../components/playground/startDraft';
 import { contrastLevel } from './contrast';
 import { servicePath } from '../service/sections';
 import { Crumbs, Toast } from './parts';
@@ -351,8 +352,11 @@ const ThemeEditor = ({
         onSaved({ entry: entry.id, text: t('theme.saved') });
       } else if (entry.service) {
         const reason = t('theme.reasonService', { name: entry.name, fields });
-        const draft = await api.quality.openDraft(tenant, entry.service, reason);
-        if (!draft) throw new Error(entry.service);
+        const draft = await openOrStartDraft(api, tenant, entry.service, reason).catch((e) => {
+          throw e instanceof ApiError && (e.problem?.detail || e.problem?.title)
+            ? e
+            : new Error(t('theme.draftFailed'));
+        });
         const definition = structuredClone(draft.definition) as {
           spec?: { interface?: Record<string, unknown> };
         };

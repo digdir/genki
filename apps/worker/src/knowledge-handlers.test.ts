@@ -16,6 +16,7 @@ import {
   type CopySource,
   type IngestSourceOptions,
   type PipelineSpec,
+  hostPacer,
 } from '@genai/ingest';
 import {
   knowledgeFillQueue,
@@ -64,6 +65,7 @@ import { runProgress, type RunProgress } from './run-progress.js';
 
 const ORG = '991825827';
 const signal = new AbortController().signal;
+const unpaced = () => hostPacer({ intervalMs: 0, readRobots: async () => undefined });
 
 /** Generations the ingest handler asked the owner to prepare. */
 const ownerPrepares: string[] = [];
@@ -571,6 +573,7 @@ describe('knowledge.ingest and knowledge.index', () => {
     const s = await scenario(
       { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
       {
+        hosts: unpaced(),
         web: {
           resolve: async () => ['93.184.216.34'],
           fetch: (async (url: string | URL | Request) => {

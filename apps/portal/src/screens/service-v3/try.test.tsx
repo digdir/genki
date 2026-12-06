@@ -39,11 +39,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const rail = async () => screen.findByRole('complementary', {}, { timeout: 10000 });
+const rail = async () =>
+  screen.findByRole('complementary', { name: /^(Prøv og Spør|Assistent)$/ }, { timeout: 10000 });
 const openRail = async () => {
   const opener = await waitFor(
     () =>
-      screen.queryByRole('complementary') ??
+      screen.queryByRole('complementary', { name: /^(Prøv og Spør|Assistent)$/ }) ??
       screen.queryByRole('button', { name: 'Prøv tjenesten eller få hjelp' }) ??
       screen.getByRole('button', { name: 'Prøv og spør' }),
     { timeout: 10000 },

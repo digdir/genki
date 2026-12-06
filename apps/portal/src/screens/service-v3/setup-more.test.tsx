@@ -5,7 +5,9 @@ import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
 import { kari, renderLive } from '../../test-utils';
+import type { ServiceSpec } from '../../data/service-definition';
 import { CopyServiceDialog } from '../service/ServiceLifecycle';
+import { MemorySwitch } from '../services/MemorySwitch';
 import { forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
 
@@ -210,6 +212,27 @@ describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
     await waitFor(() =>
       expect((lastSpec(puts).model as { fallback?: string }).fallback).toBe(option.value),
     );
+  });
+});
+
+describe('«Husk brukeren»', () => {
+  const address = 'https://kunnskap.apps.example.test/';
+
+  it('links to «Om deg» in the app while the service remembers the user', () => {
+    const spec = { memory: { retentionDays: 180 } } as unknown as ServiceSpec;
+    render(<MemorySwitch spec={spec} patch={() => {}} appAddress={address} />);
+    expect(screen.getByRole('link', { name: 'Se «Om deg» i appen' }).getAttribute('href')).toBe(
+      `${address}#innstillinger`,
+    );
+  });
+
+  it('has no «Om deg» link when memory is off or the app has no address', () => {
+    render(<MemorySwitch spec={{} as ServiceSpec} patch={() => {}} appAddress={address} />);
+    expect(screen.queryByRole('link', { name: 'Se «Om deg» i appen' })).toBeNull();
+    cleanup();
+    const spec = { memory: {} } as unknown as ServiceSpec;
+    render(<MemorySwitch spec={spec} patch={() => {}} />);
+    expect(screen.queryByRole('link', { name: 'Se «Om deg» i appen' })).toBeNull();
   });
 });
 

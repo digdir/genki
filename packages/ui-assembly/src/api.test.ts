@@ -1678,6 +1678,35 @@ describe('memory from the assistant (ADR 0088)', () => {
   });
 });
 
+describe('the language of the progress labels', () => {
+  it('asks in the app’s language, so the steps genki names follow it, not the browser’s', async () => {
+    const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+      String(url).endsWith('/chat/completions')
+        ? stream({ id: 'a1', choices: [{ delta: { content: 'Yes.' } }] }, '[DONE]')
+        : json({ data: [] }),
+    );
+    const sent = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      language: 'en',
+      fetch: own,
+    });
+    for await (const _ of sent.ask({
+      question: 'Hi',
+      model: 'ka__default',
+      conversationId: 't1',
+      steps: true,
+      signal: new AbortController().signal,
+    }))
+      void _;
+    const [, init] = own.mock.calls.find(([url]) => String(url).endsWith('/chat/completions')) as [
+      string,
+      RequestInit,
+    ];
+    expect(new Headers(init.headers).get('accept-language')).toBe('en');
+  });
+});
+
 describe('a source from a tool with its own data on the wire (#758)', () => {
   it('keeps a tool source as a lookup, and a document source as a document', () => {
     const lookup = sourceFromWire({
