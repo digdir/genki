@@ -448,14 +448,16 @@ A deep research step (`scope@1`) sends a **scope**: the same kind of plan with `
 - Without `conversation_id`, or with an unknown `ask`, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
 - To regenerate a plan or refine turn, send its `genai_plan` or `genai_refine` again. The stored user message keeps them in `input.plan` and `input.refine`.
 
-### Deep research for one question
+### Modes for one question
 
-A service's owner can bind a deep research technique to Chat: `research: { technique, preset, monthlyKr }` on the chat block in `spec.interface.layout`. A frontend that sees it shows a «Dyp research» chip in the composer, on for the next question only, and sends that question with `"genai_research": true`.
+A service's owner can give Chat modes, each a technique the reader turns on for one question: `modes: [{ id, label: { nb, en }, technique, preset, monthlyKr, agentMaySuggest }]` on the chat block in `spec.interface.layout`. Deep research is one mode, `research`; the older `research: { technique, preset, monthlyKr }` on the chat block still works and is read as the mode `research` labelled «Dyp research» / «Deep research». A frontend shows one chip per mode in the composer, labelled in the reader's language, on for the next question only, and sends that question with `"genai_mode": "<id>"`.
 
-- The server runs the technique and preset the definition names, for that turn only, in the same conversation. Nothing the caller sends chooses them.
-- A service without `research` answers `400 research_off`. Once the login has spent `monthlyKr` kroner on research for the service this calendar month (UTC), it answers `429 research_limit_reached`; show that the month's deep research is used up and let the reader ask without it.
-- Spend is counted from the priced model calls of research runs, per login, service and month. A run already started finishes even if it goes over.
-- A research technique may answer with a plan card first (the `deep-research` technique always does, with a scope). Send the edited plan back with `"genai_research": true` as well as `genai_plan`, or the turn runs the service's own technique instead.
+- The server runs the technique and preset the definition names for that mode, for that turn only, in the same conversation. Nothing the caller sends chooses them.
+- `"genai_research": true` is an alias for `"genai_mode": "research"`. Sending both with different modes answers `400 invalid_mode`, as does a `genai_mode` that is not a mode id.
+- A mode the service does not offer answers `400 mode_off`. Once the login has spent the mode's `monthlyKr` kroner this calendar month (UTC), it answers `429 mode_limit_reached`; show that the month's allowance for that mode is used up and let the reader ask without it. Through the alias the same refusals keep their old codes, `400 research_off` and `429 research_limit_reached`.
+- Spend is counted from the priced model calls of mode runs, per login, service, mode and month. A run already started finishes even if it goes over. Each mode has its own cap; spending one leaves the others as they were.
+- The same mode is open on MCP (`genai_mode` in the tool's arguments) and A2A (`genai_mode` in the message's `metadata`), with the same cap and refusals.
+- A mode's technique may answer with a plan card first (the `deep-research` technique always does, with a scope). Send the edited plan back with the same `genai_mode` as well as `genai_plan`, or the turn runs the service's own technique instead.
 
 ### Suggested follow-up questions
 
@@ -596,7 +598,7 @@ await platform.facets({ tenant: 'digdir', datasetConfigKey: 'kudos', fields: ['o
 await platform.feedback({ taskId: answer.taskId!, rating: 'up' });
 ```
 
-`platform.stream(request, { steps: true })` returns an async iterator of `task`, `conversation`, `text`, `retract`, `step`, `reasoning`, `sources`, `follow-ups` and `done` events. `followUps: true` on the request sends `genai_follow_ups`, and the answer carries them as `followUps`. `research: true` sends `genai_research`. Errors are `ApiError` with `status`, `code` and `fieldErrors`. In a browser, pass `token: () => getAnsattportenToken()` instead of `apiKey`.
+`platform.stream(request, { steps: true })` returns an async iterator of `task`, `conversation`, `text`, `retract`, `step`, `reasoning`, `sources`, `follow-ups` and `done` events. `followUps: true` on the request sends `genai_follow_ups`, and the answer carries them as `followUps`. `research: true` sends `genai_research`, and `mode: "<id>"` sends `genai_mode`. Errors are `ApiError` with `status`, `code` and `fieldErrors`. In a browser, pass `token: () => getAnsattportenToken()` instead of `apiKey`.
 
 `platform.cancel(taskId)` stops a run, as in Stopping a run, and answers `{ taskId, status }`. `platform.stream` yields the run's id first, as a `task` event, so a stream can be stopped while it runs.
 

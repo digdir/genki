@@ -678,6 +678,8 @@ export const adapterErrors = {
   discoveryLimited: 'Public agent discovery is rate limited per address.',
   researchOff: 'This service has no deep research.',
   researchLimitReached: "This month's deep research allowance for this service is used up.",
+  modeOff: 'This service has no such mode.',
+  modeLimitReached: "This month's allowance for this mode of the service is used up.",
 } satisfies Translation<typeof source.adapterErrors>;
 
 export const definitionErrors = {

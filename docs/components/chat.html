@@ -111,15 +111,23 @@
                 field in the current look when no question was written.
               </li>
               <li>
-                <strong>Dyp research</strong> (built, 5 December 2026): when the owner binds a
-                technique to the chat block (<code>research: { technique, preset, monthlyKr }</code>
-                in the layout), the composer shows a «Dyp research» chip. It is on for the next
-                question only and sends <code>genai_research</code>; the server runs the technique
-                and preset from the definition, never from the caller, and refuses once the login
-                has spent <code>monthlyKr</code> on research for the service this month. A research
-                technique may answer with a <a href="plan.html">Plan</a> card first; its «Start»
-                sends <code>genai_research</code> again with the plan. Open: the builder has no
-                field for it yet, so the owner sets it in the definition.
+                <strong>Modes</strong> (built, 6 December 2026, ADR 0091): the owner lists modes on
+                the chat block (<code
+                  >modes: [{ id, label: { nb, en }, technique, preset, monthlyKr, agentMaySuggest
+                  }]</code
+                >
+                in the layout), and the composer shows one chip per mode, labelled from the config
+                in the reader's language. A chip is on for the next question only and sends
+                <code>genai_mode</code>; the server runs the mode's technique and preset from the
+                definition, never from the caller, and refuses once the login has spent the mode's
+                <code>monthlyKr</code> this month. The older
+                <code>research: { technique, preset, monthlyKr }</code> still works and is read as
+                the mode <code>research</code>, «Dyp research». A mode's technique may answer with a
+                <a href="plan.html">Plan</a> card first; its «Start» sends the same mode again with
+                the plan. A declarative block's <code>ask</code> button may name a mode too: it
+                fills the field and turns that chip on, and the person sends it; a mode the chat
+                block does not offer does nothing. Open: the builder has no field for modes yet, so
+                the owner sets them in the definition.
               </li>
               <li>
                 <strong>Attachments</strong> (built, in the hosted assistant since #1170): «+»
@@ -160,8 +168,8 @@
                 moved. Uploading is the host's; the block draws and refuses.
               </li>
               <li>
-                <code>research</code> (<code>{ on, onChange }</code>, draws the «Dyp research»
-                chip), <code>followUps</code>, <code>onScrollToBottom</code>,
+                <code>modes</code> (each <code>{ id, label, on, onChange }</code>, one chip per mode
+                of the chat block), <code>followUps</code>, <code>onScrollToBottom</code>,
                 <code>actions</code> (a slot beside the send button, for the variant picker),
                 <code>assistantName</code>, <code>placeholder</code>, <code>showDisclaimer</code>,
                 <code>shortcut</code> and <code>sticky</code>. Docked with <code>sticky</code>, the
@@ -385,6 +393,11 @@
                   <td><code>--genai-composer-frame-gap</code></td>
                   <td><code>--ds-size-2</code>; <code>--ds-size-1</code> inline</td>
                   <td>gap between the field and its buttons</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-composer-modes-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>gap between the mode chips</td>
                 </tr>
                 <tr>
                   <td><code>--genai-composer-frame-shadow</code></td>

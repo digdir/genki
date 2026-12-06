@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { chatResearchOf, type ServiceDefinition } from '@genai/definitions';
+import { chatModesOf, researchModeId, type ServiceDefinition } from '@genai/definitions';
 
 const stable = (value: unknown): string =>
   Array.isArray(value)
@@ -16,8 +16,15 @@ const digest = (value: unknown) =>
 
 const researchOf = (spec: object) => {
   const layout = (spec as { interface?: ServiceDefinition['spec']['interface'] }).interface?.layout;
-  const research = chatResearchOf(layout);
-  return research ? { research: { technique: research.technique, preset: research.preset } } : {};
+  const modes = chatModesOf(layout);
+  const research = modes.find((mode) => mode.id === researchModeId);
+  const others = modes
+    .filter((mode) => mode !== research)
+    .map((mode) => ({ id: mode.id, technique: mode.technique, preset: mode.preset }));
+  return {
+    ...(research ? { research: { technique: research.technique, preset: research.preset } } : {}),
+    ...(others.length ? { modes: others } : {}),
+  };
 };
 
 const without = (spec: unknown, keys: ReadonlySet<string>) =>

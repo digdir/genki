@@ -115,7 +115,14 @@ const href = z.union([
 ]);
 
 const action = z.discriminatedUnion('name', [
-  z.strictObject({ name: z.literal('ask'), question: text }),
+  z.strictObject({
+    name: z.literal('ask'),
+    question: text,
+    mode: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,31}$/, 'must be the id of a mode of the chat block')
+      .optional(),
+  }),
   z.strictObject({ name: z.literal('open-document'), source: path }),
   z.strictObject({
     name: z.literal('set-filter'),

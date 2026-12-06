@@ -474,7 +474,8 @@ const AssistantLayout = ({
   const blockHost = (turn: AssistantState['turns'][number] | undefined): BlockHost => ({
     locale: blockContext.locale ?? 'nb',
     onEvent: (event) => {
-      if (event.name === 'ask') a.send(event.question);
+      if (event.name === 'ask' && event.mode) a.offerMode(event.question, event.mode);
+      else if (event.name === 'ask') a.send(event.question);
       else if (event.name === 'set-filter')
         a.setSelection({ ...a.selection, [event.field]: event.values });
       else if (event.name === 'open-page') window.location.assign(`/${event.page}`);
@@ -825,7 +826,7 @@ const AssistantLayout = ({
             // scroll margin as tall as it, as kunnskapsassistenten does.
             sticky={!start && !inPanel}
             fieldRef={a.fieldRef}
-            research={a.research ? { on: a.research.on, onChange: a.research.set } : undefined}
+            modes={a.modes.length ? a.modes : undefined}
             // «+» for files, only when the service takes them (#1170).
             attachments={a.attachments}
             // The dev-chat boards' field, named as they name it: on the start page the big field

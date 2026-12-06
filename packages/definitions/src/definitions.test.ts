@@ -12,6 +12,8 @@ import {
   platformSettings,
   resolveSetting,
   researchCapabilityOf,
+  chatModesOf,
+  modeCapabilityOf,
   resolveSettings,
   serviceDataLocation,
   strategyKey,
@@ -1813,6 +1815,59 @@ describe('a service interface (spec.interface)', () => {
         }),
       ),
     ).not.toEqual([]);
+  });
+
+  it("lists a chat block's modes after research in the old form, each with its own technique", () => {
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    const summary = {
+      id: 'summary',
+      label: { nb: 'Sammendrag', en: 'Summary' },
+      technique: 'summary@1',
+      monthlyKr: 5,
+      agentMaySuggest: true,
+    };
+    const definition = validateServiceOrThrow(
+      withLayout({
+        zones: { ...layout.zones, main: [{ block: 'chat', research, modes: [summary] }] },
+      }),
+      plugins,
+    );
+
+    expect(chatModesOf(definition.spec.interface?.layout).map((m) => [m.id, m.label.nb])).toEqual([
+      ['research', 'Dyp research'],
+      ['summary', 'Sammendrag'],
+    ]);
+    expect(flowUsesOf(definition.spec)).toContainEqual({
+      flow: 'summary@1',
+      path: 'spec.interface.layout.zones.main[0].modes[0].technique',
+    });
+    const turn = modeCapabilityOf(definition, 3, '991825827/ka/default', 'summary');
+    expect(turn?.descriptor.id).toBe('991825827/ka/default.mode.summary@3');
+    expect(turn?.config).toMatchObject({ strategy: { flow: 'summary@1' } });
+    expect(modeCapabilityOf(definition, 3, '991825827/ka/default', 'translate')).toBeUndefined();
+  });
+
+  it('refuses modes with the same id, a mode named research beside research, and modes on any block but chat', () => {
+    const mode = {
+      id: 'summary',
+      label: { nb: 'Sammendrag', en: 'Summary' },
+      technique: 'summary@1',
+      monthlyKr: 5,
+    };
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    const on = (placed: object) =>
+      errorsOf(withLayout({ zones: { ...layout.zones, main: [placed] } }));
+
+    expect(on({ block: 'chat', modes: [mode] })).toEqual([]);
+    expect(on({ block: 'chat', modes: [mode, mode] })).not.toEqual([]);
+    expect(on({ block: 'chat', research, modes: [{ ...mode, id: 'research' }] })).not.toEqual([]);
+    expect(on({ block: 'sources', modes: [mode] })).not.toEqual([]);
+    expect(on({ block: 'chat', modes: [{ ...mode, monthlyKr: undefined }] })).not.toEqual([]);
+    expect(on({ block: 'chat', modes: [{ ...mode, id: 'Not An Id' }] })).not.toEqual([]);
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...mode, id: `m${i}` }));
+    expect(on({ block: 'chat', modes: many(8) })).toEqual([]);
+    expect(on({ block: 'chat', modes: many(9) })).not.toEqual([]);
+    expect(on({ block: 'chat', research, modes: many(8) })).not.toEqual([]);
   });
 
   it('runs no research turn when the chat block has none', () => {

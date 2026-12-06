@@ -187,6 +187,7 @@ export interface AskRequest {
   refine?: RefineRequest;
   followUps?: boolean;
   research?: boolean;
+  mode?: string;
   keep?: string[];
 }
 

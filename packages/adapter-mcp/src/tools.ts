@@ -249,6 +249,11 @@ const protocolProperties: Record<string, JSONSchema> = {
     description:
       'Per-call overrides. Accepts `retrieve-filter-by`, `retrieve-auto-filter` and `retrieve-top-k` (1 to 200); any other key is refused. Optional.',
   },
+  genai_mode: {
+    type: 'string',
+    description:
+      "Run this one question in a mode the service's owner offers, such as `research`, with that mode's monthly cap per person. Optional.",
+  },
 };
 
 export const descriptionSuffix =
