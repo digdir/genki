@@ -11961,6 +11961,7 @@
               'Heavy work for the worker - builds, VACUUM, REINDEX, pg_prewarm, freeze ages and a recall sample',
               'Stored conversions on the knowledge server - pages per file, converter and derivation, and the records waiting on them (ADR 0042)',
               'The private space of kept documents - its writer for the worker and its scoped read functions for the API (ADR 0077)',
+              "A dataset's conversion counts for the console - one read function sharing the worker's replacement conditions (issue 921)",
             ],
             files: [
               'packages/providers-pgvector/src/engine.ts',
@@ -11975,6 +11976,7 @@
               'packages/providers-pgvector/src/knowledge-records.ts',
               'packages/providers-pgvector/src/heavy-work.ts',
               'packages/providers-pgvector/src/knowledge-conversions.ts',
+              'packages/providers-pgvector/src/conversion-sql.ts',
               'packages/providers-pgvector/src/rederive.ts',
               'packages/providers-pgvector/src/private-space.ts',
             ],

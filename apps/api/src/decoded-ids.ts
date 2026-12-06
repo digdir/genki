@@ -12,6 +12,7 @@ export interface DecodedIdFamily {
 const anyTenant = undefined;
 const datasetSubPaths = new Set([
   'pipelines',
+  'conversions',
   'engine',
   'engine-switches',
   'enrichment',

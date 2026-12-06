@@ -11,11 +11,11 @@ import {
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
 import { useState, type ReactNode } from 'react';
-import type { ApiClient } from '../api';
+import { ApiError, type ApiClient } from '../api';
 import { useT, type PlainKey, type T } from '../i18n';
 import { navigate, splitRoute, useAsync, useHashRoute, type AsyncState } from '../hooks';
 import { EmptyState, ErrorState, Loading } from '../states';
-import type { ConfigEntry } from '../types';
+import type { ConfigEntry, ConversionState } from '../types';
 import { Flash, formatWhen, PageHeader, TableRegion, useFlash, VisuallyHidden } from '../ui';
 import { DatasetSearch, useSearchDrafts, type SearchDrafts } from './config/DatasetSearch';
 import { EngineSwitchSection } from './config/EngineSwitch';
@@ -234,12 +234,149 @@ const List = ({
   );
 };
 
+/** A pgvector dataset is on the knowledge server: `connection` takes only `knowledge` (issue 151). */
+const onKnowledgeServer = (health: Health | undefined) => health?.engine === 'pgvector';
+
+/** What a stored conversion's settings are, as `key: value` pairs. */
+const settingsText = (settings: Record<string, unknown>) =>
+  Object.entries(settings)
+    .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(' ') : String(value)}`)
+    .join(', ');
+
+const failedWith = (error: unknown, status: number) =>
+  error instanceof ApiError && error.status === status;
+
+/** A dataset's conversion counts, fetched on their own so a slow count never holds up the facts (#921). */
+const Conversions = ({
+  api,
+  base,
+  ingestionsHref,
+}: {
+  api: ApiClient;
+  base: string;
+  ingestionsHref: string;
+}) => {
+  const t = useT();
+  const f = useFormat();
+  const [state, retry] = useAsync((signal) => api.datasetConversions(base, signal), [api, base]);
+  const count = (label: PlainKey, help: PlainKey, value: ReactNode) => (
+    <>
+      <dt>{t(label)}</dt>
+      <dd>
+        <span className="two-line">
+          <span>{value}</span>
+          <span className="meta">{t(help)}</span>
+        </span>
+      </dd>
+    </>
+  );
+  const shown = (data: ConversionState) => (
+    <>
+      <Heading level={4} data-size="2xs">
+        {t('datasets.conversionKinds')}
+      </Heading>
+      {data.conversions.length === 0 ? (
+        <Paragraph data-size="sm" className="meta">
+          {t('datasets.conversionNone')}
+        </Paragraph>
+      ) : (
+        <dl className="def-list">
+          {data.conversions.map((c) => (
+            <div
+              key={`${c.converter}/${c.version}/${c.settingsHash}/${c.derivation.name}/${c.derivation.version}`}
+            >
+              <dt>
+                <span className="two-line">
+                  <span>{`${c.converter} ${c.version}`}</span>
+                  <span className="meta">
+                    {[`${c.derivation.name} ${c.derivation.version}`, settingsText(c.settings)]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </span>
+              </dt>
+              <dd>
+                {t('datasets.conversionFiles', {
+                  count: c.files,
+                  refused: f.number(c.refused),
+                })}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <dl className="def-list">
+        {count(
+          'datasets.conversionTextLayer',
+          'datasets.conversionTextLayerHelp',
+          f.number(data.textLayerOnly),
+        )}
+        {count('datasets.conversionShort', 'datasets.conversionShortHelp', f.number(data.short))}
+        {count(
+          'datasets.conversionUnmeasured',
+          'datasets.conversionUnmeasuredHelp',
+          f.number(data.unmeasured),
+        )}
+        {count(
+          'datasets.conversionFailed',
+          data.failed === null ? 'datasets.conversionNoQueue' : 'datasets.conversionFailedHelp',
+          data.failed === null ? (
+            '–'
+          ) : data.failed > 0 ? (
+            <a className="ds-link" href={ingestionsHref}>
+              {f.number(data.failed)}
+            </a>
+          ) : (
+            '0'
+          ),
+        )}
+      </dl>
+    </>
+  );
+  const problem = (error: unknown) =>
+    failedWith(error, 504)
+      ? t('datasets.conversionSlow')
+      : failedWith(error, 503)
+        ? t('datasets.conversionUnavailable')
+        : t('datasets.conversionError');
+  return (
+    <section className="card stack-sm" aria-labelledby="dataset-conversions-h">
+      <Heading level={3} data-size="xs" id="dataset-conversions-h">
+        {t('datasets.conversion')}
+      </Heading>
+      <Paragraph data-size="sm" className="meta">
+        {t('datasets.conversionLead')}
+      </Paragraph>
+      {state.status === 'loading' ? (
+        <Paragraph data-size="sm">{t('datasets.conversionLoading')}</Paragraph>
+      ) : state.status === 'error' ? (
+        <div className="stack-sm">
+          <Paragraph data-size="sm">{problem(state.error)}</Paragraph>
+          {failedWith(state.error, 503) ? null : (
+            <div>
+              <Button variant="secondary" data-size="sm" onClick={retry}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : (
+        shown(state.data)
+      )}
+    </section>
+  );
+};
+
 const Overview = ({
+  api,
+  base,
   entry,
   status,
   tenant,
   ingestionsHref,
 }: {
+  api: ApiClient;
+  base: string;
   entry: ConfigEntry;
   status: Status;
   tenant: TenantView | undefined;
@@ -251,50 +388,55 @@ const Overview = ({
   const fact = (show: (h: Health) => ReactNode) => healthCell(status, entry, show);
   const health = status.status === 'ready' ? status.data.get(entry.id) : undefined;
   return (
-    <section className="card stack-sm" aria-labelledby="dataset-facts-h">
-      <Heading level={3} data-size="xs" id="dataset-facts-h">
-        {t('datasets.facts')}
-      </Heading>
-      <dl className="def-list">
-        <dt>{t('datasets.factOwner')}</dt>
-        <dd>{health?.owner?.name ?? ownerOf(entry, tenant, t)}</dd>
-        <dt>{t('datasets.factEngine')}</dt>
-        <dd>{fact((h) => h.engineTitle ?? h.engine ?? t('datasets.unknown'))}</dd>
-        <dt>{t('datasets.factEndpoint')}</dt>
-        <dd>{endpointOf(entry) ?? '–'}</dd>
-        <dt>{t('datasets.factDocuments')}</dt>
-        <dd>
-          {fact((h) =>
-            typeof h.documents === 'number' ? f.number(h.documents) : t('datasets.unknown'),
-          )}
-        </dd>
-        <dt>{t('datasets.factLastRun')}</dt>
-        <dd>
-          {fact((h) => (
-            <LastRun health={h} />
-          ))}
-        </dd>
-        <dt>{t('datasets.factFailed')}</dt>
-        <dd>
-          {fact((h) => {
-            const failed = h.lastExecution?.failed;
-            if (failed === null || failed === undefined) return '–';
-            if (failed > 0 && !ingestionsHref) return t('datasets.failedLink', { count: failed });
-            return failed > 0 ? (
-              <a className="ds-link" href={ingestionsHref}>
-                {t('datasets.failedLink', { count: failed })}
-              </a>
-            ) : (
-              t('datasets.noneFailed')
-            );
-          })}
-        </dd>
-        <dt>{t('datasets.factNextRun')}</dt>
-        <dd>
-          {fact((h) => (h.nextRunAt ? formatWhen(h.nextRunAt, f, t) : t('datasets.noNextRun')))}
-        </dd>
-      </dl>
-    </section>
+    <div className="stack">
+      <section className="card stack-sm" aria-labelledby="dataset-facts-h">
+        <Heading level={3} data-size="xs" id="dataset-facts-h">
+          {t('datasets.facts')}
+        </Heading>
+        <dl className="def-list">
+          <dt>{t('datasets.factOwner')}</dt>
+          <dd>{health?.owner?.name ?? ownerOf(entry, tenant, t)}</dd>
+          <dt>{t('datasets.factEngine')}</dt>
+          <dd>{fact((h) => h.engineTitle ?? h.engine ?? t('datasets.unknown'))}</dd>
+          <dt>{t('datasets.factEndpoint')}</dt>
+          <dd>{endpointOf(entry) ?? '–'}</dd>
+          <dt>{t('datasets.factDocuments')}</dt>
+          <dd>
+            {fact((h) =>
+              typeof h.documents === 'number' ? f.number(h.documents) : t('datasets.unknown'),
+            )}
+          </dd>
+          <dt>{t('datasets.factLastRun')}</dt>
+          <dd>
+            {fact((h) => (
+              <LastRun health={h} />
+            ))}
+          </dd>
+          <dt>{t('datasets.factFailed')}</dt>
+          <dd>
+            {fact((h) => {
+              const failed = h.lastExecution?.failed;
+              if (failed === null || failed === undefined) return '–';
+              if (failed > 0 && !ingestionsHref) return t('datasets.failedLink', { count: failed });
+              return failed > 0 ? (
+                <a className="ds-link" href={ingestionsHref}>
+                  {t('datasets.failedLink', { count: failed })}
+                </a>
+              ) : (
+                t('datasets.noneFailed')
+              );
+            })}
+          </dd>
+          <dt>{t('datasets.factNextRun')}</dt>
+          <dd>
+            {fact((h) => (h.nextRunAt ? formatWhen(h.nextRunAt, f, t) : t('datasets.noNextRun')))}
+          </dd>
+        </dl>
+      </section>
+      {ingestionsHref && onKnowledgeServer(health) ? (
+        <Conversions api={api} base={base} ingestionsHref={ingestionsHref} />
+      ) : null}
+    </div>
   );
 };
 
@@ -359,6 +501,8 @@ const Detail = ({
           <TabsPanel key={x.id} value={x.id}>
             {current !== x.id ? null : x.id === 'overview' ? (
               <Overview
+                api={api}
+                base={datasetBase}
                 entry={entry}
                 status={status}
                 tenant={tenant}

@@ -82,6 +82,7 @@ import type {
   TenantDefinitionHistory,
   EndpointTestResult,
   KnowledgeEndpoint,
+  ConversionState,
   DatasetEngine,
   EngineSwitch,
   SwitchEstimate,
@@ -1274,6 +1275,8 @@ export const createApiClient = ({
     datasetSearch: (base: string, body: DatasetSearchRequest, signal?: AbortSignal) =>
       call<DatasetSearchAnswer>('POST', `${base}/search`, { body, signal }),
     /** `base` is a dataset's path: `/operator/datasets/{id}` or `/tenants/{org}/datasets/{id}`. */
+    datasetConversions: (base: string, signal?: AbortSignal) =>
+      call<ConversionState>('GET', `${base}/conversions`, { signal }),
     datasetEngine: (base: string, signal?: AbortSignal) =>
       call<DatasetEngine>('GET', `${base}/engine`, { signal }),
     engineSwitchEstimate: (base: string, to: string, signal?: AbortSignal, model?: string) =>

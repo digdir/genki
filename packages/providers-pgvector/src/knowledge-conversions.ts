@@ -18,6 +18,13 @@ import {
   type StoredConversions,
 } from '@genai/port-knowledge';
 import type { Pool } from 'pg';
+import {
+  acceptedKinds,
+  convertedFile,
+  replaceableFile,
+  replacedRecord,
+  shortFile,
+} from './conversion-sql.js';
 import { transaction } from './transaction.js';
 
 /**
@@ -449,28 +456,14 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
 
   replaceable: async (dataset, pipeline, accepted, after, limit) => {
     const { rows } = await writer.query<{ record: string; name: string; sha256: string }>(
-      `with files as (
+      `with kinds as (${acceptedKinds('$3::jsonb')}),
+       files as (
          select d.number, f.file as name, f.sha256
            from src_documents d
            join src_files f on f.dataset = d.dataset and f.document = d.id
           where d.dataset = $1 and d.number > $2::bigint and $5 = any(d.owners)
-            and (d.state = 'stored' or (d.state = 'skipped' and d.reason in ('no_text', 'no_chunks')))
-            and f.converts and f.sha256 is not null
-            -- By the accepted derivation too: a file's parts never count as its pages (ADR 0055).
-            and exists (
-              select 1 from src_conversions c
-                join jsonb_to_recordset($3::jsonb)
-                  as a(converter text, derivation text, derivation_version integer, kept boolean)
-                  on a.converter = c.converter and a.derivation = c.derivation
-                 and a.derivation_version = c.derivation_version
-               where c.sha256 = f.sha256 and c.failure is null and not a.kept)
-            and not exists (
-              select 1 from src_conversions c
-                join jsonb_to_recordset($3::jsonb)
-                  as a(converter text, derivation text, derivation_version integer, kept boolean)
-                  on a.converter = c.converter and a.derivation = c.derivation
-                 and a.derivation_version = c.derivation_version
-               where c.sha256 = f.sha256 and a.kept)
+            and ${replacedRecord('d')} and ${convertedFile('f')}
+            and ${replaceableFile('f', 'kinds')}
        ),
        records as (select distinct number from files order by number limit $4)
        select f.number::text as record, f.name, f.sha256
@@ -503,33 +496,29 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
   },
 
   short: async (dataset, pipeline, accepted, after, limit, current) => {
-    const shortFile = `(select count(*) = 1 and bool_and(c.failure is null and c.page_count > 0
-          and c.blank_end > $6::numeric * c.page_count
-          and not (c.converter = $7 and c.version = $8 and c.settings_hash = $9))
-        from src_conversions c
-        join kinds a on a.converter = c.converter and a.derivation = c.derivation
-         and a.derivation_version = c.derivation_version
-       where c.sha256 = f.sha256 and a.kept) is true`;
+    const short = shortFile('f', 'kinds', {
+      end: '$6',
+      converter: '$7',
+      version: '$8',
+      settingsHash: '$9',
+    });
     const { rows } = await writer.query<{ record: string; name: string; sha256: string }>(
-      `with kinds as (
-         select * from jsonb_to_recordset($3::jsonb)
-           as a(converter text, derivation text, derivation_version integer, kept boolean)
-       ),
+      `with kinds as (${acceptedKinds('$3::jsonb')}),
        records as (
          select d.dataset, d.id, d.number
            from src_documents d
           where d.dataset = $1 and d.number > $2::bigint and $5 = any(d.owners)
-            and (d.state = 'stored' or (d.state = 'skipped' and d.reason in ('no_text', 'no_chunks')))
+            and ${replacedRecord('d')}
             and exists (
               select 1 from src_files f
                where f.dataset = d.dataset and f.document = d.id
-                 and f.converts and f.sha256 is not null and ${shortFile})
+                 and ${convertedFile('f')} and ${short})
           order by d.number limit $4
        )
        select r.number::text as record, f.file as name, f.sha256
          from records r
          join src_files f on f.dataset = r.dataset and f.document = r.id
-        where f.converts and f.sha256 is not null and ${shortFile}
+        where ${convertedFile('f')} and ${short}
         order by r.number, f.file`,
       [
         dataset,
