@@ -175,7 +175,12 @@ const phasesOf = (steps: TimelineStep[], t: T) => {
     const phase =
       step.iteration !== undefined ? t('v3Try.round', { n: step.iteration }) : (step.phase ?? '');
     if (last && last.phase === phase) last.steps.push([step, numbers[i]]);
-    else groups.push({ phase, title: step.phaseTitle ?? phase, steps: [[step, numbers[i]]] });
+    else
+      groups.push({
+        phase,
+        title: step.iteration === undefined ? (step.phaseTitle ?? phase) : phase,
+        steps: [[step, numbers[i]]],
+      });
     return groups;
   }, []);
 };

@@ -45,6 +45,28 @@ describe('the steps of a technique run', () => {
     expect(screen.queryByRole('heading', { name: 'search' })).toBeNull();
   });
 
+  it('heads each agent-loop round with its round number, not the phase', () => {
+    render(
+      <RunSteps
+        steps={[1, 2].map((n) =>
+          step({
+            id: `m${n}`,
+            type: 'model',
+            title: 'Modellkall',
+            iteration: n,
+            phase: 'search',
+            phaseTitle: 'Søk',
+          }),
+        )}
+      />,
+    );
+
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual([
+      translator('nb')('v3Try.round', { n: 1 }),
+      translator('nb')('v3Try.round', { n: 2 }),
+    ]);
+  });
+
   it('says which technique ran and that the chat started it as research', () => {
     render(<RunSteps steps={researchRun} />);
 
