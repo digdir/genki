@@ -8,7 +8,7 @@ import {
   Textfield,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
-import { useState, type ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { reasonProblem } from '../../components/ReasonField';
 import { navigate, useAsync } from '../../hooks';
@@ -388,7 +388,11 @@ export const ServiceLifecycle = ({
   onChanged?: () => void;
   onCopy?: (name: string) => void;
   trigger?: ReactNode;
-  first?: { key: string; label: string; onSelect: () => void }[];
+  first?: {
+    key: string;
+    label: string;
+    onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+  }[];
 }) => {
   const t = useT();
   const view = useServiceLifecycle(api, tenant, id);
