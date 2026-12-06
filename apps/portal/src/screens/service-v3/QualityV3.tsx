@@ -11,6 +11,7 @@ import {
   TrendBars,
 } from '../quality/QualityOverview';
 import { FeedbackSection } from '../quality/QualityPage';
+import { NotSentNote } from '../quality/RunHistory';
 import type { Flash } from '../quality/shared';
 import { useQualityStore, type QualityStore } from './compare-store';
 import { BasisLine, basisText, CompareTable } from './compare-summary';
@@ -18,7 +19,7 @@ import { useServiceV3 } from './context';
 import { useAnchor, QualityNav } from './quality-nav';
 import { QuestionByQuestion } from './quality-questions';
 import { Requirements } from './quality-requirements';
-import { RunButton } from './quality-run';
+import { RunButton, SendingRefused, SendToLangfuse } from './quality-run';
 import { TestQuestions } from './quality-testset';
 import '../quality.css';
 import { V3Layout } from './layout';
@@ -110,6 +111,7 @@ export const QualityV3 = () => {
           <RunButton store={store} />
         </div>
       ) : null}
+      {caseCount > 0 ? <SendToLangfuse store={store} /> : null}
     </div>
   );
   if (!store.ready)
@@ -173,8 +175,10 @@ export const QualityV3 = () => {
             {store.startError}
           </Alert>
         ) : null}
+        <SendingRefused store={store} />
         <CompareTable comparison={store.comparison} />
         <BasisLine text={basisText(t, f, store.comparison, changes)} />
+        {measured ? <NotSentNote run={measured.run} /> : null}
       </section>
       {flash ? (
         <Alert data-color={flash.color} data-size="sm" role="status">
