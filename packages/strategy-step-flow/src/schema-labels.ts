@@ -109,6 +109,9 @@ const nb = {
   contextTopK: { label: 'Tekstbiter som grunnlag' },
   maxDocs: { label: 'Flest dokumenter' },
   typeField: { label: 'Felt for dokumenttype' },
+  yearField: { label: 'Felt for år' },
+  organisationFields: { label: 'Felt for virksomhet' },
+  scopeFromQuestion: { label: 'Avgrens etter det spørsmålet nevner' },
   role: {
     label: 'Modell',
     values: {
@@ -238,6 +241,9 @@ const en: Record<keyof typeof nb, LabelText> = {
   contextTopK: { label: 'Text chunks used as the basis' },
   maxDocs: { label: 'Most documents' },
   typeField: { label: 'Document type field' },
+  yearField: { label: 'Year field' },
+  organisationFields: { label: 'Organisation fields' },
+  scopeFromQuestion: { label: 'Narrow by what the question names' },
   role: {
     label: 'Model',
     values: {

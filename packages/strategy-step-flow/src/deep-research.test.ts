@@ -414,19 +414,117 @@ describe('deep-research', () => {
     expect(figure?.table.rows).toHaveLength(2);
   });
 
-  it('keeps every search hit up to the limit when the question names no organisation', async () => {
-    const retrieval = retrievalOver(corpus, [], corpus, {
-      detections: [{ kind: 'year', field: 'title', values: ['2023'], queries: [], use: 'boost' }],
-    });
+  it('keeps every search hit up to the limit when the question names no organisation, year or document type', async () => {
+    const retrieval = retrievalOver(corpus);
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
       { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
-      ask('Hva sier årsrapportene 2023 om KI?'),
+      ask('Hva sier dokumentene om KI?'),
     );
 
     const [figure] = figuresOf(out.result as Part[]);
     expect(figure?.table.rows).toHaveLength(corpus.length);
+  });
+
+  const kudos = (id: string, title: string, type: string, year: number): FlowDocument => ({
+    id,
+    title,
+    fields: {
+      type,
+      concerned_years: [year],
+      orgs_long: ['Integrerings- og mangfoldsdirektoratet'],
+    },
+  });
+
+  const kudosCorpus = [
+    kudos('imdi-ar24', 'IMDi årsrapport 2024', 'Årsrapport', 2024),
+    kudos('erfaring23', 'Erfaringsrapport digital veiledning', 'Rapport', 2023),
+    kudos('eval21', 'Evaluering av digital veiledning 2021', 'Evaluering', 2021),
+    kudos('eval22', 'Evaluering av veiledning på nett', 'Evaluering', 2022),
+    kudos('eval24', 'Evaluering av digitale veiledningstjenester', 'Evaluering', 2024),
+  ];
+
+  const kudosRetrieval = () => {
+    const base = retrievalOver(kudosCorpus);
+    const searched: Record<string, unknown>[] = [];
+    const backend = base.factory();
+    backend.facets = async (fields) =>
+      Object.fromEntries(
+        fields.map((f) => [
+          f,
+          [...new Set(kudosCorpus.flatMap((d) => fieldValues(d, f)))].map((value) => ({
+            value,
+            count: 1,
+          })),
+        ]),
+      );
+    backend.retrieve = async (_queries, options) => {
+      searched.push(options.filters ?? {});
+      return {
+        chunks: kudosCorpus
+          .filter((d) => matches(d, options.filters ?? {}))
+          .map((d) => chunk(`${d.id}-hit`, { document: d.id })),
+      };
+    };
+    return { ...base, searched };
+  };
+
+  const evaluationsQuestion =
+    'Hva sier evalueringene fra 2022 til 2024 om digital veiledning? Vis funn og anbefalinger per evaluering.';
+
+  const startedWith = (filters: ResearchScope['filters']) => ({
+    plan: scopePlan({ ...confirmed, filters }, 'thorough') as ResearchPlan,
+  });
+
+  const onlyEvaluations = { type: ['Evaluering'], concerned_years: [2022, 2023, 2024] };
+
+  it('searches only Evaluering documents with concerned_years 2022 to 2024 when the started scope names evaluations from 2022 to 2024 in its own words', async () => {
+    const retrieval = kudosRetrieval();
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+    const steering = startedWith({ types: ['evalueringer'], years: { from: 2022, to: 2024 } });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', steering, models, retrieval },
+      ask(evaluationsQuestion),
+    );
+
+    expect(retrieval.searched.length).toBeGreaterThan(0);
+    expect(retrieval.searched).toEqual(retrieval.searched.map(() => onlyEvaluations));
+    const [figure] = figuresOf(out.result as Part[]);
+    expect(figure?.table.rows.map((r) => r.document)).toEqual([
+      'Evaluering av veiledning på nett',
+      'Evaluering av digitale veiledningstjenester',
+    ]);
+  });
+
+  it('searches only Evaluering documents with concerned_years 2022 to 2024 when the question names evaluations from 2022 to 2024 and the scope names no filter', async () => {
+    const retrieval = kudosRetrieval();
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
+      ask(evaluationsQuestion),
+    );
+
+    expect(retrieval.searched.length).toBeGreaterThan(0);
+    expect(retrieval.searched).toEqual(retrieval.searched.map(() => onlyEvaluations));
+    const [figure] = figuresOf(out.result as Part[]);
+    expect(figure?.table.rows).toHaveLength(2);
+  });
+
+  it('reads only documents of the years the question names even when the datasets cannot list their document types', async () => {
+    const retrieval = kudosRetrieval();
+    delete retrieval.factory().facets;
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    await run(
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
+      ask('Hva sier evalueringene fra 2022 til 2024 om digital veiledning?'),
+    );
+
+    expect(retrieval.searched.every((f) => !('type' in f))).toBe(true);
+    expect(retrieval.searched[0]).toEqual({ concerned_years: [2022, 2023, 2024] });
   });
 
   it('runs row extraction and cell checks on the preset verifier model and the summary on the service model', async () => {

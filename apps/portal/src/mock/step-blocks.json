@@ -951,6 +951,111 @@
         },
         "query": {
           "type": ["string", "null"]
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "brief": {
+                  "type": ["string", "null"]
+                },
+                "subQuestions": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "filters": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "years": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "to": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "orgs": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": {}
@@ -989,6 +1094,29 @@
             "en": "Document type field"
           },
           "x-widget": "text"
+        },
+        "yearField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for år",
+            "en": "Year field"
+          },
+          "x-widget": "text"
+        },
+        "organisationFields": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Felt for virksomhet",
+            "en": "Organisation fields"
+          },
+          "x-widget": "list"
         }
       },
       "additionalProperties": false
@@ -1020,6 +1148,11 @@
           }
         },
         "narrowing": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {}
+        },
+        "scope": {
           "type": "object",
           "properties": {},
           "additionalProperties": {}
@@ -2138,6 +2271,111 @@
             "required": ["role", "text"],
             "additionalProperties": {}
           }
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "brief": {
+                  "type": ["string", "null"]
+                },
+                "subQuestions": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "filters": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "years": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "to": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "orgs": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["query"],
@@ -2167,6 +2405,47 @@
           },
           "x-widget": "code",
           "x-advanced": true
+        },
+        "typeField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for dokumenttype",
+            "en": "Document type field"
+          },
+          "x-widget": "text"
+        },
+        "yearField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for år",
+            "en": "Year field"
+          },
+          "x-widget": "text"
+        },
+        "organisationFields": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Felt for virksomhet",
+            "en": "Organisation fields"
+          },
+          "x-widget": "list"
+        },
+        "scopeFromQuestion": {
+          "default": false,
+          "type": "boolean",
+          "x-label": {
+            "nb": "Avgrens etter det spørsmålet nevner",
+            "en": "Narrow by what the question names"
+          },
+          "x-widget": "toggle"
         },
         "inOrder": {
           "type": "object",

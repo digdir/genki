@@ -18,8 +18,8 @@ spec:
           nb: Høyst antall dokumenter
           en: Most documents
         x-help:
-          nb: Nevner spørsmålet virksomhet, år og dokumenttype, leses bare de dokumentene.
-          en: When the question names organisations, a year and a document type, only those documents are read.
+          nb: Nevner spørsmålet dokumenttype, år eller virksomhet, leses bare de dokumentene.
+          en: When the question names a document type, years or organisations, only those documents are read.
         x-order: 1
       columns:
         type: array
@@ -89,6 +89,12 @@ spec:
           input:
             query: '{{input.query}}'
             history: '{{input.history}}'
+            scope: '{{scope.scope}}'
+          params:
+            scopeFromQuestion: true
+            typeField: type
+            yearField: concerned_years
+            organisationFields: [orgs_long, orgs_short]
         - id: ranked
           name: Ranger treffene
           block: rerank@1
@@ -102,9 +108,12 @@ spec:
             chunks: '{{ranked.chunks}}'
             detections: '{{search.attribution.detections}}'
             query: '{{input.query}}'
+            scope: '{{search.scope}}'
           params:
             limit: '{{settings.maxDocuments}}'
             typeField: type
+            yearField: concerned_years
+            organisationFields: [orgs_long, orgs_short]
         - id: propose
           name: Velg kolonnene
           switchOn: settings.columns.0 ?? ''

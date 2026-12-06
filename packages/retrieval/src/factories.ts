@@ -421,6 +421,13 @@ const partsReader = (knowledge: KnowledgePort) => {
   };
 };
 
+const facetsOf = async (options: RetrievalFactoryOptions, fields: string[]) => {
+  const declared = options.knowledge.info().filters;
+  const known = fields.filter((f) => f in declared);
+  if (known.length === 0) return {};
+  return options.knowledge.facets(known, portFilters(options.filters));
+};
+
 export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
   const backend = createRetrievalBackend({
     ...options,
@@ -473,10 +480,7 @@ export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
     },
     facets: async (fields: string[], maxOptions: number, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const declared = options.knowledge.info().filters;
-      const known = fields.filter((f) => f in declared);
-      if (known.length === 0) return {};
-      const values = await options.knowledge.facets(known, portFilters(options.filters));
+      const values = await facetsOf(options, fields);
       return Object.fromEntries(
         Object.entries(values).map(([f, list]) => [f, list.slice(0, maxOptions)]),
       );
@@ -591,6 +595,10 @@ export const createRagRetrieval = (options: RetrievalFactoryOptions) => {
     reranks: options.rerank !== undefined,
     documents: (query: DocumentQuery, signal: AbortSignal) =>
       listDocuments(options.knowledge, query, options.filters, signal),
+    facets: async (fields: string[], signal: AbortSignal) => {
+      signal.throwIfAborted();
+      return facetsOf(options, fields);
+    },
     readDocument: async (document: string, maxChunks: number, signal: AbortSignal) => {
       const chunks: RetrievedChunk[] = [];
       for (let from = 0; from < maxChunks; from += rangeWindow) {

@@ -430,6 +430,15 @@ describe('agent retrieval factory', () => {
     expect(await agent.facets(['secret'], 2, signal)).toEqual({});
   });
 
+  it('gives a step flow the values of a declared filter field and nothing for an undeclared one', async () => {
+    const rag = createRagRetrieval({ knowledge: stub().knowledge });
+
+    const values = await rag.facets(['orgs_short', 'secret'], signal);
+
+    expect(Object.keys(values)).toEqual(['orgs_short']);
+    expect(await rag.facets(['secret'], signal)).toEqual({});
+  });
+
   const counted = () => {
     const rows = [
       { orgs_short: 'Digdir', concerned_years: '2022' },

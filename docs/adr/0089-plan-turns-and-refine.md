@@ -2,7 +2,7 @@
 
 Status: proposed, 2026-12-04 (built in the `sparring` technique, `plan@1`, `refine@1`, `plan-covered@1`, `scope@1` and the scope card, the first step of the `deep-research` technique, `/v1`, the stored conversation and the hosted assistant; builds on the contracts of #1331)
 
-Left: the plan's scope as dataset filters rather than as text the agent reads, plans and refine in A2A, MCP and the tool calls (they ignore them today), and a scorecard round on genki-test that shows the `fast` preset keeps claim support. Until that round has run, the `fast` preset is not offered to any live service.
+Left: the plan's scope as dataset filters rather than as text the agent reads in `sparring` (deep research has them, ADR 0087), plans and refine in A2A, MCP and the tool calls (they ignore them today), and a scorecard round on genki-test that shows the `fast` preset keeps claim support. Until that round has run, the `fast` preset is not offered to any live service.
 
 ## Context
 
