@@ -7,7 +7,13 @@ import {
 } from '@genai/composition';
 import type { Definition } from '@genai/definitions';
 import type { Gate, TestSetStore } from '@genai/eval';
-import type { IndexWriterRouter, KnowledgeAdapter, KnowledgeRouter } from '@genai/port-knowledge';
+import { doclingKey } from '@genai/ingest';
+import type {
+  ConversionState,
+  IndexWriterRouter,
+  KnowledgeAdapter,
+  KnowledgeRouter,
+} from '@genai/port-knowledge';
 import type { Residency } from '@genai/port-model';
 import type { Env, Hono, Schema } from 'hono';
 import type { Admin } from './admin.js';
@@ -70,6 +76,34 @@ export const cachedDocumentCount = (knowledge: KnowledgeRouter) => {
     return count;
   };
 };
+
+/** How long the console waits for a dataset's conversion counts; the knowledge server stops them at 10 s. */
+const conversionStateWaitMs = 12_000;
+
+/**
+ * A dataset's conversion state through the knowledge router, after its tenant and residency checks,
+ * with this release's Docling as the worker's own (issue 921). Undefined for a dataset whose engine
+ * keeps no stored conversions.
+ */
+export const conversionStateOf =
+  (knowledge: KnowledgeRouter) =>
+  async (input: {
+    dataset: string;
+    tenant: string;
+    principal: Principal;
+  }): Promise<ConversionState | undefined> => {
+    const port = knowledge.open(
+      { kind: 'dataset', id: input.dataset, tenant: input.tenant },
+      {
+        tenant: input.tenant,
+        principal: input.principal,
+        task: `dataset-conversions-${crypto.randomUUID()}`,
+        signal: AbortSignal.timeout(conversionStateWaitMs),
+        meter: async () => undefined,
+      },
+    );
+    return port.conversionState?.(doclingKey);
+  };
 
 export const createConfigurables = (
   input: ConfigurablesInput & {
@@ -142,6 +176,7 @@ export const createConfigurables = (
       ...(deps.endpointSources ? { endpointSources: deps.endpointSources } : {}),
       names: actorNames(store),
       documentCount: cachedDocumentCount(deps.routers.knowledge),
+      conversionState: conversionStateOf(deps.routers.knowledge),
       connectorConnection: connectorConnectionOf(store),
       ...(input.gateProblem ? { gateProblem: input.gateProblem } : {}),
     };

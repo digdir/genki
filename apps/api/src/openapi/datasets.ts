@@ -1024,6 +1024,41 @@ const PublicModel = z
   })
   .openapi('AvailableModel');
 
+const ConversionState = z
+  .object({
+    conversions: z.array(
+      z.object({
+        converter: z.string(),
+        version: z.string(),
+        settings: z.record(z.string(), z.unknown()),
+        settingsHash: z.string(),
+        derivation: z.object({ name: z.string(), version: z.number().int() }),
+        files: z.number().int().describe('Files of the dataset with a conversion of this kind'),
+        refused: z.number().int().describe('Of those, files the converter refused'),
+      }),
+    ),
+    textLayerOnly: z
+      .number()
+      .int()
+      .describe(
+        'Files with only a text-layer conversion, which a replacement run sends to Docling',
+      ),
+    short: z
+      .number()
+      .int()
+      .describe("Files whose one kept Docling conversion is cut short, and not this release's"),
+    unmeasured: z
+      .number()
+      .int()
+      .describe('Files with a conversion whose page count is not measured yet'),
+    failed: z
+      .number()
+      .int()
+      .nullable()
+      .describe("Convert dead letters on the dataset's files; null without a job queue"),
+  })
+  .openapi('ConversionState');
+
 const list = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item) });
 
 const tenantBase = { path: '/tenants/{tenant}', params: { tenant } };
@@ -1073,6 +1108,19 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
           'Pipelines',
         ),
         ...guarded(base),
+      },
+    }),
+    createRoute({
+      method: 'get',
+      path: `${base.path}/datasets/{dataset}/conversions`,
+      summary: `Conversion counts of ${scope} on the knowledge server, per file (${who(base)})`,
+      request: { params: params() },
+      responses: {
+        200: json(ConversionState, 'Counts'),
+        ...guarded(base),
+        ...(isTenant(base) ? {} : { 404: either('Not found, or not on the knowledge server') }),
+        503: either('The knowledge server cannot count conversions yet'),
+        504: either('Counting took too long'),
       },
     }),
     createRoute({

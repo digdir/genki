@@ -43,4 +43,27 @@ export const datasets = {
   failedLink: { one: '{count} document failed', other: '{count} documents failed' },
   noneFailed: 'None failed',
   noNextRun: 'Not scheduled',
+  conversion: 'Conversion',
+  conversionLead: "The collection's files on the knowledge server, each file counted once.",
+  conversionLoading: 'Counting conversions …',
+  conversionKinds: 'Stored conversions',
+  conversionNone: 'No stored conversions yet.',
+  conversionFiles: {
+    one: '{count} file, {refused} refused',
+    other: '{count} files, {refused} refused',
+  },
+  conversionTextLayer: 'Text layer only',
+  conversionTextLayerHelp:
+    'Docling has not read the file yet. The next replacement run sends it there.',
+  conversionShort: 'Short pages',
+  conversionShortHelp: "Docling's conversion stopped before the end, so the last pages are empty.",
+  conversionUnmeasured: 'Not measured',
+  conversionUnmeasuredHelp:
+    'Page counts and empty pages are not counted yet. The next replacement run measures them.',
+  conversionFailed: 'Failed',
+  conversionFailedHelp: 'The conversion failed and is in the dead letter queue.',
+  conversionNoQueue: 'The knowledge server has no job queue.',
+  conversionSlow: 'Counting took too long. Try again shortly.',
+  conversionUnavailable: 'The knowledge server cannot count conversions yet.',
+  conversionError: 'Could not count the conversions.',
 } satisfies Translation<typeof source>;

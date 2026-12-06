@@ -7,6 +7,8 @@ import type { DatabaseConnection } from '@genai/ingest';
 import { fieldFills } from '@genai/jobs';
 import {
   filterValueTypes,
+  KnowledgeError,
+  type ConversionState,
   type DatasetDraft,
   type FieldFilter,
   type IndexWriterRouter,
@@ -76,6 +78,12 @@ export interface ConfigDeps {
     tenant: string;
     principal: Principal;
   }) => Promise<number | undefined>;
+  /** A dataset's conversion counts on the knowledge server; undefined where its engine keeps none (issue 921). */
+  conversionState?: (input: {
+    dataset: string;
+    tenant: string;
+    principal: Principal;
+  }) => Promise<ConversionState | undefined>;
   connectorConnection?: (
     tenant: string,
     dataset: string,
@@ -686,7 +694,7 @@ const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) =
 
 const problem = (
   c: Context,
-  status: 400 | 401 | 403 | 404 | 409 | 422,
+  status: 400 | 401 | 403 | 404 | 409 | 422 | 503 | 504,
   title: string,
   errors: unknown[] = [],
 ) =>
@@ -1289,6 +1297,32 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       keyReachesDataset(principal, [item.id, param(c, 'dataset')])
         ? undefined
         : problem(c, 403, 'Forbidden');
+    // Counts only, of a dataset this organisation owns, so no content reason (issue 921).
+    app.get(`${base}/datasets/:dataset/conversions`, async (c) => {
+      const guard = await access(c);
+      if ('response' in guard) return guard.response;
+      const item = itemFor(c, guard.scope);
+      if (!item || !deps.conversionState) return problem(c, 404, 'Not found');
+      const refused = keyRefused(c, guard.principal, item);
+      if (refused) return refused;
+      try {
+        const state = await deps.conversionState({
+          dataset: item.id,
+          tenant: guard.scope === platformScope ? deps.platformTenant : guard.scope,
+          principal: guard.principal,
+        });
+        return state ? c.json(state) : problem(c, 404, 'Not found');
+      } catch (error) {
+        if (!(error instanceof KnowledgeError)) throw error;
+        if (error.code === 'timeout' || error.code === 'cancelled')
+          return problem(c, 504, 'Counting conversions took too long');
+        if (error.code === 'unsupported')
+          return problem(c, 503, 'The knowledge server cannot count conversions yet');
+        if (['bad_request', 'forbidden', 'residency'].includes(error.code))
+          return problem(c, 404, 'Not found');
+        throw error;
+      }
+    });
     app.get(`${base}/datasets/:dataset/pipelines`, async (c) => {
       const guard = await access(c);
       if ('response' in guard) return guard.response;

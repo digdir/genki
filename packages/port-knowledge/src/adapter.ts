@@ -18,6 +18,7 @@ import type {
   SearchRequest,
   SearchResult,
 } from './port.js';
+import type { ConversionState, ConverterKey } from './conversions.js';
 import type { IndexDocument } from './writer.js';
 
 export interface KnowledgeEndpointConfig<O = unknown> {
@@ -99,6 +100,15 @@ export interface KnowledgeConnection<D = unknown> {
   ): Promise<CitationResolution[]>;
   export?: KnowledgeExport<D>;
   served?(dataset: DatasetConfig<D>, signal: AbortSignal): Promise<ServedIndex>;
+  /**
+   * The dataset's conversion state, counted on the knowledge server, with `current` as the worker's
+   * own Docling (issue 921). An engine without stored conversions has none.
+   */
+  conversionState?(
+    dataset: DatasetConfig<D>,
+    current: ConverterKey,
+    signal: AbortSignal,
+  ): Promise<ConversionState>;
 }
 
 export interface ServedIndex {

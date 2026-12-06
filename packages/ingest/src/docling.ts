@@ -21,6 +21,13 @@ export const doclingIdentity: ConverterIdentity = {
   settings: { pipeline: 'standard', ocr: 'tesseract', languages: ['nor'], tableformer: 'fast' },
 };
 
+/** Docling as this release converts with it, as a stored conversion's key: a file it has converted is not short. */
+export const doclingKey = {
+  converter: doclingIdentity.name,
+  version: doclingIdentity.version,
+  settings: doclingIdentity.settings,
+};
+
 /**
  * How long Docling may work on one file before it stops on its own: 5 h 50 min. The server does
  * not stop a conversion when the client leaves, and has no route to cancel one, so without this an

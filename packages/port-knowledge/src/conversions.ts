@@ -357,3 +357,30 @@ export interface StoredConversions {
    */
   holding(dataset: string, pipeline: string, sha256: string): Promise<string[]>;
 }
+
+/** One kind of stored conversion among a dataset's files: its key, and how many files it holds (issue 921). */
+export interface ConversionKind extends ConverterKey {
+  settingsHash: string;
+  derivation: Derivation;
+  /** The dataset's files with a conversion of this kind, refusals included. */
+  files: number;
+  /** Of those, the files this converter refused. */
+  refused: number;
+}
+
+/**
+ * A dataset's conversion state on the knowledge server, counted per file (by sha256) over its records
+ * that the worker's replacement questions read, in every pipeline (issue 921). Counts only: never a
+ * file's name or text.
+ */
+export interface ConversionState {
+  conversions: ConversionKind[];
+  /** Files with only a text-layer conversion, which a replacement run sends to Docling: `replaceable`'s files. */
+  textLayerOnly: number;
+  /** Files whose one kept Docling conversion is cut short: `short`'s files with the worker's own Docling. */
+  short: number;
+  /** Files with a conversion whose page count and blank end are not measured yet. */
+  unmeasured: number;
+  /** Convert dead letters on the dataset's files, a file shared with another dataset counted in both; null when the server has no job queue. */
+  failed: number | null;
+}

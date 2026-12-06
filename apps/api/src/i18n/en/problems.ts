@@ -19,6 +19,8 @@ export const problems = {
   notAllowedForTenant: 'Not allowed for this tenant',
   forbiddenEn: 'Forbidden',
   conflict: 'Conflict',
+  conversionsTooSlow: 'Counting conversions took too long',
+  conversionsNotYet: 'The knowledge server cannot count conversions yet',
   badGateway: 'Bad gateway',
   changedElsewhere: 'Changed elsewhere',
   notAccessDataset: 'You do not have access to the dataset',

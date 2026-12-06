@@ -41,4 +41,27 @@ export const datasets = defineNamespace({
   failedLink: { one: '{count} dokument feilet', other: '{count} dokumenter feilet' },
   noneFailed: 'Ingen feilet',
   noNextRun: 'Ikke planlagt',
+  conversion: 'Konvertering',
+  conversionLead: 'Filene i samlingen på kunnskapsserveren, hver fil telt én gang.',
+  conversionLoading: 'Teller konverteringer …',
+  conversionKinds: 'Lagrede konverteringer',
+  conversionNone: 'Ingen lagrede konverteringer ennå.',
+  conversionFiles: {
+    one: '{count} fil, {refused} avvist',
+    other: '{count} filer, {refused} avvist',
+  },
+  conversionTextLayer: 'Bare tekstlag',
+  conversionTextLayerHelp:
+    'Docling har ikke lest filen ennå. Neste erstatningskjøring sender den dit.',
+  conversionShort: 'Korte sider',
+  conversionShortHelp: 'Doclings konvertering stoppet før slutten, så de siste sidene er tomme.',
+  conversionUnmeasured: 'Ikke målt',
+  conversionUnmeasuredHelp:
+    'Sidetall og tomme sider er ikke telt ennå. Neste erstatningskjøring måler dem.',
+  conversionFailed: 'Feilet',
+  conversionFailedHelp: 'Konverteringen feilet og ligger i feilkøen.',
+  conversionNoQueue: 'Kunnskapsserveren har ingen jobbkø.',
+  conversionSlow: 'Tellingen tok for lang tid. Prøv igjen om litt.',
+  conversionUnavailable: 'Kunnskapsserveren kan ikke telle konverteringer ennå.',
+  conversionError: 'Kunne ikke telle konverteringene.',
 });

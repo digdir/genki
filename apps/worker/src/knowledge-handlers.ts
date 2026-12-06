@@ -10,6 +10,7 @@ import {
   docxParts,
   copyOwner,
   doclingIdentity,
+  doclingKey,
   FileUnreachable,
   htmlParts,
   isPartsStrategy,
@@ -473,13 +474,6 @@ const conversionTarget = (sha256: string, converter?: string): ConversionTarget 
     version: identity.version,
     settings: identity.settings,
   };
-};
-
-/** Docling as this worker converts with it: a file it has converted or refused is not short. */
-const doclingKey = {
-  converter: doclingIdentity.name,
-  version: doclingIdentity.version,
-  settings: doclingIdentity.settings,
 };
 
 /** The text layer as an accepted converter, to find a file's own text-layer conversion. */
