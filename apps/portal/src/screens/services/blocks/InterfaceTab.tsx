@@ -147,11 +147,15 @@ export const InterfaceTab = ({
     [onLayout, offer, tenant, service],
   );
   const shown = useRef<AssistantLayout | undefined>(undefined);
+  const [settingsOpen, setSettingsOpen] = useState<readonly string[]>([]);
   if (start === 'foreign') return flagsReady ? <ForeignLayout /> : null;
   const actions =
     studio && pins
       ? {
           ...pins,
+          settingsOpen,
+          toggleSettings: (key: string, isOpen: boolean) =>
+            setSettingsOpen((open) => [...open.filter((k) => k !== key), ...(isOpen ? [key] : [])]),
           beforePin: () => {
             const first = stored === undefined ? shown.current : undefined;
             if (first) written.current = JSON.stringify(first);

@@ -160,6 +160,43 @@
               </li>
               <li>Data is always written as text, never as HTML.</li>
             </ul>
+            <h2>Settings, not fixed values</h2>
+            <p>
+              The element owns its structure and what it can do. Everything it says or sends is a
+              setting with a default, so a service that pins it can change all of it.
+            </p>
+            <ul>
+              <li>
+                A text key is a setting by itself: a placement's
+                <code>text.&lt;key&gt;</code> setting replaces that text in every language. An
+                <code>ask</code> question, a <code>notify</code> text and a <code>copy</code> text
+                are texts too.
+              </li>
+              <li>
+                A link's <code>href</code> binds a field or an address prop (<code
+                  >type: string</code
+                >, <code>format: uri</code>) whose default is an https address or a path on the
+                site.
+              </li>
+              <li>
+                <code>open-page</code> takes its <code>page</code>, and <code>set-filter</code> its
+                <code>field</code> and <code>values</code>, from a prop such as
+                <code>props.page</code>, or values from a list field.
+              </li>
+              <li>
+                A new edition with a fixed address, page, filter field or values is refused on
+                validate and publish, naming the node and the field. Editions stored before the rule
+                keep working.
+              </li>
+              <li>
+                The import from HTML turns each https link and each <code>open-page</code> into a
+                prop with the address or page as its default.
+              </li>
+              <li>
+                The service sets them under «Innstillinger» on the pinned element in its Utforming
+                tab.
+              </li>
+            </ul>
             <h2>Block spec v2</h2>
             <p>Every part is optional, so a template without them is drawn as before.</p>
             <ul>

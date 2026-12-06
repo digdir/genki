@@ -18,7 +18,9 @@ import {
   templateBreakpoints,
   templateLimits,
   templateLook,
+  templateFilterFieldPattern,
   templatePagePattern,
+  templatePropPathPattern,
   templateSpecLimits,
   templateVariantAttributes,
   type BlockTemplate,
@@ -156,6 +158,9 @@ const rowsOf = (max: TemplateMax | undefined, scope: Scope) => {
 const itemsOf = (path: string, max: TemplateMax | undefined, scope: Scope) =>
   listAt(path, scope).slice(0, Math.min(rowsOf(max, scope), templateLimits.eachMax));
 
+const fromProp = (value: string, scope: Scope): unknown =>
+  templatePropPathPattern.test(value) ? valueAt(value, scope) : value;
+
 const eventOf = (
   action: TemplateAction,
   scope: Scope,
@@ -180,22 +185,32 @@ const eventOf = (
         ...(done ? { done } : {}),
       };
     }
-    case 'open-page':
-      return templatePagePattern.test(action.page)
-        ? { name: 'open-page', page: action.page }
+    case 'open-page': {
+      const page = fromProp(action.page, scope);
+      return typeof page === 'string' && templatePagePattern.test(page)
+        ? { name: 'open-page', page }
         : undefined;
+    }
     case 'open-document': {
       const index = valueAt(action.source, scope);
       return typeof index === 'number' ? { name: 'open-document', index } : undefined;
     }
     case 'set-filter': {
-      const values =
-        typeof action.values === 'string' ? listAt(action.values, scope) : action.values;
-      return {
-        name: 'set-filter',
-        field: action.field,
-        values: values.filter((v): v is string => typeof v === 'string'),
-      };
+      const field = fromProp(action.field, scope);
+      const found =
+        typeof action.values === 'string' ? valueAt(action.values, scope) : action.values;
+      const values = Array.isArray(found)
+        ? found
+        : typeof found === 'string' && found
+          ? [found]
+          : [];
+      return typeof field === 'string' && templateFilterFieldPattern.test(field)
+        ? {
+            name: 'set-filter',
+            field,
+            values: values.filter((v): v is string => typeof v === 'string'),
+          }
+        : undefined;
     }
   }
 };
