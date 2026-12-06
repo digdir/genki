@@ -180,10 +180,13 @@ Accepting this record does not let a Langfuse judge block a publish. That needs 
 
 ## Verified by
 
-- A run goes to Langfuse only when it asks with `trace: true`, and a run not sent names the judges that did not score it: `apps/api/src/quality.test.ts`, "sends a run to Langfuse only when it asks for it, also when the service uses a Langfuse judge, and names the judges that did not score it".
-- The residency check before a sent run: `apps/api/src/quality.test.ts`, "refuses a traced run when no connection covers the service, or its residency forbids the connection".
-- The builder's checkbox, unticked for each run: `apps/portal/src/screens/quality/live-quality.test.tsx`, "sends a run to Langfuse when the person ticks it for that run, for a service a connection covers".
-- The service page's checkbox: `apps/portal/src/screens/service-v3/quality.test.tsx`, "a run from the new service page can be sent to Langfuse when the owner ticks it" and "sends no run to Langfuse while the box is unticked".
-- The service page's sending check and its note on judges that did not score: `apps/portal/src/screens/service-v3/quality.test.tsx`, "the new service page says when judges differ and when a judge did not score".
-- Content to a sink only in development mode: `apps/api/src/boot-guard.test.ts`, "sends prompt content to the trace sink only in dev mode".
-- Name-list testers get member rights and never operator rights, in the test tier only: `apps/api/src/member-names.test.ts`, "a BankID login whose full name is on the list gets member rights", "a name on the list never gives operator rights" and "runs logins by name only in the test tier".
+- A run goes to Langfuse only when it asks with `trace: true`: `apps/api/src/quality.test.ts` "sends a run to Langfuse only when it asks for it, also when the service uses a Langfuse judge, and names the judges that did not score it"
+- The residency check before a sent run: `apps/api/src/quality.test.ts` "refuses a traced run when no connection covers the service, or its residency forbids the connection"
+- The builder's checkbox, unticked for each run: `apps/portal/src/screens/quality/live-quality.test.tsx` "sends a run to Langfuse when the person ticks it for that run, for a service a connection covers"
+- The service page's checkbox sends a run: `apps/portal/src/screens/service-v3/quality.test.tsx` "a run from the new service page can be sent to Langfuse when the owner ticks it"
+- Unticked, the service page sends nothing: `apps/portal/src/screens/service-v3/quality.test.tsx` "sends no run to Langfuse while the box is unticked"
+- The service page's sending check and judges that did not score: `apps/portal/src/screens/service-v3/quality.test.tsx` "the new service page says when judges differ and when a judge did not score"
+- Prompt content on the platform-wide exporter (`TRACES_CONTENT`) only in development mode: `apps/api/src/boot-guard.test.ts` "sends prompt content to the trace sink only in dev mode"
+- A name on the list gets member rights: `apps/api/src/member-names.test.ts` "a BankID login whose full name is on the list gets member rights"
+- A name on the list never gives operator rights: `apps/api/src/member-names.test.ts` "a name on the list never gives operator rights"
+- Logins by name only in the test tier: `apps/api/src/member-names.test.ts` "runs logins by name only in the test tier"

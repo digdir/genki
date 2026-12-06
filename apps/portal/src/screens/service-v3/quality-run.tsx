@@ -44,7 +44,7 @@ export const RunButton = ({
   );
 };
 
-export const SendToLangfuse = ({ store }: { store: QualityStore }) => {
+export const SendToSink = ({ store }: { store: QualityStore }) => {
   const { t } = usePortalFormat();
   const { readOnly } = useServiceV3();
   if (readOnly || !store.sink || !store.testSet || store.running) return null;

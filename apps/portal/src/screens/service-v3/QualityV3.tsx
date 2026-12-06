@@ -19,7 +19,7 @@ import { useServiceV3 } from './context';
 import { useAnchor, QualityNav } from './quality-nav';
 import { QuestionByQuestion } from './quality-questions';
 import { Requirements } from './quality-requirements';
-import { RunButton, SendingRefused, SendToLangfuse } from './quality-run';
+import { RunButton, SendingRefused, SendToSink } from './quality-run';
 import { TestQuestions } from './quality-testset';
 import '../quality.css';
 import { V3Layout } from './layout';
@@ -111,7 +111,7 @@ export const QualityV3 = () => {
           <RunButton store={store} />
         </div>
       ) : null}
-      {caseCount > 0 ? <SendToLangfuse store={store} /> : null}
+      {caseCount > 0 ? <SendToSink store={store} /> : null}
     </div>
   );
   if (!store.ready)
