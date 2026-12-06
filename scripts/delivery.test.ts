@@ -254,6 +254,42 @@ describe('the release per deploy', () => {
     expect(system).toContain('CI og verktøy i høyst én highlight');
   });
 
+  it('tells the deploy prompt to claim only what the pull requests say and to skip who it concerns', () => {
+    const { system, user } = summaryPrompt({ prs: [], commits: [] });
+    expect(system).toContain('Skriv bare det pull requestene sier at endringen gjør');
+    expect(system).toContain(
+      'Feilen en pull request retter er grunnen til endringen, ikke en egen highlight',
+    );
+    expect(system).toContain('Ikke skriv hvem endringen gjelder');
+    expect(system).not.toContain('Si hvem endringen gjelder');
+    expect(system).toContain('skriv «utrulling», ikke «deploy»');
+    expect(user).toContain('Pull requests i denne utrullingen');
+  });
+
+  it('rewrites driftsatt and deploy in the deploy summary to plain bokmål and keeps the first capital', () => {
+    const parsed = parseSummary(
+      JSON.stringify({
+        title: 'Endringer i git når nå frem til driftsatte definisjoner ved hver deploy',
+        summary:
+          'Deployen ruller ut endringene. Tjenesten er driftsatt, og operatørene som driftssetter genki merker det. Driftsatte tjenester får en oppskrift.',
+        highlights: [{ headline: 'Ny deploy', text: 'Koden ble deployet i dag.' }],
+      }),
+    );
+    expect(parsed).toEqual({
+      title: 'Endringer i git når nå frem til definisjoner i drift ved hver utrulling',
+      summary:
+        'Utrullingen ruller ut endringene. Tjenesten er tatt i bruk, og operatørene som tar i bruk genki merker det. Tjenester i drift får en teknikk.',
+      highlights: [{ headline: 'Ny utrulling', text: 'Koden ble rullet ut i dag.' }],
+    });
+  });
+
+  it('leaves words that only contain deploy or drift as they are', () => {
+    const parsed = parseSummary(
+      JSON.stringify({ summary: 'Driften av deployment-loggen og driftsmeldingen er uendret.' }),
+    );
+    expect(parsed?.summary).toBe('Driften av deployment-loggen og driftsmeldingen er uendret.');
+  });
+
   it('falls back to the plain list when the model call fails', async () => {
     const log = await collectDeploy({
       api: fakeApi(routes),
