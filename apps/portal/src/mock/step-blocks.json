@@ -2728,6 +2728,34 @@
             "en": "Temperature"
           },
           "x-widget": "number"
+        },
+        "format": {
+          "default": "auto",
+          "type": "string",
+          "enum": ["auto", "answer-table", "report", "answer"],
+          "x-label": {
+            "nb": "Svarform",
+            "en": "Answer format"
+          },
+          "x-enumLabels": {
+            "auto": {
+              "nb": "Etter spørsmålet",
+              "en": "From the question"
+            },
+            "answer-table": {
+              "nb": "Tabell",
+              "en": "Table"
+            },
+            "report": {
+              "nb": "Rapport",
+              "en": "Report"
+            },
+            "answer": {
+              "nb": "Kort svar",
+              "en": "Short answer"
+            }
+          },
+          "x-widget": "select"
         }
       },
       "additionalProperties": false

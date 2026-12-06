@@ -231,6 +231,7 @@ export const catalogueUi = {
     krPerDocument: 'Kostnaden for å lese og sjekke ett dokument i anslaget.',
     baseSeconds: 'Tiden for planlegging og skriving i anslaget.',
     secondsPerDocument: 'Tiden for å lese og sjekke ett dokument i anslaget.',
+    format: 'Hvilken form svaret får. Formen brukeren ber om, vinner.',
     retrieval: 'Overstyrer søkeinnstillingene for dette steget.',
     reason: 'Hvorfor saken må godkjennes.',
     prompt: 'Teksten den som godkjenner, ser.',

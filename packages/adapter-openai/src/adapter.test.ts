@@ -935,6 +935,31 @@ describe('plan turns and refine', () => {
     expect(appended[0]).toMatchObject({ role: 'user', input: { plan: { research } } });
   });
 
+  it('writes the scope’s own question into the question text the input checks read, so the run never searches with unchecked text', async () => {
+    const research = {
+      question: 'Hva sier evalueringene fra 2022 til 2024 om digital veiledning?',
+      brief: 'Hva evalueringer sier om digital veiledning.',
+      include: [],
+      exclude: [],
+      subQuestions: ['Hva sier Nav om KI?'],
+      filters: {},
+      format: 'report',
+      estimate: { kr: 3.5, seconds: 110 },
+    };
+    const { post, invoked } = withThread();
+    await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: '- Hva sier Nav om KI?' }],
+      conversation_id: 'min-traad',
+      genai_plan: { ...plan, scope: {}, research },
+    });
+
+    expect(invoked[0]?.steering?.plan?.research?.question).toBe(research.question);
+    expect(invoked[0]?.data.query).toBe(
+      `- Hva sier Nav om KI?\n${research.question}\n${research.brief}`,
+    );
+  });
+
   it('a plan question the user already sent is not written twice', async () => {
     const { post, invoked } = withThread();
     await post('/v1/chat/completions', {

@@ -34,6 +34,20 @@ describe('expressions', () => {
     expect(resolvePath('missing.field', scope)).toBeUndefined();
   });
 
+  it('gathers a field from every item of a list with *, leaving out items without it', () => {
+    const read: Scope = {
+      ...scope,
+      steps: {
+        reading: {
+          status: 'done',
+          output: [{ chunks: ['a', 'b'] }, { skipped: true }, { chunks: ['c'] }],
+        },
+      },
+    };
+    expect(resolvePath('reading.*.chunks', read)).toEqual(['a', 'b', 'c']);
+    expect(resolvePath('classify.*.label', scope)).toBeUndefined();
+  });
+
   it('falls back with ?? past empty values', () => {
     expect(resolvePath('input.claim ?? input.query', scope)).toBe('Hva?');
     expect(resolvePath("skipped.text ?? 'standard'", scope)).toBe('standard');

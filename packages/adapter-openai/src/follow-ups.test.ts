@@ -108,7 +108,7 @@ describe('/v1 follow-up questions', () => {
     expect(steered).toEqual([undefined]);
   });
 
-  it('asks for no follow-ups on a plan turn', async () => {
+  it('suggests follow-ups after a research answer started from a plan', async () => {
     const plan: ResearchPlan = {
       questions: ['Hva sier Nav?'],
       scope: {},
@@ -116,9 +116,13 @@ describe('/v1 follow-up questions', () => {
       depth: 'fast',
     };
     const { ask, steered } = setup(answered);
-    await (await ask({ genai_follow_ups: true, genai_plan: plan })).json();
+    const body = (await (await ask({ genai_follow_ups: true, genai_plan: plan })).json()) as Record<
+      string,
+      unknown
+    >;
 
-    expect(steered[0]?.followUps).toBeUndefined();
+    expect(steered[0]?.followUps).toBe(true);
+    expect(body.follow_ups).toEqual(questions);
   });
 
   it('gives the follow-up questions as top-level follow_ups beside the answer', async () => {
