@@ -536,15 +536,13 @@ describe('service environments in the portal', () => {
     render(<LogSection api={api} tenant={tenant} id="klarsprak" runId={undefined} live />);
 
     expect(await screen.findByText('Kjøring t1')).toBeTruthy();
-    fireEvent.change(await screen.findByLabelText('Testutgave eller i bruk'), {
+    fireEvent.change(await screen.findByLabelText('Utgave'), {
       target: { value: 'test' },
     });
 
     await waitFor(() => expect(screen.queryByText('Kjøring t1')).toBeNull());
     expect(screen.getByText('Kjøring t2')).toBeTruthy();
-    expect((screen.getByLabelText('Testutgave eller i bruk') as HTMLSelectElement).value).toBe(
-      'test',
-    );
+    expect((screen.getByLabelText('Utgave') as HTMLSelectElement).value).toBe('test');
     const asked = calls
       .filter((c) => c.path.includes('/tasks?'))
       .map((c) => new URL(c.path, 'http://portal').searchParams);
@@ -573,9 +571,9 @@ describe('service environments in the portal', () => {
     );
 
     expect(await screen.findByRole('option', { name: 'Klarspråk' })).toBeTruthy();
-    expect(screen.queryByLabelText('Testutgave eller i bruk')).toBeNull();
+    expect(screen.queryByLabelText('Utgave')).toBeNull();
     fireEvent.change(screen.getByLabelText('Tjeneste'), { target: { value: 'klarsprak' } });
-    fireEvent.change(await screen.findByLabelText('Testutgave eller i bruk'), {
+    fireEvent.change(await screen.findByLabelText('Utgave'), {
       target: { value: 'test' },
     });
 
@@ -656,14 +654,12 @@ describe('service environments in the portal', () => {
       return base(input, init);
     });
 
-    fireEvent.change(await screen.findByLabelText('Testutgave eller i bruk'), {
+    fireEvent.change(await screen.findByLabelText('Utgave'), {
       target: { value: 'test' },
     });
 
     expect(await screen.findByText(/Viser bare bruken fra kjøringene i test\./)).toBeTruthy();
     expect(calls.some((c) => /\/usage\?days=190&environment=test$/.test(c))).toBe(true);
-    expect((screen.getByLabelText('Testutgave eller i bruk') as HTMLSelectElement).value).toBe(
-      'test',
-    );
+    expect((screen.getByLabelText('Utgave') as HTMLSelectElement).value).toBe('test');
   });
 });

@@ -161,6 +161,15 @@ describe('techniques against the mock API client', { timeout: 20_000 }, () => {
     await waitFor(() => expect(window.location.hash).toMatch(/technique\/agent-kopi/));
   });
 
+  it('serves Sparring as a Digdir technique, with its plan and rewrite steps', async () => {
+    vi.stubEnv('VITE_API', 'mock');
+    const { calls } = await open(techniquePath('sparring'), { serviceV4: true, techniques: true });
+    await screen.findByRole('heading', { level: 1, name: 'Sparring' }, { timeout: 10_000 });
+    expect(calls.some((c) => /\/techniques\/sparring\?owner=digdir$/.test(c.url))).toBe(true);
+    expect(screen.getAllByText('Vis en plan ved brede spørsmål').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Skriv om svaret uten nytt søk').length).toBeGreaterThan(0);
+  });
+
   it('serves the slot registry the definitions package declares', () => {
     const fromDefinitions = Object.values(slotInterfaces).map((i) => ({
       id: i.id,
@@ -293,6 +302,44 @@ describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, (
       { timeout: 15_000 },
     );
     expect(screen.getByText('KA-svar')).toBeTruthy();
+  });
+});
+
+describe('adjusting a bound technique for the service', { timeout: 30_000 }, () => {
+  it('saves the service own instructions on the technique binding in the test edition', async () => {
+    const { calls } = await openLive(
+      '#/services/rapportassistenten/setup',
+      { serviceV3: true, techniques: true },
+      bindTo('rapportassistenten', 'ka-svar@2'),
+    );
+    await screen.findByRole(
+      'heading',
+      { level: 2, name: 'Slik svarer tjenesten' },
+      { timeout: 15_000 },
+    );
+    const summary = screen.getByText('Tilpass for tjenesten');
+    fireEvent.click(summary);
+    const instructions = await within(summary.closest('details') as HTMLElement).findByLabelText(
+      'Egne instruksjoner',
+    );
+    fireEvent.change(instructions, { target: { value: 'Svar for saksbehandlere.' } });
+    fireEvent.blur(instructions);
+
+    await waitFor(
+      () => {
+        const draft = calls.findLast(
+          (c) => c.method === 'PUT' && /rapportassistenten/.test(c.url) && /draft/.test(c.url),
+        );
+        const config = (
+          draft?.body as { definition?: { spec?: { strategy?: { config?: unknown } } } }
+        )?.definition?.spec?.strategy?.config;
+        expect(config).toMatchObject({
+          flow: 'ka-svar@2',
+          serviceInstructions: 'Svar for saksbehandlere.',
+        });
+      },
+      { timeout: 5_000 },
+    );
   });
 });
 

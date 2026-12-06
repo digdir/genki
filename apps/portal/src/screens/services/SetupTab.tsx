@@ -1,5 +1,5 @@
 import { takesConversationFiles } from '@genai/definitions/uploads';
-import { ChevronDownIcon, XMarkIcon } from '@navikt/aksel-icons';
+import { ChevronDownIcon } from '@navikt/aksel-icons';
 import {
   platformToolBlock,
   type PlatformToolBlock,
@@ -38,7 +38,6 @@ import {
 import {
   applySpec,
   type OutputField,
-  type OutputFieldType,
   type ServiceDefinition,
   type ServiceSpec,
   type SpecEdit,
@@ -118,11 +117,13 @@ import { useRights, useUserName } from '../../Shell';
 import { ErrorState } from '../../states';
 import { InputFieldsEditor, type InputOptionLookup } from './InputFormEditor';
 import { TableColumnsEditor, type TableSpec } from './TableOutputEditor';
+import { OutputFieldsEditor } from './OutputFieldsEditor';
 import { VariantsEditor } from './VariantsEditor';
 import type { ApiClient } from '../../api';
 import { MemorySwitch } from './MemorySwitch';
 import { A2aChannel } from '../integrations/A2aChannel';
 import { VariantsList } from '../service/VariantsList';
+import { useVariantLines } from './variant-lines';
 import { ServiceWebPageSection } from '../service/ServiceAddress';
 import { StrategyRow } from '../service/StrategyPanel';
 import type { SetupArea } from './setup-diff';
@@ -201,14 +202,6 @@ const riskKeys: Record<string, [PlainKey, PlainKey]> = {
   minimal: ['setup.riskMinimal', 'setup.riskMinimalDesc'],
   limited: ['setup.riskLimited', 'setup.riskLimitedDesc'],
   high: ['setup.riskHigh', 'setup.riskHighDesc'],
-};
-
-const fieldTypeKeys: Record<OutputFieldType, PlainKey> = {
-  string: 'setup.typeText',
-  number: 'setup.typeNumber',
-  date: 'setup.typeDate',
-  boolean: 'setup.typeYesNo',
-  list: 'setup.typeList',
 };
 
 const docTemplateKeys: Record<string, PlainKey> = {
@@ -612,8 +605,6 @@ const choiceModel = (m: ModelChoice): CatalogModel => ({
   available: true,
 });
 
-const required = ({ required: _optional, ...field }: OutputField): OutputField => field;
-
 const defined = <T extends object>(o: T): T =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
@@ -796,6 +787,17 @@ export const SetupTab = ({
   const [areaEdit, setAreaEdit] = useState<SetupArea>();
   const [refuseInput, setRefuseInput] = useState('');
   const s = d.spec;
+  const stepFlows = [s.strategy, ...variantsOf(s).map((v) => v.strategy)].some(
+    (x) => x?.id === 'step-flow',
+  );
+  const variantLines = useVariantLines(
+    s,
+    t.locale === 'en' ? 'en' : 'nb',
+    t('setupList.standardVariant'),
+    pickerModels.status === 'ready' ? pickerModels.data : modelList,
+    stepFlows ? api : undefined,
+    tenant,
+  );
   const modelText = useModelText();
   const operationLine = operationModels
     .filter(({ kind }) => kind !== 'chat')
@@ -1075,109 +1077,12 @@ export const SetupTab = ({
         />
       ) : null}
       {s.output.kind === 'fields' ? (
-        <div className="stack-xs">
-          <span className="ds-label" id="felter-h">
-            {t('setup.resultFields')}
-          </span>
-          <div role="group" aria-labelledby="felter-h" className="field-editor">
-            {narrow ? null : (
-              <div aria-hidden="true" className="field-row field-row-head">
-                <span>{t('setup.fieldName')}</span>
-                <span>{t('setup.fieldType')}</span>
-                <span>{t('setup.fieldDescription')}</span>
-                <span>{t('setup.fieldRequired')}</span>
-                <span />
-              </div>
-            )}
-            {fields.map((f, i) => (
-              <div key={i} className={narrow ? 'field-row narrow' : 'field-row'}>
-                <Input
-                  data-size="sm"
-                  value={f.name}
-                  aria-label={t('setup.fieldNameLabel', { n: i + 1 })}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setFields((fs) => fs.map((x, j) => (j === i ? { ...x, name: v } : x)));
-                  }}
-                />
-                <Select
-                  data-size="sm"
-                  value={f.type}
-                  aria-label={t('setup.fieldTypeLabel', { n: i + 1, name: f.name })}
-                  onChange={(e) => {
-                    const v = e.target.value as OutputFieldType;
-                    setFields((fs) => fs.map((x, j) => (j === i ? { ...x, type: v } : x)));
-                  }}
-                >
-                  {(Object.keys(fieldTypeKeys) as OutputFieldType[]).map((ft) => (
-                    <Select.Option key={ft} value={ft}>
-                      {t(fieldTypeKeys[ft])}
-                    </Select.Option>
-                  ))}
-                </Select>
-                <Input
-                  data-size="sm"
-                  value={f.description}
-                  aria-label={t('setup.fieldDescriptionLabel', { n: i + 1, name: f.name })}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setFields((fs) => fs.map((x, j) => (j === i ? { ...x, description: v } : x)));
-                  }}
-                />
-                <label className="field-required">
-                  <input
-                    className="ds-input"
-                    type="checkbox"
-                    checked={f.required !== false}
-                    aria-label={t('setup.fieldRequiredLabel', { n: i + 1, name: f.name })}
-                    onChange={() =>
-                      setFields((fs) =>
-                        fs.map((x, j) =>
-                          j !== i
-                            ? x
-                            : x.required === false
-                              ? required(x)
-                              : { ...x, required: false },
-                        ),
-                      )
-                    }
-                  />
-                  <span aria-hidden="true">
-                    {f.required !== false ? t('setup.yes') : t('setup.no')}
-                  </span>
-                </label>
-                <Button
-                  variant="tertiary"
-                  data-size="sm"
-                  icon
-                  aria-label={t('setup.removeFieldLabel', { name: f.name })}
-                  onClick={() => setFields((fs) => fs.filter((_x, j) => j !== i))}
-                >
-                  <Icon icon={XMarkIcon} size={18} />
-                </Button>
-              </div>
-            ))}
-            {fields.length === 0 ? <p className="meta field-empty">{t('setup.noFields')}</p> : null}
-          </div>
-          <Button
-            variant="secondary"
-            data-size="sm"
-            className="align-start"
-            onClick={() =>
-              setFields((fs) => [
-                ...fs,
-                { name: t('setup.newFieldName'), type: 'string', description: '' },
-              ])
-            }
-          >
-            {t('setup.addField')}
-          </Button>
-          {conflict ? (
-            <Alert data-color="warning" data-size="sm">
-              {conflict}
-            </Alert>
-          ) : null}
-        </div>
+        <OutputFieldsEditor
+          fields={fields}
+          onChange={setFields}
+          narrow={narrow}
+          conflict={conflict}
+        />
       ) : null}
       {s.output.kind === 'answer' ? (
         <Switch
@@ -2311,19 +2216,13 @@ export const SetupTab = ({
         case 'variants':
           return (
             <RowsArea
-              rows={variantsOf(s)
-                .slice(1)
-                .map((v) => ({
-                  key: v.id,
-                  title:
-                    (t.locale === 'en' ? v.title?.en || v.title?.nb : v.title?.nb || v.title?.en) ||
-                    v.id,
-                  text: v.model ?? '',
-                  action: {
-                    label: t('setupList.edit'),
-                    onClick: () => setAreaEdit('variants'),
-                  },
-                }))}
+              rows={variantLines.map((line) => ({
+                ...line,
+                action: {
+                  label: t('setupList.edit'),
+                  onClick: () => setAreaEdit('variants'),
+                },
+              }))}
               emptyText={t('setupList.noVariants')}
               addLabel={t('setupList.addVariant')}
               editor={variantsBody}

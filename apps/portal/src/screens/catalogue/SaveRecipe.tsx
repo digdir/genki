@@ -174,7 +174,7 @@ export const SaveRecipePage = ({
     <div className="cat-save">
       <nav aria-label={t('components.breadcrumbs')} className="cat-crumbs">
         <a href="#/building-blocks">{t('catalogue.title')}</a> ›{' '}
-        <a href="#/building-blocks?type=recipe">{t('catalogue.groupRecipe')}</a>
+        <a href="#/building-blocks?type=technique">{t('catalogue.groupRecipe')}</a>
       </nav>
       <Heading level={1} data-size="md">
         {t('catalogue.saveAsRecipe')}

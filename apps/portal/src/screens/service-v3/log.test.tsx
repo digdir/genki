@@ -5,6 +5,7 @@ import { exampleServices } from '../../mock';
 import { renderLive } from '../../test-utils';
 import type { TaskRow } from '../../types';
 import { diffLines, filesToRemove, publishesOf, tagLabels } from './log-changes';
+import { runTitle } from './log-answers';
 import { translator } from '../../i18n';
 import type { PublishedDefinition } from '../../types';
 
@@ -200,6 +201,18 @@ const olderModel = (url: string, method: string) => {
     { status: 200, headers: { 'content-type': 'application/json' } },
   );
 };
+
+describe('runTitle', () => {
+  it('names a run without a question by where it came from, and an erased run as erased', () => {
+    const backOffice = { ...run('run-a2a', 1, ''), channel: null };
+    expect(runTitle(backOffice, nbT)).toBe('Kjøring fra Utløser');
+    expect(runTitle({ ...backOffice, channel: 'batch' }, nbT)).toBe('Kjøring fra Massekjøring');
+    expect(runTitle({ ...backOffice, erasure: { reason: 'retention', at: ago(1) } }, nbT)).toBe(
+      'Innhold slettet',
+    );
+    expect(runTitle(run('run-q', 1, 'Hvem eier Altinn?'), nbT)).toBe('Hvem eier Altinn?');
+  });
+});
 
 describe('Logg › Endringer', () => {
   it('lists one row per publish with its reason, and «Ingen begrunnelse» when it is empty', async () => {

@@ -43,6 +43,7 @@ import { useKr } from './money';
 import { techniqueHref } from '../techniques/logic';
 import { techniqueById, useTechniqueState } from '../techniques/store';
 import {
+  pinnedTechniques,
   rawPresetsOf,
   runModelsOf,
   type BoundTechnique,
@@ -62,10 +63,37 @@ const useRunModels = (): RunModels[] => {
   const t = useT();
   const { api, tenant, definition } = useServiceV3();
   const store = useTechniqueState({ api, tenant, locale: t.locale === 'en' ? 'en' : 'nb' });
-  const techniqueOf = (id: string): BoundTechnique | undefined => {
+  const refs = pinnedTechniques(definition.spec);
+  const owners = refs.map((ref): 'digdir' | 'own' =>
+    techniqueById(store, ref.split('@')[0] ?? '')?.owner === 'digdir' ? 'digdir' : 'own',
+  );
+  const [pinned] = useAsync(
+    async (signal) =>
+      Object.fromEntries(
+        await Promise.all(
+          refs.map(async (ref, at) => {
+            const [id = '', version] = ref.split('@');
+            const owner = owners[at] ?? 'own';
+            const detail = await api.techniques
+              .get(tenant, id, { owner, version: Number(version) }, signal)
+              .catch(() => undefined);
+            return [ref, detail?.definition] as const;
+          }),
+        ),
+      ),
+    [api, tenant, refs.join(','), owners.join(',')],
+  );
+  const techniqueOf = (id: string, version?: number): BoundTechnique | undefined => {
     const found = techniqueById(store, id);
     if (!found) return undefined;
-    const raw = rawPresetsOf(found.api?.definition);
+    const latest = version === undefined || found.version === version;
+    const source = latest
+      ? found.api?.definition
+      : pinned.status === 'ready'
+        ? pinned.data[`${id}@${version}`]
+        : undefined;
+    const raw = rawPresetsOf(source);
+    if (!latest && raw.length === 0) return undefined;
     return {
       id: found.id,
       name: found.name,

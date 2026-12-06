@@ -87,10 +87,7 @@ describe('the way of working of a variant', () => {
     const row = card('Rask');
 
     fireEvent.click(within(row).getByRole('radio', { name: /Egen teknikk/ }));
-    fireEvent.click(await within(row).findByRole('radio', { name: /Velg selv/ }));
-    fireEvent.change(within(row).getByLabelText('Teknikk for Rask'), {
-      target: { value: 'step-flow' },
-    });
+    fireEvent.click(await within(row).findByRole('radio', { name: /Fast arbeidsflyt/ }));
     const picker = await within(row).findByRole('combobox', { name: 'Arbeidsflyt' });
     await waitFor(() =>
       expect(within(row).getByText('postruting, utgave 2 (nyeste)')).toBeTruthy(),
@@ -122,10 +119,7 @@ describe('the way of working of a variant', () => {
     const row = card('Rask');
 
     fireEvent.click(within(row).getByRole('radio', { name: /Egen teknikk/ }));
-    fireEvent.click(await within(row).findByRole('radio', { name: /Velg selv/ }));
-    fireEvent.change(within(row).getByLabelText('Teknikk for Rask'), {
-      target: { value: 'rag-single-shot' },
-    });
+    fireEvent.click(await within(row).findByRole('radio', { name: /Ett søk og ett svar/ }));
     expect(published(state.latest)[1]).toMatchObject({
       strategy: { id: 'rag-single-shot', version: 1 },
     });
@@ -177,12 +171,8 @@ describe('recipes for a variant', () => {
     const row = card('Rask');
 
     fireEvent.click(within(row).getByRole('radio', { name: /Egen teknikk/ }));
-    expect(
-      ((await within(row).findByRole('radio', { name: /Ferdig teknikk/ })) as HTMLInputElement)
-        .checked,
-    ).toBe(true);
     fireEvent.click(
-      within(row).getByRole('radio', {
+      await within(row).findByRole('radio', {
         name: /Søk i bestemte dokumenttyper i rekkefølge, så svar/,
       }),
     );
@@ -222,6 +212,23 @@ describe('recipes for a variant', () => {
     expect(within(card('Standardvariant')).queryByRole('switch')).toBeNull();
   });
 
+  it('a variant picks from one list where the built-in techniques sit beside the others', async () => {
+    const { state } = renderVariants(ka([{ ...mini, id: 'default' }, mini]));
+    const row = card('Rask');
+
+    fireEvent.click(within(row).getByRole('radio', { name: /Egen teknikk/ }));
+    const list = (await within(row).findByRole('radio', { name: /Svar kort med kilder/ })).closest(
+      'fieldset',
+    ) as HTMLElement;
+    expect(within(list).getByRole('radio', { name: /Agent \(søker selv\)/ })).toHaveProperty(
+      'checked',
+      true,
+    );
+    expect(within(row).queryByLabelText('Teknikk for Rask', { selector: 'select' })).toBeNull();
+    fireEvent.click(within(list).getByRole('radio', { name: /Ett steg/ }));
+    expect(published(state.latest)[1]).toMatchObject({ strategy: { id: 'single-call' } });
+  });
+
   it('the chat toggle and the recipe choice are in English on an English screen', async () => {
     render(
       inEnglish(
@@ -239,15 +246,17 @@ describe('recipes for a variant', () => {
     );
     expect(screen.getByRole('switch', { name: /Can be picked in chat/ })).toBeTruthy();
     expect(screen.getByText('The default variant can always be picked in chat.')).toBeTruthy();
-    expect(await screen.findByRole('radio', { name: /Ready-made technique/ })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: /Answer briefly with sources/ })).toBeTruthy();
+    const list = (
+      await screen.findByRole('radio', { name: /Answer briefly with sources/ })
+    ).closest('fieldset') as HTMLElement;
+    expect(within(list).getByRole('radio', { name: /Agent \(searches by itself\)/ })).toBeTruthy();
   });
 });
 
 describe('recipe versions', () => {
   const withNewerRecipe: typeof fetch = async (input, init) => {
     const response = await mockFetch()(input, init);
-    if (!String(input).endsWith('/step-flows/recipes')) return response;
+    if (!String(input).endsWith('/step-flows/techniques')) return response;
     const body = (await response.json()) as {
       recipes: { id: string; version: number; ref: string }[];
     };

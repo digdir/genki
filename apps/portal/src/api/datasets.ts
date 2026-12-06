@@ -128,6 +128,8 @@ export type PipelineSource =
       include: string[];
       exclude: string[];
       baseUrl?: string;
+      /** Seconds between requests to the site, 1 to 60; left out, one a second. */
+      pace?: number;
     }
   | { kind: 'upload' }
   | { kind: 'kudos'; types: string[]; since?: string; orgs?: string[] };

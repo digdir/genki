@@ -640,6 +640,13 @@ describe('the excerpt markers a service names', () => {
 
   const reload = (sources: unknown[]) => reloadTurn({ text: 'Ned [1].', sources });
 
+  it('shows a stored answer’s follow-up questions when the thread is opened again', async () => {
+    expect(
+      (await reloadTurn({ followUps: ['Hva med 2024?', 'Hvem har ansvaret?', 7] }))?.followUps,
+    ).toEqual(['Hva med 2024?', 'Hvem har ansvaret?']);
+    expect((await reloadTurn({}))?.followUps).toBeUndefined();
+  });
+
   it('keeps a stored answer’s figures when the thread is opened again, and drops one that is not', async () => {
     const figure = {
       title: { nb: 'Virksomheter', en: 'Units' },
@@ -1625,6 +1632,35 @@ describe('memory from the assistant (ADR 0088)', () => {
       expect(new Headers(init?.headers).get('genai-memory')).toBe(
         String(url).endsWith('/chat/completions') ? 'learn' : null,
       );
+  });
+});
+
+describe('the language of the progress labels', () => {
+  it('asks in the app’s language, so the steps genki names follow it, not the browser’s', async () => {
+    const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+      String(url).endsWith('/chat/completions')
+        ? stream({ id: 'a1', choices: [{ delta: { content: 'Yes.' } }] }, '[DONE]')
+        : json({ data: [] }),
+    );
+    const sent = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      language: 'en',
+      fetch: own,
+    });
+    for await (const _ of sent.ask({
+      question: 'Hi',
+      model: 'ka__default',
+      conversationId: 't1',
+      steps: true,
+      signal: new AbortController().signal,
+    }))
+      void _;
+    const [, init] = own.mock.calls.find(([url]) => String(url).endsWith('/chat/completions')) as [
+      string,
+      RequestInit,
+    ];
+    expect(new Headers(init.headers).get('accept-language')).toBe('en');
   });
 });
 

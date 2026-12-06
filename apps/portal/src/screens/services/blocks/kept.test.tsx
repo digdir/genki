@@ -100,7 +100,7 @@ const questionOnScreen = () => {
 
 const openTry = async (fetch: typeof globalThis.fetch) => {
   await renderAt('#/services/rapportassistenten/interface', fetch);
-  await screen.findByRole('group', { name: 'Designelementer og maler' });
+  await screen.findByRole('group', { name: 'Designelementer og struktur' });
 };
 
 // «Spørsmål til …» in the current look, «Still et spørsmål» or «Spør videre» in the next.
@@ -150,7 +150,7 @@ const renameElsewhere = async (name: string) => {
     target: { value: name },
   });
   go('#/services/rapportassistenten/interface');
-  await screen.findByRole('group', { name: 'Designelementer og maler' });
+  await screen.findByRole('group', { name: 'Designelementer og struktur' });
 };
 
 /** As in a browser, an element put into the page again has lost where it was scrolled to. */
@@ -219,11 +219,11 @@ describe('the try view drawn again', () => {
     const run = await askHeld();
     go('#/services/rapportassistenten/setup');
     await waitFor(() =>
-      expect(screen.queryByRole('group', { name: 'Designelementer og maler' })).toBeNull(),
+      expect(screen.queryByRole('group', { name: 'Designelementer og struktur' })).toBeNull(),
     );
     await run.release();
     go('#/services/rapportassistenten/interface');
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
     await waitFor(() => expect(answerText()).toBe('Første svar.'));
     expect(questionOnScreen()).toBeTruthy();
     expect(run.stopped).toEqual([]);
@@ -237,7 +237,7 @@ describe('the try view drawn again', () => {
     try {
       go('#/services/rapportassistenten/setup');
       await waitFor(() =>
-        expect(screen.queryByRole('group', { name: 'Designelementer og maler' })).toBeNull(),
+        expect(screen.queryByRole('group', { name: 'Designelementer og struktur' })).toBeNull(),
       );
       expect(screen.queryByText(question, { selector: 'p' })).not.toBeNull();
       await act(async () => {
@@ -249,7 +249,7 @@ describe('the try view drawn again', () => {
       vi.useRealTimers();
     }
     go('#/services/rapportassistenten/interface');
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
     expect(await screen.findByRole('link', { name: new RegExp(question) })).toBeTruthy();
   });
 
@@ -259,7 +259,7 @@ describe('the try view drawn again', () => {
     await click(await screen.findByRole('tab', { name: 'Forhåndsvisning' }));
     await stillComing(run);
     await resizeTo(wide);
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
     expect(questionOnScreen()).toBeTruthy();
     expect(answerText()).toBe('Første svar.');
   });

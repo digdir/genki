@@ -94,7 +94,7 @@ const interfaceReply = () => ({
   usage: { tokens: 10, budgetLeftToday: 199_990, dailyBudget: 200_000 },
 });
 
-const blocksSwitcher = 'Designelementer og maler';
+const blocksSwitcher = 'Designelementer og struktur';
 
 const documentView = () => {
   const blocks = screen.queryByRole('radio', {

@@ -226,7 +226,6 @@ export const v3Setup = defineNamespace({
   inputRow: 'Brukeren sender',
   inputQuestionOnly: 'Bare spørsmålet',
   outputRow: 'Resultat',
-  outputInConfig: 'Feltene endres i konfigurasjonen under Avansert.',
   fallbackRow: 'Reservemodell',
   languageRow: 'Språk på svaret',
   examplesRow: 'Eksempler på godt resultat',

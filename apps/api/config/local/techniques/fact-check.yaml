@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: StepFlow
 metadata: { tenant: '991825827', id: fact-check, name: Faktasjekk }
 spec:
-  purpose: Checks a claim against the sources and says which parts they support
+  purpose: Sjekker en påstand mot kildene og viser hvilke deler de støtter.
   input: { claim: string }
   technique:
     origin: fact-checker@1

@@ -7,7 +7,7 @@ import type { ScreenProps } from '../../screen';
 import { ErrorState, Loading } from '../../states';
 import { BuildingBlocks } from '../BuildingBlocks';
 import { EntryDetail } from './EntryDetail';
-import { toEntries, type Entry } from './entries';
+import { kindOfRoute, toEntries, type Entry } from './entries';
 import { CatalogueOverview } from './CatalogueOverview';
 import { SaveRecipePage } from './SaveRecipe';
 import { Rail, type RailState } from './Rail';
@@ -129,7 +129,7 @@ const OwnCatalogue = (props: ScreenProps) => {
       <Loading label={t('catalogue.loading')} shape={kind ? 'detail' : 'list'} onRetry={retry} />
     );
   else if (state.status === 'error') page = <ErrorState error={state.error} onRetry={retry} />;
-  else if (kind === 'recipe' && id === 'new')
+  else if (kind === 'technique' && id === 'new')
     page = (
       <SaveRecipePage
         {...props}
@@ -137,14 +137,20 @@ const OwnCatalogue = (props: ScreenProps) => {
         onSaved={(saved) => {
           setVersion((v) => v + 1);
           setRail({ kind: 'saved', ...saved }, '/building-blocks');
-          window.location.hash = '#/building-blocks?type=recipe';
+          window.location.hash = '#/building-blocks?type=technique';
         }}
       />
     );
-  else if (techniques && kind === 'technique' && id) page = <TechniquePage {...props} />;
+  else if (
+    techniques &&
+    kind === 'technique' &&
+    id &&
+    !state.data.entries.some((e) => e.kind === 'recipe' && e.id === id)
+  )
+    page = <TechniquePage {...props} />;
   else if (proto && kind === 'stepdef' && id) page = <StepDefPage {...props} />;
   else if (kind && id) {
-    const entry = state.data.entries.find((e) => e.kind === kind && e.id === id);
+    const entry = state.data.entries.find((e) => e.kind === kindOfRoute(kind) && e.id === id);
     page = (
       <EntryDetail
         {...props}

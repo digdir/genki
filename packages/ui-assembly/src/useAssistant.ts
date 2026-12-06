@@ -400,6 +400,10 @@ const mayStillCome = (turns: readonly Turn[], at: Date) => {
   return !!last?.question && !last.answer && at.getTime() - last.askedAt < RUN_DEADLINE_MS;
 };
 
+const ANSWER_POLL_MS = 5_000;
+
+const cutOff = (error: unknown) => error instanceof TypeError;
+
 export const useAssistant = ({
   api,
   layout,
@@ -1006,6 +1010,8 @@ export const useAssistant = ({
   const [answerMayCome, setAnswerMayCome] = useState(false);
   // Threads whose last question failed on this page, for which genki stores no answer.
   const failedHere = useRef(new Set<string>());
+  const cutHere = useRef(new Map<string, number>());
+  const [polled, setPolled] = useState(0);
   // Each read and question, so a «Hent på nytt» that lands after a newer one is dropped.
   const reads = useRef(0);
   const showThread = (thread: { turns: Turn[]; corpus?: string | undefined }) => {
@@ -1086,6 +1092,30 @@ export const useAssistant = ({
       },
     );
   };
+
+  useEffect(() => {
+    const id = currentId;
+    const askedAt = id === undefined ? undefined : cutHere.current.get(id);
+    if (!answerMayCome || view !== 'ready' || id === undefined || askedAt === undefined) return;
+    const timer = setTimeout(() => {
+      const read = ++reads.current;
+      const still = () => reads.current === read && showing.current === id && !shown.current;
+      api
+        .loadThread(id)
+        .then(
+          (thread) => {
+            if (still()) showThread(thread);
+          },
+          (error: Error) => {
+            if (!still()) return;
+            if (error instanceof HttpError && error.status === 404) setView('notfound');
+            else if (now().getTime() - askedAt >= RUN_DEADLINE_MS) setAnswerMayCome(false);
+          },
+        )
+        .finally(() => setPolled((n) => n + 1));
+    }, ANSWER_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [api, answerMayCome, view, currentId, polled]);
 
   // ── Filter fields and facets, only with Filter placed ──
   const [fields, setFields] = useState<readonly FieldSpec[]>();
@@ -1408,11 +1438,13 @@ export const useAssistant = ({
       ? documentCount(facets, askedWith, corpusProfile?.typeField)
       : undefined;
     if (askedWith && startedIn) keepFilter(startedIn, askedWith);
+    if (startedIn) cutHere.current.delete(startedIn);
     let frames = 0;
     const found: FoundRow[] = [];
     let opened = false;
     let heard = false;
     let answered = false;
+    let cut = false;
     setWorking(true);
     // Only a question sent from the field empties it, and only of what was sent.
     if (fromField) setDraft((draft) => (draft.trim() === typed.trim() ? '' : draft));
@@ -1594,6 +1626,15 @@ export const useAssistant = ({
         return;
       }
       if (!aborted) console.error('[assistant] ask', (error as Error).message);
+      if (!aborted && answered && run.thread && cutOff(error)) {
+        cut = true;
+        cutHere.current.set(run.thread, asked.askedAt);
+        finish();
+        change((t) => ({ ...t, answer: undefined }));
+        if (shown.current === run) setAnswerMayCome(true);
+        reloadThreads();
+        return;
+      }
       if (!aborted && run.thread) failedHere.current.add(run.thread);
       finish();
       update((a) => ({
@@ -1614,7 +1655,7 @@ export const useAssistant = ({
     } finally {
       run.ended = true;
       // Kept for its thread only if it ended out of sight, in a thread genki has named.
-      if (shown.current === run || !run.thread) runs.current.delete(run);
+      if (shown.current === run || !run.thread || cut) runs.current.delete(run);
       if (shown.current === run) {
         shown.current = undefined;
         setWorking(false);

@@ -21,6 +21,10 @@ const refineInput = z.looseObject({
 const refineParams = z.strictObject({
   temperature: z.number().min(0).max(2).default(0.1),
   maxTokens: z.number().int().positive().default(1500),
+  instructions: z
+    .string()
+    .max(64 * 1024)
+    .optional(),
 });
 
 const asks: Record<RefineAsk, string> = {
@@ -32,11 +36,12 @@ const asks: Record<RefineAsk, string> = {
   scope: 'Keep only what the excerpts below say.',
 };
 
-export const refineSystemPrompt = (ask: RefineAsk) =>
+export const refineSystemPrompt = (ask: RefineAsk, instructions?: string) =>
   [
     'Rewrite the previous answer from the numbered excerpts only. Write in the language of the previous answer.',
     asks[ask],
     'Cite every claim with the number of the excerpt it comes from, as [1]. Never add a fact no excerpt states, and never cite a number that is not listed.',
+    ...(instructions?.trim() ? [instructions.trim()] : []),
   ].join('\n\n');
 
 const notCovered = {
@@ -83,7 +88,10 @@ export const refineBlock: Block<z.infer<typeof refineInput>, z.infer<typeof refi
       asWriter(ctx),
       {
         messages: [
-          { role: 'system', content: withUntrustedNote(ctx, refineSystemPrompt(ask)) },
+          {
+            role: 'system',
+            content: withUntrustedNote(ctx, refineSystemPrompt(ask, params.instructions)),
+          },
           {
             role: 'user',
             content: `${untrustedData('previous-answer', text)}\n\nExcerpts:\n\n${excerpts}`,

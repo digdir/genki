@@ -982,6 +982,27 @@ describe('the run mapper', () => {
     });
   });
 
+  it('shows a checked row as «Rad sjekket» with its document and place, not as an unknown event', () => {
+    seq = 0;
+    const events = [
+      notice(0, {
+        kind: 'row',
+        step: 'sjekk',
+        document: 'Årsrapport 2024',
+        columns: [{ nb: 'Svar', en: 'Answer' }],
+        values: ['Ja'],
+        item: 1,
+        items: 3,
+      }),
+      notice(100, { kind: 'row', step: 'sjekk', values: ['Nei'] }),
+    ];
+
+    expect(mapRun(events).steps.map((s) => [s.title, s.summary])).toEqual([
+      ['Rad sjekket', 'Årsrapport 2024 · Rad 2 av 3'],
+      ['Rad sjekket', ''],
+    ]);
+  });
+
   it('shows a tool call and the steps of a remote agent as steps of their own, without argument values', () => {
     seq = 0;
     const events = [

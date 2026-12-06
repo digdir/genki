@@ -5,6 +5,8 @@ export const techniques = defineNamespace({
   versionNotFound: 'Teknikken har ingen versjon {version}.',
   presetModelNotGranted:
     'Forhåndsvalget {preset} bruker modellen {model}, som tjenesten ikke har tilgang til. Legg den til i modellene til tjenesten først.',
+  presetModelOutsideResidency:
+    'Forhåndsvalget {preset} bruker modellen {model}, som behandler data i {residency}, utenfor {allowed} som tjenesten krever.',
   bindingModelNotGranted:
     'Rollen {role} bruker modellen {model}, som tjenesten ikke har tilgang til. Legg den til i modellene til tjenesten først.',
   bindingModelOutsideResidency:

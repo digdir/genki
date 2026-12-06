@@ -716,6 +716,7 @@ export const fromDefinition = (raw: unknown, base?: Partial<Flow>, t: T = nbT): 
   const steps = stepsFrom(rawSteps, 'steps', t);
   assertUniqueIds(steps, t);
   const input = pick(spec, 'input', 'inn');
+  const listing = spec.listing ?? spec.recipe;
   return {
     id: str(meta.id) || base?.id || 'ny-flyt',
     name: str(pick(meta, 'name', 'navn')) || base?.name || str(meta.id),
@@ -724,7 +725,7 @@ export const fromDefinition = (raw: unknown, base?: Partial<Flow>, t: T = nbT): 
     changed: base?.changed ?? '',
     usedBy: base?.usedBy ?? [],
     input: isRaw(input) ? Object.entries(input).map(([k, v]) => [k, str(v)]) : (base?.input ?? []),
-    ...(isRaw(spec.recipe) ? { recipe: spec.recipe } : {}),
+    ...(isRaw(listing) ? { recipe: listing } : {}),
     ...(isRaw(spec.settings) ? { settings: spec.settings } : {}),
     steps,
     ...(base?.draft ? { draft: true } : {}),

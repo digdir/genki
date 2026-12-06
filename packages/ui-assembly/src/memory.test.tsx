@@ -78,12 +78,12 @@ const fakes = (memoryOn = true) => {
 const layout = fromTemplate('knowledge-assistant-next').layout;
 const profile = { assistantName: 'KA', signedInAs: 'Kari Marie Nordmann', organisation: 'Digdir' };
 
-const draw = (api: AssistantApi, address: string) => {
+const draw = (api: AssistantApi, address: string, look = layout) => {
   history.replaceState(null, '', address);
   render(
     <Assistant
       api={api}
-      layout={layout}
+      layout={look}
       service="ka"
       tenant="digdir"
       profile={profile}
@@ -220,5 +220,27 @@ describe('memory in the hosted assistant', () => {
     await aboutYou();
     expect(screen.queryByRole('textbox', { name: 'Rolle' })).toBeNull();
     expect(screen.queryByRole('switch', { name: 'Husk ting fra tidligere tråder' })).toBeNull();
+  });
+
+  it('shows «Om deg» in the current look too, and saves edits for the service', async () => {
+    const { api, memory } = fakes();
+    draw(api, '/#innstillinger', fromTemplate('knowledge-assistant').layout);
+    expect(await screen.findByRole('heading', { name: 'Om deg' })).toBeTruthy();
+    const role = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Rolle' });
+    fireEvent.change(role, { target: { value: 'Seniorrådgiver' } });
+    await waitFor(() =>
+      expect(memory.saveAbout).toHaveBeenLastCalledWith(
+        'ka',
+        expect.objectContaining({ role: 'Seniorrådgiver' }),
+      ),
+    );
+    expect(screen.getByText('Jobber med datadeling i kommunene')).toBeTruthy();
+  });
+
+  it('leaves «Om deg» out of the current look when the service has memory off', async () => {
+    const { api } = fakes(false);
+    draw(api, '/#innstillinger', fromTemplate('knowledge-assistant').layout);
+    await screen.findByRole('heading', { name: 'Innstillinger' });
+    expect(screen.queryByRole('heading', { name: 'Om deg' })).toBeNull();
   });
 });
