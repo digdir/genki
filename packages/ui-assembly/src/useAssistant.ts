@@ -320,6 +320,7 @@ interface Run {
   task?: string;
   stopAsked?: boolean;
   cancelSent?: boolean;
+  showStopped?: () => void;
 }
 
 // kunnskapsassistenten's threadHeading.ts: the first sentence, cut on a word at 80.
@@ -1580,6 +1581,14 @@ export const useAssistant = ({
       change((t) =>
         t.approach ? { ...t, approach: { ...t.approach, finishedAt: Date.now() } } : t,
       );
+    run.showStopped = () => {
+      finish();
+      update((a) => ({ ...a, reading: undefined, status: 'aborted' }));
+      if (shown.current === run) {
+        shown.current = undefined;
+        setWorking(false);
+      }
+    };
     const offerSources = (found: number) => {
       if (sourcesOn && found > 0 && shown.current === run)
         setRequest({ action: 'offer', side: 'secondary' });
@@ -1604,6 +1613,7 @@ export const useAssistant = ({
         signal: controller.signal,
       })) {
         if (!alive.current) break;
+        if (run.stopAsked && event.type !== 'task') continue;
         if (!heard && startedIn) failedHere.current.delete(startedIn);
         heard = true;
         if (event.type !== 'conversation') answered = true;
@@ -1698,12 +1708,13 @@ export const useAssistant = ({
         }
       }
     } catch (error) {
-      const aborted = controller.signal.aborted;
+      const aborted = controller.signal.aborted || run.stopAsked === true;
       // No thread was made in the project: asking again makes it there, never one without the goal.
       if (inProject && !run.thread && shown.current === run) startsIn.current = inProject;
       if (
-        (error instanceof NotAsked && !heard) ||
-        (draftOwner && signedOutError(error) && !answered)
+        !run.stopAsked &&
+        ((error instanceof NotAsked && !heard) ||
+          (draftOwner && signedOutError(error) && !answered))
       ) {
         // Never asked: its thread's turns are as they were, and a typed question is back.
         refused = true;
@@ -1763,7 +1774,7 @@ export const useAssistant = ({
           markUnseen(run.thread, { at: Date.now(), done: true });
       }
       // Kept for its thread only if it ended out of sight, in a thread genki has named.
-      if (shown.current === run || !run.thread || cut) runs.current.delete(run);
+      if (shown.current === run || !run.thread || cut || run.stopAsked) runs.current.delete(run);
       if (shown.current === run) {
         shown.current = undefined;
         setWorking(false);
@@ -2355,7 +2366,10 @@ export const useAssistant = ({
       if (run.task || run.ended || !api.cancel) {
         stopOnServer(run);
         run.controller.abort();
-      } else run.stopAsked = true;
+      } else {
+        run.stopAsked = true;
+        run.showStopped?.();
+      }
     },
     send,
     draft,

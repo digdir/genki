@@ -43,13 +43,21 @@ A run goes on when its client stops reading the stream, on purpose: a reader who
 
 ## Verified by
 
-- The route stops a streamed `/v1` run: `packages/adapter-openai/src/cancel.test.ts`, "stops a streamed run its caller started, and the stream keeps what it showed".
-- A disconnect never cancels a run: same file, "keeps a run going when its client disconnects, and stores the whole answer".
-- Only the caller who started it: same file, "answers 404 to another person, the same person in another organisation, and another end user of the key" and "answers 404 to an operator, who stops runs through the operator route".
-- Only runs started through `/v1`: same file, "refuses a run that was not started through /v1, such as a batch item or an MCP call".
-- A second cancel and a finished run: same file, "answers a second cancel of the same run as the first" and "refuses to cancel a run that has finished".
-- Across instances, and the 2 s wait: same file, "stops a run another instance runs, which stores the turn as stopped" and "answers 202 while the instance that runs the run has not stopped it yet".
-- The turn is kept as stopped: same file, "stores the turn of a stopped run as stopped, with the text it had made after the drafts it took back".
-- «Avbryt genereringen» cancels the run: `packages/ui-assembly/src/assistant.test.tsx`, "stopping an answer cancels its run on the server once" and "stopping an answer before genki names its run cancels the run as soon as genki names it".
-- The assembly's client calls the route and takes `404` and `409` as stopped: `packages/ui-assembly/src/api.test.ts`, "cancels the run at /v1/tasks/{task}/cancel", "takes a run that already ended or is gone as stopped" and "passes on any other failure to cancel".
-- A stopped turn shows as stopped when the thread is opened again: same file, "shows a stored answer the reader stopped as stopped, with the text it had come to".
+- The route stops a streamed `/v1` run: `packages/adapter-openai/src/cancel.test.ts` "stops a streamed run its caller started, and the stream keeps what it showed"
+- A disconnect never cancels a run: `packages/adapter-openai/src/cancel.test.ts` "keeps a run going when its client disconnects, and stores the whole answer"
+- Only the caller who started it: `packages/adapter-openai/src/cancel.test.ts` "answers 404 to another person, the same person in another organisation, and another end user of the key"
+- Not an operator: `packages/adapter-openai/src/cancel.test.ts` "answers 404 to an operator, who stops runs through the operator route"
+- Only runs started through `/v1`: `packages/adapter-openai/src/cancel.test.ts` "refuses a run that was not started through /v1, such as a batch item or an MCP call"
+- A second cancel answers as the first: `packages/adapter-openai/src/cancel.test.ts` "answers a second cancel of the same run as the first"
+- A finished run is refused: `packages/adapter-openai/src/cancel.test.ts` "refuses to cancel a run that has finished"
+- Across instances: `packages/adapter-openai/src/cancel.test.ts` "stops a run another instance runs, which stores the turn as stopped"
+- The 2 s wait answers 202: `packages/adapter-openai/src/cancel.test.ts` "answers 202 while the instance that runs the run has not stopped it yet"
+- The turn is kept as stopped: `packages/adapter-openai/src/cancel.test.ts` "stores the turn of a stopped run as stopped, with the text it had made after the drafts it took back"
+- «Avbryt genereringen» cancels the run once: `packages/ui-assembly/src/assistant.test.tsx` "stopping an answer cancels its run on the server once"
+- A stop before the run is named shows at once: `packages/ui-assembly/src/assistant.test.tsx` "stopping before genki names the run shows the answer as stopped at once"
+- A stop before the run is named cancels it when named: `packages/ui-assembly/src/assistant.test.tsx` "stopping before genki names the run cancels the run once genki names it, and shows nothing more of it"
+- A refused run stopped early stays stopped: `packages/ui-assembly/src/assistant.test.tsx` "an answer stopped before genki names its run stays stopped when genki refuses it"
+- The assembly's client calls the route: `packages/ui-assembly/src/api.test.ts` "cancels the run at /v1/tasks/{task}/cancel"
+- `404` and `409` count as stopped: `packages/ui-assembly/src/api.test.ts` "takes a run that already ended or is gone as stopped"
+- Other cancel failures are passed on: `packages/ui-assembly/src/api.test.ts` "passes on any other failure to cancel"
+- A stored stopped turn shows as stopped: `packages/ui-assembly/src/api.test.ts` "shows a stored answer the reader stopped as stopped, with the text it had come to"
