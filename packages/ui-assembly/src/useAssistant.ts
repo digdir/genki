@@ -317,6 +317,10 @@ interface Run {
   /** The collection the thread was read with. */
   corpus: string | undefined;
   ended: boolean;
+  task?: string;
+  stopAsked?: boolean;
+  cancelSent?: boolean;
+  showStopped?: () => void;
 }
 
 // kunnskapsassistenten's threadHeading.ts: the first sentence, cut on a word at 80.
@@ -1434,6 +1438,13 @@ export const useAssistant = ({
     return turn?.research ?? turn?.answer?.plan?.research !== undefined;
   };
 
+  const stopOnServer = (run: Run) => {
+    if (!run.task || run.ended || run.cancelSent || !api.cancel) return;
+    run.cancelSent = true;
+    api
+      .cancel(run.task)
+      .catch((error: unknown) => console.error('[assistant] cancel', (error as Error).message));
+  };
   const send = (question: string, options: Omit<Asking, 'question'> = {}) => {
     // A question from the field takes the field's files with it, and the field is cleared of them.
     const files = options.fromField
@@ -1570,6 +1581,14 @@ export const useAssistant = ({
       change((t) =>
         t.approach ? { ...t, approach: { ...t.approach, finishedAt: Date.now() } } : t,
       );
+    run.showStopped = () => {
+      finish();
+      update((a) => ({ ...a, reading: undefined, status: 'aborted' }));
+      if (shown.current === run) {
+        shown.current = undefined;
+        setWorking(false);
+      }
+    };
     const offerSources = (found: number) => {
       if (sourcesOn && found > 0 && shown.current === run)
         setRequest({ action: 'offer', side: 'secondary' });
@@ -1594,6 +1613,7 @@ export const useAssistant = ({
         signal: controller.signal,
       })) {
         if (!alive.current) break;
+        if (run.stopAsked && event.type !== 'task') continue;
         if (!heard && startedIn) failedHere.current.delete(startedIn);
         heard = true;
         if (event.type !== 'conversation') answered = true;
@@ -1613,9 +1633,15 @@ export const useAssistant = ({
         } else if (event.type === 'reading')
           update((a) => ({ ...a, reading: { documents: event.documents, since: Date.now() } }));
         // The run has started, so its files are read, though no step or word may come for a while.
-        else if (event.type === 'task')
+        else if (event.type === 'task') {
+          run.task = event.taskId;
+          if (run.stopAsked) {
+            stopOnServer(run);
+            controller.abort();
+            controller.signal.throwIfAborted();
+          }
           update((a) => (a.reading ? { ...a, reading: undefined } : a));
-        else if (event.type === 'step') {
+        } else if (event.type === 'step') {
           frames += 1;
           const frame = event.step as StepFrame;
           // The run has started: its files are read (#1316).
@@ -1682,12 +1708,13 @@ export const useAssistant = ({
         }
       }
     } catch (error) {
-      const aborted = controller.signal.aborted;
+      const aborted = controller.signal.aborted || run.stopAsked === true;
       // No thread was made in the project: asking again makes it there, never one without the goal.
       if (inProject && !run.thread && shown.current === run) startsIn.current = inProject;
       if (
-        (error instanceof NotAsked && !heard) ||
-        (draftOwner && signedOutError(error) && !answered)
+        !run.stopAsked &&
+        ((error instanceof NotAsked && !heard) ||
+          (draftOwner && signedOutError(error) && !answered))
       ) {
         // Never asked: its thread's turns are as they were, and a typed question is back.
         refused = true;
@@ -1747,7 +1774,7 @@ export const useAssistant = ({
           markUnseen(run.thread, { at: Date.now(), done: true });
       }
       // Kept for its thread only if it ended out of sight, in a thread genki has named.
-      if (shown.current === run || !run.thread || cut) runs.current.delete(run);
+      if (shown.current === run || !run.thread || cut || run.stopAsked) runs.current.delete(run);
       if (shown.current === run) {
         shown.current = undefined;
         setWorking(false);
@@ -2334,7 +2361,15 @@ export const useAssistant = ({
     // «Avbryt genereringen» stops the answer on screen, not those in other threads.
     cancel: () => {
       setWaiting(undefined);
-      shown.current?.controller.abort();
+      const run = shown.current;
+      if (!run) return;
+      if (run.task || run.ended || !api.cancel) {
+        stopOnServer(run);
+        run.controller.abort();
+      } else {
+        run.stopAsked = true;
+        run.showStopped?.();
+      }
     },
     send,
     draft,
