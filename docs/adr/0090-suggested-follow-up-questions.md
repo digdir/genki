@@ -32,3 +32,20 @@ One call per answer that gets questions. With about 2,000 input tokens and at mo
 - A new optional model role, `followUps`, in the service schema; it is a model the service is granted, like the others.
 - Chat's `followUps` option is now off by default and offered in both looks; a current-look layout that relied on the old default to show the profile's fixed list shows it again once the owner turns the option on.
 - The questions are stored with the answer's message (`followUps`), returned by the conversations API and drawn again when the thread is reopened. Tests: `stores the follow-up questions with the answer, so a reopened thread shows them`, `shows a stored answer’s follow-up questions when the thread is opened again`.
+
+## Verified by
+
+- Questions only when the owner and the caller ask: `packages/composition/src/follow-ups.test.ts` "adds the follow-up questions to the answer when the owner turned them on and the caller asked"
+- No call without the owner's switch: `packages/composition/src/follow-ups.test.ts` "makes no model call when the owner has not turned follow-ups on"
+- No call without the caller's request: `packages/composition/src/follow-ups.test.ts` "makes no model call when the caller did not ask for follow-ups"
+- The follow-up model role: `packages/composition/src/follow-ups.test.ts` "writes them with the follow-up model role, not the primary model, when the service names one"
+- A small budget: `packages/composition/src/follow-ups.test.ts` "keeps the follow-up call to a small token budget and grounds it in the answer and its source titles"
+- In the answer's language: `packages/composition/src/follow-ups.test.ts` "asks for the questions in the language the answer is written in"
+- Skipped for a not-covered answer: `packages/composition/src/follow-ups.test.ts` "skips a not-covered answer"
+- The answer comes without them when the model is slow: `packages/composition/src/follow-ups.test.ts` "gives the answer without follow-ups when the model is too slow"
+- The wait is measured: `packages/composition/src/follow-ups.test.ts` "measures how long the sources wait for the follow-up questions"
+- Output guardrails drop them: `packages/guardrails/src/guardrails.test.ts` "drops a follow-up question that an output rule would refuse or mask, and keeps the answer"
+- genai_follow_ups is server-set steering: `packages/adapter-openai/src/follow-ups.test.ts` "passes genai_follow_ups to the run as steering the server sets"
+- Their own frame before the stop: `packages/adapter-openai/src/follow-ups.test.ts` "sends the follow-up questions in a frame of their own after the answer and before the stop"
+- Stored with the answer: `packages/adapter-openai/src/follow-ups.test.ts` "stores the follow-up questions with the answer, so a reopened thread shows them"
+- The host asks only when turned on: `packages/ui-assembly/src/follow-ups.test.tsx` "asks genki for follow-up questions only when the owner turned them on"

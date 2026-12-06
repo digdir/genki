@@ -45,9 +45,15 @@ The reasons, and the alternatives we turned down and why.
 ## Consequences
 
 What follows: what is now required of new code, what an operator must do, what is not covered, what is not built yet.
+
+## Verified by
+
+- The claim in a few words: `path/to/file.test.ts` "exact test title"
 ```
 
 Extra `##` sections may sit between Decision and Why when one part needs room, as in ADR 0033.
+
+`## Verified by` comes last: one line per claim, the test file in backticks and the exact `it`, `test` or `describe` title in double quotes. An accepted record you add or change must have it, and leaves `docs/adr/verified-by-baseline.txt` if it was there; a proposed one should have it once tests exist. Name only tests you have opened. ADRs 0089 to 0091 are examples. `npm run adr:check` checks every line, and the README says what titles it can match.
 
 ## Status line
 
@@ -57,6 +63,7 @@ Extra `##` sections may sit between Decision and Why when one part needs room, a
 - Older records end with `Proposed YYYY-MM-DD`, `Amended ...` or `Extended ...` after the parentheses. They are valid; new records use the parentheses instead.
 - A `Left:` paragraph under the status line lists what a decision deliberately leaves out. It is fine on a built record as long as the decision itself does not promise what it lists; if it does, the record is partly built.
 - Use today's date. Never mark something built that the code does not do; check the code and the tests first.
+- The first word is one of `proposed`, `accepted`, `superseded` or `withdrawn`; `npm run adr:check` refuses any other.
 
 ## Style
 
@@ -65,7 +72,7 @@ Extra `##` sections may sit between Decision and Why when one part needs room, a
 - Refer to other records as `ADR 0027`, and link with a relative path when it helps.
 - Platform-generic: Kunnskapsassistenten and Kudos are examples, never the reason a rule is shaped the way it is.
 - No secrets, personal data, real test persons' national identity numbers or local paths.
-- A rule worth stating is worth a test whose name states it. Mention the test or add it in the same change.
+- A rule worth stating is worth a test whose name states it. Name the test under `## Verified by` or add it in the same change.
 
 ## Update alongside
 
@@ -87,4 +94,4 @@ Report per record: the status verdict, the claims that are built but untested, a
 
 ## Finally
 
-Run `npm run format:check` (or `npx prettier --check docs/adr`). Do not commit, push or stage; hand over the changed files and a suggested commit message.
+Run `npm run adr:check` and `npm run format:check` (or `npx prettier --check docs/adr`). Do not commit, push or stage; hand over the changed files and a suggested commit message.

@@ -307,6 +307,16 @@ describe('the steps verify runs', () => {
     ]);
   });
 
+  it('checks the ADRs against the merge base when the change touches docs/adr or a test file, deleted ones included', () => {
+    const adr = (changedPaths: string[]) =>
+      verifySteps(plan({ changedFiles: [], changedPaths })).find((s) => s.name === 'adr')?.display;
+    expect(adr(['docs/adr/0091-deep-research-per-question.md'])).toBe(
+      'npm run adr:check -- abc123',
+    );
+    expect(adr(['apps/api/src/gone.test.ts'])).toBe('npm run adr:check -- abc123');
+    expect(adr(['apps/api/src/a.ts', 'README.md'])).toBeUndefined();
+  });
+
   it('runs only the static steps with --static', () => {
     expect(names(plan({ staticOnly: true }))).not.toContain('tests');
     expect(names(plan({ staticOnly: true }))).not.toContain('size');

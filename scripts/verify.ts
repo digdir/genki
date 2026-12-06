@@ -183,9 +183,13 @@ export interface Plan {
   base: string;
   staticOnly: boolean;
   changedFiles: string[];
+  changedPaths?: string[];
   fileReadingTests: string[];
   maxWorkers: number;
 }
+
+export const touchesAdrs = (paths: string[]) =>
+  paths.some((path) => path.startsWith('docs/adr/') || /\.test\.tsx?$/.test(path));
 
 // Fewer workers under load, so overlapping verify runs time out less.
 export const vitestWorkers = (load: number, cores: number) =>
@@ -193,13 +197,22 @@ export const vitestWorkers = (load: number, cores: number) =>
 
 export const testReporter = './scripts/verify-reporter.ts';
 
-export const verifySteps = ({ scope, base, staticOnly, changedFiles, ...rest }: Plan): Step[] => {
+export const verifySteps = ({
+  scope,
+  base,
+  staticOnly,
+  changedFiles,
+  changedPaths,
+  ...rest
+}: Plan): Step[] => {
   const steps: Step[] = [
     npmStep('format', ['run', 'format:check']),
     npmStep('api changes', ['run', 'api:changes:check']),
     npmStep('component changes', ['run', 'components:changes:check']),
     npmStep('comments', ['run', 'comments:check', '--', base]),
   ];
+  if (touchesAdrs(changedPaths ?? changedFiles))
+    steps.push(npmStep('adr', ['run', 'adr:check', '--', base]));
   if (scope.static)
     steps.push(
       npmStep('lint', ['run', 'lint']),
@@ -424,6 +437,7 @@ const main = () => {
     base,
     staticOnly,
     changedFiles,
+    changedPaths,
     fileReadingTests: diskTestsRun,
     maxWorkers: vitestWorkers(0, cores),
   };
