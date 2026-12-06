@@ -585,6 +585,59 @@ describe('the assistant host', () => {
     vi.stubGlobal('fetch', fetcher);
     return fetcher;
   };
+  const inLanguages = (
+    preference: 'nb' | 'en' | null,
+    detected: string[],
+    languages = ['nb', 'en'],
+  ) => {
+    const asked: string[] = [];
+    const fetcher = signedIn(nextLayout, {
+      '/api/v1/hosts/ka.example.no': () => json({ ...view, languages }),
+    });
+    const watched: typeof fetch = async (input, init) => {
+      const language = new Headers(init?.headers).get('accept-language');
+      if (language) asked.push(language);
+      return fetcher(input, init);
+    };
+    vi.stubGlobal('fetch', watched);
+    render(
+      <LocaleProvider initialPreference={preference} detected={detected}>
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={watched} />
+      </LocaleProvider>,
+    );
+    return asked;
+  };
+
+  it('shows the app in bokmål when the person chose Norwegian, whatever the browser asks for', async () => {
+    const asked = inLanguages('nb', ['en-US', 'en']);
+
+    expect(await screen.findByRole('heading', { name: 'Tråder' })).toBeTruthy();
+    expect(screen.queryByText('Threads')).toBeNull();
+    expect(document.documentElement.lang).toBe('nb');
+    await waitFor(() => expect(asked).toContain('nb'));
+    expect(asked).not.toContain('en');
+  });
+
+  it('starts in the service’s first language until the person chooses, whatever the browser asks for', async () => {
+    inLanguages(null, ['en-US', 'en']);
+
+    expect(await screen.findByRole('heading', { name: 'Tråder' })).toBeTruthy();
+  });
+
+  it('starts in English for a service that lists English first', async () => {
+    inLanguages(null, ['nb-NO'], ['en', 'nb']);
+
+    expect(await screen.findByRole('heading', { name: 'Threads' })).toBeTruthy();
+  });
+
+  it('shows the app in English when the person chose English, and asks genki in English', async () => {
+    const asked = inLanguages('en', ['nb-NO']);
+
+    expect(await screen.findByRole('heading', { name: 'Threads' })).toBeTruthy();
+    await waitFor(() => expect(asked).toContain('en'));
+    expect(asked).not.toContain('nb');
+  });
+
   const menuEntries = () =>
     [...document.querySelectorAll('.uib-shell-profile-menu li')].map((li) => li.textContent);
 
@@ -1227,6 +1280,7 @@ describe('the assistant host', () => {
     const language = screen.getByRole('group', { name: 'Språk' });
     fireEvent.click(within(language).getByRole('radio', { name: 'Engelsk' }));
     expect(chosen).toEqual(['en']);
+    expect(await screen.findByRole('heading', { level: 1, name: 'General' })).toBeTruthy();
     history.replaceState(null, '', '/');
   });
 

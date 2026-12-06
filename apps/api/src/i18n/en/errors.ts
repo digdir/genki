@@ -676,6 +676,8 @@ export const adapterErrors = {
   invocationFailed: 'Agent invocation failed.',
   tooManyRequests: 'Too many requests',
   discoveryLimited: 'Public agent discovery is rate limited per address.',
+  researchOff: 'This service has no deep research.',
+  researchLimitReached: "This month's deep research allowance for this service is used up.",
 } satisfies Translation<typeof source.adapterErrors>;
 
 export const definitionErrors = {
