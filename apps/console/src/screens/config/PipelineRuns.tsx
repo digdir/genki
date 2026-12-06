@@ -24,6 +24,8 @@ import type { PipelineRun, ValidationProblem } from '../../types';
 
 /** How often the list is read again while a run is open. */
 export const runsPollMs = 5_000;
+/** How many reads wait for a run Kjør started to show, at most, when no run is open. */
+const startedReads = 6;
 
 const scheduledActor = 'platform:ingestion-schedule';
 const replacementActor = 'replacement';
@@ -336,33 +338,39 @@ export const PipelineRuns = ({
   const runs = state.status === 'ready' ? state.data : last.current;
   const anyOpen = runs?.some(isOpen) ?? false;
 
+  // Reads since Kjør's last start that did not hold its run yet.
+  const misses = useRef(0);
   useEffect(() => {
+    misses.current = 0;
     if (started > 0) reload();
   }, [started, reload]);
 
-  const goTo = useCallback((target: string) => {
+  const goTo = useCallback((target: string, focus = true) => {
     setExpanded(target);
     requestAnimationFrame(() => {
       const row = document.getElementById(rowId(target));
       row?.scrollIntoView?.({ block: 'nearest' });
-      row?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
+      if (focus) row?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
     });
   }, []);
 
-  // Opens Kjør's run once, when a read first holds it; the operator may close it after.
-  const shown = useRef<string>(undefined);
+  // Opens Kjør's run when a read first holds it, and leaves focus on Kjør.
   const holdsStarted = !!startedRun && !!runs?.some((r) => r.id === startedRun);
   useEffect(() => {
-    if (!startedRun || !holdsStarted || shown.current === startedRun) return;
-    shown.current = startedRun;
-    goTo(startedRun);
+    if (startedRun && holdsStarted) goTo(startedRun, false);
   }, [startedRun, holdsStarted, goTo]);
 
+  // Polls while a run is open, and a few times while the 202's run is not in the list yet.
   useEffect(() => {
-    if (!anyOpen || state.status === 'loading') return;
-    const timer = setTimeout(reload, pollMs);
+    if (state.status === 'loading') return;
+    const waiting = !!startedRun && !holdsStarted && misses.current < startedReads;
+    if (!anyOpen && !waiting) return;
+    const timer = setTimeout(() => {
+      if (waiting) misses.current += 1;
+      reload();
+    }, pollMs);
     return () => clearTimeout(timer);
-  }, [state, anyOpen, pollMs, reload]);
+  }, [state, anyOpen, startedRun, holdsStarted, pollMs, reload]);
 
   if (!runs)
     return state.status === 'error' ? (

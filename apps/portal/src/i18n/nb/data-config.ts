@@ -9,6 +9,7 @@ export const config = defineNamespace({
     'Innlesing skriver til søkeindeksen og er slått av til en egen skrivenøkkel er satt opp og bruken er besluttet. Oppsettet er lagret og kan kjøres senere.',
   runStarting: 'Starter innlesingen …',
   runStarted: 'Innlesingen er startet.',
+  runQueued: 'Innlesingen står i kø og starter når den åpne innlesingen er ferdig.',
   runConflict:
     'Innlesingen ble ikke startet fordi en annen innlesing eller endring av dokumentsamlingen er i gang.',
   runFailed: 'Kunne ikke starte innlesingen. Prøv igjen.',

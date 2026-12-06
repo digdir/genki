@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient } from './api';
 import { PipelineRuns } from './screens/config/PipelineRuns';
@@ -644,8 +644,11 @@ describe('Kjør in the console', () => {
     const pending = held();
     const { calls } = await openPipeline(pending.route);
     const kjor = screen.getByRole('button', { name: 'Kjør' });
-    fireEvent.click(kjor);
-    fireEvent.click(kjor);
+    // Both clicks in one act, so the second comes before React shows Kjør busy.
+    act(() => {
+      kjor.click();
+      kjor.click();
+    });
     await waitFor(() => expect(executes(calls)).toBe(1));
     pending.answer([202, run('r-new', { status: 'running', endedAt: undefined })]);
     await screen.findByText('Innlesingen er startet.');
@@ -680,6 +683,66 @@ describe('Kjør in the console', () => {
       ).toBe('true'),
     );
     expect(await rowOf('Fullført')).toBeTruthy();
+  });
+
+  it('keeps focus on Kjør after it starts a run and opens its row', async () => {
+    await openPipeline(
+      () => [202, run('r-new', { status: 'running', endedAt: undefined })],
+      [run('r-old')],
+    );
+    const kjor = screen.getByRole('button', { name: 'Kjør' });
+    kjor.focus();
+    fireEvent.click(kjor);
+    const row = await rowOf(/Lister dokumenter/);
+    await waitFor(() =>
+      expect(
+        row.getByRole('button', { name: 'Skjul detaljer' }).getAttribute('aria-expanded'),
+      ).toBe('true'),
+    );
+    await new Promise((done) => requestAnimationFrame(() => done(undefined)));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Kjør' }));
+  });
+
+  it('keeps reading the run list until it holds the run Kjør started', async () => {
+    let reads = 0;
+    const { api } = platform({
+      [`GET ${list}`]: () => {
+        reads += 1;
+        return listing(
+          reads <= 2
+            ? [run('r-old')]
+            : [run('r-new', { status: 'running', endedAt: undefined }), run('r-old')],
+        )({} as Call);
+      },
+    });
+    render(
+      <PipelineRuns api={api} base={base} id="filer" pollMs={20} started={1} startedRun="r-new" />,
+    );
+    const row = await rowOf(/Lister dokumenter/);
+    await waitFor(() =>
+      expect(
+        row.getByRole('button', { name: 'Skjul detaljer' }).getAttribute('aria-expanded'),
+      ).toBe('true'),
+    );
+  });
+
+  it('stops reading the run list when the run Kjør started never shows', async () => {
+    let reads = 0;
+    const { api } = platform({
+      [`GET ${list}`]: () => {
+        reads += 1;
+        return listing([run('r-old')])({} as Call);
+      },
+    });
+    render(
+      <PipelineRuns api={api} base={base} id="filer" pollMs={5} started={1} startedRun="r-new" />,
+    );
+    await rowOf('Fullført');
+    await new Promise((done) => setTimeout(done, 300));
+    const settled = reads;
+    await new Promise((done) => setTimeout(done, 100));
+    expect(reads).toBe(settled);
+    expect(reads).toBeLessThan(15);
   });
 
   it("says the run is queued when Kjør's run waits for the open one", async () => {

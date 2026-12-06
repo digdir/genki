@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient } from '../../api';
 import { RightsProvider } from '../../Shell';
@@ -214,8 +214,11 @@ describe('Kjør in the portal', () => {
     const answered = new Promise<[number, unknown]>((resolve) => (answer = resolve));
     const { calls } = await openPipeline(() => answered);
     const kjor = screen.getByRole('button', { name: 'Kjør' });
-    fireEvent.click(kjor);
-    fireEvent.click(kjor);
+    // Both clicks in one act, so the second comes before React shows Kjør busy.
+    act(() => {
+      kjor.click();
+      kjor.click();
+    });
     await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/execute')).length).toBe(1));
     expect(
       screen.getByRole('button', { name: 'Starter innlesingen …' }).getAttribute('aria-disabled'),
@@ -223,6 +226,17 @@ describe('Kjør in the portal', () => {
     answer([202, { id: 'r-new', status: 'running' }]);
     await screen.findByText('Innlesingen er startet.');
     expect(calls.filter((c) => c.path.endsWith('/execute')).length).toBe(1);
+  });
+
+  it("says the run is queued in the portal when Kjør's run waits for the open one", async () => {
+    await openPipeline(() => [202, { id: 'r-new', status: 'queued' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
+    expect(
+      await screen.findByText(
+        'Innlesingen står i kø og starter når den åpne innlesingen er ferdig.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('Innlesingen er startet.')).toBeNull();
   });
 
   it("shows a run conflict's own text in the portal, not the write-key notice", async () => {

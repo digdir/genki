@@ -71,7 +71,7 @@ const Run = ({
         const unavailable = problem?.errors?.some((e) => e.path === 'backend') ?? false;
         setState({
           kind: unavailable ? 'unavailable' : 'conflict',
-          reason: messagesOf(problem) || (problem?.title ?? ''),
+          reason: messagesOf(problem),
         });
       } else setState({ kind: 'failed' });
     } finally {

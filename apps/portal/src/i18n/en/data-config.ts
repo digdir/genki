@@ -10,6 +10,7 @@ export const config = {
     'Ingestion writes to the search index and is switched off until a separate write key is set up and its use is decided. The setup is saved and can be run later.',
   runStarting: 'Starting the ingestion …',
   runStarted: 'The ingestion has started.',
+  runQueued: 'The ingestion is queued and starts when the open ingestion has ended.',
   runConflict:
     'The ingestion was not started because another ingestion or change to the document collection is under way.',
   runFailed: 'Could not start the ingestion. Try again.',

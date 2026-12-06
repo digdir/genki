@@ -22,6 +22,7 @@ type RunState =
   | { kind: 'unavailable'; reason: string }
   | { kind: 'conflict'; reason: string }
   | { kind: 'started' }
+  | { kind: 'queued' }
   | { kind: 'failed' };
 
 /** Kjør: busy and silent while its request runs; a 409 is the write-key notice or a run conflict. */
@@ -38,17 +39,17 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
     sending.current = true;
     setState({ kind: 'busy' });
     try {
-      await api.configPost(
+      const started = (await api.configPost(
         `${base}/${encodeURIComponent(id)}/execute`,
         reason || tRef.current('config.runReason'),
-      );
-      setState({ kind: 'started' });
+      )) as { status?: unknown } | null | undefined;
+      setState({ kind: started?.status === 'queued' ? 'queued' : 'started' });
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         const errors = error.problem?.errors;
         setState({
           kind: errors?.some((e) => e.path === 'backend') ? 'unavailable' : 'conflict',
-          reason: errors?.map((e) => e.message).join(' ') || (error.problem?.title ?? ''),
+          reason: errors?.map((e) => e.message).join(' ') ?? '',
         });
       } else setState({ kind: 'failed' });
     } finally {
@@ -93,6 +94,11 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
       {state.kind === 'started' ? (
         <Alert data-color="success" data-size="sm" role="status">
           {t('config.runStarted')}
+        </Alert>
+      ) : null}
+      {state.kind === 'queued' ? (
+        <Alert data-color="info" data-size="sm" role="status">
+          {t('config.runQueued')}
         </Alert>
       ) : null}
       {state.kind === 'failed' ? (
