@@ -1167,3 +1167,58 @@ describe('prices and source rules are named per edition', { timeout: 30_000 }, (
     expect(model.lastElementChild).toBe(ask);
   });
 });
+
+const draftPuts = () => {
+  const puts: { definition: { spec: { strategy: { config: Record<string, unknown> } } } }[] = [];
+  const override = (url: string, method: string, init?: RequestInit) => {
+    if (method === 'PUT' && url.endsWith('/services/rapportassistenten/draft'))
+      puts.push(JSON.parse(String(init?.body)) as (typeof puts)[number]);
+    return undefined;
+  };
+  return { puts, override };
+};
+
+describe('testutgave and languages on the new service page', { timeout: 30_000 }, () => {
+  it('a service without a testutgave can create one from the new service page', async () => {
+    const { puts, override } = draftPuts();
+    await renderLive('#/services/rapportassistenten/setup', v3On, override);
+    expect(await screen.findByRole('radio', { name: 'Testutgave' })).toBeTruthy();
+    expect(await screen.findByText('Alt er publisert')).toBeTruthy();
+    const found = await section('Instruksjoner');
+    const box = within(found).getByRole('textbox', { name: 'Instruksjoner' });
+    fireEvent.change(box, { target: { value: 'Svar kort og vennlig.' } });
+    await waitFor(() => expect(puts.length).toBeGreaterThan(0), { timeout: 10_000 });
+    expect(puts.at(-1)?.definition.spec.strategy.config.instructions).toBe('Svar kort og vennlig.');
+  });
+
+  it('the new service page edits instructions for every language the service has', async () => {
+    const { puts, override } = draftPuts();
+    await renderLive('#/services/rapportassistenten/setup', v3On, override);
+    const found = await section('Instruksjoner');
+    const switcher = within(found).getByRole('group', { name: 'Instruksjoner per språk' });
+    expect(
+      within(switcher)
+        .getAllByRole('radio')
+        .map((r) => r.parentElement?.textContent),
+    ).toEqual(['Bokmål', 'English']);
+    fireEvent.change(
+      within(found).getByRole('textbox', { name: /^Tekst for tjenesten på dette språket/ }),
+      { target: { value: 'Bruk «virksomhet».' } },
+    );
+    fireEvent.click(within(switcher).getByRole('radio', { name: 'English' }));
+    expect(within(found).getByTestId('language-panel-en')).toBeTruthy();
+    fireEvent.change(
+      within(found).getByRole('textbox', { name: /^Tekst for tjenesten på dette språket/ }),
+      { target: { value: 'Say «agency».' } },
+    );
+    expect(within(found).queryByRole('button', { name: 'Overstyr' })).toBeNull();
+    await waitFor(
+      () =>
+        expect(puts.at(-1)?.definition.spec.strategy.config.languageInstructions).toEqual({
+          nb: 'Bruk «virksomhet».',
+          en: 'Say «agency».',
+        }),
+      { timeout: 10_000 },
+    );
+  });
+});
