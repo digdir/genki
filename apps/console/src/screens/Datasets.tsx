@@ -243,7 +243,8 @@ const Overview = ({
   entry: ConfigEntry;
   status: Status;
   tenant: TenantView | undefined;
-  ingestionsHref: string;
+  /** Left out where the viewer has no Innlesinger tab, so the count shows without a link. */
+  ingestionsHref: string | undefined;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -278,6 +279,7 @@ const Overview = ({
           {fact((h) => {
             const failed = h.lastExecution?.failed;
             if (failed === null || failed === undefined) return '–';
+            if (failed > 0 && !ingestionsHref) return t('datasets.failedLink', { count: failed });
             return failed > 0 ? (
               <a className="ds-link" href={ingestionsHref}>
                 {t('datasets.failedLink', { count: failed })}
@@ -360,7 +362,7 @@ const Detail = ({
                 entry={entry}
                 status={status}
                 tenant={tenant}
-                ingestionsHref={linkTo('ingestions')}
+                ingestionsHref={readOnly ? undefined : linkTo('ingestions')}
               />
             ) : x.id === 'search' ? (
               <DatasetSearch api={api} base={datasetBase} entry={entry} drafts={drafts} />

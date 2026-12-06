@@ -389,6 +389,17 @@ describe('one dataset in the console', () => {
     expect(link.getAttribute('href')).toBe(`#/datasets?id=${encoded}&tab=ingestions`);
   });
 
+  it('shows the failed count without a link on a platform dataset shared with a tenant', async () => {
+    at(`/datasets?tenant=${org}&id=${encoded}`);
+    const { api } = platform(
+      tenantRoutes({ [`GET /tenants/${org}/datasets`]: () => [200, { data: [kudosHealth] }] }),
+    );
+    render(<Datasets api={api} />);
+
+    expect(await screen.findByText('6 dokumenter feilet')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '6 dokumenter feilet' })).toBeNull();
+  });
+
   it('shows only overview, search and read-only settings on a platform dataset shared with a tenant', async () => {
     at(`/datasets?tenant=${org}&id=${encoded}&tab=settings`);
     const { api, calls } = platform(tenantRoutes());
