@@ -1,0 +1,443 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createApiClient } from './api';
+import { Catalog } from './screens/Catalog';
+import { Datasets } from './screens/Datasets';
+
+document.getAnimations ??= () => [];
+beforeEach(() => window.history.replaceState(null, '', '/'));
+afterEach(cleanup);
+
+interface Call {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+type Answer = [number, unknown];
+type Routes = Record<string, (call: Call) => Answer | Promise<Answer>>;
+
+const platform = (routes: Routes) => {
+  const calls: Call[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input), 'http://localhost');
+    const path = `${url.pathname.replace(/^\/api/, '')}${url.search}`;
+    const method = init?.method ?? 'GET';
+    const call = { method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    calls.push(call);
+    const handler = routes[`${method} ${path}`];
+    const [status, body] = handler ? await handler(call) : [404, { title: 'Not found' }];
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  return { calls, api: createApiClient({ baseUrl: '/api', fetch, token: () => 'ops' }) };
+};
+
+const org = '999888777';
+const at = (hash: string) => window.history.replaceState(null, '', `/#${hash}`);
+
+const kudos = {
+  id: 'digdir/kudos',
+  kind: 'dataset',
+  scope: 'platform',
+  origin: 'api',
+  version: 3,
+  spec: { name: 'Kudos', endpoint: 'knowledge-pg', residency: 'norway' },
+};
+const guide = {
+  ...kudos,
+  id: 'genki-docs',
+  version: 1,
+  spec: { name: 'GenKI-dokumentasjon', endpoint: 'local-search', residency: 'norway' },
+};
+const theirs = {
+  ...kudos,
+  id: `${org}/notater`,
+  scope: org,
+  spec: { name: 'Notater', endpoint: 'sok', residency: 'norway' },
+};
+const encoded = encodeURIComponent(kudos.id);
+
+const kudosHealth = {
+  id: 'digdir/kudos',
+  fullId: 'digdir/kudos',
+  owner: { tenant: '991825827', name: 'Digitaliseringsdirektoratet' },
+  engine: 'pgvector',
+  engineTitle: 'Kunnskapsdatabasen',
+  documents: 4210,
+  lastExecution: {
+    status: 'succeeded',
+    startedAt: '2026-12-01T02:00:00.000Z',
+    endedAt: '2026-12-01T02:40:00.000Z',
+    stored: 4200,
+    skipped: 4,
+    failed: 6,
+  },
+  nextRunAt: '2026-12-08T02:00:00.000Z',
+};
+const guideHealth = {
+  id: 'genki-docs',
+  fullId: 'genki-docs',
+  owner: { tenant: '991825827', name: 'Digitaliseringsdirektoratet' },
+  engine: 'memory',
+  engineTitle: 'Lokalt søk',
+  documents: 12,
+  lastExecution: null,
+  nextRunAt: null,
+};
+
+const platformRoutes = (extra: Routes = {}): Routes => ({
+  'GET /operator/tenants': () => [
+    200,
+    { data: [{ orgNumber: org, name: 'Testetaten', status: 'active', services: 1 }] },
+  ],
+  'GET /operator/catalog/entries?kind=dataset': () => [200, { data: [kudos, guide, theirs] }],
+  'GET /operator/datasets': () => [200, { data: [kudosHealth, guideHealth] }],
+  [`GET /operator/catalog/dataset/${encoded}/versions`]: () => [200, { data: [] }],
+  [`GET /operator/datasets/${encoded}/pipelines`]: () => [200, { data: [] }],
+  ...extra,
+});
+
+const tenantRoutes = (extra: Routes = {}): Routes => ({
+  'GET /operator/tenants': () => [
+    200,
+    { data: [{ orgNumber: org, name: 'Testetaten', status: 'active', services: 1 }] },
+  ],
+  [`GET /tenants/${org}/catalog?kind=dataset`]: () => [
+    200,
+    {
+      data: [
+        { ...kudos, editable: false },
+        { ...theirs, editable: true },
+      ],
+      tenantKinds: ['dataset'],
+    },
+  ],
+  [`GET /tenants/${org}/datasets`]: () => [
+    200,
+    {
+      data: [
+        { ...kudosHealth, lastExecution: null, nextRunAt: null },
+        {
+          id: 'notater',
+          fullId: `${org}/notater`,
+          owner: { tenant: org, name: 'Testetaten' },
+          engine: 'http-search',
+          documents: 31,
+          lastExecution: null,
+          nextRunAt: null,
+        },
+      ],
+    },
+  ],
+  ...extra,
+});
+
+const held = () => {
+  let answer: (value: Answer) => void = () => undefined;
+  const answered = new Promise<Answer>((resolve) => (answer = resolve));
+  return { route: () => answered, answer };
+};
+
+const tabNamed = (name: string) => screen.findByRole('tab', { name });
+const selected = (tab: HTMLElement) => tab.getAttribute('aria-selected') === 'true';
+const rowOf = async (name: string) =>
+  (await screen.findByRole('link', { name })).closest('tr') as HTMLElement;
+
+describe('the dataset list in the console', () => {
+  it('draws the dataset rows before the status call answers', async () => {
+    at('/datasets');
+    const status = held();
+    const { api } = platform(platformRoutes({ 'GET /operator/datasets': status.route }));
+    render(<Datasets api={api} />);
+
+    const row = await rowOf('Kudos');
+    expect(within(row).getAllByText('Henter status').length).toBeGreaterThan(0);
+
+    status.answer([200, { data: [kudosHealth] }]);
+    expect(await within(row).findByText('4 210')).toBeTruthy();
+  });
+
+  it('keeps the rows and offers a retry when the status call fails', async () => {
+    at('/datasets');
+    let fail = true;
+    const { api } = platform(
+      platformRoutes({
+        'GET /operator/datasets': () =>
+          fail ? [500, { title: 'Broken' }] : [200, { data: [kudosHealth] }],
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    expect(
+      await screen.findByText(
+        'Fikk ikke hentet status for dokumentsamlingene. Listen vises uten den.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Kudos' })).toBeTruthy();
+
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv igjen' }));
+    expect(await within(await rowOf('Kudos')).findByText('4 210')).toBeTruthy();
+  });
+
+  it("shows each dataset's owner, engine and endpoint, documents, last run and failed documents in the list", async () => {
+    at('/datasets');
+    const { api } = platform(platformRoutes());
+    render(<Datasets api={api} />);
+
+    const row = await rowOf('Kudos');
+    await within(row).findByText('4 210');
+    const cells = within(row).getAllByRole('cell');
+    expect(cells.map((c) => c.textContent)).toEqual([
+      'Digitaliseringsdirektoratet',
+      'Kunnskapsdatabasenknowledge-pg',
+      expect.stringMatching(/^4\s210$/),
+      expect.stringContaining('Fullført med feil'),
+      '6',
+    ]);
+    const never = await rowOf('GenKI-dokumentasjon');
+    expect(within(never).getByText('Aldri lest inn')).toBeTruthy();
+  });
+
+  it("lists platform datasets in the platform scope and the tenant's datasets in the tenant scope", async () => {
+    at('/datasets');
+    const { api } = platform({ ...platformRoutes(), ...tenantRoutes() });
+    const first = render(<Datasets api={api} />);
+
+    await rowOf('Kudos');
+    expect(screen.getByRole('link', { name: 'GenKI-dokumentasjon' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Notater' })).toBeNull();
+    first.unmount();
+
+    at(`/datasets?tenant=${org}`);
+    render(<Datasets api={api} />);
+    const own = await rowOf('Notater');
+    expect(within(own).getByText('notater')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Kudos' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Notater' }).getAttribute('href')).toBe(
+      `#/datasets?tenant=${org}&id=${encodeURIComponent(`${org}/notater`)}&tab=overview`,
+    );
+  });
+
+  it('shows the last run as unknown when the status leaves it out', async () => {
+    at('/datasets');
+    const { api } = platform(
+      platformRoutes({ 'GET /operator/datasets': () => [200, { data: [{ fullId: kudos.id }] }] }),
+    );
+    render(<Datasets api={api} />);
+
+    const row = await rowOf('Kudos');
+    await waitFor(() => expect(within(row).queryByText('Henter status')).toBeNull());
+    expect(within(row).queryByText('Aldri lest inn')).toBeNull();
+    expect(within(row).getAllByText('Ukjent').length).toBeGreaterThan(0);
+  });
+
+  it('marks a built-in dataset in the list', async () => {
+    at('/datasets');
+    const { api } = platform(
+      platformRoutes({
+        'GET /operator/catalog/entries?kind=dataset': () => [
+          200,
+          { data: [{ ...kudos, builtin: true }, guide] },
+        ],
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    expect(within(await rowOf('Kudos')).getByText('Innebygd')).toBeTruthy();
+    expect(within(await rowOf('GenKI-dokumentasjon')).queryByText('Innebygd')).toBeNull();
+  });
+
+  it('shows no New button to a tenant that cannot register datasets', async () => {
+    at(`/datasets?tenant=${org}`);
+    const { api } = platform(
+      tenantRoutes({
+        [`GET /tenants/${org}/catalog?kind=dataset`]: () => [
+          200,
+          { data: [{ ...kudos, editable: false }], tenantKinds: ['model'] },
+        ],
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    await rowOf('Kudos');
+    expect(screen.queryByRole('button', { name: 'Ny dokumentsamling' })).toBeNull();
+  });
+
+  it('offers a New button to a tenant that can register datasets', async () => {
+    at(`/datasets?tenant=${org}`);
+    const { api } = platform(tenantRoutes());
+    render(<Datasets api={api} />);
+
+    await rowOf('Notater');
+    expect(screen.getByRole('button', { name: 'Ny dokumentsamling' })).toBeTruthy();
+  });
+});
+
+describe('one dataset in the console', () => {
+  it('opens the tab a deep link names', async () => {
+    at(`/datasets?id=${encoded}&tab=ingestions`);
+    const { api, calls } = platform(platformRoutes());
+    render(<Datasets api={api} />);
+
+    expect(selected(await tabNamed('Innlesinger'))).toBe(true);
+    expect((await screen.findAllByRole('tab')).map((tab) => tab.textContent)).toEqual([
+      'Oversikt',
+      'Søk',
+      'Innlesinger',
+      'Innstillinger',
+      'Motorbytte',
+      'Historikk',
+    ]);
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === `/operator/datasets/${encoded}/pipelines`)).toBe(true),
+    );
+  });
+
+  it('keeps the open tab after a reload', async () => {
+    at(`/datasets?id=${encoded}`);
+    const { api } = platform(platformRoutes());
+    const first = render(<Datasets api={api} />);
+
+    fireEvent.click(await tabNamed('Historikk'));
+    await waitFor(() => expect(window.location.hash).toBe(`#/datasets?id=${encoded}&tab=history`));
+    first.unmount();
+
+    render(<Datasets api={api} />);
+    expect(selected(await tabNamed('Historikk'))).toBe(true);
+  });
+
+  it('keeps the tab and a search draft when the dataset refetches', async () => {
+    at(`/datasets?id=${encoded}&tab=search`);
+    const { api, calls } = platform(
+      platformRoutes({
+        [`PUT /operator/catalog/dataset/${encoded}`]: () => [200, { ...kudos, version: 4 }],
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    const panel = await screen.findByRole('region', { name: 'Søk i dokumentsamlingen' });
+    fireEvent.change(within(panel).getByRole('textbox', { name: 'Søketekst' }), {
+      target: { value: 'tilskudd' },
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Innstillinger' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: /Begrunnelse/ }), {
+      target: { value: 'Retter navnet på samlingen' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre ny utgave' }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === '/operator/catalog/entries?kind=dataset')).toHaveLength(
+        2,
+      ),
+    );
+    expect(selected(await tabNamed('Innstillinger'))).toBe(true);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Søk' }));
+    const again = await screen.findByRole('region', { name: 'Søk i dokumentsamlingen' });
+    expect(
+      (within(again).getByRole('textbox', { name: 'Søketekst' }) as HTMLInputElement).value,
+    ).toBe('tilskudd');
+  });
+
+  it('returns to the list after a dataset is deleted', async () => {
+    at(`/datasets?id=${encoded}&tab=settings`);
+    let deleted = false;
+    const { api } = platform(
+      platformRoutes({
+        'GET /operator/catalog/entries?kind=dataset': () => [
+          200,
+          { data: deleted ? [guide] : [kudos, guide] },
+        ],
+        [`DELETE /operator/catalog/dataset/${encoded}`]: () => {
+          deleted = true;
+          return [200, {}];
+        },
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    fireEvent.change(await screen.findByRole('textbox', { name: /Begrunnelse/ }), {
+      target: { value: 'Samlingen er erstattet' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Slett' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/datasets'));
+    expect(await screen.findByRole('link', { name: 'GenKI-dokumentasjon' })).toBeTruthy();
+    expect(screen.queryByText(/Fant ikke dokumentsamlingen/)).toBeNull();
+    expect(screen.getByText(/er slettet/)).toBeTruthy();
+  });
+
+  it('falls back to the overview tab for an unknown tab', async () => {
+    at(`/datasets?id=${encoded}&tab=finnes-ikke`);
+    const { api } = platform(platformRoutes());
+    render(<Datasets api={api} />);
+
+    expect(selected(await tabNamed('Oversikt'))).toBe(true);
+    expect(await screen.findByRole('heading', { name: 'Fakta' })).toBeTruthy();
+  });
+
+  it('the overview links the failed count to the ingestions tab', async () => {
+    at(`/datasets?id=${encoded}`);
+    const { api } = platform(platformRoutes());
+    render(<Datasets api={api} />);
+
+    const link = await screen.findByRole('link', { name: '6 dokumenter feilet' });
+    expect(link.getAttribute('href')).toBe(`#/datasets?id=${encoded}&tab=ingestions`);
+  });
+
+  it('shows the failed count without a link on a platform dataset shared with a tenant', async () => {
+    at(`/datasets?tenant=${org}&id=${encoded}`);
+    const { api } = platform(
+      tenantRoutes({ [`GET /tenants/${org}/datasets`]: () => [200, { data: [kudosHealth] }] }),
+    );
+    render(<Datasets api={api} />);
+
+    expect(await screen.findByText('6 dokumenter feilet')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '6 dokumenter feilet' })).toBeNull();
+  });
+
+  it('shows only overview, search and read-only settings on a platform dataset shared with a tenant', async () => {
+    at(`/datasets?tenant=${org}&id=${encoded}&tab=settings`);
+    const { api, calls } = platform(tenantRoutes());
+    render(<Datasets api={api} />);
+
+    expect(selected(await tabNamed('Innstillinger'))).toBe(true);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Oversikt',
+      'Søk',
+      'Innstillinger',
+    ]);
+    expect(
+      (screen.getByRole('textbox', { name: 'Innhold (JSON)' }) as HTMLTextAreaElement).readOnly,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Endre i plattformvisning' }));
+    await waitFor(() => expect(window.location.hash).toBe(`#/datasets?id=${encoded}&tab=settings`));
+    expect(calls.some((c) => c.path.includes('/pipelines'))).toBe(false);
+  });
+});
+
+describe('Katalog without datasets', () => {
+  it('forwards an old Katalog dataset link to the dataset page with its tenant', async () => {
+    at(`/catalog?tab=dataset&tenant=${org}`);
+    const { api } = platform(tenantRoutes());
+    render(<Catalog api={api} tab="dataset" />);
+
+    await waitFor(() => expect(window.location.hash).toBe(`#/datasets?tenant=${org}`));
+  });
+
+  it('Katalog no longer offers a dataset tab', async () => {
+    at('/catalog');
+    const { api } = platform({
+      'GET /operator/tenants': () => [200, { data: [] }],
+      'GET /operator/catalog/entries?kind=model-endpoint': () => [200, { data: [] }],
+    });
+    render(<Catalog api={api} tab={undefined} />);
+
+    await screen.findByRole('tab', { name: 'Modellendepunkter' });
+    expect(screen.queryByRole('tab', { name: 'Dokumentsamlinger' })).toBeNull();
+  });
+});

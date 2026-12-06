@@ -53,8 +53,6 @@ interface Props {
   mandatory?: boolean;
   describe?: (entry: ConfigEntry) => string;
   detail?: (entry: ConfigEntry) => ReactNode;
-  /** What a row the viewer cannot edit shows under its content, such as a dataset's search. */
-  readOnlyDetail?: (entry: ConfigEntry) => ReactNode;
   filter?: (entry: ConfigEntry) => boolean;
 }
 
@@ -65,10 +63,10 @@ export const localId = (entry: ConfigEntry) =>
     ? entry.id.slice(entry.scope.length + 1)
     : entry.id;
 
-const editableIn = (entry: ConfigEntry, tenant: TenantView | undefined) =>
+export const editableIn = (entry: ConfigEntry, tenant: TenantView | undefined) =>
   tenant ? (entry.editable ?? entry.scope === tenant.id) : true;
 
-const ownerOf = (entry: ConfigEntry, tenant: TenantView | undefined, t: T) =>
+export const ownerOf = (entry: ConfigEntry, tenant: TenantView | undefined, t: T) =>
   !entry.scope || entry.scope === 'platform'
     ? t('config.platform')
     : entry.scope === tenant?.id
@@ -90,7 +88,10 @@ export const useConfigScope = (api: ApiClient, path: string, tab: string): Confi
   const [state] = useAsync((signal) => api.listTenants(signal), [api]);
   const tenants = state.status === 'ready' ? state.data : [];
   const go = (next: string | undefined, nextTab = tab) =>
-    navigate(path, next === undefined ? { tab: nextTab } : { tab: nextTab, tenant: next });
+    navigate(path, {
+      ...(nextTab ? { tab: nextTab } : {}),
+      ...(next === undefined ? {} : { tenant: next }),
+    });
   const view = tenant
     ? {
         id: tenant,
@@ -165,7 +166,7 @@ const problemText = (error: unknown, t: T) => {
     : t('config.noAnswer');
 };
 
-const History = ({ api, path }: { api: ApiClient; path: string }) => {
+export const History = ({ api, path }: { api: ApiClient; path: string }) => {
   const t = useT();
   const f = useFormat();
   const [state, retry] = useAsync((signal) => api.configHistory(path, signal), [api, path]);
@@ -193,16 +194,18 @@ const History = ({ api, path }: { api: ApiClient; path: string }) => {
   );
 };
 
-const Editor = ({
+/** The JSON editor of one entry; a page that shows the history apart leaves it out with history false. */
+export const Editor = ({
   api,
   paths,
   entry,
   template,
   mandatory,
   detail,
-  readOnlyDetail,
   tenant,
+  history = true,
   onSaved,
+  onRemoved,
   onCancel,
 }: {
   api: ApiClient;
@@ -211,9 +214,11 @@ const Editor = ({
   template: Record<string, unknown>;
   mandatory: boolean;
   detail?: ((entry: ConfigEntry) => ReactNode) | undefined;
-  readOnlyDetail?: ((entry: ConfigEntry) => ReactNode) | undefined;
   tenant: TenantView | undefined;
+  history?: boolean;
   onSaved: (message: string) => void;
+  /** After a delete; onSaved when left out. */
+  onRemoved?: (message: string) => void;
   onCancel: () => void;
 }) => {
   const t = useT();
@@ -280,7 +285,7 @@ const Editor = ({
     setFailed(undefined);
     try {
       await api.configDelete(paths.item(target), reason);
-      onSaved(t('config.removed', { id: target, logged }));
+      (onRemoved ?? onSaved)(t('config.removed', { id: target, logged }));
     } catch (error) {
       setFailed(problemText(error, tRef.current));
     } finally {
@@ -375,8 +380,7 @@ const Editor = ({
         </Button>
       </div>
       {entry && detail && !readOnly ? detail(entry) : null}
-      {entry && readOnlyDetail && readOnly ? readOnlyDetail(entry) : null}
-      {entry && !readOnly ? (
+      {entry && !readOnly && history ? (
         <div className="stack-sm">
           <Heading level={4} data-size="2xs">
             {t('config.versions')}
@@ -396,7 +400,6 @@ export const Registry = ({
   mandatory = false,
   describe,
   detail,
-  readOnlyDetail,
   filter,
   tenant,
 }: Props) => {
@@ -527,7 +530,6 @@ export const Registry = ({
           mandatory={mandatory}
           tenant={tenant}
           detail={detail}
-          readOnlyDetail={readOnlyDetail}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);

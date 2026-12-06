@@ -912,6 +912,90 @@ describe('ingestion pipelines', () => {
     expect(kudos?.lastExecution).not.toHaveProperty('startedByName');
   });
 
+  it('returns status, documents and the last run for platform datasets on the operator dataset list', async () => {
+    const { call } = await boot({ ingestion: new InMemoryIngestionBackend() });
+    const base = `/operator/datasets/${encodeURIComponent('digdir/kudos')}/pipelines`;
+    await call(base, 'drift', { body: pipeline });
+    await call(`${base}/nettsider/execute`, 'drift', { body: {} });
+
+    const listed = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const kudos = listed.data.find((d) => d.id === 'digdir/kudos');
+
+    expect(kudos).toMatchObject({
+      fullId: 'digdir/kudos',
+      state: expect.any(String),
+      source: 'website',
+      documents: null,
+      owner: expect.objectContaining({ tenant: expect.any(String) }),
+      lastExecution: expect.objectContaining({
+        startedAt: expect.any(String),
+        failed: expect.any(Number),
+      }),
+    });
+  });
+
+  it('marks platform datasets editable and names who started the last run on the operator dataset list', async () => {
+    const { call } = await boot({ ingestion: new InMemoryIngestionBackend() });
+    const base = `/operator/datasets/${encodeURIComponent('digdir/kudos')}/pipelines`;
+    await call(base, 'drift', { body: pipeline });
+    await call(`${base}/nettsider/execute`, 'drift', { body: {} });
+
+    const listed = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const kudos = listed.data.find((d) => d.id === 'digdir/kudos');
+
+    expect(kudos?.editable).toBe(true);
+    expect(kudos?.lastExecution).toEqual(
+      expect.objectContaining({ startedBy: expect.any(String) }),
+    );
+  });
+
+  it("gives other organisations' datasets their engine but no status on the operator dataset list", async () => {
+    const { call } = await boot();
+    await call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: { id: 'veiledere', name: 'Veiledere', endpoint: 'sok', residency: 'eu' },
+    });
+
+    const listed = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const theirs = listed.data.find((d) => d.fullId === `${digdir}/veiledere`);
+
+    expect(theirs).toMatchObject({ engine: 'http-search', engineTitle: expect.any(String) });
+    expect(theirs).not.toHaveProperty('lastExecution');
+    expect(theirs).not.toHaveProperty('documents');
+  });
+
+  it('refuses the operator dataset list to a non-operator', async () => {
+    const { call } = await boot();
+
+    expect((await call('/operator/datasets', 'kari')).status).toBe(403);
+  });
+
+  it("returns each dataset's engine on both dataset lists", async () => {
+    const { call } = await boot();
+
+    const operators = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const tenants = await json<{ data: Record<string, unknown>[] }>(
+      await call(`/tenants/${digdir}/datasets`, 'kari'),
+    );
+
+    for (const listed of [operators, tenants])
+      expect(listed.data.find((d) => d.fullId === 'digdir/kudos')).toMatchObject({
+        engine: 'http-search',
+        engineTitle: expect.any(String),
+      });
+  });
+
   it('pipeline versions mark the version that removed the pipeline as deleted', async () => {
     const { call } = await boot();
     const base = `/operator/datasets/${encodeURIComponent('digdir/kudos')}/pipelines`;

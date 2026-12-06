@@ -12,6 +12,7 @@ export const frame = {
   itemAudit: 'Log',
   itemModels: 'Models',
   itemCatalog: 'Catalogue',
+  itemDatasets: 'Document collections',
   itemSharedServices: 'Shared services',
   itemQuality: 'Quality',
   itemFlags: 'Feature flags',

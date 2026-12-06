@@ -163,6 +163,13 @@ const executionStatuses = [
   'failed',
   'cancelled',
 ] as const;
+const engineFields = {
+  engine: z
+    .string()
+    .optional()
+    .describe("The endpoint's search engine, when the endpoint is known"),
+  engineTitle: z.string().optional().describe("That engine's name"),
+};
 const LastExecution = z.object({
   status: z.enum(executionStatuses),
   startedBy: z
@@ -177,6 +184,13 @@ const LastExecution = z.object({
   endedAt: z.string().nullable(),
   stored: z.number().int().nullable(),
   skipped: z.number().int().nullable(),
+  failed: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      'Documents the run could not read plus those sent to dead letters; null before the run has a report',
+    ),
 });
 const SkippedDocument = z.object({
   document: z.string(),
@@ -193,6 +207,7 @@ const SkippedDocument = z.object({
 });
 
 const DatasetWithStatus = Dataset.extend({
+  ...engineFields,
   effectiveResidency: Residency,
   embeddingResidency: Residency.nullable().optional(),
   editable: z.boolean(),
@@ -259,13 +274,6 @@ const DatasetListItem = DatasetWithStatus.extend({
     .describe('How many published services and adopted building blocks of the tenant read it'),
 }).openapi('DatasetListItem');
 
-const engineFields = {
-  engine: z
-    .string()
-    .optional()
-    .describe("The endpoint's search engine, when the endpoint is known"),
-  engineTitle: z.string().optional().describe("That engine's name"),
-};
 const DatasetEffective = z
   .object({
     endpoint: z.string(),
@@ -1457,10 +1465,17 @@ const datasetRoutes = (base: Base): RouteConfig[] => {
       path: `${base.path}/datasets`,
       summary: tenantSide
         ? 'Datasets the tenant sees, with ingestion status and where data is stored (any member of the tenant)'
-        : 'Every dataset on the platform (operators)',
+        : 'Every dataset on the platform, platform datasets with their ingestion status as on a tenant list (operators)',
       request: { params: z.object(base.params) },
       responses: {
-        200: json(list(tenantSide ? DatasetListItem : Dataset), 'Datasets'),
+        200: json(
+          list(
+            tenantSide
+              ? DatasetListItem
+              : z.union([DatasetWithStatus, Dataset.extend(engineFields)]),
+          ),
+          'Datasets',
+        ),
         ...withoutNotFound(base, guarded(base)),
       },
     }),
