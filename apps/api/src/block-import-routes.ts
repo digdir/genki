@@ -4,6 +4,7 @@ import {
   type ImportFinding,
   type ImportProposal,
 } from '@genai/block-import';
+import { newEditionProblems } from '@genai/definitions';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { enterTenant } from './access.js';
@@ -84,6 +85,7 @@ export const blockImportModule: PlatformModuleFactory = () => ({
             mounted.admin.platformTenant,
           ),
           ...(await mounted.admin.check(proposal.definition, proposal.files, entered.principal)),
+          ...newEditionProblems(proposal.definition),
         ];
         if (problems.length > 0)
           return problem(c, 422, t('blockImport.invalid'), { errors: problems });

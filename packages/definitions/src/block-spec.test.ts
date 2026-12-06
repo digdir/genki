@@ -6,8 +6,13 @@ import {
   blockJsonSchema,
   blockLintRules,
   blockTemplateJsonSchema,
+  newEditionProblems,
+  slotFillProblems,
   validateBlock,
+  validateDefinition,
   type BlockCheck,
+  type BlockDefinition,
+  type PluginSchemas,
 } from './index.js';
 
 type Json = Record<string, unknown>;
@@ -344,6 +349,134 @@ describe('block spec v2', () => {
 
   it('refuses anything other than a Block', () => {
     expect(errors({ kind: 'Service' })).toEqual([{ path: 'kind', message: 'must be Block' }]);
+  });
+});
+
+describe('settings, not fixed values, in a new edition', () => {
+  const link = (href: unknown) => ({ type: 'link', id: 'more', href, text: { t: 'title' } });
+  const button = (event: Json) => ({ type: 'button', id: 'go', text: { t: 'title' }, event });
+  const props = (properties: Json) => ({ props: { type: 'object', properties } });
+  const address = (given?: string) => ({
+    type: 'string',
+    format: 'uri',
+    ...(given === undefined ? {} : { default: given }),
+  });
+
+  it('refuses a link with a fixed address, naming the node and href', () => {
+    expect(errors(block({ root: link('https://www.digdir.no') }))).toEqual([
+      {
+        path: 'spec.template.root.href',
+        message:
+          'the link more has a fixed address in href; bind it to an address prop, such as props.link, so a service can change it',
+      },
+    ]);
+    expect(errors(block({ root: link({ page: 'om' }) }))).toHaveLength(1);
+  });
+
+  it('takes a link bound to an address prop whose default is an https address or a path on the site', () => {
+    const bound = link({ bind: 'props.link' });
+    expect(
+      errors(block({ root: bound }, props({ link: address('https://www.digdir.no') }))),
+    ).toEqual([]);
+    expect(errors(block({ root: bound }, props({ link: address('/om') })))).toEqual([]);
+    expect(
+      errors(block({ root: bound }, props({ link: address('http://www.digdir.no') }))),
+    ).toEqual([
+      {
+        path: 'spec.template.root.href.bind',
+        message: 'the default of link is not an https address or a path on the site',
+      },
+    ]);
+    expect(errors(block({ root: bound }, props({ link: { type: 'string' } })))).toEqual([
+      { path: 'spec.template.root.href.bind', message: 'props.link is not an address' },
+    ]);
+  });
+
+  it('refuses a fixed page in open-page and takes it from a text prop', () => {
+    const events = { events: ['open-page'] };
+    expect(errors(block({ root: button({ name: 'open-page', page: 'om' }) }, events))).toEqual([
+      {
+        path: 'spec.template.root.event.page',
+        message:
+          'the button go sends a fixed page in open-page; take it from a prop, such as props.page, so a service can change it',
+      },
+    ]);
+    const fromProp = button({ name: 'open-page', page: 'props.page' });
+    expect(
+      errors(
+        block(
+          { root: fromProp },
+          { ...events, ...props({ page: { type: 'string', default: 'om' } }) },
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      errors(block({ root: fromProp }, { ...events, ...props({ page: { type: 'boolean' } }) })),
+    ).toEqual([
+      { path: 'spec.template.root.event.page', message: 'props.page is not a text prop' },
+    ]);
+  });
+
+  it('refuses a fixed field or fixed values in set-filter and takes both from props', () => {
+    const events = { events: ['set-filter'] };
+    const fixed = button({ name: 'set-filter', field: 'tema', values: ['skatt'] });
+    expect(errors(block({ root: fixed }, events)).map((e) => e.path)).toEqual([
+      'spec.template.root.event.field',
+      'spec.template.root.event.values',
+    ]);
+    const fromProps = button({ name: 'set-filter', field: 'props.field', values: 'props.values' });
+    const text = { type: 'string', default: 'tema' };
+    expect(
+      errors(block({ root: fromProps }, { ...events, ...props({ field: text, values: text }) })),
+    ).toEqual([]);
+  });
+
+  it('takes an empty list of values in set-filter, so a button can clear a filter', () => {
+    const clear = button({ name: 'set-filter', field: 'props.field', values: [] });
+    expect(
+      errors(
+        block(
+          { root: clear },
+          { events: ['set-filter'], ...props({ field: { type: 'string', default: 'tema' } }) },
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('lets a new edition keep a fixed address when its template and props are as in the latest edition, so sharing can still change', () => {
+    const stored = block({ root: link('https://www.digdir.no') });
+    expect(newEditionProblems(stored, stored)).toEqual([]);
+    expect(
+      newEditionProblems({ ...stored, spec: { ...stored.spec, sharing: 'private' } }, stored),
+    ).toEqual([]);
+    const changed = block({ root: link('https://www.digdir.no/ny') });
+    expect(newEditionProblems(changed, stored)).toHaveLength(1);
+  });
+
+  it('takes every word from the texts table, so an ask question is a text a placement can change', () => {
+    const ask = button({ name: 'ask', question: { t: 'title' } });
+    expect(errors(block({ root: ask }, { events: ['ask'] }))).toEqual([]);
+  });
+
+  it('keeps a stored edition with a fixed address valid, so a service that pins it still draws', () => {
+    const stored = block({
+      root: card({ children: [link('https://www.digdir.no'), { type: 'slot', name: 'extra' }] }),
+      slots: { extra: { allow: ['paragraph'] } },
+    });
+    const noPlugins: PluginSchemas = {
+      strategies: new Map(),
+      tools: new Map(),
+      guardrails: new Map(),
+      blocks: new Set(),
+      models: new Map(),
+    };
+    const checked = validateDefinition(stored, noPlugins);
+    expect(checked.ok).toBe(true);
+    expect(newEditionProblems(stored)).toHaveLength(1);
+    const fill = { extra: [{ type: 'paragraph', text: { t: 'title' } }] };
+    expect(
+      checked.ok ? slotFillProblems(checked.definition as BlockDefinition, fill) : undefined,
+    ).toEqual([]);
   });
 });
 

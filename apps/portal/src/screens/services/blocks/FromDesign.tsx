@@ -1,15 +1,19 @@
 import {
   Button,
+  Details,
   Field,
   Heading,
   Label,
   Paragraph,
   Select,
+  Switch,
   Tag,
+  Textfield,
 } from '@digdir/designsystemet-react';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
 import {
   isRefBlockId,
+  textSettingPrefix,
   type BlockSummary,
   type BlockZone,
   type RefBlockPayload,
@@ -22,6 +26,7 @@ import { useAsync } from '../../../hooks';
 import { useT } from '../../../i18n';
 import { designPath, titleOf, versionName, zoneKey } from '../../design/naming';
 import { Problems } from '../../design/Problems';
+import { choicesOf, defaultsOf, labelOf, propsOf, type PropValue } from '../../design/props';
 import type { PinnedRef } from './layoutStore';
 
 const refPattern = /^(\d{9})\/([a-z0-9][a-z0-9-]{0,62})@([1-9]\d{0,8})$/;
@@ -97,6 +102,8 @@ export interface PinActions {
   beforePin: (layout?: AssistantLayout) => Promise<void>;
   onPinned: (draft: PinnedDraft, pinned: boolean) => void;
   done: boolean;
+  settingsOpen?: readonly string[] | undefined;
+  toggleSettings?: ((key: string, open: boolean) => void) | undefined;
 }
 
 /** «Fra Utforming»: the organisation's own and shared design elements, pinned in the testutgave. */
@@ -200,6 +207,16 @@ const RefBlockRow = ({
       setBusy(false);
     }
   };
+  const latestDefinition = detail.status === 'ready' ? detail.data.edition.definition : undefined;
+  const keptFor = (v: number) => {
+    const set = pin?.placed.settings;
+    if (!set || !latestDefinition || v !== newest) return {};
+    const known = new Set([
+      ...Object.keys(propsOf(latestDefinition)),
+      ...Object.keys(textsOf(latestDefinition)).map((key) => `${textSettingPrefix}${key}`),
+    ]);
+    return { settings: Object.fromEntries(Object.entries(set).filter(([key]) => known.has(key))) };
+  };
   const pinAt = (v: number, z?: BlockZone) =>
     act(
       () =>
@@ -207,7 +224,7 @@ const RefBlockRow = ({
           tenant,
           service,
           target,
-          { version: v, ...(z ? { zone: z } : {}) },
+          { version: v, ...(z ? { zone: z } : {}), ...(pin ? keptFor(v) : {}) },
           t('design.pinReason', { name, version: versionName(t, v) }),
         ),
       true,
@@ -216,6 +233,18 @@ const RefBlockRow = ({
     act(
       () => api.design.unpin(tenant, service, target, t('design.takeOutReason', { name })),
       false,
+    );
+  const saveSettings = (v: number, settings: Record<string, boolean | string>) =>
+    act(
+      () =>
+        api.design.pin(
+          tenant,
+          service,
+          target,
+          { version: v, settings },
+          t('design.settingsReason', { name }),
+        ),
+      true,
     );
 
   return (
@@ -310,7 +339,164 @@ const RefBlockRow = ({
           </Button>
         </div>
       )}
+      {pin && pinnedVersion !== undefined ? (
+        <PinSettings
+          key={pinnedVersion}
+          open={actions.settingsOpen ? actions.settingsOpen.includes(keyOf(target)) : undefined}
+          onToggle={(isOpen) => actions.toggleSettings?.(keyOf(target), isOpen)}
+          api={api}
+          tenant={tenant}
+          target={target}
+          version={pinnedVersion}
+          settings={pin.placed.settings ?? {}}
+          busy={busy}
+          onSave={(settings) => void saveSettings(pinnedVersion, settings)}
+        />
+      ) : null}
       {error ? <Problems error={error} /> : null}
     </div>
+  );
+};
+
+const textsOf = (definition: Record<string, unknown>): Record<string, string> =>
+  (definition as { spec?: { texts?: { nb?: Record<string, string> } } }).spec?.texts?.nb ?? {};
+
+const PinSettings = ({
+  api,
+  tenant,
+  target,
+  version,
+  settings,
+  busy,
+  onSave,
+  open,
+  onToggle,
+}: {
+  open: boolean | undefined;
+  onToggle: (open: boolean) => void;
+  api: ApiClient;
+  tenant: string;
+  target: { publisher: string; id: string };
+  version: number;
+  settings: Readonly<Record<string, boolean | string>>;
+  busy: boolean;
+  onSave: (settings: Record<string, boolean | string>) => void;
+}) => {
+  const t = useT();
+  const { locale } = useLocale();
+  const ids = useId();
+  const [detail] = useAsync(
+    (signal) => api.design.detail(tenant, target.publisher, target.id, version, signal),
+    [api, tenant, target.publisher, target.id, version],
+  );
+  const [values, setValues] = useState<Record<string, PropValue>>({});
+  const [ownOpen, setOwnOpen] = useState(false);
+  if (detail.status !== 'ready') return null;
+  const definition = detail.data.edition.definition;
+  const props = propsOf(definition);
+  const texts = textsOf(definition);
+  const defaults: Record<string, PropValue> = {
+    ...Object.fromEntries(
+      Object.entries(props).map(([key, schema]) => [
+        key,
+        typeof schema.default === 'number'
+          ? String(schema.default)
+          : (defaultsOf({ [key]: schema })[key] ?? ''),
+      ]),
+    ),
+    ...Object.fromEntries(
+      Object.entries(texts).map(([key, text]) => [`${textSettingPrefix}${key}`, text]),
+    ),
+  };
+  const keys = Object.keys(defaults);
+  if (keys.length === 0) return null;
+  const valueOf = (key: string) => values[key] ?? settings[key] ?? defaults[key] ?? '';
+  const set = (key: string, value: PropValue) => setValues((now) => ({ ...now, [key]: value }));
+  const save = () =>
+    onSave(
+      Object.fromEntries(
+        keys.flatMap((key) => {
+          const value = valueOf(key);
+          const kept = typeof value === 'string' ? value.trim() : value;
+          return kept === defaults[key] || kept === '' ? [] : [[key, kept]];
+        }),
+      ),
+    );
+  const field = (key: string) => {
+    const id = `${ids}-${key}`;
+    const value = valueOf(key);
+    if (key.startsWith(textSettingPrefix)) {
+      const text = defaults[key];
+      return (
+        <Textfield
+          key={key}
+          data-size="sm"
+          label={String(text).slice(0, 60)}
+          value={String(value)}
+          onChange={(e) => set(key, e.target.value)}
+        />
+      );
+    }
+    const schema = props[key] ?? {};
+    const label = labelOf(key, schema, locale);
+    if (schema.type === 'boolean')
+      return (
+        <Switch
+          key={key}
+          data-size="sm"
+          label={label}
+          checked={value === true}
+          onChange={() => set(key, value !== true)}
+        />
+      );
+    const choices = choicesOf(schema);
+    if (choices)
+      return (
+        <Field key={key} data-size="sm">
+          <Label htmlFor={id}>{label}</Label>
+          <Select id={id} value={String(value)} onChange={(e) => set(key, e.target.value)}>
+            {choices.map((choice) => (
+              <Select.Option key={choice} value={choice}>
+                {labelOf(key, schema, locale, choice)}
+              </Select.Option>
+            ))}
+          </Select>
+        </Field>
+      );
+    return (
+      <Textfield
+        key={key}
+        data-size="sm"
+        label={label}
+        value={String(value)}
+        onChange={(e) => set(key, e.target.value)}
+      />
+    );
+  };
+  return (
+    <Details
+      data-color="neutral"
+      open={open ?? ownOpen}
+      onToggle={(e: Event) => {
+        const now = (e.currentTarget as HTMLDetailsElement).open;
+        setOwnOpen(now);
+        onToggle(now);
+      }}
+    >
+      <Details.Summary>{t('design.elementSettings')}</Details.Summary>
+      <Details.Content className="stack-sm">
+        {keys.map(field)}
+        <div>
+          <Button
+            variant="secondary"
+            data-size="sm"
+            aria-disabled={busy || undefined}
+            onClick={() => !busy && save()}
+          >
+            {t('design.saveSettings')}
+          </Button>
+        </div>
+      </Details.Content>
+    </Details>
   );
 };

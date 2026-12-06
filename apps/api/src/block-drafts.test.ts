@@ -93,6 +93,22 @@ describe('the working draft of a design element', () => {
     expect(((await (await send(path, 'kari')).json()) as DraftView).source).toBe(view.source);
   });
 
+  it('shows a fixed link address among the draft problems before it is published', async () => {
+    const { start } = await boot();
+    const linked = source
+      .replace(
+        '      children: []',
+        '      children:\n        - { type: link, href: "https://www.digdir.no", text: { t: mer } }',
+      )
+      .replace('  zones: [main]', '  zones: [main]\n  texts: { nb: { mer: Les mer } }');
+
+    const view = (await (await start('kari', { source: linked })).json()) as DraftView & {
+      problems: { path: string }[];
+    };
+
+    expect(view.problems.map((p) => p.path)).toEqual(['spec.template.root.children[0].href']);
+  });
+
   it("starts a draft from the latest edition's canonical YAML when none is stored", async () => {
     const { start, send } = await boot();
     const published = await send('/definitions', 'kari', {

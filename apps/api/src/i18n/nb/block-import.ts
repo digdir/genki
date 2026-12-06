@@ -36,6 +36,7 @@ export const blockImport = defineNamespace({
   englishLeftOut: 'Tekstene er bare på bokmål; legg til engelsk i Utforming',
   buttonWithoutEvent: 'En knapp uten data-genki-event ble tekst',
   linkAsText: 'En lenke inne i teksten ble tekst',
+  tooManySettings: 'Lenker og sider over {max} innstillinger ble tekst',
   bindOutsideFields: '{path} er ikke et felt designelementet kan lese, så det står som tekst',
   eachOutsideFields: '{path} er ikke en liste designelementet kan gjenta',
 });

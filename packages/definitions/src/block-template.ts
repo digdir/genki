@@ -1,6 +1,7 @@
 import { blockFieldRoots, fieldOf, type BlockField } from '@genai/contracts/block-fields';
 import {
   isHttpsAddress,
+  isSitePath,
   isStyleLiteral,
   isTemplateToken,
   templateAliasPattern,
@@ -8,6 +9,7 @@ import {
   templateDrawn,
   templateElements,
   templateExtensionPattern,
+  templateFilterFieldPattern,
   templateIcons,
   templateLimits,
   templateLook,
@@ -15,6 +17,7 @@ import {
   templateNodeIdPattern,
   templatePagePattern,
   templatePathPattern,
+  templatePropPathPattern,
   templateSlotElements,
   templateSpecLimits,
   templateTokens,
@@ -83,6 +86,7 @@ const textKey = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9.-]{0,63}$/, 'must be letters, digits, dots and dashes');
 const pageId = z.string().regex(templatePagePattern, 'must be the id of a page of the service');
+const propPath = z.string().regex(templatePropPathPattern, 'must be a prop such as props.page');
 const literal = z
   .string()
   .regex(
@@ -119,10 +123,13 @@ const action = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('open-document'), source: path }),
   z.strictObject({
     name: z.literal('set-filter'),
-    field: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/, 'must be the id of a filter field'),
+    field: z.union([
+      z.string().regex(templateFilterFieldPattern, 'must be the id of a filter field'),
+      propPath,
+    ]),
     values: z.union([path, z.array(z.string().max(L.filterValue)).max(L.filterValues)]),
   }),
-  z.strictObject({ name: z.literal('open-page'), page: pageId }),
+  z.strictObject({ name: z.literal('open-page'), page: z.union([pageId, propPath]) }),
   z.strictObject({ name: z.literal('notify'), text }),
   z.strictObject({
     name: z.literal('copy'),
@@ -418,6 +425,8 @@ interface TemplateSpec {
 
 const roots = new Set<string>([...blockFieldRoots, 'props']);
 
+const nodeName = (n: TemplateNode) => (n.id ? `the ${n.type} ${n.id}` : `a ${n.type}`);
+
 const lookup = (scope: Scope | undefined, name: string) => {
   for (let at = scope; at; at = at.parent) if (at.alias === name) return at;
   return undefined;
@@ -430,6 +439,7 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
   const propsRead = new Set<string>();
   const statesUsed = new Set<string>();
   const literals: string[] = [];
+  const fixed: ValidationError[] = [];
   const ids = new Map<string, TemplateNode>();
   let paths = 0;
   const fail = (at: string, message: string) => errors.push({ path: at, message });
@@ -447,7 +457,9 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
           : undefined;
       if (!prop) return void fail(at, `${p} is not a prop of the block`);
       propsRead.add(key as string);
-      return { kind: 'value', canonical: p, type: String(prop.type ?? 'string'), prop: true };
+      const type =
+        prop.type === 'string' && prop.format === 'uri' ? 'url' : String(prop.type ?? 'string');
+      return { kind: 'value', canonical: p, type, prop: true };
     }
     if (!item && !roots.has(head)) return void fail(at, `${p} is not a field a block may read`);
     const canonical = item ? [item.list, ...segments.slice(1)].join('.') : p;
@@ -518,14 +530,33 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
     else part(t, scope, at);
   };
 
-  const hrefOf = (h: TemplateHref, scope: Scope | undefined, at: string) => {
+  const hrefOf = (h: TemplateHref, scope: Scope | undefined, at: string, node: string) => {
     if (typeof h === 'object' && 'bind' in h) {
       const found = value(h.bind, scope, `${at}.bind`);
       if (found && found.type !== 'url') fail(`${at}.bind`, `${h.bind} is not an address`);
-    }
+      if (found?.prop) addressDefault(found.canonical.slice('props.'.length), `${at}.bind`);
+    } else
+      fixed.push({
+        path: at,
+        message: `${node} has a fixed address in href; bind it to an address prop, such as props.link, so a service can change it`,
+      });
   };
 
-  const event = (a: TemplateAction, scope: Scope | undefined, at: string) => {
+  const addressDefault = (key: string, at: string) => {
+    const given = spec?.props?.properties[key]?.default;
+    if (
+      given !== undefined &&
+      !(typeof given === 'string' && (isHttpsAddress(given) || isSitePath(given)))
+    )
+      fail(at, `the default of ${key} is not an https address or a path on the site`);
+  };
+
+  const propText = (p: string, scope: Scope | undefined, at: string) => {
+    const found = value(p, scope, at);
+    if (found && found.type !== 'string') fail(at, `${p} is not a text prop`);
+  };
+
+  const event = (a: TemplateAction, scope: Scope | undefined, at: string, node: string) => {
     if (spec && !(spec.events ?? []).includes(a.name))
       fail(`${at}.name`, `${a.name} is not one of the events the block declares`);
     if (a.name === 'ask') textOf(a.question, scope, `${at}.question`);
@@ -538,8 +569,23 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
     }
     if (a.name === 'set-filter' && typeof a.values === 'string') {
       const found = resolve(a.values, scope, `${at}.values`);
-      if (found && !(found.kind === 'list' && found.field.of === 'string'))
+      const isText = found?.kind === 'value' && found.prop === true && found.type === 'string';
+      if (found && !isText && !(found.kind === 'list' && found.field.of === 'string'))
         fail(`${at}.values`, `${a.values} is not a list of texts`);
+    }
+    const fixedIn = (field: string) =>
+      fixed.push({
+        path: `${at}.${field}`,
+        message: `${node} sends a fixed ${field} in ${a.name}; take it from a prop, such as props.${field}, so a service can change it`,
+      });
+    if (a.name === 'set-filter') {
+      if (templatePropPathPattern.test(a.field)) propText(a.field, scope, `${at}.field`);
+      else fixedIn('field');
+      if (typeof a.values !== 'string' && a.values.length > 0) fixedIn('values');
+    }
+    if (a.name === 'open-page') {
+      if (templatePropPathPattern.test(a.page)) propText(a.page, scope, `${at}.page`);
+      else fixedIn('page');
     }
   };
 
@@ -698,12 +744,12 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
         push(n.items, `${at}.items`, entry);
         break;
       case 'link':
-        hrefOf(n.href, scope, `${at}.href`);
+        hrefOf(n.href, scope, `${at}.href`, nodeName(n));
         textOf(n.text, scope, `${at}.text`);
         break;
       case 'button':
         textOf(n.text, scope, `${at}.text`);
-        event(n.event, scope, `${at}.event`);
+        event(n.event, scope, `${at}.event`, nodeName(n));
         break;
       case 'icon':
         if (n.label) textOf(n.label, scope, `${at}.label`);
@@ -766,7 +812,7 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
         textOf(n.label, scope, `${at}.label`);
         n.items.forEach((item, i) => {
           textOf(item.text, scope, `${at}.items[${i}].text`);
-          event(item.event, scope, `${at}.items[${i}].event`);
+          event(item.event, scope, `${at}.items[${i}].event`, nodeName(n));
         });
         break;
       case 'divider':
@@ -854,7 +900,7 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
       }
   }
 
-  return { errors, reads, keys, propsRead, statesUsed, literals };
+  return { errors, reads, keys, propsRead, statesUsed, literals, fixed };
 };
 
 /** Every rule of the declarative tier: bindings in the field list, declared events, states and texts, the limits. */
@@ -864,6 +910,10 @@ export const checkBlockTemplate = (
   spec.template
     ? analyse(spec.template, spec).errors
     : [{ path: 'spec.template', message: 'a declarative block has a template' }];
+
+export const fixedValueProblems = (
+  spec: TemplateSpec & { template?: BlockTemplate | undefined },
+): ValidationError[] => (spec.template ? analyse(spec.template, spec).fixed : []);
 
 /** The canonical field paths a template reads, a list left out when a field under it is read. */
 export const templateReads = (template: BlockTemplate | undefined): string[] => {
