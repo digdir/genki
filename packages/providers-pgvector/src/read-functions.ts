@@ -21,12 +21,7 @@ export const notReadyCode = 'KN503';
 /** The convert queue's dead letters on the knowledge server, which `kn_conversion_state` counts (issue 921). */
 export const convertDeadLetters = 'knowledge.convert.dead';
 
-/**
- * A dataset's conversion state (issue 921): counts over its files, by sha256, in records the worker's
- * replacement questions read, in every pipeline, with the same conditions (`conversion-sql.ts`).
- * Counts only, never a row of the tables. The dead letters are counted only when the job queue is
- * installed, which the knowledge server's owner does.
- */
+/** A dataset's conversion counts per file, with the worker's conditions; dead letters once pgboss exists (#921). */
 const conversionState = `create or replace function kn_conversion_state(
        p_dataset text, p_accepted jsonb, p_short_end numeric,
        p_converter text, p_version text, p_settings_hash text) returns jsonb

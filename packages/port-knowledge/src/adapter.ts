@@ -100,10 +100,7 @@ export interface KnowledgeConnection<D = unknown> {
   ): Promise<CitationResolution[]>;
   export?: KnowledgeExport<D>;
   served?(dataset: DatasetConfig<D>, signal: AbortSignal): Promise<ServedIndex>;
-  /**
-   * The dataset's conversion state, counted on the knowledge server, with `current` as the worker's
-   * own Docling (issue 921). An engine without stored conversions has none.
-   */
+  /** The dataset's conversion counts, with `current` as the worker's own Docling (#921). */
   conversionState?(
     dataset: DatasetConfig<D>,
     current: ConverterKey,

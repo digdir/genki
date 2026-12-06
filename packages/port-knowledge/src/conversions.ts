@@ -368,11 +368,7 @@ export interface ConversionKind extends ConverterKey {
   refused: number;
 }
 
-/**
- * A dataset's conversion state on the knowledge server, counted per file (by sha256) over its records
- * that the worker's replacement questions read, in every pipeline (issue 921). Counts only: never a
- * file's name or text.
- */
+/** A dataset's conversion counts per file (sha256), over every pipeline's records; counts only (#921). */
 export interface ConversionState {
   conversions: ConversionKind[];
   /** Files with only a text-layer conversion, which a replacement run sends to Docling: `replaceable`'s files. */
@@ -381,6 +377,6 @@ export interface ConversionState {
   short: number;
   /** Files with a conversion whose page count and blank end are not measured yet. */
   unmeasured: number;
-  /** Convert dead letters on the dataset's files, a file shared with another dataset counted in both; null when the server has no job queue. */
+  /** Convert dead letters on the dataset's files, shared files in each dataset; null with no job queue. */
   failed: number | null;
 }

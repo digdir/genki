@@ -80,11 +80,7 @@ export const cachedDocumentCount = (knowledge: KnowledgeRouter) => {
 /** How long the console waits for a dataset's conversion counts; the knowledge server stops them at 10 s. */
 const conversionStateWaitMs = 12_000;
 
-/**
- * A dataset's conversion state through the knowledge router, after its tenant and residency checks,
- * with this release's Docling as the worker's own (issue 921). Undefined for a dataset whose engine
- * keeps no stored conversions.
- */
+/** A dataset's conversion counts through the knowledge router's checks; undefined on other engines (#921). */
 export const conversionStateOf =
   (knowledge: KnowledgeRouter) =>
   async (input: {

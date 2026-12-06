@@ -246,10 +246,7 @@ const settingsText = (settings: Record<string, unknown>) =>
 const failedWith = (error: unknown, status: number) =>
   error instanceof ApiError && error.status === status;
 
-/**
- * A dataset's conversion counts on the knowledge server, fetched on their own so a slow count never
- * holds up the facts (issue 921).
- */
+/** A dataset's conversion counts, fetched on their own so a slow count never holds up the facts (#921). */
 const Conversions = ({
   api,
   base,
