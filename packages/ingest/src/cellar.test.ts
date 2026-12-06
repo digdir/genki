@@ -14,6 +14,7 @@ import {
 import { hostPacer } from './host-pacer.js';
 import { metadataHash, planRun, type ListedDocument } from './document-records.js';
 import { knowledgeListingOf, pipelineSpec, sourceOf } from './pipeline-sources.js';
+import { memoryListingProgress, type ListingProgress } from './listing-progress.js';
 
 const today = '2026-12-05';
 const signal = new AbortController().signal;
@@ -920,6 +921,128 @@ describe('the cellar listing', () => {
       (recordOf(withCommission.listed, com.celex).record as unknown as CellarRecord).fields
         .document_type,
     ).toBe('communication');
+  });
+});
+
+describe('a resumed cellar listing (issue 1416)', () => {
+  // Five subjects at two rows a page: the subjects query of REG is three pages.
+  const works = [{ ...aiAct, subjects: ['3030', '4486', '5181', '5595', '1190'] }, beefDecision];
+  const subjectsPage = (query: string | undefined, offset: number) =>
+    query?.startsWith('# cellar:subjects:REG\n') === true && query.endsWith(` OFFSET ${offset}`);
+
+  /** One attempt of the run, stopped as a deploy stops it once `stopAfter` holds for a query sent. */
+  const attempt = async (
+    progress: ListingProgress,
+    fake: Partial<FakeCellar> = {},
+    stopAfter?: (query: string | undefined) => boolean,
+  ) => {
+    const { access, sent } = fakeCellar({ works, ...fake });
+    const controller = new AbortController();
+    const fetch: CellarFetch = async (url, init) => {
+      const answered = await access.fetch(url, init);
+      const query = init.body ? (new URLSearchParams(init.body).get('query') ?? '') : undefined;
+      if (stopAfter?.(query)) controller.abort();
+      return answered;
+    };
+    const listing = cellarListing(spec(), {
+      access: { ...access, fetch },
+      signal: controller.signal,
+      progress,
+    });
+    const listed: ListedDocument[] = [];
+    try {
+      for await (const doc of listing.documents()) listed.push(doc);
+    } catch (error) {
+      return { listed, sent, complete: listing.complete(), error: error as Error };
+    }
+    return { listed, sent, complete: listing.complete(), error: undefined };
+  };
+  const stoppedMidSubjects = (query: string | undefined) => subjectsPage(query, 2);
+  const keptPart = (progress: ReturnType<typeof memoryListingProgress>, name: string) =>
+    [...progress.kept.keys()].find((part) => part.startsWith(`${name}:`));
+
+  it('a resumed listing reads no page it already kept', async () => {
+    const progress = memoryListingProgress();
+    const first = await attempt(progress, {}, stoppedMidSubjects);
+    expect(first.error?.name).toBe('AbortError');
+    expect(keptPart(progress, 'cellar:subjects:REG')).toBeDefined();
+    const kept = [...progress.kept].map(([part, pages]) => ({
+      name: part.slice(0, part.lastIndexOf(':')),
+      pages: [...pages.keys()],
+    }));
+
+    const second = await attempt(progress);
+    expect(second.error).toBeUndefined();
+    expect(second.complete).toBe(true);
+    for (const { name, pages } of kept)
+      for (const page of pages)
+        expect(
+          second.sent.some(
+            (s) => s.query?.startsWith(`# ${name}\n`) && s.query.endsWith(` OFFSET ${page * 2}`),
+          ),
+          `${name} page ${page} was read again`,
+        ).toBe(false);
+    expect(second.sent.some((s) => subjectsPage(s.query, 4))).toBe(true);
+    expect(progress.resumes).toContainEqual({
+      part: keptPart(progress, 'cellar:subjects:REG'),
+      pages: 2,
+      offset: 4,
+    });
+  });
+
+  it('a resumed listing gives the same documents as an uninterrupted one', async () => {
+    const uninterrupted = await listAll({ works });
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    const resumed = await attempt(progress);
+    expect(resumed.sent.some((s) => subjectsPage(s.query, 0))).toBe(false);
+    expect(resumed.complete).toBe(true);
+    expect(resumed.listed).toEqual(uninterrupted.listed);
+  });
+
+  it('rebuilds the repeated-row check from kept pages, so a page repeated after resuming still fails the listing', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    // The page read after resuming starts a row early: it repeats the last row of a kept page.
+    const second = await attempt(progress, {
+      shift: (q, offset) => (q === 'subjects:REG' && offset === 4 ? 1 : 0),
+    });
+    expect(second.sent.some((s) => subjectsPage(s.query, 0))).toBe(false);
+    expect(second.error?.name).toBe('CellarListingIncomplete');
+    expect(second.error?.message).toContain('cellar:subjects:REG');
+    expect(second.complete).toBe(false);
+    expect(keptPart(progress, 'cellar:subjects:REG')).toBeUndefined();
+  });
+
+  it("drops a part's kept pages when the part fails its count check", async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    const second = await attempt(progress, {
+      short: (q, offset) => (q === 'subjects:REG' && offset === 4 ? 1 : 0),
+    });
+    expect(second.error?.name).toBe('CellarListingIncomplete');
+    expect(keptPart(progress, 'cellar:subjects:REG')).toBeUndefined();
+    // Parts that passed their checks keep their pages for the next attempt.
+    expect(keptPart(progress, 'cellar:works:REG')).toBeDefined();
+
+    // The works CELLAR counts for the slice differ from those its kept pages list.
+    const third = await attempt(progress, { countOff: { REG: 1 } });
+    expect(third.error?.name).toBe('CellarListingIncomplete');
+    expect(keptPart(progress, 'cellar:works:REG')).toBeUndefined();
+  });
+
+  it('a changed page size starts a part over rather than read on from pages of another size', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    const { access, sent } = fakeCellar({ works });
+    const listing = cellarListing(spec(), { access: { ...access, pageSize: 3 }, signal, progress });
+    for await (const doc of listing.documents()) void doc;
+    expect(listing.complete()).toBe(true);
+    expect(
+      sent.some(
+        (s) => s.query?.startsWith('# cellar:subjects:REG\n') && s.query.endsWith('OFFSET 0'),
+      ),
+    ).toBe(true);
   });
 });
 

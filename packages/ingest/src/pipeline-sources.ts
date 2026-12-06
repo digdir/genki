@@ -8,6 +8,7 @@ import { isReservedFieldName } from './html-meta.js';
 import { isPartsStrategy, type ChunkDocumentConfig, type ChunkStrategy } from './chunk-document.js';
 import type { MetadataStyle } from './chunking.js';
 import { cellarListing, cellarSourceSpec, type CellarAccess } from './cellar.js';
+import type { ListingProgress } from './listing-progress.js';
 import { processHostPacer, webPace, type HostPacer } from './host-pacer.js';
 import type { DocumentConverter, DocumentFile } from './converter.js';
 import {
@@ -498,6 +499,8 @@ export interface IngestSourceOptions {
   parquet?: ParquetSources;
   /** CELLAR's pacer and clock; by default the process's pacer and the day in Oslo (issue 1376). */
   cellar?: CellarAccess;
+  /** The run's kept listing pages: a long listing's next attempt reads on from them (issue 1416). */
+  listingProgress?: ListingProgress;
   /** Every website and CELLAR request waits its host's turn here; by default the process's. */
   hosts?: HostPacer;
 }
@@ -1362,6 +1365,7 @@ export const knowledgeListingOf = async (
     return cellarListing(source, {
       access: { pacer: options.hosts ?? processHostPacer, ...options.cellar },
       ...(converter ? { converter } : {}),
+      ...(options.listingProgress ? { progress: options.listingProgress } : {}),
       signal,
     });
   if (source.kind !== 'kudos') throw new Error(knowledgeSourceRefusal(source.kind));

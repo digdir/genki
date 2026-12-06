@@ -19,6 +19,8 @@ export interface DropDeps {
   ): Promise<{ version: number; deleted: boolean } | undefined>;
   /** The platform server's `dataset_drops`: the last step of a drop, which frees the dataset's id. */
   drops: Pick<DatasetDrops, 'record'>;
+  /** The listing pages the dataset's runs kept on the platform server, forgotten with it (issue 1416). */
+  listingPages?: { dropDataset(scope: string, dataset: string): Promise<void> };
   now?: () => Date;
   /** Throws while the knowledge server is bound to another platform server (ADR 0042). */
   bound?: () => void;
@@ -46,6 +48,7 @@ export const dropWork = (deps: DropDeps) =>
           `the latest catalog version of ${dataset} in ${tenant} is not a deletion, so it is not dropped`,
         );
       await deps.server.dropDataset(dataset);
+      await deps.listingPages?.dropDataset(tenant, dataset);
       await deps.drops.record({
         scope: tenant,
         dataset,

@@ -8,7 +8,8 @@
  * versions and amending acts, and the two vocabularies' labels and broader concepts. It counts as
  * complete only when every query's rows equal a COUNT of the same query, and the works listed equal a
  * COUNT of the slice's works; otherwise it fails, and the run changes and deletes nothing. An act that leaves the
- * listing is deleted after two complete runs (ADR 0042, "Ingestion runs").
+ * listing is deleted after two complete runs (ADR 0042, "Ingestion runs"). With the run's progress, each
+ * page is kept as it is read, so the run's next attempt reads on from there (issue 1416).
  *
  * The act is the document: a new consolidated version is a change to it, read again in place. An
  * amended act is two documents, its articles and annexes from its latest consolidated version in
@@ -17,6 +18,7 @@
  * than an amendment in force keeps that consolidation, dated in its title and so in every chunk's
  * context line. Every request goes through one pacer, one a second.
  */
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Chunk } from './chunk-document.js';
 import {
@@ -32,6 +34,7 @@ import { processHostPacer, type HostPacer } from './host-pacer.js';
 import { HttpStatusError } from './website.js';
 import type { DocumentConverter } from './converter.js';
 import type { ListedDocument, Listing } from './document-records.js';
+import type { ListingProgress } from './listing-progress.js';
 import { readDocument } from './documents.js';
 import { documentId } from './ids.js';
 import type { SkipReason, SourceDocument } from './pipeline.js';
@@ -578,12 +581,31 @@ const accessOf = (access: CellarAccess) => ({
   sleep: access.sleep ?? wait,
 });
 
-/** One query's distinct rows, sorted in a subquery and paged outside it, as Virtuoso sorts at most 10,000 (SR353). */
+const sparqlBindings = sparqlResult.shape.results.shape.bindings;
+type Binding = z.infer<typeof sparqlBindings>[number];
+
+/**
+ * The key a query's pages are kept under (issue 1416): its `# cellar:` name, then a hash of its text
+ * and page size, so a release that changes the query, or another page size, reads it whole.
+ */
+const partOf = (query: string, pageSize: number) =>
+  `${query.slice(0, query.indexOf('\n')).replace(/^# /, '')}:${createHash('sha256')
+    .update(`${pageSize}\n${query}`)
+    .digest('hex')
+    .slice(0, 16)}`;
+
+/**
+ * One query's distinct rows, sorted in a subquery and paged outside it, as Virtuoso sorts at most
+ * 10,000 (SR353). With a run's progress, each page is kept as it comes back, and an attempt reads on
+ * after the pages kept; the repeated-row check is rebuilt from them, and a part that fails it is
+ * forgotten, so the next attempt reads it whole.
+ */
 const sparqlRows = async (
   access: ReturnType<typeof accessOf>,
   query: string,
   signal: AbortSignal,
   pageSize?: number,
+  progress?: ListingProgress,
 ): Promise<Row[]> => {
   const size = pageSize ?? defaultPageSize;
   const name = query.slice(0, query.indexOf('\n')).replace(/^# /, '');
@@ -591,36 +613,13 @@ const sparqlRows = async (
   const select = /SELECT (.*?) WHERE/.exec(query)?.[1] ?? '';
   const variables = [...select.matchAll(/\?(\w+)/g)].map((m) => `?${m[1]}`);
   const aggregate = select.includes('COUNT(');
+  // A count is one short query, asked again on every attempt; only a paged query is kept.
+  const kept = aggregate ? undefined : progress;
+  const part = partOf(query, size);
   const rows: Row[] = [];
   const seen = new Set<string>();
-  for (let offset = 0; ; offset += size) {
-    const paged = aggregate
-      ? query
-      : `${query.slice(0, at)}SELECT ${variables.join(' ')} WHERE {\n {\n ${query.slice(at)}\n ORDER BY ${variables.join(' ')}\n }\n}\nLIMIT ${size} OFFSET ${offset}`;
-    const response = await paced(
-      access,
-      sparqlEndpoint,
-      {
-        method: 'POST',
-        headers: {
-          Accept: 'application/sparql-results+json',
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'User-Agent': userAgent,
-        },
-        body: new URLSearchParams({ query: paged }).toString(),
-      },
-      sparqlTimeoutMs,
-      signal,
-      async (answer) => {
-        const message = await queryRefusal(answer);
-        return message === undefined
-          ? undefined
-          : new CellarQueryRefused(name, offset, answer.status, message);
-      },
-    );
-    if (response.status !== 200)
-      throw new CellarUnavailable(`CELLAR's SPARQL endpoint answered HTTP ${response.status}`);
-    const bindings = sparqlResult.parse(JSON.parse(await response.text())).results.bindings;
+  // Adds a page's rows; true when it is the query's last page.
+  const take = (bindings: Binding[], offset: number) => {
     // SPARQL does not promise the order across pages: a repeated row means another was left out.
     if (!aggregate)
       for (const binding of bindings) {
@@ -637,11 +636,60 @@ const sparqlRows = async (
           );
         seen.add(key);
       }
-    const page = bindings.map((b) =>
-      Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value])),
+    rows.push(
+      ...bindings.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value]))),
     );
-    rows.push(...page);
-    if (aggregate || page.length < size) return rows;
+    return aggregate || bindings.length < size;
+  };
+  try {
+    let first = 0;
+    if (kept) {
+      const pages = await kept.pages(part);
+      for (; pages.has(first); first++) {
+        const parsed = sparqlBindings.safeParse(pages.get(first));
+        // A page the store holds in another shape is read again, with every page after it.
+        if (!parsed.success) break;
+        if (take(parsed.data, first * size)) return rows;
+      }
+      if (first > 0) kept.resumed?.(part, first, first * size);
+    }
+    for (let page = first; ; page++) {
+      const offset = page * size;
+      const paged = aggregate
+        ? query
+        : `${query.slice(0, at)}SELECT ${variables.join(' ')} WHERE {\n {\n ${query.slice(at)}\n ORDER BY ${variables.join(' ')}\n }\n}\nLIMIT ${size} OFFSET ${offset}`;
+      const response = await paced(
+        access,
+        sparqlEndpoint,
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/sparql-results+json',
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': userAgent,
+          },
+          body: new URLSearchParams({ query: paged }).toString(),
+        },
+        sparqlTimeoutMs,
+        signal,
+        async (answer) => {
+          const message = await queryRefusal(answer);
+          return message === undefined
+            ? undefined
+            : new CellarQueryRefused(name, offset, answer.status, message);
+        },
+      );
+      if (response.status !== 200)
+        throw new CellarUnavailable(`CELLAR's SPARQL endpoint answered HTTP ${response.status}`);
+      const bindings = sparqlResult.parse(JSON.parse(await response.text())).results.bindings;
+      const last = take(bindings, offset);
+      // Kept once it passed the repeated-row check, so a kept page never holds a row twice.
+      await kept?.keep(part, page, bindings);
+      if (last) return rows;
+    }
+  } catch (error) {
+    if (error instanceof CellarListingIncomplete) await kept?.drop(part);
+    throw error;
   }
 };
 
@@ -660,19 +708,23 @@ const listWorks = async (
   access: CellarAccess,
   signal: AbortSignal,
   today: string,
+  progress?: ListingProgress,
 ) => {
   const http = accessOf(access);
   // A page that comes back short ends a query, so each query's rows are checked against its count.
   const rows = async (query: string) => {
-    const read = await sparqlRows(http, query, signal, access.pageSize);
+    const read = await sparqlRows(http, query, signal, access.pageSize, progress);
     if (query.includes('COUNT(')) return read;
     const counted = Number(
       (await sparqlRows(http, rowCountQuery(query), signal))[0]?.n ?? Number.NaN,
     );
-    if (read.length !== counted)
+    if (read.length !== counted) {
+      // Its kept pages disagree with CELLAR now, or were short: the next attempt reads it whole.
+      await progress?.drop(partOf(query, access.pageSize ?? defaultPageSize));
       throw new CellarListingIncomplete(
         `the cellar query ${query.slice(0, query.indexOf('\n'))} gave ${read.length} rows, and CELLAR counts ${counted}`,
       );
+    }
     return read;
   };
   const vocabulary = {
@@ -706,10 +758,12 @@ const listWorks = async (
       if (eov && (!work.endOfValidity || eov > work.endOfValidity)) work.endOfValidity = eov;
     }
     // Complete or nothing: every page came back, and the works listed are the works CELLAR counts.
-    if (own.size !== counted)
+    if (own.size !== counted) {
+      await progress?.drop(partOf(queries.works, access.pageSize ?? defaultPageSize));
       throw new CellarListingIncomplete(
         `the cellar listing of ${slice.name} gave ${own.size} works, and CELLAR counts ${counted}`,
       );
+    }
     const each = async (query: string | undefined, take: (work: Work, row: Row) => void) => {
       if (!query) return;
       for (const row of await rows(query)) {
@@ -980,7 +1034,13 @@ export const loadCellarDocument = async (
  */
 export const cellarListing = (
   spec: CellarSourceSpec,
-  options: { access?: CellarAccess; converter?: DocumentConverter; signal: AbortSignal },
+  options: {
+    access?: CellarAccess;
+    converter?: DocumentConverter;
+    signal: AbortSignal;
+    /** The run's kept pages: an attempt reads on from them (issue 1416). */
+    progress?: ListingProgress;
+  },
 ): Listing => {
   const access = options.access ?? {};
   let complete = false;
@@ -989,7 +1049,13 @@ export const cellarListing = (
     documents: async function* () {
       complete = false;
       const today = (access.today ?? osloToday)();
-      const { works, vocabulary } = await listWorks(spec, access, options.signal, today);
+      const { works, vocabulary } = await listWorks(
+        spec,
+        access,
+        options.signal,
+        today,
+        options.progress,
+      );
       const subjects = spec.subjects ? new Set(spec.subjects) : undefined;
       const listed: ListedDocument[] = [];
       for (const work of [...works.values()].sort((a, b) => a.celex.localeCompare(b.celex)))

@@ -1643,6 +1643,44 @@ const migrations: string[] = [
   `grant usage, select on all sequences in schema public to ${runtimeRole}`,
   ...definerFunctions.map((fn) => `revoke all on function ${fn} from public`),
   `grant execute on function ${definerFunctions.join(', ')} to ${runtimeRole}`,
+  // The pages a run's long listing has read, so its next attempt reads on from them, and how often
+  // its ingest job was handed back on a shutdown (issue 1416). The worker's alone: the API never reads them.
+  `create table if not exists listing_pages (
+     scope text not null,
+     dataset text not null,
+     run text not null,
+     part text not null,
+     page integer not null,
+     rows jsonb not null,
+     saved_at timestamptz not null,
+     primary key (scope, run, part, page)
+   )`,
+  `create index if not exists listing_pages_saved on listing_pages (saved_at)`,
+  `create index if not exists listing_pages_dataset on listing_pages (scope, dataset)`,
+  ...tenantIsolation('listing_pages', 'scope'),
+  `create table if not exists listing_hand_backs (
+     scope text not null,
+     dataset text not null,
+     run text not null,
+     count integer not null,
+     saved_at timestamptz not null,
+     primary key (scope, run)
+   )`,
+  ...tenantIsolation('listing_hand_backs', 'scope'),
+  `grant select, insert, update, delete on listing_pages, listing_hand_backs to ${workerRole}`,
+  // The retention sweep, across organisations, under platform access.
+  `create or replace function drop_old_listing_pages(p_before timestamptz) returns integer
+     language plpgsql volatile security definer set search_path = public
+     as $$ declare dropped integer; handed integer; begin
+       perform require_platform_access();
+       delete from listing_pages where saved_at < p_before;
+       get diagnostics dropped = row_count;
+       delete from listing_hand_backs where saved_at < p_before;
+       get diagnostics handed = row_count;
+       return dropped + handed;
+     end $$`,
+  `revoke all on function drop_old_listing_pages(timestamptz) from public`,
+  `grant execute on function drop_old_listing_pages(timestamptz) to ${workerRole}`,
 ];
 
 export const grantRuntimeRole = async (pool: Pool, role: string) => {
