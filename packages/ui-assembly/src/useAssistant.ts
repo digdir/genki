@@ -317,6 +317,9 @@ interface Run {
   /** The collection the thread was read with. */
   corpus: string | undefined;
   ended: boolean;
+  task?: string;
+  stopAsked?: boolean;
+  cancelSent?: boolean;
 }
 
 // kunnskapsassistenten's threadHeading.ts: the first sentence, cut on a word at 80.
@@ -1434,6 +1437,13 @@ export const useAssistant = ({
     return turn?.research ?? turn?.answer?.plan?.research !== undefined;
   };
 
+  const stopOnServer = (run: Run) => {
+    if (!run.task || run.ended || run.cancelSent || !api.cancel) return;
+    run.cancelSent = true;
+    api
+      .cancel(run.task)
+      .catch((error: unknown) => console.error('[assistant] cancel', (error as Error).message));
+  };
   const send = (question: string, options: Omit<Asking, 'question'> = {}) => {
     // A question from the field takes the field's files with it, and the field is cleared of them.
     const files = options.fromField
@@ -1613,9 +1623,15 @@ export const useAssistant = ({
         } else if (event.type === 'reading')
           update((a) => ({ ...a, reading: { documents: event.documents, since: Date.now() } }));
         // The run has started, so its files are read, though no step or word may come for a while.
-        else if (event.type === 'task')
+        else if (event.type === 'task') {
+          run.task = event.taskId;
+          if (run.stopAsked) {
+            stopOnServer(run);
+            controller.abort();
+            controller.signal.throwIfAborted();
+          }
           update((a) => (a.reading ? { ...a, reading: undefined } : a));
-        else if (event.type === 'step') {
+        } else if (event.type === 'step') {
           frames += 1;
           const frame = event.step as StepFrame;
           // The run has started: its files are read (#1316).
@@ -2334,7 +2350,12 @@ export const useAssistant = ({
     // «Avbryt genereringen» stops the answer on screen, not those in other threads.
     cancel: () => {
       setWaiting(undefined);
-      shown.current?.controller.abort();
+      const run = shown.current;
+      if (!run) return;
+      if (run.task || run.ended || !api.cancel) {
+        stopOnServer(run);
+        run.controller.abort();
+      } else run.stopAsked = true;
     },
     send,
     draft,

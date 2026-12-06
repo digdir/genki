@@ -187,6 +187,7 @@ export interface AssistantApi {
   loadAbout(dataset: DatasetRef, documentId: string): Promise<readonly string[] | undefined>;
   /** Makes the thread first when there is none, then asks into it, as kunnskapsassistenten does. */
   ask(params: AskParams): AsyncGenerator<StreamEvent, void>;
+  cancel?(taskId: string): Promise<void>;
   /** «Om deg» and what the assistant remembers, for a service with `spec.memory`. */
   memory?: MemoryApi | undefined;
 }
@@ -425,6 +426,7 @@ interface ApiMessage {
   failure?: { code?: unknown };
   runState?: unknown;
   followUps?: unknown;
+  stopped?: boolean;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -609,7 +611,7 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
   const keptMarkers = storedMarkers(message.markers);
   const stored = {
     text: message.text,
-    status: 'complete' as const,
+    status: message.stopped === true ? ('aborted' as const) : ('complete' as const),
     created: message.created,
     ...(message.task ? { runId: message.task } : {}),
     ...figuresField(message.figures),
@@ -1148,6 +1150,13 @@ export const createGenkiApi = ({
         },
         { signal: params.signal, live: true, steps: params.steps },
       );
+    },
+
+    cancel: async (taskId) => {
+      await askClient.cancel(taskId).catch((error: unknown) => {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return;
+        throw error;
+      });
     },
   };
 };

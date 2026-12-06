@@ -3769,6 +3769,48 @@ describe('leaving a thread while its answer streams', () => {
     expect(streams[0]?.params.signal.aborted).toBe(false);
   });
 
+  it('stopping an answer cancels its run on the server once', async () => {
+    const { api, streams } = streaming();
+    const cancel = vi.fn(async () => {});
+    api.cancel = cancel;
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(
+      named,
+      { type: 'task', taskId: 'task-1' },
+      { type: 'text', text: 'Det' },
+    );
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    expect(streams[0]?.params.signal.aborted).toBe(true);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Avbryt genereringen' })).toBeNull(),
+    );
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledWith('task-1');
+  });
+
+  it('stopping an answer before genki names its run cancels the run as soon as genki names it', async () => {
+    const { api, streams } = streaming();
+    const cancel = vi.fn(async () => {});
+    api.cancel = cancel;
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(named);
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    await streams[0]?.send({ type: 'task', taskId: 'task-2' });
+    expect(streams[0]?.params.signal.aborted).toBe(true);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Avbryt genereringen' })).toBeNull(),
+    );
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledWith('task-2');
+  });
+
   it('keeps following the answer on screen when the reader opens its thread from the list', async () => {
     const { api, streams } = streaming();
     draw(state('without-filter').layout, api, true);

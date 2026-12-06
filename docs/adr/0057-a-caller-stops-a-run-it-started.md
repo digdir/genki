@@ -1,6 +1,8 @@
 # 0057 A caller stops a run it started
 
-Status: proposed, 2026-11-15 (built, 2026-11-15; tenant route, 2026-11-17; runs of a stopped instance end, 2026-11-18; tenant answers an approval, 2026-12-01; a dropped stream is picked up, 2026-12-05)
+Status: accepted, 2026-11-15 (built, 2026-11-15; tenant route, 2026-11-17; runs of a stopped instance end, 2026-11-18; tenant answers an approval, 2026-12-01; a dropped stream is picked up, 2026-12-05; the assistant's stop cancels its run, 2026-12-06)
+
+Left: test-set runs and the playground have no route that stops a run, so the portal's «Prøveområde» and a draft's preview only stop reading their stream. Deleting a conversation does not stop a run in it; a client stops the run first.
 
 ## Context
 
@@ -32,12 +34,22 @@ A run goes on when its client stops reading the stream, on purpose: a reader who
 
 ## Consequences
 
-- Frontends call the route when the person stops an answer. `@genai/client` has `cancel(taskId)`, yields the run's id first on a stream as a `task` event, and reads `stopped` on stored messages. The UI assembly's «Avbryt genereringen» does not call it yet.
-- The UI assembly and the workspace do not read `stopped` yet, so they show a stopped turn as an answer.
+- Frontends call the route when the person stops an answer. `@genai/client` has `cancel(taskId)`, yields the run's id first on a stream as a `task` event, and reads `stopped` on stored messages. The UI assembly's «Avbryt genereringen» cancels the run once, as soon as the stream has named it, and takes `404` and `409` as already stopped. A thread opened again shows a stopped turn as stopped.
 - A run whose instance stopped stays `running` for up to 3 minutes before the worker fails it; a cancel for it answers `202`, and the run ends `failed`, not `cancelled`. A `/v1` run in a conversation that ends this way stores no assistant turn.
 - A task stored before this change has no entry point and cannot be stopped through `/v1`.
-- Deleting a conversation does not stop a run in it; a client stops the run first.
-- Test-set runs and the playground have no route that stops a run.
 - A2A still lets whoever started a run answer its interrupt, a system included (`input-required`, then a message with the task id); the people-only rule holds for the tenant route only.
 - Two answers to the same approval that reach two instances at the same moment are not serialised across instances; each kernel refuses a second answer only while it takes up the first.
 - The portal's run page offers «Godkjenn», «Avvis» and «Stopp kjøringen», and «Trenger deg nå» lists runs that wait for approval.
+
+## Verified by
+
+- The route stops a streamed `/v1` run: `packages/adapter-openai/src/cancel.test.ts`, "stops a streamed run its caller started, and the stream keeps what it showed".
+- A disconnect never cancels a run: same file, "keeps a run going when its client disconnects, and stores the whole answer".
+- Only the caller who started it: same file, "answers 404 to another person, the same person in another organisation, and another end user of the key" and "answers 404 to an operator, who stops runs through the operator route".
+- Only runs started through `/v1`: same file, "refuses a run that was not started through /v1, such as a batch item or an MCP call".
+- A second cancel and a finished run: same file, "answers a second cancel of the same run as the first" and "refuses to cancel a run that has finished".
+- Across instances, and the 2 s wait: same file, "stops a run another instance runs, which stores the turn as stopped" and "answers 202 while the instance that runs the run has not stopped it yet".
+- The turn is kept as stopped: same file, "stores the turn of a stopped run as stopped, with the text it had made after the drafts it took back".
+- «Avbryt genereringen» cancels the run: `packages/ui-assembly/src/assistant.test.tsx`, "stopping an answer cancels its run on the server once" and "stopping an answer before genki names its run cancels the run as soon as genki names it".
+- The assembly's client calls the route and takes `404` and `409` as stopped: `packages/ui-assembly/src/api.test.ts`, "cancels the run at /v1/tasks/{task}/cancel", "takes a run that already ended or is gone as stopped" and "passes on any other failure to cancel".
+- A stopped turn shows as stopped when the thread is opened again: same file, "shows a stored answer the reader stopped as stopped, with the text it had come to".
