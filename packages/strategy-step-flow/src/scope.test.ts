@@ -83,7 +83,18 @@ const ask = async (
   );
   const parts = out.result as Part[];
   const output = parts.find((p) => p.mime === 'application/json')?.body as
-    { json: { seen: { next: string; scope?: ResearchScope; text?: string } } } | undefined;
+    | {
+        json: {
+          seen: {
+            next: string;
+            scope?: ResearchScope;
+            text?: string;
+            query?: string;
+            format?: string;
+          };
+        };
+      }
+    | undefined;
   return { ...out, parts, output: output?.json.seen, plan: planFrom(parts) };
 };
 
@@ -235,6 +246,63 @@ describe('scope@1', () => {
 
     expect(out.models.seen).toHaveLength(0);
     expect(out.output?.next).toBe('refine');
+  });
+
+  it('keeps the question it was asked in the scope, and searches with it after Start instead of the plan text', async () => {
+    const card = await ask({ replies: [drafted()] });
+    expect(card.plan?.research?.question).toBe(question);
+
+    const started = await ask({
+      steering: { plan: edited({ question }) },
+      data: { query: '- Hvilke tiltak er evaluert?\nHva evalueringer sier om digital veiledning.' },
+    });
+    expect(started.output).toMatchObject({ next: 'run', query: question, format: 'answer-table' });
+  });
+
+  it('a research run without the plan card searches with the whole question', async () => {
+    const long = `${question} ${'Ta med alle detaljer. '.repeat(120)}`.trim();
+    const out = await ask({
+      replies: [drafted()],
+      params: { card: 'ambiguous' },
+      data: { query: long },
+    });
+
+    expect(long.length).toBeGreaterThan(2000);
+    expect(out.output).toMatchObject({ next: 'run', query: long });
+  });
+
+  it('lets the question decide between table and report when the user names none', async () => {
+    const report = await ask({ replies: [drafted({ format: 'report', formatNamed: false })] });
+    const table = await ask({ replies: [drafted({ format: 'answer-table', formatNamed: false })] });
+
+    expect(report.plan?.research?.format).toBe('report');
+    expect(table.plan?.research?.format).toBe('answer-table');
+    expect(String(report.models.seen[0]?.request.messages[0]?.content)).toContain(
+      'answer-table when the answer compares the same attributes across many documents',
+    );
+  });
+
+  it('uses the owner’s format unless the question names one', async () => {
+    const owners = await ask({
+      replies: [drafted({ format: 'answer-table', formatNamed: false })],
+      params: { format: 'report' },
+    });
+    const named = await ask({
+      replies: [drafted({ format: 'answer-table', formatNamed: true })],
+      params: { format: 'report' },
+    });
+
+    expect(owners.plan?.research?.format).toBe('report');
+    expect(named.plan?.research?.format).toBe('answer-table');
+  });
+
+  it('uses the format the user chose on the plan card', async () => {
+    const out = await ask({
+      steering: { plan: edited({ format: 'answer' }) },
+      params: { format: 'report' },
+    });
+
+    expect(out.output).toMatchObject({ next: 'run', format: 'answer' });
   });
 
   it('keeps at most the sub-questions the step allows', async () => {

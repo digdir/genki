@@ -1114,8 +1114,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     if (askedPlan.plan) query = planQuery(query, askedPlan.plan);
     const askedKeep = readKeep(body);
     if ('error' in askedKeep) return fail(c, 'invalid_keep', askedKeep.error, 400);
-    const followUps =
-      body[followUpsField] === true && !askedPlan.plan ? (true as const) : undefined;
+    const followUps = body[followUpsField] === true ? (true as const) : undefined;
     const askedMode = readMode(body);
     if ('error' in askedMode) return fail(c, askedMode.code, askedMode.error, 400);
     let capability = resolved.entry.capability;
@@ -1967,6 +1966,24 @@ const droppedOf = (raw: unknown) =>
       ]
     : [];
 
+export const maxFrameFilterFields = 8;
+
+const filtersOf = (raw: unknown): Record<string, string[]> | undefined => {
+  if (!isRecord(raw)) return undefined;
+  const fields = Object.entries(raw)
+    .slice(0, maxFrameFilterFields)
+    .flatMap(([field, values]) => {
+      const kept = Array.isArray(values)
+        ? values
+            .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+            .slice(0, 20)
+            .map((v) => v.slice(0, 100))
+        : [];
+      return field && kept.length ? [[field.slice(0, 100), kept] as const] : [];
+    });
+  return fields.length ? Object.fromEntries(fields) : undefined;
+};
+
 export class FlowProgress {
   private reads = 0;
   private rows = 0;
@@ -1977,8 +1994,15 @@ export class FlowProgress {
   step(data: Record<string, unknown>): Record<string, unknown> | undefined {
     const words = flowWords[this.locale] ?? flowWords.nb;
     const items = typeof data.items === 'number' ? data.items : undefined;
-    if (data.kind === 'documents' && typeof data.count === 'number')
-      return { stage: 'documents', label: words.found(data.count), count: data.count };
+    if (data.kind === 'documents' && typeof data.count === 'number') {
+      const filters = filtersOf(data.selection);
+      return {
+        stage: 'documents',
+        label: words.found(data.count),
+        count: data.count,
+        ...(filters ? { filters } : {}),
+      };
+    }
     if (data.kind === 'screened' && Array.isArray(data.dropped)) {
       const dropped = data.dropped.flatMap(droppedOf).slice(0, maxDroppedListed);
       const count = typeof data.count === 'number' ? data.count : dropped.length;

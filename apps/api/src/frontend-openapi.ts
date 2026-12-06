@@ -314,6 +314,7 @@ export const AnswerFigure = z
 
 const ResearchScope = z
   .object({
+    question: z.string().optional(),
     brief: z.string(),
     term: z.string().optional(),
     include: z.array(z.string()),
@@ -326,12 +327,12 @@ const ResearchScope = z
         .optional(),
       orgs: z.array(z.string()).optional(),
     }),
-    format: z.enum(['answer-table', 'report']),
+    format: z.enum(['answer-table', 'report', 'answer']),
     estimate: z.object({ kr: z.number(), seconds: z.number().int() }),
     ambiguity: z.object({ question: z.string(), options: z.array(z.string()) }).optional(),
   })
   .describe(
-    'The scope of a deep research run (`scope@1`): what the question means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting.',
+    'The scope of a deep research run (`scope@1`): the question asked, what it means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting.',
   )
   .openapi('ResearchScope');
 

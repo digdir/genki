@@ -1,4 +1,4 @@
-export const scopeFormats = ['answer-table', 'report'] as const;
+export const scopeFormats = ['answer-table', 'report', 'answer'] as const;
 export type ScopeFormat = (typeof scopeFormats)[number];
 
 export interface ScopeFilters {
@@ -13,6 +13,7 @@ export interface ScopeAmbiguity {
 }
 
 export interface ResearchScope {
+  question?: string;
   brief: string;
   term?: string;
   include: string[];
@@ -24,6 +25,7 @@ export interface ResearchScope {
   ambiguity?: ScopeAmbiguity;
 }
 
+export const maxScopeQuestion = 2000;
 export const maxScopeBrief = 500;
 export const maxScopeRules = 8;
 export const maxScopeRuleText = 200;
@@ -85,10 +87,12 @@ export const scopeOf = (raw: unknown): ResearchScope | undefined => {
   if (!isObject(raw)) return undefined;
   const brief = textOf(raw.brief, maxScopeBrief);
   if (!brief) return undefined;
+  const question = textOf(raw.question, maxScopeQuestion);
   const term = textOf(raw.term, maxScopeShortText);
   const estimate = isObject(raw.estimate) ? raw.estimate : {};
   const ambiguity = ambiguityOf(raw.ambiguity);
   return {
+    ...(question ? { question } : {}),
     brief,
     ...(term ? { term } : {}),
     include: textsOf(raw.include, maxScopeRules, maxScopeRuleText),

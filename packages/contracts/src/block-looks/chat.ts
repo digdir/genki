@@ -480,6 +480,7 @@ export const chatLook = {
     'plan.include': [],
     'plan.report': [],
     'plan.rulesHint': [],
+    'plan.shortAnswer': [],
     'plan.subQuestions': [],
     'plan.term': [],
     'plan.years': ['from', 'to'],

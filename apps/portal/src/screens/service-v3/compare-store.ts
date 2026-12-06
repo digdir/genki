@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ConfigEntry } from '../../api';
 import type { EvalRun, ServiceTestSet } from '../../api/quality';
+import type { TraceConnection } from '../../api/tracing';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { completedRuns } from '../quality/QualityOverview';
-import { active } from '../quality/RunHistory';
+import { active, sendingRefusal } from '../quality/RunHistory';
 import { problemTitle } from '../quality/shared';
 import { compareEditions, type EditionComparison } from './compare';
 import { useServiceV3 } from './context';
@@ -23,6 +24,11 @@ export interface QualityStore {
   sidesFor: (set: ServiceTestSet | undefined) => number;
   starting: boolean;
   startError: string | undefined;
+  sink: TraceConnection | undefined;
+  trace: boolean;
+  setTrace: (trace: boolean) => void;
+  sendingJudges: string;
+  refused: string | undefined;
   start: (set?: ServiceTestSet) => Promise<void>;
   reload: () => void;
 }
@@ -51,6 +57,7 @@ export const useQualityStore = (): QualityStore => {
   const startingRef = useRef(false);
   const [startedOn, setStartedOn] = useState<object>();
   const [startError, setStartError] = useState<string>();
+  const [trace, setTrace] = useState(false);
   const owner = `${tenant}/${id}`;
   const [state] = useAsync(
     async (signal) => {
@@ -71,6 +78,15 @@ export const useQualityStore = (): QualityStore => {
         : [],
     [api, tenant, live, isNew],
   );
+  const [sinkState] = useAsync(
+    (signal) =>
+      live && !isNew ? api.tracing.list(tenant, signal).catch(() => []) : Promise.resolve([]),
+    [api, tenant, live, isNew],
+  );
+  const sink =
+    sinkState.status === 'ready'
+      ? sinkState.data.find((c) => !c.removing && c.services.includes(id))
+      : undefined;
   const data = state.status === 'ready' && state.data.owner === owner ? state.data : undefined;
   const runs = data?.runs ?? [];
   const sets = data?.sets ?? [];
@@ -88,20 +104,51 @@ export const useQualityStore = (): QualityStore => {
     inUseVersion !== undefined &&
     !completedRuns(runs).some((r) => r.version === inUseVersion && r.testSet === set?.id);
   const sidesFor = (set: ServiceTestSet | undefined) => (needsInUseOn(set) ? 2 : 1);
+  const versionsFor = (set: ServiceTestSet | undefined) => [
+    hasDraft ? ('draft' as const) : ('published' as const),
+    ...(needsInUseOn(set) ? (['published'] as const) : []),
+  ];
+  const checked = sink && testSet ? versionsFor(testSet) : [];
+  const [sendingState] = useAsync(
+    (signal) =>
+      Promise.all(
+        checked.map((version) =>
+          api.quality
+            .sending(tenant, id, version, testSet?.id ?? '', signal)
+            .catch(() => undefined),
+        ),
+      ),
+    [api, tenant, id, testSet?.id, sink?.id, checked.join()],
+  );
+  const plans = sendingState.status === 'ready' ? sendingState.data : [];
+  const sendingJudges = [...new Set(plans.flatMap((p) => p?.judges.map((j) => j.name) ?? []))].join(
+    ', ',
+  );
+  const refused = plans
+    .map((plan) => sendingRefusal(t, plan, sendingJudges))
+    .find((text) => text !== undefined);
+  const traced = trace && sink !== undefined;
 
   const reloading = startedOn !== undefined && startedOn === data;
   const start = async (chosen?: ServiceTestSet) => {
     const set = chosen ?? testSet;
-    if (!set || startingRef.current || reloading || running) return;
+    if (!set || startingRef.current || reloading || running || (traced && refused)) return;
     startingRef.current = true;
     setStarting(true);
     setStartError(undefined);
     try {
       const reason = t('v3Quality.runReason', { name: set.name });
       await startEditions(
-        [hasDraft ? 'draft' : 'published', ...(needsInUseOn(set) ? (['published'] as const) : [])],
-        (version) => api.quality.startRun(tenant, id, { testSet: set.id, version }, reason),
+        versionsFor(set),
+        (version) =>
+          api.quality.startRun(
+            tenant,
+            id,
+            { testSet: set.id, version, ...(traced ? { trace: true } : {}) },
+            reason,
+          ),
         () => {
+          setTrace(false);
           setStartedOn(data);
           setRound((r) => r + 1);
         },
@@ -126,6 +173,11 @@ export const useQualityStore = (): QualityStore => {
     sidesFor,
     starting: starting || reloading,
     startError,
+    sink,
+    trace: traced,
+    setTrace,
+    sendingJudges,
+    refused: traced ? refused : undefined,
     start,
     reload: () => setRound((r) => r + 1),
   };
