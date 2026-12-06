@@ -1008,6 +1008,37 @@ describe('@genai/client plans and refines', () => {
     expect(events.at(-1)).toMatchObject({ type: 'done', answer: { plan } });
   });
 
+  it('a plan’s scope is read with its choice and estimate, and its sub-questions are the plan’s questions', async () => {
+    const research = {
+      brief: 'Hva evalueringer sier om digital veiledning.',
+      term: 'digital veiledning',
+      include: ['Chat'],
+      exclude: ['Lærere'],
+      subQuestions: ['Noe annet'],
+      filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 }, extra: 1 },
+      format: 'report',
+      estimate: { kr: 3.5, seconds: 110 },
+      ambiguity: { question: 'Hva mener du?', options: ['Innbyggere', 'Lærere'] },
+    };
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Forslag.' } }],
+        plan: { ...plan, research },
+      }),
+    );
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.plan?.research).toEqual({
+      ...research,
+      subQuestions: plan.questions,
+      filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
+    });
+  });
+
   it('a plan without a question is left out', async () => {
     const { fetchFn } = recording(() =>
       Response.json({ id: 'c', choices: [{ message: { content: 'x' } }], plan: { questions: [] } }),

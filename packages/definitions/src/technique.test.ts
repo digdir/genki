@@ -53,6 +53,7 @@ const plugins: PluginSchemas = {
     'research-figure@1',
     'plan@1',
     'refine@1',
+    'scope@1',
   ]),
   models: new Map(),
 };

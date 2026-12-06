@@ -76,6 +76,15 @@
                 estimate and «Start».
               </li>
               <li>
+                Scope, when the plan carries <code>research</code> from <code>scope@1</code>: the
+                brief, what it includes and leaves out, the filters as removable chips («Alle
+                virksomheter» when no body is named), the sub-questions, «Svaret blir» (Kort svar og
+                tabell, Rapport), the time and kroner estimate, «Endre» and «Start». When a term has
+                two meanings the card asks which one first, and «Start» waits for the pick. «Endre»
+                opens the brief, the rules and the sub-questions as fields, and the term too unless
+                the card asks which meaning.
+              </li>
+              <li>
                 Read only, with <code>disabled</code>: once started, or while an answer comes.
               </li>
             </ul>
@@ -145,6 +154,16 @@
                   <td>space between the scope chips</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-plan-label-font-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>the scope card's section labels</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-rules-font-size</code></td>
+                  <td><code>--ds-body-sm-font-size</code></td>
+                  <td>the scope card's rules and sub-questions</td>
+                </tr>
+                <tr>
                   <td><code>--genai-plan-foot-gap</code></td>
                   <td><code>--ds-size-3</code></td>
                   <td>space between the form, the estimate and «Start»</td>
@@ -162,8 +181,10 @@
             <ul>
               <li>
                 Designsystemet's <code>Card</code>, <code>Textfield</code>, <code>Button</code>,
-                <code>Chip.Removable</code> and <code>ToggleGroup</code>. At most ten sub-questions
-                of 200 characters each, and scope values and columns of 100, as the contract keeps.
+                <code>Chip.Removable</code> and <code>ToggleGroup</code>, and for a scope
+                <code>Fieldset</code>, <code>Radio</code> and <code>Tag</code>. At most ten
+                sub-questions of 200 characters each, and scope values and columns of 100, as the
+                contract keeps.
               </li>
               <li>
                 A plan turn passes the citations guarantee only as a plan: its one text is the lead
@@ -171,12 +192,23 @@
                 the card shows them as a plan to edit, never as an answer.
               </li>
               <li>The block never calls the platform; the app sends the plan.</li>
+              <li>
+                A scope comes back like any plan, as <code>genai_plan</code> with its
+                <code>research</code>; the chosen meaning is its <code>term</code> and the choice is
+                dropped. The server writes the brief, the term, the rules and the filters into the
+                question the input checks read, and recomputes the estimate.
+              </li>
+              <li>
+                A card answered to a «Dyp research» question starts as deep research: the app sends
+                <code>genai_research</code> with the plan, though the chip has turned itself off.
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
             <h2>Open questions</h2>
             <ul>
               <li>Should the card let the person add a scope value, or only remove one?</li>
+              <li>Should the scope card name how many documents the estimate counts?</li>
             </ul>
           </div>
         </div>

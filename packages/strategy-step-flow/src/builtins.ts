@@ -8,6 +8,7 @@ import { callOperationBlock } from './blocks/operation.js';
 import { planBlock } from './blocks/plan.js';
 import { refineBlock } from './blocks/refine.js';
 import { researchFigureBlock } from './blocks/research-figure.js';
+import { scopeBlock } from './blocks/scope.js';
 import {
   answerBlock,
   evidenceGateBlock,
@@ -47,4 +48,5 @@ export const builtinBlocks = () =>
     .register(researchFigureBlock)
     .register(planBlock)
     .register(refineBlock)
-    .register(screenBlock);
+    .register(screenBlock)
+    .register(scopeBlock);

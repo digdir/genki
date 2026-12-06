@@ -67,6 +67,7 @@ export interface Turn {
   attachments?: readonly string[] | undefined;
   /** The plan it started or the answer it rewrote, sent again when it is regenerated. */
   steering?: TurnSteering | undefined;
+  research?: boolean | undefined;
   answer?: AnswerData | undefined;
   /** The step frames of a question asked here, for «Fremgangsmåte». */
   approach?:

@@ -91,6 +91,9 @@ export const platformBlocks = {
   blockPlanName: 'Make a plan',
   blockPlanDescription:
     'Proposes a plan the user can change before a long search, or answers a narrow question at once.',
+  blockScopeName: 'Scope the research',
+  blockScopeDescription:
+    'Proposes a plan card with the meaning of the question, rules, sub-questions, filters, format and an estimate, which the user edits and starts.',
   blockRefineName: 'Refine the answer',
   blockRefineDescription:
     'Rewrites the previous answer from the sources it already read, without a new search.',

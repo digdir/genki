@@ -2111,6 +2111,9 @@
           },
           "estimateSeconds": {
             "type": "integer"
+          },
+          "research": {
+            "$ref": "#/components/schemas/ResearchScope"
           }
         },
         "required": [
@@ -2120,6 +2123,113 @@
           "depth"
         ],
         "description": "A plan instead of an answer: the text is one lead line. A stream sends it in a chunk of its own before the one with `finish_reason: stop`."
+      },
+      "ResearchScope": {
+        "type": "object",
+        "properties": {
+          "brief": {
+            "type": "string"
+          },
+          "term": {
+            "type": "string"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subQuestions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "years": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "integer"
+                  },
+                  "to": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "orgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "answer-table",
+              "report"
+            ]
+          },
+          "estimate": {
+            "type": "object",
+            "properties": {
+              "kr": {
+                "type": "number"
+              },
+              "seconds": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kr",
+              "seconds"
+            ]
+          },
+          "ambiguity": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "question",
+              "options"
+            ]
+          }
+        },
+        "required": [
+          "brief",
+          "include",
+          "exclude",
+          "subQuestions",
+          "filters",
+          "format",
+          "estimate"
+        ],
+        "description": "The scope of a deep research run (`scope@1`): what the question means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting."
       },
       "ServiceDataset": {
         "type": "object",

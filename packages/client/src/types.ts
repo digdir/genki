@@ -127,6 +127,19 @@ export interface AnswerPlan {
   format: 'answer' | 'bullets' | 'table';
   depth: 'fast' | 'thorough';
   estimateSeconds?: number;
+  research?: AnswerScope;
+}
+
+export interface AnswerScope {
+  brief: string;
+  term?: string;
+  include: string[];
+  exclude: string[];
+  subQuestions: string[];
+  filters: { types?: string[]; years?: { from?: number; to?: number }; orgs?: string[] };
+  format: 'answer-table' | 'report';
+  estimate: { kr: number; seconds: number };
+  ambiguity?: { question: string; options: string[] };
 }
 
 /** A rewrite of an earlier answer from the excerpts it read (`genai_refine`). */
