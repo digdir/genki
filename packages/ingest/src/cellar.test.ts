@@ -1045,16 +1045,31 @@ describe('a resumed cellar listing (issue 1416)', () => {
     expect(second.listed).toEqual(uninterrupted.listed);
   });
 
-  it('reads a page the store holds in another shape again, with every page after it', async () => {
+  it('starts a part over when the store holds a page in another shape, and replaces every page it kept', async () => {
     const progress = memoryListingProgress();
     await attempt(progress, {}, stoppedMidSubjects);
-    const part = keptPart(progress, 'cellar:subjects:REG');
-    progress.kept.get(part ?? '')?.set(1, [{ celex: 'not a term' }]);
+    const part = keptPart(progress, 'cellar:subjects:REG') ?? '';
+    const fresh = progress.kept.get(part)?.get(1);
+    progress.kept.get(part)?.set(1, [{ celex: 'not a term' }]);
     const second = await attempt(progress);
     expect(second.complete).toBe(true);
     expect(second.sent.some((s) => subjectsPage(s.query, 0))).toBe(true);
-    expect(second.sent.some((s) => subjectsPage(s.query, 2))).toBe(true);
-    expect(progress.resumes).toContainEqual({ part, pages: 1, offset: 2 });
+    expect(progress.kept.get(part)?.get(1)).toEqual(fresh);
+  });
+
+  it('starts a part over when its kept pages have a gap, so pages of two attempts are never read together', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress);
+    const part = keptPart(progress, 'cellar:subjects:REG') ?? '';
+    // A page whose keep failed: the pages after it are from an earlier attempt.
+    progress.kept.get(part)?.delete(1);
+    progress.kept
+      .get(part)
+      ?.set(2, [{ s: { type: 'uri', value: 'http://eurovoc.europa.eu/stale' } }]);
+    const second = await attempt(progress);
+    expect(second.complete).toBe(true);
+    expect(second.sent.some((s) => subjectsPage(s.query, 0))).toBe(true);
+    expect(JSON.stringify(progress.kept.get(part)?.get(2))).not.toContain('stale');
   });
 
   it('takes a kept page whose terms come back with their keys in another order as unchanged', async () => {

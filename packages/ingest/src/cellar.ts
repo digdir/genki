@@ -689,8 +689,13 @@ const sparqlRows = async (
           return rows;
         }
       }
-      // A row CELLAR added or dropped on a kept page moves the last one: the part starts over.
-      if (first > 0 && (await read(first - 1)).map(rowKey).join() !== last.map(rowKey).join()) {
+      // Pages kept past a gap or a bad page are an earlier attempt's, and first writes win: start over.
+      const stale = [...pages.keys()].some((page) => page >= first);
+      // A row CELLAR added or dropped on a kept page moves the last one: the part starts over too.
+      if (
+        stale ||
+        (first > 0 && (await read(first - 1)).map(rowKey).join() !== last.map(rowKey).join())
+      ) {
         await stored(() => kept.drop(part), undefined);
         rows.length = 0;
         seen.clear();
