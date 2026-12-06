@@ -256,7 +256,7 @@ The first login with the name binds the entry to that person; anyone else with t
 
 ## Production Ansattporten
 
-genki signs in through production Ansattporten with genki's production client `c0e4a5af-b2e1-4bba-9324-4caf55be8db5`, rights from the Entra groups, no Altinn and no lockdown ([ADR 0033](adr/0033-locked-test-environment.md#rights-from-entra-groups)), since the switch on 2026-11-26. `infra/env/test.bicepparam` takes the production client and its secret `platform-login-client-secret-prod`, and accepts only `ANSATTPORTEN_ISSUER=https://ansattporten.no`: test Ansattporten is no longer an option there. It refuses the issuer before `HOSTNAMES_STAGE=certificates`, since the production client knows only `login.apps.genki.digdir.cloud`, and with any `ALTINN_PDP_URL` but `https://platform.altinn.no` ([Production Altinn](#production-altinn)). An unset issuer locks the environment, and the deploy keeps the API's current image. Local development keeps test Ansattporten through `.env.local`.
+genki signs in through production Ansattporten with genki's production client `c0e4a5af-b2e1-4bba-9324-4caf55be8db5`, no lockdown, since the switch on 2026-11-26. Rights came from the Entra groups only until 2026-11-30; since then ID-porten logins also get rights from Altinn, and Entra ID logins in the groups keep theirs ([Production Altinn](#production-altinn)). `infra/env/test.bicepparam` takes the production client and its secret `platform-login-client-secret-prod`, and accepts only `ANSATTPORTEN_ISSUER=https://ansattporten.no`: test Ansattporten is no longer an option there. It refuses the issuer before `HOSTNAMES_STAGE=certificates`, since the production client knows only `login.apps.genki.digdir.cloud`, and with any `ALTINN_PDP_URL` but `https://platform.altinn.no` ([Production Altinn](#production-altinn)). An unset issuer locks the environment, and the deploy keeps the API's current image. Local development keeps test Ansattporten through `.env.local`.
 
 The API's first start on production Ansattporten revoked what the TestID era left (`apps/api/src/testid-era.ts`), each step in the audit log with the reason "TestID-era credential revoked at the production login switch". Give a new key to anyone who still needs one.
 
@@ -276,16 +276,16 @@ A person's threads, preferences and tasks belong to the issuer and their subject
 
 ## Production Altinn
 
-genki signs in through production Ansattporten with rights from the Entra groups only. Setting `ALTINN_PDP_URL` to production Altinn adds rights from Altinn for people who sign in with ID-porten (BankID, MinID) and keeps the Entra groups for Entra ID logins: the BFF then sends, for every login it makes (the platform apps and hosted Clients alike), `acr_values=substantial entraid` with `authorization_details` for `urn:altinn:resource:digdir-genai-platform`, and Ansattporten offers both ([ADR 0033](adr/0033-locked-test-environment.md#rights-from-entra-groups), [ADR 0027](adr/0027-platform-rights.md)). An Entra login never carries Altinn rights: Ansattporten gives `ansattporten:altinn:resource` only to ID-porten logins, so a person outside the groups who picks Entra ID is still refused.
+Until 2026-11-30 genki signed in through production Ansattporten with rights from the Entra groups only. Since then the deployed environment has `ALTINN_PDP_URL` set to production Altinn, with the Maskinporten client and the Altinn resource, and rights come from Altinn for people who sign in with ID-porten (BankID, MinID). An Entra ID login in the groups of `OPERATOR_ENTRA_GROUPS`, `MEMBER_ENTRA_GROUPS` or `SERVICE_ENTRA_GROUPS` still gets its rights from the groups, whatever `ALTINN_PDP_URL` says, because the groups are read when the login is verified (`packages/identity/src/verify.ts`, `apps/api/src/main.ts`). What `ALTINN_PDP_URL` switches off is the Entra-groups-only mode: the Tilgang people list reads Altinn (`apps/api/src/access-people.ts`) and the profile no longer says `rightsFrom: entra-groups` (`apps/api/src/main.ts`). The BFF sends, for every login it makes (the platform apps and hosted Clients alike), `acr_values=substantial entraid` with `authorization_details` for `urn:altinn:resource:digdir-genai-platform`, and Ansattporten offers both ([ADR 0033](adr/0033-locked-test-environment.md#rights-from-entra-groups), [ADR 0027](adr/0027-platform-rights.md)). An Entra login never carries Altinn rights: Ansattporten gives `ansattporten:altinn:resource` only to ID-porten logins, so a person outside the groups who picks Entra ID is still refused.
 
-### Before you start
+### Before you set it up
 
 - Know that `infra/env/test.bicepparam` accepts only `https://platform.altinn.no` as `ALTINN_PDP_URL` with production Ansattporten, and takes `urn:altinn:resource:digdir-genai-platform` as the resource there (`scripts/production-login-infra.test.ts`).
 - The resource is published in production Altinn, delegable, with the five actions: `curl -fsS https://platform.altinn.no/resourceregistry/api/v1/resource/digdir-genai-platform | jq '{identifier, delegable, resourceType}'`.
 - Digdir has a production Maskinporten client with `altinn:authorization/authorize`, its private JWK in a local file, and a production Altinn subscription key in another.
 - Someone with a delegated right is ready to test with BankID, and someone else is ready to delegate and revoke in Altinn.
 
-### Steps
+### Setting it up
 
 1. **Secrets**. Note the current versions first, for the undo, then add the production values as new versions from the files, never on the command line:
 
@@ -324,7 +324,7 @@ genki signs in through production Ansattporten with rights from the Entra groups
 
 A person's threads belong to the issuer and their subject, and an ID-porten login has another subject than the same person's Entra login, so the two start apart. Tilgang still says Altinn is not connected until the people list is set up ([infra/README.md](../infra/README.md#tilgang-people-list)).
 
-### Undo
+### Switching it off
 
 ```sh
 gh variable delete ALTINN_PDP_URL --env test
