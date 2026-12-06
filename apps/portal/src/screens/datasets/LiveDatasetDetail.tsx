@@ -339,9 +339,12 @@ const Loaded = ({
     return () => clearTimeout(timer);
   }, [polling, load, pollFailures, runs]);
 
+  // A ref, not the state: two clicks in one frame both see the state from before the first.
+  const starting = useRef(false);
   /** Starts a run after `before`, unless `before` started a push run to watch instead. */
   const run = async (before?: () => Promise<{ pushed?: string }>) => {
-    if (!pipeline || running) return;
+    if (!pipeline || running || starting.current) return;
+    starting.current = true;
     setFailure('');
     setFlash('');
     setFinished(undefined);
@@ -368,6 +371,8 @@ const Loaded = ({
           ? `${tRef.current('config.writeKeyNotice')}. ${failureText(tRef.current, error)}`
           : failureText(tRef.current, error),
       );
+    } finally {
+      starting.current = false;
     }
   };
 

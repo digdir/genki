@@ -13,7 +13,7 @@ import {
   Tag,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { ReasonField } from '../../components/ReasonField';
 import { useAsync } from '../../hooks';
@@ -24,6 +24,8 @@ import type { PipelineRun, ValidationProblem } from '../../types';
 
 /** How often the list is read again while a run is open. */
 export const runsPollMs = 5_000;
+/** How many reads wait for a run Kjør started to show, at most, when no run is open. */
+const startedReads = 6;
 
 const scheduledActor = 'platform:ingestion-schedule';
 const replacementActor = 'replacement';
@@ -308,6 +310,7 @@ export const PipelineRuns = ({
   id,
   pollMs = runsPollMs,
   started = 0,
+  startedRun,
   now = Date.now,
 }: {
   api: ApiClient;
@@ -318,6 +321,8 @@ export const PipelineRuns = ({
   now?: () => number;
   /** Counts the runs started from this screen, so the list is read again after each start. */
   started?: number;
+  /** The run Kjør started last: its row opens and comes into view once the list holds it. */
+  startedRun?: string;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -333,15 +338,39 @@ export const PipelineRuns = ({
   const runs = state.status === 'ready' ? state.data : last.current;
   const anyOpen = runs?.some(isOpen) ?? false;
 
+  // Reads since Kjør's last start that did not hold its run yet.
+  const misses = useRef(0);
   useEffect(() => {
+    misses.current = 0;
     if (started > 0) reload();
   }, [started, reload]);
 
+  const goTo = useCallback((target: string, focus = true) => {
+    setExpanded(target);
+    requestAnimationFrame(() => {
+      const row = document.getElementById(rowId(target));
+      row?.scrollIntoView?.({ block: 'nearest' });
+      if (focus) row?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
+    });
+  }, []);
+
+  // Opens Kjør's run when a read first holds it, and leaves focus on Kjør.
+  const holdsStarted = !!startedRun && !!runs?.some((r) => r.id === startedRun);
   useEffect(() => {
-    if (!anyOpen || state.status === 'loading') return;
-    const timer = setTimeout(reload, pollMs);
+    if (startedRun && holdsStarted) goTo(startedRun, false);
+  }, [startedRun, holdsStarted, goTo]);
+
+  // Polls while a run is open, and a few times while the 202's run is not in the list yet.
+  useEffect(() => {
+    if (state.status === 'loading') return;
+    const waiting = !!startedRun && !holdsStarted && misses.current < startedReads;
+    if (!anyOpen && !waiting) return;
+    const timer = setTimeout(() => {
+      if (waiting) misses.current += 1;
+      reload();
+    }, pollMs);
     return () => clearTimeout(timer);
-  }, [state, anyOpen, pollMs, reload]);
+  }, [state, anyOpen, startedRun, holdsStarted, pollMs, reload]);
 
   if (!runs)
     return state.status === 'error' ? (
@@ -352,14 +381,6 @@ export const PipelineRuns = ({
 
   const list = runs;
   const byId = new Map(list.map((r) => [r.id, r]));
-  const goTo = (target: string) => {
-    setExpanded(target);
-    requestAnimationFrame(() => {
-      const row = document.getElementById(rowId(target));
-      row?.scrollIntoView?.({ block: 'nearest' });
-      row?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
-    });
-  };
   const send = (run: PipelineRun, action: Action) => (r: string) =>
     api.configPost(`${path}/${encodeURIComponent(run.id)}/${action}`, r);
   const actionLabels = {

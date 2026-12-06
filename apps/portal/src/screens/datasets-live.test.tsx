@@ -473,6 +473,20 @@ describe('live dataset detail', () => {
     expect(screen.queryByRole('button', { name: 'Prøv' })).toBeNull();
   });
 
+  it('sends one execute request when "Les inn på nytt" is clicked twice before it answers', async () => {
+    const { calls, fetch } = recorded({ pollsUntilDone: 100 });
+    await renderLive(`${veiledere}/ingestions`, fetch);
+    await screen.findByRole('list', { name: 'Innlesinger' });
+    const kjor = screen.getByRole('button', { name: 'Les inn på nytt' });
+    // Both clicks in one act, so the second comes before React shows the run.
+    act(() => {
+      kjor.click();
+      kjor.click();
+    });
+    expect(await screen.findByText(/Innlesingen pågår\. Siden oppdateres/)).toBeTruthy();
+    expect(calls.filter((c) => c.url.endsWith('/pipelines/upload/execute'))).toHaveLength(1);
+  });
+
   it('asks before it cancels a running ingestion, then cancels it with a reason', async () => {
     const { calls, fetch } = recorded({ pollsUntilDone: 100 });
     await renderLive(`${veiledere}/ingestions`, fetch);
