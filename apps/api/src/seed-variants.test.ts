@@ -80,7 +80,7 @@ describe('seeding variants whose model is not configured', () => {
       (id) => plugins.models.has(id),
     );
 
-    const outcomes = await seedDefinitions(admin, store, definitions);
+    const outcomes = await seedDefinitions(admin, store, definitions, plugins);
 
     expect(outcomes).toMatchObject([{ state: 'published', version: 1 }]);
     const published = await store.get('Service', digdir, 'klarsprak');
