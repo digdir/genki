@@ -385,9 +385,7 @@ describe('an archived service', () => {
     expect(await screen.findByText('Tjenesten er arkivert og kan bare leses.')).toBeTruthy();
     const header = screen.getByRole('banner');
     expect(within(header).getByText('Arkivert')).toBeTruthy();
-    expect(
-      within(header).queryByRole('navigation', { name: 'Testutgave eller i bruk' }),
-    ).toBeNull();
+    expect(within(header).queryByRole('navigation', { name: 'Utgave' })).toBeNull();
     expect(within(header).queryByRole('button', { name: 'Publiser' })).toBeNull();
     expect(within(header).queryByRole('button', { name: 'Sett på pause' })).toBeNull();
     const tabs = screen.getByRole('tablist', { name: /^Faner for/ });
@@ -486,7 +484,7 @@ describe('Service header in live mode', () => {
   it('shows the edition switch instead of a tag in the header and names who published it on Oversikt', async () => {
     const title = await openService({ state: 'active' }, 'Kari Nordmann');
 
-    const editions = within(title).getByRole('navigation', { name: 'Testutgave eller i bruk' });
+    const editions = within(title).getByRole('navigation', { name: 'Utgave' });
     expect(
       within(editions).getByRole('link', { name: 'Testutgave' }).getAttribute('aria-current'),
     ).toBe('page');

@@ -256,9 +256,10 @@
               </li>
               <li>
                 A source whose <code>documentId</code> starts with <code>tool:</code> is what a tool
-                returned: its title is the tool, its excerpt the result and the heading what the
-                tool was asked. Its subtitle names the tool, and it has no link. A data tool's
-                lookup (<code>kind: lookup</code>, above) is drawn as «Oppslag» instead.
+                returned: its title is a readable name for the tool, its excerpt the result and the
+                heading what the tool was asked. Its subtitle says it came from a tool, «Svar fra et
+                verktøy», and it has no link. A data tool's lookup (<code>kind: lookup</code>,
+                above) is drawn as «Oppslag» instead.
               </li>
               <li>
                 <code>details</code> shows each document's and chunk's ids behind an info control.
@@ -281,6 +282,29 @@
               <code>pairCitations</code> is exported, so the answer numbers its footnotes the same
               way, and so is <code>readingOrder</code>, so «Kilder brukt i svaret» lists the
               documents in the order Sources shows them.
+            </p>
+            <h2>Valgt bort</h2>
+            <p>
+              <code>DroppedDocuments</code> shows the documents a step flow's
+              <code>screen@1</code> dropped before reading, folded under «Valgt bort (N)», each with
+              its one-line reason and a link when it has one. The hosted assistant draws it under
+              the answer from the <code>screen</code> step frame.
+            </p>
+            <ul>
+              <li><code>documents</code>: the dropped documents, with <code>reason</code>.</li>
+              <li>
+                <code>addedBack</code> and <code>onAddBack</code>: «Ta med» on each, pressed for the
+                ones added back. The hosted assistant sends their ids as
+                <code>genai_keep</code> with the next question in the thread only.
+              </li>
+              <li>
+                <code>disabled</code> while a question runs; <code>className</code> is added to the
+                block's own.
+              </li>
+            </ul>
+            <p>
+              Styles: <code>--genai-screened-gap</code> between the rows and
+              <code>--genai-screened-reason-color</code> for the reason.
             </p>
             <h2>Related</h2>
             <ul>

@@ -512,6 +512,25 @@ const pairs: [string, string][] = [
   ['Ranger treffene', 'Rank the hits'],
   ['Skriv svaret med kilder', 'Write the answer with sources'],
   ['5 kilder sitert', '5 sources cited'],
+  ['Sparring', 'Sparring'],
+  [
+    'Svarer raskt eller grundig, viser en plan ved brede spørsmål og kan skrive om svaret.',
+    'Answers fast or thoroughly, shows a plan for broad questions and can rewrite the answer.',
+  ],
+  ['Færre søk, mindre modell', 'Fewer searches, smaller model'],
+  ['Vis en plan ved brede spørsmål', 'Show a plan for broad questions'],
+  [
+    'Ved brede spørsmål viser den planen først, og personen kan endre den før svaret.',
+    'For broad questions it shows the plan first, and the person can change it before the answer.',
+  ],
+  ['smalt spørsmål: svarer direkte', 'narrow question: answers directly'],
+  ['Skriv om svaret uten nytt søk', 'Rewrite the answer without a new search'],
+  [
+    'Kjører bare når personen ber om et kortere eller annerledes svar.',
+    'Runs only when the person asks for a shorter or different answer.',
+  ],
+  ['hoppet over: nytt spørsmål', 'skipped: new question'],
+  ['6 kilder sitert', '6 sources cited'],
   ['Dyp research', 'Deep research'],
   [
     'Leser mange dokumenter, lager en kildetabell og kontrollerer hver celle.',

@@ -18,6 +18,7 @@ import { environmentsMock } from './mock/environments';
 import { preferencesMock } from './mock/preferences';
 import { flagsFromSetting, flagsMock } from './mock/flags';
 import { serviceRequestsMock } from './mock/service-requests';
+import { costCapMock } from './mock/cost-cap';
 import { onboardingMock } from './mock/onboarding';
 import { playgroundMock } from './mock/playground';
 import { qualityMock } from './mock/quality';
@@ -618,6 +619,7 @@ const featureMocks = {
   themes: themesMock,
   serviceTabs: serviceTabsMock,
   serviceRequests: serviceRequestsMock,
+  costCap: costCapMock,
   techniques: techniquesMock,
 };
 
@@ -1042,6 +1044,12 @@ export const mockFetch = (
     featureMocks.triggers(extras.features?.triggers),
     featureMocks.preferences(extras.features?.preferences),
     featureMocks.serviceRequests(extras.features?.serviceRequests),
+    featureMocks.costCap(
+      extras.features?.costCap ??
+        (example
+          ? { caps: { rapportassistenten: 500 }, spentKr: { rapportassistenten: 56.15 } }
+          : undefined),
+    ),
     featureMocks.techniques(extras.features?.techniques),
     featureMocks.flags(
       extras.features?.flags ?? (example ? { tenant: { blockStudio: true } } : undefined),

@@ -373,7 +373,7 @@ resource api 'Microsoft.App/containerApps@2025-02-02-preview' = {
       ]
       volumes: dataVolume
       scale: { minReplicas: minReplicas, maxReplicas: maxReplicas }
-      terminationGracePeriodSeconds: 120
+      terminationGracePeriodSeconds: 330
     }
   }
 }
@@ -774,6 +774,7 @@ resource web 'Microsoft.App/containerApps@2025-02-02-preview' = [for item in web
         }
       ]
       scale: { minReplicas: minReplicas, maxReplicas: maxReplicas }
+      terminationGracePeriodSeconds: 330
     }
   }
 }]

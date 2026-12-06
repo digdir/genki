@@ -77,6 +77,7 @@ import type {
   ConfigVersion,
   DefinitionVersion,
   IngestionBackend,
+  PipelineRun,
   TenantDefinition,
   TenantDefinitionHistory,
   EndpointTestResult,
@@ -423,6 +424,8 @@ const usageFreshMs = 30_000;
 const tenantScoped = /\/tenants\/[^/?]+/;
 const liveStatus =
   /^\/(health|operator\/(operations|incidents|running-tasks|tasks|demo-line-previews))(\/|\?|$)/;
+/** A pipeline's run list moves while a run is open, so it is never served from the cache. */
+const runList = /\/pipelines\/[^/]+\/executions$/;
 
 const encodeReason = (headers: Record<string, string>) =>
   headers['change-reason'] === undefined
@@ -580,7 +583,12 @@ export const createApiClient = ({
     path: string,
     options?: Parameters<typeof request>[2],
   ): Promise<T> => {
-    if (method === 'GET' && !tenantScoped.test(path) && !liveStatus.test(path))
+    if (
+      method === 'GET' &&
+      !tenantScoped.test(path) &&
+      !liveStatus.test(path) &&
+      !runList.test(path)
+    )
       return cache.load(
         [
           actorName?.() ?? '',
@@ -1248,6 +1256,8 @@ export const createApiClient = ({
       }),
     configDelete: (path: string, reason: string) =>
       call<unknown>('DELETE', path, { headers: { 'change-reason': reason } }),
+    pipelineRuns: async (path: string, signal?: AbortSignal) =>
+      (await call<{ data: PipelineRun[] }>('GET', path, { signal })).data,
     configPost: (path: string, reason: string) =>
       call<unknown>('POST', path, { body: {}, headers: { 'change-reason': reason } }),
     knowledgeEngines: async (signal?: AbortSignal) =>

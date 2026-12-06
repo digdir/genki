@@ -690,6 +690,57 @@ describe('live dataset detail', () => {
     expect(put?.reason).toBe('Holder med en gang i uken');
   });
 
+  it("the settings form saves a website dataset's pace and keeps it", async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}?tab=source`, fetch);
+    const about = await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
+    const pace = within(about).getByLabelText(/Sekunder mellom forespørsler/) as HTMLInputElement;
+    expect(pace.value).toBe('');
+    fireEvent.change(pace, { target: { value: '5' } });
+    const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(bar).getByLabelText('Begrunnelse'), {
+      target: { value: 'Nettstedet ba om færre forespørsler' },
+    });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Lagre endringene' }));
+    expect(await screen.findByText(/Lagret kl\./)).toBeTruthy();
+    const put = calls.filter((c) => c.method === 'PUT').at(-1);
+    expect(put?.body).toMatchObject({ source: { kind: 'website', pace: 5 } });
+    const kept = () =>
+      within(screen.getByRole('region', { name: 'Om dokumentsamlingen' })).getByLabelText(
+        /Sekunder mellom forespørsler/,
+      ) as HTMLInputElement;
+    expect(kept().value).toBe('5');
+
+    fireEvent.change(kept(), { target: { value: '' } });
+    const again = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(again).getByLabelText('Begrunnelse'), {
+      target: { value: 'Tilbake til ett i sekundet' },
+    });
+    fireEvent.click(within(again).getByRole('button', { name: 'Lagre endringene' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    const cleared = calls.filter((c) => c.method === 'PUT').at(-1)?.body as {
+      source: Record<string, unknown>;
+    };
+    expect(cleared.source).not.toHaveProperty('pace');
+  });
+
+  it('the settings form refuses a pace outside 1 to 60', async () => {
+    const { calls, fetch } = recorded();
+    await renderLive(`${nettsider}?tab=source`, fetch);
+    const about = await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
+    const pace = within(about).getByLabelText(/Sekunder mellom forespørsler/);
+    const bar = () => screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    for (const value of ['0', '61']) {
+      fireEvent.change(pace, { target: { value } });
+      fireEvent.change(within(bar()).getByLabelText('Begrunnelse'), {
+        target: { value: 'Prøver en annen takt' },
+      });
+      fireEvent.click(within(bar()).getByRole('button', { name: 'Lagre endringene' }));
+      expect(await within(about).findByText('Skriv et tall fra 1 til 60.')).toBeTruthy();
+    }
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
   it('keeps the unsaved changes bar until the changes are saved or discarded', async () => {
     const { calls, fetch } = recorded();
     await renderLive(`${nettsider}?tab=source`, fetch);

@@ -399,6 +399,37 @@ const Execution = z
           .int()
           .optional()
           .describe('A run that runs as jobs: documents whose jobs ended as dead letters'),
+        new: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "A run on the knowledge database: documents its listing found that the pipeline's records lack, set once the listing ends; a push run adds them one document at a time",
+          ),
+        changed: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            'Documents the listing found changed since the last run; a push run adds them one document at a time',
+          ),
+        deleted: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "Documents the run deletes: those the source no longer holds by its delete rule, after enough complete listings without them, or a push run's deleted files",
+          ),
+        unchanged: z
+          .number()
+          .int()
+          .optional()
+          .describe('Documents the listing found unchanged, which the run leaves as they are'),
+        chunks: z
+          .number()
+          .int()
+          .optional()
+          .describe('Chunks written so far, added as each document is stored'),
         generation: z.string().optional(),
         promoted: z.boolean().optional(),
         previous: z.string().optional(),
@@ -439,6 +470,12 @@ const Execution = z
       .optional()
       .describe("The generation an engine switch's run writes into, on the knowledge database"),
     engineSwitch: z.string().optional().describe('The engine switch that started the run'),
+    replaces: z
+      .string()
+      .optional()
+      .describe(
+        'A replacement run: the run whose end started it, to convert its text-layer or short files again',
+      ),
     push: z
       .literal(true)
       .optional()

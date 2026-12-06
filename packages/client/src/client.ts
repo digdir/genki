@@ -1,5 +1,5 @@
 import { apiErrorFrom, ApiError } from './errors.js';
-import { dataFrames } from './sse.js';
+import { sseFrames } from './sse.js';
 import type {
   Answer,
   AnswerFigure,
@@ -369,6 +369,7 @@ export const createClient = (options: ClientOptions) => {
     ...(request.refine ? { genai_refine: request.refine } : {}),
     ...(request.followUps ? { genai_follow_ups: true } : {}),
     ...(request.research ? { genai_research: true } : {}),
+    ...(request.keep?.length ? { genai_keep: request.keep } : {}),
     ...extra,
   });
 
@@ -393,11 +394,68 @@ export const createClient = (options: ClientOptions) => {
       streamOptions.signal ? { signal: streamOptions.signal } : {},
       'text/event-stream',
     );
-    if (!response.body) throw new ApiError(502, 'The response has no body.');
     const acc = new Accumulator(taskOf(response), versionOf(response));
     if (acc.taskId !== undefined) yield { type: 'task', taskId: acc.taskId };
     let failure: ApiError | undefined;
-    for await (const frame of dataFrames(response.body)) {
+    let lastId: string | undefined;
+    const resumeDelays = streamOptions.resumeDelaysMs ?? [1_000, 2_000, 4_000];
+    let attempt = 0;
+    const pause = (ms: number, signal?: AbortSignal) =>
+      new Promise<void>((resolve, reject) => {
+        signal?.throwIfAborted();
+        const timer = setTimeout(resolve, ms);
+        signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(signal.reason as Error);
+          },
+          { once: true },
+        );
+      });
+    const resumed = async (cut: unknown): Promise<Response> => {
+      for (;;) {
+        const delay = resumeDelays[attempt];
+        attempt += 1;
+        if (acc.taskId === undefined || delay === undefined) throw cut;
+        await pause(delay, streamOptions.signal);
+        const params = query({
+          after: lastId,
+          live: String(streamOptions.live ?? true),
+          steps: String(streamOptions.steps ?? false),
+        });
+        try {
+          return await send(
+            'GET',
+            `/v1/tasks/${encodeURIComponent(acc.taskId)}/stream${params}`,
+            undefined,
+            streamOptions.signal ? { signal: streamOptions.signal } : {},
+            'text/event-stream',
+          );
+        } catch (error) {
+          if (streamOptions.signal?.aborted) throw error;
+          if (!(error instanceof TypeError)) throw cut;
+        }
+      }
+    };
+    const frames = async function* (): AsyncGenerator<string> {
+      let current: Response = response;
+      for (;;) {
+        if (!current.body) throw new ApiError(502, 'The response has no body.');
+        try {
+          for await (const frame of sseFrames(current.body)) {
+            if (frame.id !== undefined) lastId = frame.id;
+            yield frame.data;
+          }
+          return;
+        } catch (cut) {
+          streamOptions.signal?.throwIfAborted();
+          if (!(cut instanceof TypeError)) throw cut;
+          current = await resumed(cut);
+        }
+      }
+    };
+    for await (const frame of frames()) {
       if (frame === '[DONE]') break;
       let chunk: Json;
       try {

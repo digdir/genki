@@ -23,7 +23,7 @@ export const v3Publish = defineNamespace({
     one: '1 test question · measured {when}, before the last change',
     other: '{count} test questions · measured {when}, before the last change',
   },
-  publishAnyway: 'Measured before the last change. You can publish anyway.',
+  publishAnyway: 'You can publish anyway.',
   noRunNeeded: 'These changes do not affect answers, so no new run is needed.',
   sameAsEarlier: 'The answers match an earlier published version, so no new run is needed.',
   gateRefused:

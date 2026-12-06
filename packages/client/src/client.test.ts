@@ -1020,3 +1020,98 @@ describe('@genai/client plans and refines', () => {
     expect(answer).not.toHaveProperty('plan');
   });
 });
+
+describe('a dropped stream', () => {
+  const cutAfter = (text: string) => {
+    const encoder = new TextEncoder();
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(text));
+        },
+        pull(controller) {
+          controller.error(new TypeError('network error'));
+        },
+      }),
+      { headers: { 'content-type': 'text/event-stream', 'genai-task': 't1' } },
+    );
+  };
+  const first = `data: ${JSON.stringify(frame({ role: 'assistant' }))}\n\nid: 4\ndata: ${JSON.stringify(frame({ content: 'Hei' }))}\n\n`;
+
+  it('resumes from the last event id it got and keeps the text it had', async () => {
+    const { calls, fetchFn } = recording((url) =>
+      url.includes('/v1/tasks/')
+        ? sse([
+            frame({ content: ' der' }),
+            frame({}, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }),
+          ])
+        : cutAfter(first),
+    );
+    const client = createClient({ baseUrl: 'https://genki.test', fetch: fetchFn });
+    const texts: string[] = [];
+    let answer = '';
+    for await (const event of client.stream(
+      { service: 's', question: 'q' },
+      { steps: true, resumeDelaysMs: [0] },
+    )) {
+      if (event.type === 'text') texts.push(event.text);
+      if (event.type === 'done') answer = event.answer.text;
+    }
+    expect(texts).toEqual(['Hei', ' der']);
+    expect(answer).toBe('Hei der');
+    const resume = new URL(calls[1]?.url ?? '');
+    expect(resume.pathname).toBe('/v1/tasks/t1/stream');
+    expect(resume.searchParams.get('after')).toBe('4');
+    expect(resume.searchParams.get('steps')).toBe('true');
+    expect(calls[1]?.init.method).toBe('GET');
+  });
+
+  it('tries to pick the run up once per delay it has, and then gives up with the cut', async () => {
+    const { calls, fetchFn } = recording((url) => {
+      if (url.includes('/v1/tasks/')) throw new TypeError('offline');
+      return cutAfter(first);
+    });
+    const client = createClient({ baseUrl: 'https://genki.test', fetch: fetchFn });
+    const drain = async () => {
+      for await (const event of client.stream(
+        { service: 's', question: 'q' },
+        { resumeDelaysMs: [0, 0, 0] },
+      ))
+        void event;
+    };
+    await expect(drain()).rejects.toBeInstanceOf(TypeError);
+    expect(calls.filter((c) => c.url.includes('/v1/tasks/'))).toHaveLength(3);
+  });
+
+  it('stops waiting to pick the run up when the question is stopped', async () => {
+    const { calls, fetchFn } = recording(() => cutAfter(first));
+    const client = createClient({ baseUrl: 'https://genki.test', fetch: fetchFn });
+    const controller = new AbortController();
+    const drain = async () => {
+      for await (const event of client.stream(
+        { service: 's', question: 'q' },
+        { resumeDelaysMs: [60_000], signal: controller.signal },
+      ))
+        if (event.type === 'text') controller.abort(new DOMException('stopped', 'AbortError'));
+    };
+    await expect(drain()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('gives up with the cut when the run cannot be picked up', async () => {
+    const { fetchFn } = recording((url) =>
+      url.includes('/v1/tasks/')
+        ? Response.json({ error: { code: 'task_not_found' } }, { status: 404 })
+        : cutAfter(first),
+    );
+    const client = createClient({ baseUrl: 'https://genki.test', fetch: fetchFn });
+    const drain = async () => {
+      for await (const event of client.stream(
+        { service: 's', question: 'q' },
+        { resumeDelaysMs: [0, 0] },
+      ))
+        void event;
+    };
+    await expect(drain()).rejects.toBeInstanceOf(TypeError);
+  });
+});

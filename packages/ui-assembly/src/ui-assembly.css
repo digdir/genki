@@ -68,6 +68,18 @@
     margin-inline: auto;
   }
 
+  .uia-finished {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--genai-assembly-finished-gap, var(--ds-size-2));
+  }
+
+  .uia-finished > p {
+    flex: 1 1 var(--genai-assembly-finished-text, 12rem);
+    margin: 0;
+  }
+
   /* In the secondary panel the column is the panel: tighter, and the field follows the answer. */
   .uia-chat[data-in-panel] {
     gap: var(--genai-assembly-panel-chat-gap, var(--ds-size-5));

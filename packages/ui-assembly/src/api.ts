@@ -29,6 +29,7 @@ import type {
   TextQuote,
   ThreadItem,
   UploadError,
+  DroppedDocument,
 } from '@genai/ui-blocks';
 import { documentLink } from './links.js';
 import type { AssistantProfile, CorpusProfile, FieldSpec } from './profile.js';
@@ -53,6 +54,7 @@ export interface AnswerData {
   /** The conversation's files too long to read whole: searched for it, or still being read (#1170). */
   searched?: readonly SearchedDocument[] | undefined;
   followUps?: readonly string[] | undefined;
+  dropped?: readonly DroppedDocument[] | undefined;
   /** The files sent with the question that genki reads before the run starts, since when (#1316). */
   reading?: AnswerReading | undefined;
 }
@@ -162,6 +164,7 @@ export interface AskParams {
   refine?: RefineRequest | undefined;
   followUps?: boolean | undefined;
   research?: boolean | undefined;
+  keep?: readonly string[] | undefined;
   signal: AbortSignal;
 }
 
@@ -217,6 +220,9 @@ export const signedOutError = (error: unknown) =>
 /** Thrown by `ask`, before it yields anything, for a question the service would not take. */
 export class NotAsked extends Error {}
 
+export const failureKind = (code: unknown): AnswerFailure['kind'] =>
+  code === 'deadline_exceeded' ? 'timeout' : code === 'model_error' ? 'model' : 'unknown';
+
 /** What a failed question's status establishes, in the answer block's words. */
 export const failureOf = (error: unknown): AnswerFailure => {
   const status = error instanceof ApiError || error instanceof HttpError ? error.status : undefined;
@@ -240,7 +246,7 @@ export const failureOf = (error: unknown): AnswerFailure => {
         ? { kind: 'researchSpent' }
         : { kind: 'busy' };
     default:
-      return { kind: 'unknown' };
+      return { kind: failureKind(error instanceof ApiError ? error.code : undefined) };
   }
 };
 
@@ -415,6 +421,8 @@ interface ApiMessage {
   /** A user message's input; `refine.of` names the answer a refine turn rewrote. */
   input?: unknown;
   plan?: unknown;
+  failure?: { code?: unknown };
+  runState?: unknown;
   followUps?: unknown;
 }
 
@@ -589,6 +597,14 @@ export const planField = (raw: unknown) => {
 };
 
 const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerData => {
+  if (message.failure)
+    return {
+      text: '',
+      status: 'failed',
+      created: message.created,
+      ...(message.task ? { runId: message.task } : {}),
+      failure: { kind: failureKind(message.failure.code) },
+    };
   const keptMarkers = storedMarkers(message.markers);
   const stored = {
     text: message.text,
@@ -737,6 +753,7 @@ export const createGenkiApi = ({
     fetch: (input, init) => {
       const merged = new Headers(init?.headers);
       merged.set('genai-memory', 'learn');
+      if (!merged.has('accept-language')) merged.set('accept-language', language);
       return send(input, { ...init, headers: merged });
     },
   });
@@ -955,6 +972,16 @@ export const createGenkiApi = ({
             askedAt: message.created,
             ...(attachments.length ? { attachments } : {}),
             ...(steering ? { steering } : {}),
+            ...(message.runState === 'failed' || message.runState === 'cancelled'
+              ? {
+                  answer: {
+                    text: '',
+                    status: message.runState === 'failed' ? 'failed' : 'aborted',
+                    created: message.created,
+                    ...(message.runState === 'failed' ? { failure: { kind: 'unknown' } } : {}),
+                  },
+                }
+              : {}),
           });
         } else if (message.role === 'assistant') {
           const last = turns.at(-1);
@@ -1116,6 +1143,7 @@ export const createGenkiApi = ({
           ...(params.refine ? { refine: params.refine } : {}),
           ...(params.followUps ? { followUps: true } : {}),
           ...(params.research ? { research: true } : {}),
+          ...(params.keep?.length ? { keep: [...params.keep] } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },
       );

@@ -13,7 +13,22 @@ import {
   type GuestLimit,
 } from '@genai/identity';
 import type { QuotaCheck } from '@genai/kernel';
+import {
+  guestOwnHostRefused,
+  letsGuestsIn,
+  callsOwnHost,
+  type OwnHostDeps,
+} from '@genai/composition';
 import type { AuditEntry } from './admin.js';
+
+export {
+  guestOwnHostCall,
+  guestOwnHostRefused,
+  letsGuestsIn,
+  ownHostsFrom,
+  reachesOwnHost,
+  type OwnHostDeps,
+} from '@genai/composition';
 
 export const loginModeNotOfferedType = 'urn:genai:problem:login-mode-not-offered';
 export const serviceNotForGuestsType = 'urn:genai:problem:service-not-for-guests';
@@ -48,15 +63,6 @@ export const guestUnfitness = (service: unknown, hidden = false) => {
   ];
 };
 
-export const letsGuestsIn = async (
-  clients: Pick<ClientStore, 'list'>,
-  tenant: string,
-  service: string,
-) =>
-  (await clients.list(tenant)).some(
-    (c) => c.definition.spec.service === service && guestModes.includes(loginModeOf(c.definition)),
-  );
-
 export const guestPublishProblems = async (
   clients: Pick<ClientStore, 'list'>,
   service: { metadata: { tenant: string; id: string } },
@@ -64,6 +70,34 @@ export const guestPublishProblems = async (
   (await letsGuestsIn(clients, service.metadata.tenant, service.metadata.id))
     ? guestUnfitness(service)
     : [];
+
+const toolUse = (tool: unknown) =>
+  typeof tool === 'string' ? tool : (tool as { use?: unknown } | undefined)?.use;
+
+export const connectionIdsOf = (spec: { tools?: readonly unknown[] }) => [
+  ...new Set(
+    (spec.tools ?? []).flatMap((tool) => {
+      const use = toolUse(tool);
+      const dot = typeof use === 'string' ? use.indexOf('.') : -1;
+      return typeof use === 'string' && dot > 0 ? [use.slice(0, dot)] : [];
+    }),
+  ),
+];
+
+export const guestOwnHostProblems = async (
+  deps: OwnHostDeps,
+  service: { metadata: { tenant: string; id: string }; spec: { tools?: readonly unknown[] } },
+) => {
+  const { tenant, id } = service.metadata;
+  if (deps.ownHosts.length === 0 || !(await letsGuestsIn(deps.clients, tenant, id))) return [];
+  for (const connection of connectionIdsOf(service.spec))
+    if (
+      (await callsOwnHost(deps, tenant, connection)) ||
+      (await callsOwnHost(deps, deps.sharedFrom?.(connection), connection))
+    )
+      return [{ path: 'spec.tools', message: guestOwnHostRefused }];
+  return [];
+};
 
 export const guestUnfitVersions = async (
   definitions: Pick<DefinitionStore, 'get'>,

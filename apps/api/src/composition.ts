@@ -197,8 +197,11 @@ import {
   sweepGuests,
   type AppGuestStore,
   type GuestRunRef,
+  guestOwnHostCall,
+  guestOwnHostProblems,
   guestPublishProblems,
   guestUnfitness,
+  type OwnHostDeps,
 } from './app-guests.js';
 import {
   InMemoryResearchSpend,
@@ -317,12 +320,15 @@ import {
   InMemoryTenantApiKeys,
   portalAdminHandlers,
   registerPortalRoutes,
+  tallyOf,
   type KeyPolicyStore,
   type TenantApiKeys,
 } from './routes/portal-routes.js';
 import { tenantAccess } from './access.js';
 import { actorNames } from './actor-names.js';
 import { platformScope, serialized } from './config-store.js';
+import { serviceLock } from './service-lock.js';
+import { serviceCostCapModule, serviceCostCapQuota } from './service-cost-cap.js';
 import {
   forTenant,
   operationsOverview,
@@ -412,8 +418,10 @@ import {
   answerSubject,
   definitionSubject,
   ranOn,
+  ranOnModel,
   startedAfter,
 } from './definition-subject.js';
+import { answeringModel } from './service-eval.js';
 import { runJudges } from './eval-judges.js';
 import { sinkLabels } from './sink-labels.js';
 import { knowledgeEndpointsModule } from './knowledge-endpoints.js';
@@ -611,6 +619,7 @@ export const platformModules: PlatformModuleFactory[] = [
   stepFlowArchiveModule,
   techniquesModule,
   serviceEnvironmentsModule,
+  serviceCostCapModule,
   environmentBlocksModule,
   operatorModelsModule,
   platformSecretsModule,
@@ -714,6 +723,7 @@ export interface PlatformInput {
   blockDrafts?: BlockDraftStore;
   mediaOutput?: MediaOutputConfig;
   egress?: EgressOptions;
+  ownHosts?: readonly string[];
   catalogSkips?: string[];
   evaluators?: Map<string, Evaluator>;
   gates?: Map<string, Gate>;
@@ -1592,6 +1602,12 @@ export const createPlatform = async (input: PlatformInput) => {
   let modules: PlatformModule[] = [];
   const decorate = decorateWith(() => modules);
   const sharedTools = new Map<string, string>();
+  const ownHostDeps = (): OwnHostDeps => ({
+    clients,
+    connection: async (tenant, id) => (await runtime.connections.get(tenant, id))?.connection,
+    ownHosts: input.ownHosts ?? [],
+    sharedFrom: (connection) => sharedTools.get(connection),
+  });
   const agentPlugins = new Map<string, RegisteredAgent>();
   const pluginHosts = new Map<string, AllowedHost[]>();
   const pluginEgress = new EgressGuard(input.egress ?? {});
@@ -1613,6 +1629,44 @@ export const createPlatform = async (input: PlatformInput) => {
       }
     usageCache.set(tenant, { at: at.getTime(), month, tokens });
     return tokens;
+  };
+  const serviceSpend = async (tenant: string, service: string, since: string) => {
+    const envelopes = taskIndex.envelopes
+      ? await taskIndex.envelopes(tenant, { since, limit: 100_000 })
+      : (
+          await Promise.all(
+            (await taskIndex.all(tenant)).map(
+              async (tracked) => (await taskStore.get(tracked.task))?.task,
+            ),
+          )
+        ).filter((task): task is Task => task !== undefined);
+    const ids = envelopes
+      .filter((task) => {
+        const [owner, id] = task.service.capability.id.split('/');
+        return task.createdAt >= since && owner === tenant && id === service;
+      })
+      .map((task) => task.id);
+    if (ids.length === 0) return 0;
+    const events = taskIndex.usageEvents
+      ? await taskIndex.usageEvents(ids)
+      : (
+          await Promise.all(
+            ids.map(async (task) => {
+              const found: { task: string; data: unknown }[] = [];
+              for await (const event of tracker.log.read(task, 0, () => false))
+                if (event.type === 'kernel.usage') found.push({ task, data: event.data });
+              return found;
+            }),
+          )
+        ).flat();
+    let microNok = 0;
+    for (const event of events) {
+      const data = (event.data ?? {}) as { usage?: Usage; model?: { id?: string } | string };
+      const model = typeof data.model === 'string' ? data.model : data.model?.id;
+      if (data.usage)
+        microNok += tallyOf(data.usage, model ? prices[model] : undefined).pricedMicroNok;
+    }
+    return microNok;
   };
   const numberSetting = (tenant: string, key: string, fallback: number) => {
     const value = settings.effective(tenant)[key]?.value;
@@ -1682,6 +1736,24 @@ export const createPlatform = async (input: PlatformInput) => {
       cost,
     );
   };
+  const costCapQuota = serviceCostCapQuota(
+    guestQuota(
+      gateQuota(async (tenant) => (await quota(tenant)).exhausted),
+      {
+        store: appGuests,
+        limitOf: guestLimitOf,
+        priced: (model) => prices[model] !== undefined,
+        slots: guestSlots,
+      },
+    ),
+    {
+      entries: configEntries,
+      spentMicroNok: serviceSpend,
+      ...(input.audit ? { audit: input.audit } : {}),
+      ...(input.logger ? { logger: input.logger } : {}),
+      ...(input.now ? { now: () => new Date(input.now?.() ?? 0) } : {}),
+    },
+  );
   const usageLog: EventLog = {
     append: async (event, scope) => {
       const stored = await tracker.log.append(event, scope);
@@ -1705,8 +1777,10 @@ export const createPlatform = async (input: PlatformInput) => {
       if (
         event.type === 'kernel.task.status' &&
         ended.has(String((event.data as { status?: unknown }).status))
-      )
+      ) {
         usageCache.delete(scope.tenant);
+        costCapQuota.forget(scope.tenant);
+      }
       return stored;
     },
     read: (task, fromSeq, isLive) => tracker.log.read(task, fromSeq, isLive),
@@ -1720,15 +1794,7 @@ export const createPlatform = async (input: PlatformInput) => {
       const item = runtime.catalog.get('dataset', dataset);
       return item ? lastImportAt(config.ingestion, item) : undefined;
     },
-    modelQuota: guestQuota(
-      gateQuota(async (tenant) => (await quota(tenant)).exhausted),
-      {
-        store: appGuests,
-        limitOf: guestLimitOf,
-        priced: (model) => prices[model] !== undefined,
-        slots: guestSlots,
-      },
-    ),
+    modelQuota: costCapQuota,
     modelQuotaReturned: (run) => guestRunNotStarted(guestSlots, run),
     platformTenant,
     catalogs: input.catalogs,
@@ -1851,6 +1917,7 @@ export const createPlatform = async (input: PlatformInput) => {
       return allow ? pluginEgress.fetch(allow) : undefined;
     },
     sharedTools: (connection) => sharedTools.get(connection),
+    toolCallRefusal: (ctx, connection) => guestOwnHostCall(ownHostDeps())(ctx, connection),
   });
   const {
     models,
@@ -2066,6 +2133,17 @@ export const createPlatform = async (input: PlatformInput) => {
   };
 
   const sideEffectModules: ReadonlySet<string> = new Set(['hooks']);
+  const publishAttempts = 3;
+  const environmentsMovedDuringPublish =
+    'the environments of the service changed while it was checked for publishing; publish again';
+  const publishedService = (definition: unknown) => {
+    const d = definition as { kind?: unknown; metadata?: { tenant?: unknown; id?: unknown } };
+    return d?.kind === 'Service' &&
+      typeof d.metadata?.tenant === 'string' &&
+      typeof d.metadata.id === 'string'
+      ? { tenant: d.metadata.tenant, id: d.metadata.id }
+      : undefined;
+  };
   const publishedAnswers = async (tenant: string, service: string) => {
     const published = (await store.versions('Service', tenant, service)).map((v) => {
       const validated = validateDefinition(v.definition, plugins);
@@ -2110,6 +2188,8 @@ export const createPlatform = async (input: PlatformInput) => {
     if (d.kind === 'Service') {
       const unfit = await guestPublishProblems(clients, d);
       if (unfit.length > 0) return unfit;
+      const ownHost = await guestOwnHostProblems(ownHostDeps(), d);
+      if (ownHost.length > 0) return ownHost;
       const blockProblems = [
         ...interfaceCatalogueProblems(
           d,
@@ -2178,6 +2258,8 @@ export const createPlatform = async (input: PlatformInput) => {
     const answers = answerSubject(d.spec, files);
     const leftAfter = startedAfter(abandoned.get(answers));
     const onAnswers = ranOn(answers, Object.keys(files).length > 0);
+    const model = answeringModel({ definition: d as unknown as Record<string, unknown> });
+    const onModel = model ? ranOnModel(model) : () => true;
     const gateOn = (subject: string) =>
       publishGate({
         tenant: d.metadata.tenant,
@@ -2188,7 +2270,7 @@ export const createPlatform = async (input: PlatformInput) => {
         runs: evalStores.runs,
         registry: gates,
         advisoryJudge: (judge) => judge.startsWith('langfuse:'),
-        countsCandidateRun: (run) => leftAfter(run) && onAnswers(run),
+        countsCandidateRun: (run) => leftAfter(run) && onAnswers(run) && onModel(run),
       });
     const decision = await gateOn(candidate);
     if (decision.allow) return undefined;
@@ -2237,17 +2319,38 @@ export const createPlatform = async (input: PlatformInput) => {
         const archived = await archivedPublishRefusal(args[0], serviceLifecycle);
         if (archived) return archived;
         let earlierPass: EarlierPass | undefined;
-        const problems = await checkBeforePublish(
-          args[0],
-          args[1],
-          undefined,
-          args[3] ?? {},
-          (pass) => (earlierPass = pass),
-        );
-        if (problems) return { ok: false, errors: problems };
-        const code = codeBlockProblems(args[0], args[3] ?? {}, input.blockOrigin);
-        if (code.length > 0) return { ok: false, errors: code };
-        const result = await store.publish(...args);
+        const service = publishedService(args[0]);
+        const environmentsAt = async () =>
+          service
+            ? ((
+                await configEntries.history(serviceEnvironmentsKind, service.tenant, service.id)
+              ).at(-1)?.version ?? 0)
+            : 0;
+        const checkedAndStored = async () => {
+          for (let attempt = 0; attempt < publishAttempts; attempt += 1) {
+            earlierPass = undefined;
+            const before = await environmentsAt();
+            const problems = await checkBeforePublish(
+              args[0],
+              args[1],
+              undefined,
+              args[3] ?? {},
+              (pass) => (earlierPass = pass),
+            );
+            if (problems) return { ok: false as const, errors: problems };
+            const code = codeBlockProblems(args[0], args[3] ?? {}, input.blockOrigin);
+            if (code.length > 0) return { ok: false as const, errors: code };
+            if ((await environmentsAt()) === before) return store.publish(...args);
+          }
+          return {
+            ok: false as const,
+            stale: true as const,
+            errors: [{ path: 'spec', message: environmentsMovedDuringPublish }],
+          };
+        };
+        const result = service
+          ? await serviceLock(configEntries)(service.tenant, service.id, checkedAndStored)
+          : await checkedAndStored();
         if (result.ok) {
           await resync();
           await addressOnPublish(result.version.definition, args[1], args[4]?.publisher);
@@ -2976,6 +3079,8 @@ export const createPlatform = async (input: PlatformInput) => {
     ownProject,
     prices,
     quota,
+    serviceSpend,
+    ...(input.now ? { costCapClock: () => new Date(input.now?.() ?? 0) } : {}),
     tenantOperations,
     drafts,
     evalSlots: caseSlots,
@@ -3392,6 +3497,7 @@ export const createPlatform = async (input: PlatformInput) => {
         names: actorNames(configEntries),
         ...(input.lockdown ? { lockdown: input.lockdown } : {}),
         ...(input.endpoints ? { endpoints: input.endpoints } : {}),
+        ...(input.logger ? { logger: input.logger } : {}),
       });
       registerGuestRoutes(app, {
         admin,

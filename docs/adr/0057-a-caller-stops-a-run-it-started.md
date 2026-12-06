@@ -1,6 +1,6 @@
 # 0057 A caller stops a run it started
 
-Status: proposed, 2026-11-15 (built, 2026-11-15; tenant route, 2026-11-17; runs of a stopped instance end, 2026-11-18; tenant answers an approval, 2026-12-01)
+Status: proposed, 2026-11-15 (built, 2026-11-15; tenant route, 2026-11-17; runs of a stopped instance end, 2026-11-18; tenant answers an approval, 2026-12-01; a dropped stream is picked up, 2026-12-05)
 
 ## Context
 
@@ -19,6 +19,9 @@ A run goes on when its client stops reading the stream, on purpose: a reader who
 - **The answer says where the stop is.** The route waits up to 2 seconds for the run to end and answers `200 { id, object: "task", status: "cancelled" }`, or `202` with the current status when the stop has not landed yet.
 - **The turn is kept as stopped.** A `/v1` run cancelled while it runs, that belongs to a conversation, stores an assistant turn with `stopped: true`, its `task`, no sources, and as text the answer as far as it had come, after any drafts the run took back. The conversation is kept, streamed or not. A stopped turn is left out of the history that later questions get. A client still reading the stream keeps what it got, and the stream ends with `finish_reason: "error"` and `failure_code: "cancelled"`.
 - **A cancel is not a call to a service.** The monthly token quota does not refuse it, since it only ends work.
+- **A dropped stream is picked up where it stopped (2026-12-05).** Every frame of a streamed answer after the opening one carries its number in the answer as its SSE `id`, from 1 up; the opening frame, the skipped-files frame and the searched-documents frame have none. On a resumed stream only the opening frame comes again; the skipped-files and searched-documents frames are not sent. `GET /v1/tasks/{task}/stream` sends the same frames for a run started through `/v1` in a conversation, leaving out the numbered ones up to `Last-Event-ID` (or `?after=`), so text is never sent twice. It reads the run's stored events and, while another instance carries the run, reads them again every second until the run ends or 330 seconds pass, then ends with `failure_code: "deadline_exceeded"`. A run waiting for approval ends it with `interrupted`. Only the caller who could stop the run may read it this way; a run without a conversation, a live session among them, answers 404 to everyone, since a service key's `X-User-Id` is not part of its principal and nothing else would keep one end user from another's answer. It stores nothing.
+- **An answer's media has the same reader (2026-12-05).** `GET /v1/tasks/{task}/media/{id}` used to rest on the kernel's owner check alone, so another `X-User-Id` on the same key could fetch it. It now takes the same caller rules as the stop route and a run started through `/v1`. A run without a conversation keeps serving its media to its key, since a plain API client asks without one, but only to a request that names no `X-User-Id`. An operator still reads it through the kernel's check, after a content reason for the organisation that day.
+- **A failed streamed run is kept as failed (2026-12-05).** A `/v1` run in a conversation that fails while its instance streams it stores an assistant turn with empty text, its `task` and `failure: { code }`, the `failure_code` the stream ended with. It is left out of the history later questions get, out of memory and out of what refine cites. A run interrupted for approval stores none, nor does a run whose instance stopped; for those the question's `runState` says what happened.
 
 ## Why
 

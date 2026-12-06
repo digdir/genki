@@ -9,6 +9,8 @@ import { Settings } from '../Settings';
 import { RowsArea } from '../services/setup-area-views';
 import { settingLabels } from '../settings/labels';
 import { settingLabel } from '../settings/text';
+import type { CostCapView } from '../../api/cost-cap';
+import { CostCapEditor, costCapText } from './CostCap';
 
 export interface LimitsSummary {
   logMasked: boolean;
@@ -29,7 +31,17 @@ export const SettingsSection = (
   const t = useT();
   const f = useFormat();
   const [editing, setEditing] = useState(false);
+  const [capEditing, setCapEditing] = useState(false);
   const { api, tenant, id } = props;
+  const [savedCap, setSavedCap] = useState<{ id: string; view: CostCapView }>();
+  const [capLoad] = useAsync(
+    async () =>
+      props.limits ? await api.costCap.get(tenant, id).catch(() => undefined) : undefined,
+    [api, tenant, id, !!props.limits],
+  );
+  const cap =
+    (savedCap?.id === id ? savedCap.view : undefined) ??
+    (capLoad.status === 'ready' ? capLoad.data : undefined);
   const [usage] = useAsync(
     async (signal) =>
       props.limits ? await api.usage(tenant, usageDays, signal).catch(() => undefined) : undefined,
@@ -64,6 +76,20 @@ export const SettingsSection = (
                   text: runs
                     ? t('v3Advanced.usageLine', { count: runs, cost })
                     : t('v3Advanced.usageNone'),
+                },
+              ]
+            : []),
+          ...(cap
+            ? [
+                {
+                  key: 'cost-cap',
+                  title: t('v3Advanced.costCapTitle'),
+                  text: costCapText(cap, t, f),
+                  action: {
+                    label: t('setupList.edit'),
+                    aria: t('setupList.editNamed', { name: t('v3Advanced.costCapTitle') }),
+                    onClick: () => setCapEditing(true),
+                  },
                 },
               ]
             : []),
@@ -102,6 +128,16 @@ export const SettingsSection = (
         editing={editing}
         onEditing={setEditing}
       />
+      {cap && capEditing && !props.readOnly ? (
+        <CostCapEditor
+          api={api}
+          tenant={tenant}
+          service={id}
+          view={cap}
+          onSaved={(view) => setSavedCap({ id, view })}
+          onClose={() => setCapEditing(false)}
+        />
+      ) : null}
     </div>
   );
 };

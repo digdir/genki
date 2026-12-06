@@ -640,6 +640,43 @@ describe('the excerpt markers a service names', () => {
 
   const reload = (sources: unknown[]) => reloadTurn({ text: 'Ned [1].', sources });
 
+  it('shows a stored failed answer as failed, with the reason its failure code gives', async () => {
+    const answer = await reloadTurn({
+      text: '',
+      task: 'run-1',
+      failure: { code: 'deadline_exceeded' },
+    });
+    expect(answer).toMatchObject({
+      text: '',
+      status: 'failed',
+      runId: 'run-1',
+      failure: { kind: 'timeout' },
+    });
+  });
+
+  it('shows a question whose run genki says failed or was stopped, with no answer stored, as such', async () => {
+    const lastQuestion = async (runState: string) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          json({
+            conversation: { id: 't1', topic: 'Ventetid', tags: [], created: 1 },
+            messages: [
+              { id: 'q', role: 'user', text: 'Ventetid?', created: 1, chunks: [], runState },
+            ],
+          }),
+        ),
+      );
+      return (await api().loadThread('t1')).turns[0]?.answer;
+    };
+    expect(await lastQuestion('failed')).toMatchObject({
+      status: 'failed',
+      failure: { kind: 'unknown' },
+    });
+    expect(await lastQuestion('cancelled')).toMatchObject({ status: 'aborted' });
+    expect(await lastQuestion('running')).toBeUndefined();
+  });
+
   it('shows a stored answer’s follow-up questions when the thread is opened again', async () => {
     expect(
       (await reloadTurn({ followUps: ['Hva med 2024?', 'Hvem har ansvaret?', 7] }))?.followUps,
@@ -1225,6 +1262,12 @@ describe('the host’s credentials', () => {
     expect(failureOf(new ApiError(403, 'Forbidden', 'other'))).toEqual({ kind: 'access' });
   });
 
+  it('tells a run that failed in the stream by its failure code', () => {
+    expect(failureOf(new ApiError(500, 'x', 'deadline_exceeded'))).toEqual({ kind: 'timeout' });
+    expect(failureOf(new ApiError(500, 'x', 'model_error'))).toEqual({ kind: 'model' });
+    expect(failureOf(new ApiError(500, 'x', 'strategy_error'))).toEqual({ kind: 'unknown' });
+  });
+
   it('stops at a new thread refused with 401, without sending the question', async () => {
     const sent = genki((url) => url.endsWith('/api/conversations'));
     const error = await ask(withHeaders(bearer)).catch((e: unknown) => e);
@@ -1632,6 +1675,35 @@ describe('memory from the assistant (ADR 0088)', () => {
       expect(new Headers(init?.headers).get('genai-memory')).toBe(
         String(url).endsWith('/chat/completions') ? 'learn' : null,
       );
+  });
+});
+
+describe('the language of the progress labels', () => {
+  it('asks in the app’s language, so the steps genki names follow it, not the browser’s', async () => {
+    const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+      String(url).endsWith('/chat/completions')
+        ? stream({ id: 'a1', choices: [{ delta: { content: 'Yes.' } }] }, '[DONE]')
+        : json({ data: [] }),
+    );
+    const sent = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      language: 'en',
+      fetch: own,
+    });
+    for await (const _ of sent.ask({
+      question: 'Hi',
+      model: 'ka__default',
+      conversationId: 't1',
+      steps: true,
+      signal: new AbortController().signal,
+    }))
+      void _;
+    const [, init] = own.mock.calls.find(([url]) => String(url).endsWith('/chat/completions')) as [
+      string,
+      RequestInit,
+    ];
+    expect(new Headers(init.headers).get('accept-language')).toBe('en');
   });
 });
 

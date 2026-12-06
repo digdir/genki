@@ -232,13 +232,25 @@ export class KernelError extends Error {
 const secondsToNextMonth = (now: Date) =>
   Math.ceil((Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - now.getTime()) / 1000);
 
+export const costCapReachedPrefix = 'the service has used its cost cap';
+
 export const quotaExhaustedProblem = (error: unknown, now = new Date()) =>
-  error instanceof KernelError && error.code === 'quota_exhausted'
+  error instanceof KernelError &&
+  error.code === 'quota_exhausted' &&
+  error.message.startsWith(costCapReachedPrefix)
     ? {
-        type: 'urn:genai:problem:quota-exhausted' as const,
-        title: 'The monthly token quota is used up',
+        type: 'urn:genai:problem:service-cost-cap-reached' as const,
+        title: 'The service has used its cost cap',
         status: 429 as const,
-        detail: 'The organisation has used its monthly token quota for this month.',
+        detail: error.message,
         retryAfterSeconds: secondsToNextMonth(now),
       }
-    : undefined;
+    : error instanceof KernelError && error.code === 'quota_exhausted'
+      ? {
+          type: 'urn:genai:problem:quota-exhausted' as const,
+          title: 'The monthly token quota is used up',
+          status: 429 as const,
+          detail: 'The organisation has used its monthly token quota for this month.',
+          retryAfterSeconds: secondsToNextMonth(now),
+        }
+      : undefined;

@@ -4,6 +4,7 @@ import {
   answerSubject,
   definitionSubject,
   ranOn,
+  ranOnModel,
   startedAfter,
 } from './definition-subject.js';
 
@@ -134,5 +135,29 @@ describe('versions whose earlier runs no longer count', () => {
     expect(ranOn('a', true)({ tested: {} })).toBe(false);
     expect(ranOn('a', false)({ tested: {} })).toBe(true);
     expect(ranOn('a', false)({ tested: { answers: 'b' } })).toBe(false);
+  });
+});
+
+describe('which model a quality run measured', () => {
+  const counts = ranOnModel('primary-model');
+
+  it('a service test run counts only when it was set to answer with the model being published', () => {
+    expect(counts({ tested: { model: 'primary-model' } })).toBe(true);
+    expect(counts({ tested: { model: 'other-model' } })).toBe(false);
+  });
+
+  it('a run started with a subject counts only when the published model is among the models it served, embedding and rerank models beside it', () => {
+    expect(counts({ provenance: { servedModels: ['primary-model', 'embed-model'] } })).toBe(true);
+    expect(counts({ provenance: { servedModels: ['fallback-model', 'embed-model'] } })).toBe(false);
+  });
+
+  it('a run that recorded no model never counts', () => {
+    expect(counts({})).toBe(false);
+    expect(counts({ provenance: { servedModels: [] } })).toBe(false);
+  });
+
+  it('no run counts for a version without a model to answer with', () => {
+    expect(ranOnModel(undefined)({ tested: { model: 'primary-model' } })).toBe(false);
+    expect(ranOnModel('')({ provenance: { servedModels: [''] } })).toBe(false);
   });
 });

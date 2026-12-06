@@ -504,7 +504,10 @@ const modelsOf = (definition: Record<string, unknown>) => {
 };
 
 // Without a chosen variant, the first one, as the draft runner does.
-export const answeringModel = ({ definition, variant }: Subject) => {
+export const answeringModel = ({
+  definition,
+  variant,
+}: Pick<Subject, 'definition'> & Partial<Subject>) => {
   const variants = isRecord(definition.spec) ? definition.spec.variants : undefined;
   const list = Array.isArray(variants) ? (variants as Variant[]) : [];
   const chosen = variant === undefined ? list[0] : list.find((v) => variantId(v) === variant);

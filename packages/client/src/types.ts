@@ -173,6 +173,7 @@ export interface AskRequest {
   refine?: RefineRequest;
   followUps?: boolean;
   research?: boolean;
+  keep?: string[];
 }
 
 export type Step = {
@@ -184,7 +185,15 @@ export type Step = {
   item?: number;
   items?: number;
   count?: number;
+  dropped?: DroppedDocument[];
 } & Record<string, unknown>;
+
+export interface DroppedDocument {
+  id: string;
+  title: string;
+  url?: string;
+  reason: string;
+}
 
 export type StreamEvent =
   | { type: 'task'; taskId: string }
@@ -204,6 +213,7 @@ export interface StreamOptions {
   live?: boolean;
   steps?: boolean;
   signal?: AbortSignal;
+  resumeDelaysMs?: readonly number[];
 }
 
 export interface AskHandlers {
@@ -244,6 +254,7 @@ export interface ConversationMessage {
   task?: string;
   runState?: 'running' | 'failed' | 'cancelled';
   stopped?: true;
+  failure?: { code: string };
 }
 
 export interface ConversationPage {

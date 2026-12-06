@@ -604,7 +604,9 @@ export const Answer = ({
           {assistantName ? t('answer.said', { name: assistantName }) : t('answer.saidUnnamed')}
         </span>
         {empty && streaming ? (
-          reading?.documents.length ? (
+          figures?.[0] ? (
+            <AnswerFigure figure={figures[0]} number={1} headingLevel={headingLevel} />
+          ) : reading?.documents.length ? (
             <ReadingLine reading={reading} />
           ) : (
             <AnswerSkeleton />

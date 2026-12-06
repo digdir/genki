@@ -93,6 +93,7 @@ import { blockRegistry } from './registry.js';
 import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
+import { droppedOf, useAddedBack } from './screened.js';
 
 export const withStepFrame = (frames: readonly StepFrame[], frame: StepFrame): StepFrame[] => {
   if (typeof frame.items !== 'number' || typeof frame.stage !== 'string') return [...frames, frame];
@@ -399,6 +400,45 @@ const RUN_DEADLINE_MS = 300_000;
 const mayStillCome = (turns: readonly Turn[], at: Date) => {
   const last = turns.at(-1);
   return !!last?.question && !last.answer && at.getTime() - last.askedAt < RUN_DEADLINE_MS;
+};
+
+const ANSWER_POLL_MS = 5_000;
+
+const cutOff = (error: unknown) => error instanceof TypeError;
+
+const UNSEEN_LIFE_MS = 7 * 24 * 60 * 60_000;
+
+const UNSEEN_RECHECK_MS = 30_000;
+
+interface Unseen {
+  at: number;
+  done?: true;
+  noticed?: true;
+}
+
+const readUnseen = (stored: unknown): Record<string, Unseen> => {
+  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {};
+  return Object.fromEntries(
+    Object.entries(stored).flatMap(([id, raw]): [string, Unseen][] => {
+      const entry = raw as Partial<Unseen> | null;
+      if (typeof entry?.at !== 'number') return [];
+      return [
+        [
+          id,
+          {
+            at: entry.at,
+            ...(entry.done === true ? { done: true as const } : {}),
+            ...(entry.noticed === true ? { noticed: true as const } : {}),
+          },
+        ],
+      ];
+    }),
+  );
+};
+
+const hasAnswer = (turns: readonly Turn[]) => {
+  const status = turns.at(-1)?.answer?.status;
+  return status === 'complete' || status === 'failed';
 };
 
 export const useAssistant = ({
@@ -1013,9 +1053,27 @@ export const useAssistant = ({
   const [answerMayCome, setAnswerMayCome] = useState(false);
   // Threads whose last question failed on this page, for which genki stores no answer.
   const failedHere = useRef(new Set<string>());
+  const cutHere = useRef(new Map<string, number>());
+  const [polled, setPolled] = useState(0);
+  const [unseen, setUnseenState] = useState(() => readUnseen(storage?.read('unseen')));
+  const unseenRef = useRef(unseen);
+  const markUnseen = (id: string, entry: Unseen | undefined) => {
+    const next = Object.fromEntries(
+      Object.entries(unseenRef.current).filter(([key]) => key !== id),
+    );
+    if (entry) next[id] = entry;
+    unseenRef.current = next;
+    setUnseenState(next);
+    storage?.write('unseen', next);
+  };
+  const checkedUnseen = useRef(new Map<string, number>());
+  const [unseenTick, setUnseenTick] = useState(0);
   // Each read and question, so a «Hent på nytt» that lands after a newer one is dropped.
   const reads = useRef(0);
   const showThread = (thread: { turns: Turn[]; corpus?: string | undefined }) => {
+    const id = showing.current;
+    if (id !== undefined && unseenRef.current[id] && hasAnswer(thread.turns))
+      markUnseen(id, undefined);
     setTurns(thread.turns);
     setThreadCorpus(thread.corpus);
     setView('ready');
@@ -1093,6 +1151,30 @@ export const useAssistant = ({
       },
     );
   };
+
+  useEffect(() => {
+    const id = currentId;
+    const askedAt = id === undefined ? undefined : cutHere.current.get(id);
+    if (!answerMayCome || view !== 'ready' || id === undefined || askedAt === undefined) return;
+    const timer = setTimeout(() => {
+      const read = ++reads.current;
+      const still = () => reads.current === read && showing.current === id && !shown.current;
+      api
+        .loadThread(id)
+        .then(
+          (thread) => {
+            if (still()) showThread(thread);
+          },
+          (error: Error) => {
+            if (!still()) return;
+            if (error instanceof HttpError && error.status === 404) setView('notfound');
+            else if (now().getTime() - askedAt >= RUN_DEADLINE_MS) setAnswerMayCome(false);
+          },
+        )
+        .finally(() => setPolled((n) => n + 1));
+    }, ANSWER_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [api, answerMayCome, view, currentId, polled]);
 
   // ── Filter fields and facets, only with Filter placed ──
   const [fields, setFields] = useState<readonly FieldSpec[]>();
@@ -1287,6 +1369,7 @@ export const useAssistant = ({
 
   // ── Asking ──
   const [draft, setDraft] = useState(() => signedOutDraft.read(service, draftOwner));
+  const addedBack = useAddedBack(currentId);
   useEffect(() => signedOutDraft.remove(service), [service]);
   useEffect(() => {
     if (signedOut && draftOwner) signedOutDraft.write(service, draftOwner, draft);
@@ -1423,11 +1506,15 @@ export const useAssistant = ({
       ? documentCount(facets, askedWith, corpusProfile?.typeField)
       : undefined;
     if (askedWith && startedIn) keepFilter(startedIn, askedWith);
+    if (startedIn) cutHere.current.delete(startedIn);
     let frames = 0;
     const found: FoundRow[] = [];
+    const keep = addedBack.take();
     let opened = false;
     let heard = false;
     let answered = false;
+    let cut = false;
+    let refused = false;
     setWorking(true);
     // Only a question sent from the field empties it, and only of what was sent.
     if (fromField) setDraft((draft) => (draft.trim() === typed.trim() ? '' : draft));
@@ -1464,6 +1551,7 @@ export const useAssistant = ({
     runs.current.add(run);
     shown.current = run;
     setTurns(run.turns);
+    if (startedIn) markUnseen(startedIn, { at: Date.now() });
     // The run keeps its thread's turns; the screen follows them while the thread is on it.
     const change = (update: (turn: Turn) => Turn) => {
       run.turns = run.turns.map((t) => (t.id === id ? update(t) : t));
@@ -1495,6 +1583,7 @@ export const useAssistant = ({
         ...(refine ? { refine } : {}),
         ...(option('chat', 'followUps') ? { followUps: true } : {}),
         ...(deep ? { research: true } : {}),
+        ...(keep.length ? { keep } : {}),
         signal: controller.signal,
       })) {
         if (!alive.current) break;
@@ -1505,6 +1594,7 @@ export const useAssistant = ({
         if (event.type === 'conversation' && !startedIn && !opened) {
           opened = true;
           run.thread = event.conversationId;
+          markUnseen(event.conversationId, { at: Date.now() });
           keepSentFiles(event.conversationId, files);
           if (askedWith) keepFilter(event.conversationId, askedWith);
           // Named while the reader is elsewhere, it waits in the list.
@@ -1538,6 +1628,8 @@ export const useAssistant = ({
                 }
               : t,
           );
+          const dropped = droppedOf(frame);
+          if (dropped) update((a) => ({ ...a, dropped }));
           const row = frame.stage === 'row' ? rowOf(frame, found.length) : undefined;
           if (row) {
             found.push(row);
@@ -1591,6 +1683,8 @@ export const useAssistant = ({
         (draftOwner && signedOutError(error) && !answered)
       ) {
         // Never asked: its thread's turns are as they were, and a typed question is back.
+        refused = true;
+        if (run.thread) markUnseen(run.thread, undefined);
         run.turns = turns;
         if (shown.current === run) {
           setTurns(turns);
@@ -1610,6 +1704,15 @@ export const useAssistant = ({
         return;
       }
       if (!aborted) console.error('[assistant] ask', (error as Error).message);
+      if (!aborted && answered && run.thread && cutOff(error)) {
+        cut = true;
+        cutHere.current.set(run.thread, asked.askedAt);
+        finish();
+        change((t) => ({ ...t, answer: undefined }));
+        if (shown.current === run) setAnswerMayCome(true);
+        reloadThreads();
+        return;
+      }
       if (!aborted && run.thread) failedHere.current.add(run.thread);
       finish();
       update((a) => ({
@@ -1629,8 +1732,15 @@ export const useAssistant = ({
       if (!aborted) reloadThreads();
     } finally {
       run.ended = true;
+      if (run.thread && cut) checkedUnseen.current.delete(run.thread);
+      else if (run.thread && !refused) {
+        const status = run.turns.at(-1)?.answer?.status;
+        if (status !== 'complete' || shown.current === run) markUnseen(run.thread, undefined);
+        else if (unseenRef.current[run.thread])
+          markUnseen(run.thread, { at: Date.now(), done: true });
+      }
       // Kept for its thread only if it ended out of sight, in a thread genki has named.
-      if (shown.current === run || !run.thread) runs.current.delete(run);
+      if (shown.current === run || !run.thread || cut) runs.current.delete(run);
       if (shown.current === run) {
         shown.current = undefined;
         setWorking(false);
@@ -1715,6 +1825,60 @@ export const useAssistant = ({
     );
     // `corpusLabel` reads the profile and `corpora`.
   }, [threads, ownDataset, corpora]);
+
+  useEffect(() => {
+    if (!threads) return;
+    const listed = new Set(threads.map((t) => t.id));
+    const at = Date.now();
+    for (const [id, entry] of Object.entries(unseenRef.current)) {
+      if (!listed.has(id) || at - entry.at > UNSEEN_LIFE_MS) {
+        markUnseen(id, undefined);
+        continue;
+      }
+      const running = [...runs.current].some((r) => r.thread === id && !r.ended);
+      const checked = checkedUnseen.current.get(id);
+      if (entry.done || running || id === showing.current) continue;
+      if (checked !== undefined && at - checked < UNSEEN_RECHECK_MS) continue;
+      checkedUnseen.current.set(id, at);
+      api.loadThread(id).then(
+        (thread) => {
+          if (!unseenRef.current[id] || showing.current === id) return;
+          const status = thread.turns.at(-1)?.answer?.status;
+          if (status === 'complete') markUnseen(id, { at: Date.now(), done: true });
+          else if (status === 'failed' || status === 'aborted') markUnseen(id, undefined);
+        },
+        () => undefined,
+      );
+    }
+  }, [api, threads, unseenTick]);
+  const waitingElsewhere = Object.entries(unseen).some(
+    ([id, entry]) => !entry.done && id !== currentId,
+  );
+  useEffect(() => {
+    if (!waitingElsewhere) return;
+    const timer = setInterval(() => setUnseenTick((n) => n + 1), UNSEEN_RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [waitingElsewhere]);
+
+  const finishedRows = useMemo(
+    () =>
+      threadRows?.map((row) =>
+        unseen[row.id]?.done && row.id !== currentId ? { ...row, done: true } : row,
+      ),
+    [threadRows, unseen, currentId],
+  );
+  const finished = useMemo(() => {
+    const [id] =
+      Object.entries(unseen)
+        .filter(([key, entry]) => entry.done && !entry.noticed && key !== currentId)
+        .sort(([, a], [, b]) => b.at - a.at)[0] ?? [];
+    const row = id === undefined ? undefined : threads?.find((t) => t.id === id);
+    return row ? { id: row.id, title: row.title } : undefined;
+  }, [unseen, threads, currentId]);
+  const dismissFinished = () => {
+    const entry = finished && unseenRef.current[finished.id];
+    if (finished && entry) markUnseen(finished.id, { ...entry, noticed: true });
+  };
 
   // The panels as the reader left them.
   const [shellLayout] = useState(() => storage?.read('layout') as ShellLayout | undefined);
@@ -1894,6 +2058,8 @@ export const useAssistant = ({
     // tried again, so a second failure is announced.
     serviceTrouble: !models && (modelsFailed !== undefined || modelsAttempt > 0),
     retryModels,
+    addedBack: addedBack.ids,
+    addBack: addedBack.toggle,
     has,
     where,
     standsIn,
@@ -1935,7 +2101,9 @@ export const useAssistant = ({
     documents,
     // threads
     threads,
-    threadRows,
+    threadRows: finishedRows,
+    finished,
+    dismissFinished,
     // «Logg ut» forgets what this browser kept of the reader's choices, as kunnskapsassistenten's
     // beforeLogout: the next person on a shared machine starts without them. Then the host's own.
     signOut: () => {
@@ -1945,6 +2113,9 @@ export const useAssistant = ({
       storage?.remove('flags');
       storage?.remove('corpus');
       storage?.remove('threadFilters');
+      storage?.remove('unseen');
+      unseenRef.current = {};
+      setUnseenState({});
       profile?.signOut?.onSignOut?.();
     },
     threadsFailed,

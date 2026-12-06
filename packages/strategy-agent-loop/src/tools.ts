@@ -25,6 +25,8 @@ import {
 import { buildEvidencePlan } from './read-signals.js';
 import { json } from './structured.js';
 import { skillsSection } from './skills.js';
+import type { SourceRecord } from './sources.js';
+import { citesTools, toolResultsContext } from './tool-sources.js';
 import {
   defaultSearchDisplayLimit,
   expandShortDocReads,
@@ -87,6 +89,7 @@ export interface ToolEnvironment {
   generationPrompt?: string;
   citeBy?: CiteBy;
   search?: SearchSettings;
+  toolSources?: readonly SourceRecord[];
 }
 
 export interface RetrievalHit {
@@ -1161,9 +1164,11 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
   const args = queryArgs.safeParse(raw);
   if (!args.success) return { content: 'Invalid generate_response arguments: query is required.' };
   const chunks = workspace.workspaceChunks();
+  const tooled = env.toolSources ?? [];
   if (
     chunks.length === 0 &&
     workspace.attached.length === 0 &&
+    tooled.length === 0 &&
     (workspace.searches.length || workspace.reads.length)
   )
     return { content: readGuidance(workspace, 'generate_response') };
@@ -1183,7 +1188,7 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
       env.systemPrompt + skillsSection([...workspace.loadedSkills.values()]),
       generationPromptFor(
         env.generationPrompt ?? defaultGenerationPrompt,
-        context,
+        [context, toolResultsContext(tooled)].filter(Boolean).join('\n\n'),
         args.data.query,
         env.citeBy,
       ),
@@ -1209,7 +1214,11 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
   workspace.citationQuotes = located.quotes;
   workspace.sentenceIds = { located: located.located, missed: located.missed };
   workspace.quotedText = text;
-  workspace.citationValidation = validateCitations(text, index);
+  const validation = validateCitations(text, index);
+  workspace.citationValidation =
+    citesTools(text, tooled.length) && validation.invalidIndices.length === 0
+      ? { ...validation, grounded: true }
+      : validation;
   workspace.sourceOrder = ordered;
   for (const d of docs) if (!workspace.chunks.has(d.chunkId)) workspace.chunks.set(d.chunkId, d);
   return { content: text, generated: text };

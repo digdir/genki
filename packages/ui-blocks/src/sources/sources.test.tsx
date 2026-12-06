@@ -57,15 +57,15 @@ const toggleOf = (name: RegExp | string) =>
   within(rowOf(name)).getByRole('button', { name: /^(Åpne|Lukk|Open|Close) / });
 
 describe('the sources block', () => {
-  it('a tool result names its tool and says it is not a document, in bokmål and English', () => {
+  it('a tool result is headed by its tool, says it came from a tool and that it is not a document, in bokmål and English', () => {
     const tool: SourceDocument = {
       index: 1,
-      title: 'state_organisation',
+      title: 'Statens organisering',
       documentId: 'tool:1',
       excerpts: [{ chunkId: 'tool:1', text: 'Digdir ligger under Digitaliseringsdepartementet.' }],
     };
     draw({ sources: [tool], citations: cite('tool:1') });
-    expect(screen.getByText('Svar fra verktøyet state_organisation')).toBeTruthy();
+    expect(screen.getByText('Svar fra et verktøy')).toBeTruthy();
     expect(screen.getByText('Dette er det verktøyet svarte, ikke et dokument.')).toBeTruthy();
     cleanup();
     render(
@@ -73,7 +73,7 @@ describe('the sources block', () => {
         <Sources sources={[tool]} citations={cite('tool:1')} />
       </InLocale>,
     );
-    expect(screen.getByText('Result from the tool state_organisation')).toBeTruthy();
+    expect(screen.getByText('Result from a tool')).toBeTruthy();
     expect(screen.getByText('This is what the tool returned, not a document.')).toBeTruthy();
   });
 

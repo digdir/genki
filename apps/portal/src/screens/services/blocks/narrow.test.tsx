@@ -21,7 +21,7 @@ const Harness = ({ narrow }: { narrow: boolean }) => (
   />
 );
 
-const switcher = () => screen.getByRole('group', { name: 'Designelementer og maler' });
+const switcher = () => screen.getByRole('group', { name: 'Designelementer og struktur' });
 const wraps = '.blocks-left[data-narrow] .blocks-switcher';
 
 describe('the Grensesnitt tab on a narrow screen', () => {

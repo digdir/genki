@@ -1,4 +1,4 @@
-import { Link } from '@digdir/designsystemet-react';
+import { Link, Tag } from '@digdir/designsystemet-react';
 import {
   useCallback,
   useEffect,
@@ -24,6 +24,7 @@ export interface ThreadRowProps {
   onOpen: (() => void) | undefined;
   /** The title wraps, up to the lines its style allows, at the panel's size (the `nav` variant). */
   wrap?: boolean | undefined;
+  done?: string | undefined;
 }
 
 /** Where the hover box is drawn, in viewport coordinates. */
@@ -43,8 +44,10 @@ export const ThreadRow = ({
   dataset,
   onOpen,
   wrap = false,
+  done,
 }: ThreadRowProps) => {
   const titleId = useId();
+  const doneId = useId();
   const titleRef = useRef<HTMLSpanElement>(null);
   const rowRef = useRef<HTMLAnchorElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -100,8 +103,13 @@ export const ThreadRow = ({
   }, []);
 
   const meta = (withTime: boolean) =>
-    time || dataset ? (
+    time || dataset || done ? (
       <span className="uib-threads-meta">
+        {done ? (
+          <Tag data-size="sm" data-color="success" id={withTime ? doneId : undefined}>
+            {done}
+          </Tag>
+        ) : null}
         {time ? (
           withTime ? (
             <time className="uib-threads-time" dateTime={time.dateTime} title={time.title}>
@@ -125,6 +133,7 @@ export const ThreadRow = ({
       aria-current={current ? 'page' : undefined}
       // The title alone: with the time in it, the name would change with the clock.
       aria-labelledby={titleId}
+      aria-describedby={done ? doneId : undefined}
       onClick={(event) => {
         if (!onOpen || !plainClick(event)) return;
         event.preventDefault();

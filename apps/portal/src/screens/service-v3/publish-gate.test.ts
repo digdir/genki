@@ -5,7 +5,13 @@ import { changeText } from '../services/setup-change-text';
 import { draftChanges } from '../services/setup-diff';
 import { v3Changes } from './design-changes';
 import { publishRows } from './publish-changes';
-import { changesAnswers, needsQualityRun, noRunText, skipsQualityRun } from './publish-gate';
+import {
+  changesAnswers,
+  measuredStale,
+  needsQualityRun,
+  noRunText,
+  skipsQualityRun,
+} from './publish-gate';
 
 const spec = {
   purpose: 'Svar på spørsmål',
@@ -126,5 +132,15 @@ describe('change summaries on Publiser', () => {
     const badge = new Set(changes.map((c) => changeText(t, c, names))).size;
     expect(publishRows(t, changes, names)).toHaveLength(badge);
     expect(badge).toBe(3);
+  });
+});
+
+describe('measured before the last change', () => {
+  it('counts only when the publish gate would ask for a run, or before the first publish', () => {
+    expect(measuredStale(true, true, true)).toBe(true);
+    expect(measuredStale(true, undefined, true)).toBe(true);
+    expect(measuredStale(true, false, true)).toBe(false);
+    expect(measuredStale(true, false, false)).toBe(true);
+    expect(measuredStale(false, true, true)).toBe(false);
   });
 });

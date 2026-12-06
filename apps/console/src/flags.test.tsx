@@ -119,7 +119,7 @@ describe('feature flags on the console', () => {
   it('names the new service page flag by its portal name, never the raw key', async () => {
     await signedIn(mockFetch());
 
-    expect(await screen.findByRole('region', { name: 'Ny tjenesteside og Katalog' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Ny tjenesteside' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'serviceV3' })).toBeNull();
   });
 

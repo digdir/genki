@@ -427,7 +427,7 @@ describe('a redirect to an area of Oppsett', () => {
 describe('Oversikt of a service', () => {
   it('fetches the strategies, the service drafts and the datasets once when the page loads', async () => {
     const calls = await openService('#/services/rapportassistenten');
-    await screen.findByRole('navigation', { name: 'Testutgave eller i bruk' });
+    await screen.findByRole('navigation', { name: 'Utgave' });
     await new Promise((resolve) => setTimeout(resolve, 300));
     const gets = (suffix: string) =>
       calls.filter((c) => c.method === 'GET' && c.url.endsWith(suffix)).length;

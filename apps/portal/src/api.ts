@@ -29,6 +29,7 @@ import { batchRunsApi } from './api/batch-runs';
 import { platformStatusApi } from './api/platform-status';
 import { quotaRequestsApi } from './api/quota-requests';
 import { serviceRequestsApi } from './api/service-requests';
+import { costCapApi } from './api/cost-cap';
 import { accessApi } from './api/access';
 import { appLoginApi } from './api/app-login';
 import { searchEnginesApi } from './api/search-engines';
@@ -208,6 +209,7 @@ const featureClients = (ctx: ApiContext) => ({
   datasets: datasetsApi(ctx),
   environments: environmentsApi(ctx),
   serviceMemory: serviceMemoryApi(ctx),
+  costCap: costCapApi(ctx),
   quality: qualityApi(ctx),
   batchRuns: batchRunsApi(ctx),
   onboarding: onboardingApi(ctx),

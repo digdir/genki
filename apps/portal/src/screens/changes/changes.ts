@@ -173,6 +173,8 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.service.environments.promote': 'changes.environmentPromote',
   'platform.service.environments.rollback': 'changes.environmentRollback',
   'platform.service.environments.describe': 'changes.environmentDescribe',
+  'platform.service.cost-cap': 'changes.serviceCostCap',
+  'platform.service.cost-cap.refused': 'changes.serviceCostCapRefused',
   'platform.service.risk.confirm': 'changes.serviceRiskConfirm',
   'platform.service.share': 'changes.serviceShare',
   'platform.skill.attachment.upload': 'changes.skillAttachmentUpload',

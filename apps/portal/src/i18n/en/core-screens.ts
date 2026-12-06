@@ -347,6 +347,8 @@ export const changes = {
   environmentPromote: 'published an edition of the service',
   environmentRollback: 'undid a publishing of the service',
   environmentDescribe: 'changed the description of an edition of the service',
+  serviceCostCap: 'changed the cost cap of the service',
+  serviceCostCapRefused: 'refused a run because the service had used its cost cap',
   serviceRiskConfirm: 'confirmed the risk assessment for the service',
   serviceShare: 'shared the service',
   skillAttachmentUpload: 'uploaded an attachment to the work instruction',

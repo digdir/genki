@@ -4,6 +4,7 @@
 // the design's board 3: Filter in the main column as a strip with «Endre», Chat or Fremgangsmåte
 // in the secondary panel, Dokumentvisning in either, and the secondary panel's tool rule.
 import {
+  Alert,
   Button,
   Details,
   Heading,
@@ -694,7 +695,6 @@ const AssistantBody = ({
             const asked = question?.text ?? own?.question;
             if (asked) a.send(asked, { replaces: own?.id ?? turn.id, ...own?.steering });
           }}
-          closingQuestion
           onAtEndChange={setAtEnd}
           actions={(turn, parts) => (
             <>
@@ -739,6 +739,23 @@ const AssistantBody = ({
         }
       >
         {titled ? pageHeading : null}
+        {a.finished ? (
+          <Alert data-color="success" data-size="sm" className="uia-finished">
+            <Paragraph data-size="sm">
+              {t('assembly.finished', { title: a.finished.title || t('threads.untitled') })}
+            </Paragraph>
+            <Button
+              data-size="sm"
+              variant="secondary"
+              onClick={() => a.finished && a.leave(a.finished.id)}
+            >
+              {t('assembly.finishedOpen')}
+            </Button>
+            <Button data-size="sm" variant="tertiary" onClick={a.dismissFinished}>
+              {t('assembly.finishedClose')}
+            </Button>
+          </Alert>
+        ) : null}
         {middle}
         {a.serviceTrouble ? (
           // Without the service's facts the collection is unknown, so nothing can be asked.
@@ -1622,7 +1639,9 @@ const AssistantBody = ({
             }
           : {})}
         note={a.profile?.settingsNote}
-      />
+      >
+        {a.memory ? <SettingsAboutYou {...aboutYouProps(a)} headingLevel={framed ? 3 : 2} /> : null}
+      </Settings>
     );
   } else {
     // Chat alone is the shell's child, as in kunnskapsassistenten, with no wrapper around it. With

@@ -38,6 +38,7 @@ import {
   withModelAdmission,
   organisationNameFrom,
 } from '@genai/composition';
+import { workerToolCallRefusal } from './own-host-refusal.js';
 import {
   defaultHeavyThreshold,
   defaultNightWindow,
@@ -85,7 +86,7 @@ import {
   doclingConverter,
   fetchKudosFile,
   knowledgeListingOf,
-  cellarPacer,
+  hostPacer,
   parquetSourcesOf,
   kudosClient,
   kudosDownloads,
@@ -197,11 +198,10 @@ const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ msg, ...extra }));
 keepRunningOnRejection(log);
 
-/**
- * One request a second to CELLAR from this worker, its listings and index jobs alike (issue 1376).
- * The worker runs one replica, so this is the platform's pace.
- */
-const cellarRequests = cellarPacer();
+/** One request a second per site from this worker, every listing and index job alike (issue 1399). */
+const hostRequests = hostPacer({
+  onWait: (wait) => log('a request waits for its site', { ...wait }),
+});
 
 /** One pacing for every KUDOS file download this worker runs; each wait is logged (issue 931). */
 const kudosFileDownloads = kudosDownloads({
@@ -642,7 +642,7 @@ const knowledgeHandlers =
               parquet: parquetSourcesOf(parquetAccess, uploadBlobs),
               converter: converter ?? createLocalConverter(),
               kudos: { downloads: kudosFileDownloads },
-              cellar: { pacer: cellarRequests },
+              hosts: hostRequests,
               ...(process.env.INGEST_FOLDER_ROOT
                 ? { folderRoot: process.env.INGEST_FOLDER_ROOT }
                 : {}),
@@ -972,6 +972,15 @@ const runtime = await createRuntime({
   log: eventLog,
   tasks,
   prices,
+  ...(db
+    ? {
+        toolCallRefusal: workerToolCallRefusal({
+          clients: db.clients,
+          connections: db.connections,
+          env: process.env,
+        }),
+      }
+    : {}),
   ...(db
     ? {
         wrapStrategy: (strategy) => withBlockSettings(db.configEntries, strategy, blockTexts),

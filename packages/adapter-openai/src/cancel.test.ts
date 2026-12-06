@@ -65,7 +65,12 @@ interface Thread {
 /** One platform instance; instances made with the same `shared` stores see each other's runs. */
 const setup = (
   shared = { tasks: new InMemoryTaskStore(), log: new InMemoryEventLog() },
-  options: { cancelPollMs?: number; cancelWaitMs?: number; threads?: Map<string, Thread> } = {},
+  options: {
+    cancelPollMs?: number;
+    cancelWaitMs?: number;
+    followMs?: number;
+    threads?: Map<string, Thread>;
+  } = {},
 ) => {
   const gates: (() => void)[] = [];
   const started: string[] = [];
@@ -106,9 +111,24 @@ const setup = (
       };
     },
   };
+  const broken: Strategy = {
+    id: 'broken',
+    version: '1',
+    requires: { kernel: 1, ports: [], features: [] },
+    run: async function* () {
+      yield delta('Halv');
+      await waitForGate();
+      throw new Error('the model went away');
+    },
+  };
   const kernel = createKernel({
-    strategies: [held, quick, approval],
-    capabilities: [capability('held'), capability('quick'), capability('approval')],
+    strategies: [held, quick, approval, broken],
+    capabilities: [
+      capability('held'),
+      capability('quick'),
+      capability('approval'),
+      capability('broken'),
+    ],
     ports: {},
     policy: { decide: async () => ({ allow: true }) },
     ...shared,
@@ -148,6 +168,8 @@ const setup = (
     },
     conversations,
     cancelWaitMs: options.cancelWaitMs ?? 500,
+    followPollMs: 5,
+    followMs: options.followMs ?? 2_000,
   });
   const headers = (who: string, user?: string) => ({
     authorization: `Bearer ${who}`,
@@ -169,6 +191,8 @@ const setup = (
     });
   const cancel = (task: string, who = 'kari', user?: string) =>
     app.request(`/v1/tasks/${task}/cancel`, { method: 'POST', headers: headers(who, user) });
+  const resume = (task: string, query = '', who = 'kari', user?: string) =>
+    app.request(`/v1/tasks/${task}/stream${query}`, { headers: headers(who, user) });
   const release = () => {
     for (const open of gates.splice(0)) open();
   };
@@ -177,6 +201,7 @@ const setup = (
     app,
     ask,
     cancel,
+    resume,
     release,
     threads,
     started,
@@ -417,6 +442,214 @@ describe('POST /v1/tasks/{task}/cancel', () => {
       task: running,
       text: 'Svaret begynner',
       stopped: true,
+    });
+  });
+});
+
+const ids = (text: string) => [...text.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]));
+
+const idOf = (text: string, content: string) =>
+  text
+    .split('\n\n')
+    .find((frame) => frame.includes(`"content":"${content}"`))
+    ?.match(/^id: (\d+)$/m)?.[1];
+
+const contentOf = (text: string) =>
+  [...text.matchAll(/"content":"([^"]*)"/g)].map((m) => m[1]).join('');
+
+describe('GET /v1/tasks/{task}/stream', () => {
+  it('numbers every frame of the answer after the opening one as its SSE id, from 1 up', async () => {
+    const { ask, release, waiting } = setup();
+    const asked = await ask({});
+    await expect.poll(waiting).toBe(1);
+    release();
+    const seen = ids(await asked.text());
+    expect(seen[0]).toBe(1);
+    expect(seen).toEqual(seen.map((_, at) => at + 1));
+  });
+
+  it('sends a frame of the end of the answer once, also when the stream drops after it', async () => {
+    const { ask, resume, release, waiting } = setup();
+    const asked = await ask({ genai_stream: undefined });
+    await expect.poll(waiting).toBe(1);
+    release();
+    const whole = await asked.text();
+    const last = idOf(whole, 'Svaret begynner og slutter.');
+
+    const resumed = await (await resume(taskOf(asked), `?after=${last}`)).text();
+
+    expect(last).toBeDefined();
+    expect(contentOf(whole)).toBe('Svaret begynner og slutter.');
+    expect(contentOf(resumed)).toBe('');
+    expect(resumed).toContain('"finish_reason":"stop"');
+  });
+
+  it('replays only what came after the last event id, then the end of the answer', async () => {
+    const { ask, resume, release } = setup();
+    const asked = await ask({});
+    const decoder = new TextDecoder();
+    const reader = (asked.body as ReadableStream<Uint8Array>).getReader();
+    let seen = '';
+    while (!idOf(seen, 'begynner')) seen += decoder.decode((await reader.read()).value);
+    await reader.cancel();
+
+    const resumed = await resume(taskOf(asked), '?live=true', 'kari');
+    release();
+    const whole = await resumed.text();
+    const after = await (
+      await resume(taskOf(asked), `?live=true&after=${idOf(seen, 'begynner')}`)
+    ).text();
+
+    expect(resumed.status).toBe(200);
+    expect(contentOf(whole)).toBe('Første utkast.Svaret begynner og slutter.');
+    expect(contentOf(after)).toBe(' og slutter.');
+    expect(after).toContain('"finish_reason":"stop"');
+    expect(after.trim().endsWith('data: [DONE]')).toBe(true);
+  });
+
+  it('takes the last event id from the Last-Event-ID header too', async () => {
+    const { ask, app, release } = setup();
+    const asked = await ask({});
+    const decoder = new TextDecoder();
+    const reader = (asked.body as ReadableStream<Uint8Array>).getReader();
+    let seen = '';
+    while (!idOf(seen, 'begynner')) seen += decoder.decode((await reader.read()).value);
+    await reader.cancel();
+    release();
+
+    const resumed = await app.request(`/v1/tasks/${taskOf(asked)}/stream?live=true`, {
+      headers: { authorization: 'Bearer kari', 'last-event-id': idOf(seen, 'begynner') ?? '' },
+    });
+
+    expect(contentOf(await resumed.text())).toBe(' og slutter.');
+  });
+
+  it('follows a run another instance carries until it ends', async () => {
+    const shared = { tasks: new InMemoryTaskStore(), log: new InMemoryEventLog() };
+    const threads = new Map<string, Thread>();
+    const one = setup(shared, { threads });
+    const other = setup(shared, { threads });
+    const asked = await one.ask({});
+    await (await readUntil(asked, 'begynner')).reader.cancel();
+
+    const resumed = await other.resume(taskOf(asked), '?live=true');
+    const text = resumed.text();
+    one.release();
+
+    expect(contentOf(await text)).toContain('og slutter.');
+    expect(await text).toContain('"finish_reason":"stop"');
+  });
+
+  it('answers 404 for a run without a conversation, whoever asks', async () => {
+    const { ask, resume, release } = setup();
+    const asked = await ask({ genai_conversation: undefined }, 'kari', 'a');
+    await (await readUntil(asked, 'begynner')).reader.cancel();
+    release();
+
+    expect((await resume(taskOf(asked), '', 'kari', 'b')).status).toBe(404);
+    expect((await resume(taskOf(asked), '', 'kari', 'a')).status).toBe(404);
+  });
+
+  it('answers 404 for a run that was not started through /v1, such as a batch item or an MCP call', async () => {
+    const { kernel, resume, release } = setup();
+    const batchItem = await kernel.invoke(kari, 'held', { data: {} }, { thread: 'c1' });
+    const mcpCall = await kernel.invoke(
+      kari,
+      'held',
+      { data: {} },
+      { entryPoint: 'mcp', thread: 'c1' },
+    );
+    release();
+
+    expect((await resume(batchItem.task)).status).toBe(404);
+    expect((await resume(mcpCall.task)).status).toBe(404);
+  });
+
+  it('ends with deadline_exceeded when the run it follows has not ended in time', async () => {
+    const shared = { tasks: new InMemoryTaskStore(), log: new InMemoryEventLog() };
+    const threads = new Map<string, Thread>();
+    const one = setup(shared, { threads });
+    const other = setup(shared, { threads, followMs: 50 });
+    const asked = await one.ask({});
+    await (await readUntil(asked, 'begynner')).reader.cancel();
+
+    const text = await (await other.resume(taskOf(asked), '?live=true')).text();
+    one.release();
+
+    expect(text).toContain('"failure_code":"deadline_exceeded"');
+  });
+
+  it('ends with the interruption when the run it follows waits for approval, and stores no failure', async () => {
+    const { ask, resume, release, threads } = setup();
+    const asked = await ask({ model: 'approval__default' });
+    await (await readUntil(asked, 'Utkast')).reader.cancel();
+
+    const resumed = resume(taskOf(asked), '?live=true');
+    release();
+    const text = await (await resumed).text();
+
+    expect(text).toContain('"failure_code":"interrupted"');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(threads.get('c1')?.turns.some((t) => t.failure)).toBe(false);
+  });
+
+  it('answers 404 to anyone but the caller that started the run, in its own thread', async () => {
+    const { ask, resume, release } = setup();
+    const asked = await ask({}, 'kari', 'a');
+    await (await readUntil(asked, 'begynner')).reader.cancel();
+    release();
+
+    expect((await resume(taskOf(asked), '', 'ola')).status).toBe(404);
+    expect((await resume(taskOf(asked), '', 'kari-elsewhere')).status).toBe(404);
+    expect((await resume(taskOf(asked), '', 'kari', 'b')).status).toBe(404);
+    expect((await resume(taskOf(asked), '', 'drift')).status).toBe(404);
+    expect((await resume('no-such-run', '')).status).toBe(404);
+    expect((await resume(taskOf(asked), '', 'kari', 'a')).status).toBe(200);
+  });
+
+  it('refuses a last event id that is not a whole number', async () => {
+    const { ask, resume, release } = setup();
+    const asked = await ask({});
+    await (await readUntil(asked, 'begynner')).reader.cancel();
+    release();
+
+    expect((await resume(taskOf(asked), '?after=1.5')).status).toBe(400);
+    expect((await resume(taskOf(asked), '?after=abc')).status).toBe(400);
+  });
+
+  it('ends with the run failure when a followed run fails, and stores nothing again', async () => {
+    const { ask, resume, release, threads } = setup();
+    const asked = await ask({ model: 'broken__default' });
+    await (await readUntil(asked, 'Halv')).reader.cancel();
+
+    const resumed = resume(taskOf(asked), '?live=true');
+    release();
+    const text = await (await resumed).text();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(text).toContain('"finish_reason":"error"');
+    expect(threads.get('c1')?.turns).toEqual([
+      expect.objectContaining({ role: 'user' }),
+      expect.objectContaining({ role: 'assistant', failure: expect.anything() }),
+    ]);
+  });
+});
+
+describe('a failed streamed run', () => {
+  it('is stored in its thread as a failed turn with the failure code', async () => {
+    const { ask, release, threads } = setup();
+    const asked = await ask({ model: 'broken__default' });
+    const stream = await readUntil(asked, 'Halv');
+    release();
+    const text = await rest(stream);
+
+    const code = text.match(/"failure_code":"([^"]+)"/)?.[1];
+    expect(code).toBeDefined();
+    expect(threads.get('c1')?.turns.at(-1)).toEqual({
+      role: 'assistant',
+      task: taskOf(asked),
+      text: '',
+      failure: { code },
     });
   });
 });

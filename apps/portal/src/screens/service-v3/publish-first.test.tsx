@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe('Publiser for a service never published', () => {
   it(
-    'says it is the first publish, never that the test edition equals the one in use',
+    'says it is the first publish and not measured, never that the test edition equals the one in use or was measured before a change',
     {
       timeout: 60_000,
     },
@@ -48,6 +48,11 @@ describe('Publiser for a service never published', () => {
         }),
       ).toBeTruthy();
       expect(screen.queryByText('Testutgaven er lik den i bruk.')).toBeNull();
+      const quality = screen
+        .getByRole('heading', { level: 2, name: 'Kvalitet' })
+        .closest('section') as HTMLElement;
+      expect(quality.textContent).toMatch(/Ikke målt/);
+      expect(quality.textContent).not.toMatch(/Målt før siste endring/);
     },
   );
 });

@@ -4244,6 +4244,75 @@ describe('a thread whose last question genki has stored no answer for yet', () =
     expect(await screen.findByText(failed)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Hent på nytt' })).toBeNull();
   });
+
+  const cutStream = (fake: ReturnType<typeof fakeApi>) => {
+    fake.api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      yield { type: 'conversation', conversationId: 't-new' };
+      yield { type: 'task', taskId: 'run-1' };
+      yield {
+        type: 'step',
+        step: { stage: 'row', row: { at: 0, document: 'Rapport', values: ['Ja'] }, items: 3 },
+      };
+      throw new TypeError('network error');
+    };
+  };
+
+  it('shows the stored answer when the stream is cut after genki took the question, not that it failed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      let reads = 0;
+      const fake = open(
+        async (id) => (id === 't-old' ? oldThread : ++reads > 1 ? answered : questionAlone),
+        () => minutes(1),
+        '/',
+      );
+      cutStream(fake);
+      await send('Hva er nytt?');
+      expect(await screen.findByText(stillComing)).toBeTruthy();
+      expect(screen.queryByText('Svaret kom ikke fram.')).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(screen.getByText(stillComing)).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByText('Det nye svaret.')).toBeTruthy();
+      expect(screen.queryByText(stillComing)).toBeNull();
+      expect(screen.queryByText(failed)).toBeNull();
+      expect(fake.asked).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says the question got no answer when a cut stream’s answer is still not stored at genki’s deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      let at = minutes(1);
+      const fake = open(
+        async (id) => (id === 't-old' ? oldThread : questionAlone),
+        () => at,
+        '/',
+      );
+      cutStream(fake);
+      await send('Hva er nytt?');
+      expect(await screen.findByText(stillComing)).toBeTruthy();
+      at = minutes(6);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByText(failed)).toBeTruthy();
+      expect(screen.queryByText(stillComing)).toBeNull();
+      const reads = vi.mocked(fake.api.loadThread).mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(vi.mocked(fake.api.loadThread).mock.calls.length).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the way back to the answer', () => {
@@ -5538,5 +5607,150 @@ describe('the profile a layout carries', () => {
     expect(hostOnly.current.profile).toBe(host);
     expect(both.current.profile).toEqual({ ...data, assistantName: 'KA', family });
     expect(both.current.assistantName).toBe('KA');
+  });
+});
+
+describe('an answer that came while the reader was away', () => {
+  const asked = Date.now();
+  const stored = (unseen: Record<string, unknown>) => {
+    const kept = new Map<string, unknown>([['unseen', unseen]]);
+    const storage: AssistantStorage = {
+      read: (key) => kept.get(key),
+      write: (key, value) => void kept.set(key, value),
+      remove: (key) => void kept.delete(key),
+    };
+    return { kept, storage };
+  };
+  const draw = (storage: AssistantStorage, read: AssistantApi['loadThread']) => {
+    const fake = fakeApi();
+    fake.api.loadThread = vi.fn(read);
+    history.replaceState(null, '', '/');
+    render(
+      <Assistant
+        api={fake.api}
+        layout={fromTemplate('knowledge-assistant-next').layout}
+        service="ka"
+        tenant="digdir"
+        profile={{ assistantName: 'KA' }}
+        storage={storage}
+        threadInUrl
+      />,
+    );
+    return fake;
+  };
+  const question = { id: 'o1', question: 'Hva var gammelt?', askedAt: asked };
+  const done = {
+    title: 'En gammel tråd',
+    turns: [
+      {
+        ...question,
+        answer: { text: 'Det gamle svaret.', status: 'complete' as const, created: asked + 1 },
+      },
+    ],
+  };
+  const notice = 'Svaret i «En gammel tråd» er klart.';
+
+  it('marks its thread «Ferdig» and says so until the reader opens it', async () => {
+    const { kept, storage } = stored({ 't-old': { at: asked } });
+    draw(storage, async () => done);
+
+    expect(await screen.findByText(notice)).toBeTruthy();
+    const row = await screen.findByRole('link', { name: 'En gammel tråd' });
+    expect(within(row).getByText('Ferdig')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Åpne' }));
+
+    expect(await screen.findByText('Det gamle svaret.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+    expect(
+      within(screen.getByRole('link', { name: 'En gammel tråd' })).queryByText('Ferdig'),
+    ).toBeNull();
+    expect(kept.get('unseen')).toEqual({});
+  });
+
+  it('keeps the «Ferdig» mark but not the notice once the reader closes it', async () => {
+    const { kept, storage } = stored({ 't-old': { at: asked } });
+    draw(storage, async () => done);
+
+    await screen.findByText(notice);
+    fireEvent.click(screen.getByRole('button', { name: 'Lukk' }));
+
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+    const row = screen.getByRole('link', { name: 'En gammel tråd' });
+    expect(within(row).getByText('Ferdig')).toBeTruthy();
+    expect(kept.get('unseen')).toEqual({
+      't-old': expect.objectContaining({ done: true, noticed: true }),
+    });
+  });
+
+  it('marks nothing while the question still has no answer', async () => {
+    const { kept, storage } = stored({ 't-old': { at: asked } });
+    const fake = draw(storage, async () => ({ title: 'En gammel tråd', turns: [question] }));
+
+    await waitFor(() => expect(fake.api.loadThread).toHaveBeenCalledWith('t-old'));
+    const row = await screen.findByRole('link', { name: 'En gammel tråd' });
+    expect(within(row).queryByText('Ferdig')).toBeNull();
+    expect(screen.queryByText(notice)).toBeNull();
+    expect(kept.get('unseen')).toEqual({ 't-old': { at: asked } });
+  });
+
+  it('marks a thread «Ferdig» when its answer ends while the reader is in another thread', async () => {
+    const { kept, storage } = stored({});
+    const fake = draw(storage, async () => done);
+    fake.api.loadThreads = vi.fn(async () => [
+      { id: 't-old', title: 'En gammel tråd', updatedAt: Date.now(), service: 'ka' },
+      { id: 't-new', title: 'Hva er nytt?', updatedAt: Date.now(), service: 'ka' },
+    ]);
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    fake.api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      yield { type: 'conversation', conversationId: 't-new' };
+      await gate;
+      yield { type: 'text', text: 'Det nye svaret.' };
+      yield {
+        type: 'done',
+        answer: { id: 'a', text: 'Det nye svaret.', sources: [], citations: [], noAnswer: false },
+      };
+    };
+
+    await send('Hva er nytt?');
+    expect(kept.get('unseen')).toEqual({
+      't-new': expect.objectContaining({ at: expect.any(Number) }),
+    });
+    fireEvent.click(await screen.findByRole('link', { name: 'En gammel tråd' }));
+    await screen.findByText('Det gamle svaret.');
+    await act(async () => {
+      open();
+      await gate;
+    });
+
+    expect(await screen.findByText('Svaret i «Hva er nytt?» er klart.')).toBeTruthy();
+    expect(
+      within(screen.getByRole('link', { name: 'Hva er nytt?' })).getByText('Ferdig'),
+    ).toBeTruthy();
+  });
+
+  it('clears the mark when the answer ends with the reader in its thread', async () => {
+    const { kept, storage } = stored({});
+    draw(storage, async () => done);
+
+    await send('Hva er nytt?');
+
+    await waitFor(() => expect(kept.get('unseen')).toEqual({}));
+    expect(screen.queryByText(/er klart\./)).toBeNull();
+  });
+
+  it('forgets a thread that is no longer in the list, or waited more than a week', async () => {
+    const { kept, storage } = stored({
+      gone: { at: asked },
+      't-old': { at: asked - 8 * 24 * 60 * 60_000 },
+    });
+    const fake = draw(storage, async () => done);
+
+    await screen.findByRole('link', { name: 'En gammel tråd' });
+    await waitFor(() => expect(kept.get('unseen')).toEqual({}));
+    expect(fake.api.loadThread).not.toHaveBeenCalled();
   });
 });

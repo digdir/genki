@@ -94,4 +94,7 @@ export const platformBlocks = {
   blockRefineName: 'Refine the answer',
   blockRefineDescription:
     'Rewrites the previous answer from the sources it already read, without a new search.',
+  blockScreenName: 'Screen the documents',
+  blockScreenDescription:
+    'Keeps or drops each document against the scope before any is read, with a short reason. The user sees what was dropped and can add it back.',
 } satisfies Translation<typeof source>;

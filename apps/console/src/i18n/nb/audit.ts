@@ -97,6 +97,8 @@ export const audit = defineNamespace({
   actionServiceEnvironmentPromote: 'Publiserte utgave av tjeneste',
   actionServiceEnvironmentRollback: 'Angret publisering av tjeneste',
   actionServiceEnvironmentDescribe: 'Endret beskrivelse av utgave',
+  actionServiceCostCap: 'Endret kostnadstak for tjenesten',
+  actionServiceCostCapRefused: 'Avviste en kjøring ved kostnadstaket',
   actionSkillShareDecide: 'Avgjorde deling av arbeidsinstruks',
   actionRecipeShare: 'Delte en teknikk med alle virksomheter',
   actionRecipeUnshare: 'Sluttet å dele en teknikk',

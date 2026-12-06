@@ -331,4 +331,7 @@ export const problems = {
   appGuestEndDateOrNull: 'a date after today, as YYYY-MM-DD, or null',
   appLoginOperatorNeeded: 'Needs a platform operator',
   appLoginNotOffered: 'Not offered',
+  costCapOwnTenant: 'only the owning organisation sets a cap',
+  costCapAmount:
+    'krPerMonth is a number of kroner above 0 and at most {maxCostCapKr}, or null for no cap',
 } satisfies Translation<typeof source>;

@@ -755,7 +755,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
       stream: true,
     });
     const events = (await response.text())
-      .split('\n\n')
+      .split('\n')
       .filter((line) => line.startsWith('data: {'))
       .map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
 

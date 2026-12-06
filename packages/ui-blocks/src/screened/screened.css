@@ -1,0 +1,21 @@
+@layer ds.theme, ds.base, ds.components, genai.components;
+
+@layer genai.components {
+  .uib-screened-list {
+    display: grid;
+    gap: var(--genai-screened-gap, var(--ds-size-2));
+  }
+  .uib-screened-item {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: var(--genai-screened-gap, var(--ds-size-2));
+  }
+  .uib-screened-text {
+    min-inline-size: 0;
+  }
+  .uib-screened-reason {
+    margin: 0;
+    color: var(--genai-screened-reason-color, var(--ds-color-text-subtle));
+  }
+}

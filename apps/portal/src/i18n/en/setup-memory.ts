@@ -5,6 +5,7 @@ export const memorySetup = {
   remember: 'Remember the user',
   rememberHelp:
     'Users can tell the assistant about themselves and let it remember things from earlier conversations. Off until the user turns it on.',
+  aboutYouLink: 'See «About you» in the app',
   advanced: 'Advanced',
   retentionDays: 'Retention (days)',
   clearAll: 'Delete all memories',

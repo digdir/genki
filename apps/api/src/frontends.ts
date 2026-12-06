@@ -53,6 +53,7 @@ import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { t } from './i18n/index.js';
 import { defaultReservedDomains, hostnameProblems, type HostingRules } from './hosts.js';
 import { hostedServiceProblems } from './interface-catalogue.js';
+import type { ApiLog } from './failure-log.js';
 
 export interface ClientListener {
   saved?(client: ClientDefinition, before?: ClientDefinition): void | Promise<void>;
@@ -424,6 +425,7 @@ export interface FrontendRouteDeps extends FrontendDeps {
   lockdown?: KeyViewContext['lockdown'];
   newKey?: () => string;
   newId?: () => string;
+  logger?: ApiLog;
 }
 
 const problem = (
@@ -444,6 +446,7 @@ const channelPaths = {
     'GET /v1/sessions',
     'POST /v1/chat/completions',
     'POST /v1/tasks/{task}/cancel',
+    'GET /v1/tasks/{task}/stream',
     'GET /v1/tasks/{task}/media/{id}',
   ],
   rest: ['GET /api/tools/openapi.json', 'POST /api/tools/call/{tool}'],
@@ -504,7 +507,12 @@ export const registerFrontendRoutes = <E extends Env, S extends Schema, B extend
           audit: { before: was, after: now },
         }),
       )
-      .catch(() => undefined);
+      .catch((error: unknown) =>
+        deps.logger?.('login audit not written', {
+          target: `client:${tenant}/${id}`,
+          error: String(error),
+        }),
+      );
   };
 
   const perform = async (

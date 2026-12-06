@@ -308,7 +308,7 @@ describe('channels and frontends for a service', () => {
       within(allowed)
         .getAllByRole('listitem')
         .map((i) => i.textContent),
-    ).toEqual(['Testutgave og i bruk', 'Alle kanaler', 'Kan overstyre: alt om søk, svarspråk']);
+    ).toEqual(['Begge utgavene', 'Alle kanaler', 'Kan overstyre: alt om søk, svarspråk']);
 
     fireEvent.click(within(keys).getByRole('button', { name: 'Roter Overstyrer' }));
     const rotating = await screen.findByRole('group', { name: 'Roter Overstyrer' });
@@ -323,7 +323,7 @@ describe('channels and frontends for a service', () => {
               .getAllByRole('listitem')
               .map((i) => i.textContent),
           ),
-      ).toContainEqual(['Testutgave og i bruk', 'Alle kanaler', 'Kan overstyre: alt om søk']),
+      ).toContainEqual(['Begge utgavene', 'Alle kanaler', 'Kan overstyre: alt om søk']),
     );
     const rotated = calls.find((c) => c.url.endsWith('/rotate'));
     expect(rotated?.body).toEqual({ allowedOverrides: ['retrieval.*'] });

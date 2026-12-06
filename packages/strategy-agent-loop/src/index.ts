@@ -781,6 +781,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : '') +
         `\n\n${untrustedDataNote(config.languages)}`,
       search: searchSettings,
+      toolSources,
       synthesize: async (system, user, writesAnswer = false) => {
         const shown =
           citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
@@ -1145,7 +1146,13 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           // A data tool's lookup is its tool source: what was looked up, its table and its credit (#758).
           const source = lookup
             ? { ...lookup, chunkId: id, document: id, tool: call.name }
-            : toolSource(id, call.name, args.ok ? args.value : {}, returned ?? '');
+            : toolSource(
+                id,
+                call.name,
+                args.ok ? args.value : {},
+                returned ?? '',
+                language === 'en' ? 'en' : 'nb',
+              );
           toolSources.push(source);
           if (lookup) lookups.push(source);
         } else if (lookup) lookups.push({ ...lookup, tool: call.name });

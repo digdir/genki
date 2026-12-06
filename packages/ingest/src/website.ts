@@ -175,11 +175,22 @@ export class HttpStatusError extends Error {
   }
 }
 
+/** How a website request keeps its host's pace (issue 1399); the host pacer gives one. */
+export interface WebPace {
+  /** Waits this hop's turn at its host. */
+  turn(url: string, web: GuardedFetchOptions): Promise<void>;
+  /** Holds the host after a 429 or 503 and returns the time held in all, or throws the refusal. */
+  refused(url: string, refusal: HttpStatusError, heldMs: number): number;
+  served(url: string): void;
+}
+
 export interface GuardedFetchOptions {
   /** For tests: it must honour `init.dispatcher`, or the address pin is bypassed. */
   fetch?: typeof fetch;
   resolve?: HostResolver;
   signal?: AbortSignal;
+  /** Left out, the request is not paced: only website sources pass one. */
+  pace?: WebPace;
 }
 
 export interface FetchedBody {
@@ -251,11 +262,13 @@ export const guardedFetchStream = async (
   const send = options.fetch ?? fetch;
   const resolve = options.resolve ?? dnsResolver;
   let current = url;
+  let heldMs = 0;
   for (let redirects = 0; ; redirects += 1) {
     options.signal?.throwIfAborted();
     const { parsed, addresses } = await validatedFetchTarget(current, policy, resolve);
     options.signal?.throwIfAborted();
     current = parsed.toString();
+    await options.pace?.turn(current, options);
     // The agent pins this hop's addresses; Host, SNI and certificates keep the URL name.
     const { agent: dispatcher, kept } = hopAgent(parsed, addresses, policy);
     const timeout = AbortSignal.timeout(policy.connectTimeoutMs + policy.readTimeoutMs);
@@ -281,12 +294,18 @@ export const guardedFetchStream = async (
       }
       if (!response.ok) {
         await response.body?.cancel();
-        throw new HttpStatusError(
+        const refusal = new HttpStatusError(
           response.status,
           `Website answered HTTP ${response.status} for ${current}`,
           response.headers.get('retry-after') ?? undefined,
         );
+        if (!options.pace || (refusal.status !== 429 && refusal.status !== 503)) throw refusal;
+        // The same hop again once its host's hold is over; it does not count as a redirect.
+        heldMs = options.pace.refused(current, refusal, heldMs);
+        redirects -= 1;
+        continue;
       }
+      options.pace?.served(current);
       const reader = response.body?.getReader();
       if (!reader) return response.headers;
       const abort = () => {

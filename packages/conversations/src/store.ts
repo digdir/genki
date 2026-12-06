@@ -76,6 +76,7 @@ export interface Message {
   parentId?: string;
   task?: string;
   stopped?: true;
+  failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
 }
@@ -103,6 +104,7 @@ export interface NewMessage {
   parentId?: string;
   task?: string;
   stopped?: true;
+  failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
 }
@@ -263,6 +265,7 @@ export class InMemoryConversationStore implements ConversationStore {
       ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
       ...(input.task === undefined ? {} : { task: input.task }),
       ...(input.stopped ? { stopped: true as const } : {}),
+      ...(input.failure ? { failure: { code: input.failure.code } } : {}),
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       ...(input.input ? { input: input.input } : {}),
       ...(parentId === undefined ? {} : { parentId }),

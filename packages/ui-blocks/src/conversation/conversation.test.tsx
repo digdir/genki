@@ -1070,6 +1070,13 @@ describe('Conversation: a table that fills in while the answer is written', () =
     expect(screen.getByText('Mer deling')).toBeTruthy();
   });
 
+  it('draws the rows found so far inside the answer card, in place of the skeleton', () => {
+    render(<Conversation turns={[question, writing]} now={now} />);
+
+    const card = document.querySelector('.uib-answer') as HTMLElement;
+    expect(within(card).getByText('Mer deling')).toBeTruthy();
+  });
+
   it('leaves the figure to the answer once its text has come', () => {
     render(
       <Conversation

@@ -422,6 +422,15 @@ describe('the address in the v3 header', () => {
     expect(header()?.textContent).toBe(host);
   });
 
+  it('leaves the address out of the header on App og innlogging, which shows it once', async () => {
+    await renderLive('#/services/rapportassistenten/advanced/app', v3On, withHost);
+    await screen.findByRole('heading', { level: 2, name: 'App og innlogging' }, { timeout: 12000 });
+    await waitFor(() => expect(screen.getAllByRole('link', { name: host })).toHaveLength(1), {
+      timeout: 12000,
+    });
+    expect(header()).toBeNull();
+  });
+
   it('turns into the link by itself when the address becomes active', async () => {
     let state = 'binding';
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });

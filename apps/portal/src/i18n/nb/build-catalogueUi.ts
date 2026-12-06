@@ -223,6 +223,8 @@ export const catalogueUi = {
     depth: 'Hvor grundig planen kjøres.',
     maxQuestions: 'Hvor mange delspørsmål planen kan ha.',
     secondsPerQuestion: 'Tiden planen anslår for hvert delspørsmål.',
+    floor: 'Dokumenter under denne relevansen velges bort før de leses.',
+    batch: 'Hvor mange dokumenter modellen vurderer i ett kall.',
     retrieval: 'Overstyrer søkeinnstillingene for dette steget.',
     reason: 'Hvorfor saken må godkjennes.',
     prompt: 'Teksten den som godkjenner, ser.',

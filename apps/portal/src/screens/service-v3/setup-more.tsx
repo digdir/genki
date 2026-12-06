@@ -7,6 +7,7 @@ import {
   Select,
   Switch,
   Textfield,
+  ValidationMessage,
 } from '@digdir/designsystemet-react';
 import type { ComponentProps, ReactNode } from 'react';
 import {
@@ -19,6 +20,7 @@ import type { CatalogModel } from '../../api/models';
 import { useModelText } from '../../components/model-text';
 import type { OutputKind, ServiceSpec } from '../../data/service-definition';
 import {
+  datasetsOf,
   examplesOf,
   inputChoiceOn,
   inputChoices,
@@ -34,15 +36,19 @@ import {
   type LanguageMode,
 } from '../../data/service-form';
 import { takesOf } from '../../data/strategies';
-import type { AsyncState } from '../../hooks';
+import { useNarrow, type AsyncState } from '../../hooks';
 import { useT, type PlainKey } from '../../i18n';
 import { useRights } from '../../Shell';
+import { InputFieldsEditor } from '../services/InputFormEditor';
 import { MemorySwitch } from '../services/MemorySwitch';
+import { OutputFieldsEditor } from '../services/OutputFieldsEditor';
+import { piiConflict } from '../services/SetupTab';
+import { TableColumnsEditor } from '../services/TableOutputEditor';
+import { useServiceAddress } from '../service/service-address';
 import { readsConversationFiles } from '../services/blocks/BlocksPanel';
 import { useServiceV3 } from './context';
-import { AdvancedLink, SetupRow, SetupSection } from './setup-parts';
+import { SetupRow, SetupSection } from './setup-parts';
 import { catalogModelName } from './setup-models';
-import { v3Href } from './tabs';
 
 const inputKeys: Record<InputChoice, PlainKey> = {
   text: 'setup.inputText',
@@ -134,9 +140,15 @@ export const MoreSection = ({ catalog }: { catalog: AsyncState<CatalogModel[]> }
   const t = useT();
   const text = useModelText();
   const rights = useRights();
-  const { api, tenant, id, live, isNew, definition, inUse, patch, readOnly, edition, routeId } =
-    useServiceV3();
+  const { api, tenant, id, live, isNew, definition, inUse, patch, readOnly } = useServiceV3();
   const s = definition.spec;
+  const narrow = useNarrow();
+  const { address } = useServiceAddress(
+    api,
+    tenant,
+    id,
+    live && !isNew && inUse?.spec.memory !== undefined,
+  );
   const models = catalog.status === 'ready' ? catalog.data : [];
   const memoryText = (spec: ServiceSpec) =>
     spec.memory === undefined
@@ -181,6 +193,7 @@ export const MoreSection = ({ catalog }: { catalog: AsyncState<CatalogModel[]> }
               spec={s}
               patch={patch}
               readOnly={readOnly}
+              appAddress={inUse?.spec.memory !== undefined ? address : undefined}
               clear={
                 live && !isNew && inUse && rights.has('manage-services')
                   ? { api, tenant, service: id }
@@ -264,6 +277,21 @@ export const MoreSection = ({ catalog }: { catalog: AsyncState<CatalogModel[]> }
                   </Chip.Checkbox>
                 ))}
               </div>
+              <InputFieldsEditor
+                fields={s.input.fields ?? []}
+                datasets={datasetsOf(s).map((x) => x.dataset)}
+                onChange={(fields) =>
+                  patch((cur) => ({
+                    input: fields
+                      ? { ...cur.spec.input, fields }
+                      : (Object.fromEntries(
+                          Object.entries(cur.spec.input).filter(([key]) => key !== 'fields'),
+                        ) as typeof cur.spec.input),
+                  }))
+                }
+                serviceId={id}
+                tenant={tenant}
+              />
             </fieldset>
           }
         />
@@ -316,11 +344,33 @@ export const MoreSection = ({ catalog }: { catalog: AsyncState<CatalogModel[]> }
                     </Select.Option>
                   ))}
                 </Select>
-              ) : (
-                <AdvancedLink
-                  href={v3Href(routeId, 'advanced', edition, '/config')}
-                  label={t('v3Setup.outputInConfig')}
+              ) : s.output.kind === 'fields' ? (
+                <OutputFieldsEditor
+                  fields={s.output.fields ?? []}
+                  onChange={(fn) =>
+                    patch((cur) => ({
+                      output: { ...cur.spec.output, fields: fn(cur.spec.output.fields ?? []) },
+                    }))
+                  }
+                  narrow={narrow}
+                  conflict={piiConflict(t, s)}
                 />
+              ) : tableAllowed ? (
+                <TableColumnsEditor
+                  serviceId={id}
+                  table={s.output}
+                  onChange={(table) =>
+                    patch((cur) => ({
+                      output: Object.fromEntries(
+                        Object.entries({ ...cur.spec.output, ...table }).filter(
+                          ([, v]) => v !== undefined,
+                        ),
+                      ) as ServiceSpec['output'],
+                    }))
+                  }
+                />
+              ) : (
+                <ValidationMessage>{t('setup.tableNeedsFlow')}</ValidationMessage>
               )}
             </fieldset>
           }
