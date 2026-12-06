@@ -458,7 +458,7 @@ describe("genki's own blocks", () => {
     const read = readGitDefinitions(localDefinitionSources(configDir, {})).definitions;
     expect(read.findIndex((d) => d.kind !== 'Block')).toBe(seeds().length);
 
-    const outcomes = await seedDefinitions(admin, platform.definitions, seeds());
+    const outcomes = await seedDefinitions(admin, platform.definitions, seeds(), platform.plugins);
 
     expect(outcomes.filter((o) => o.state === 'skipped')).toEqual([]);
     expect(

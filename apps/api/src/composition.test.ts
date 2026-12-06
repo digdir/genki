@@ -3299,7 +3299,12 @@ describe('a service without a reranker', () => {
       (id) => platform.plugins.models.has(id),
     );
 
-    const outcomes = await seedDefinitions(admin, platform.definitions, seeded.definitions);
+    const outcomes = await seedDefinitions(
+      admin,
+      platform.definitions,
+      seeded.definitions,
+      platform.plugins,
+    );
 
     expect([...(platform.plugins.rerankers ?? [])]).toEqual([]);
     expect(
@@ -3310,6 +3315,13 @@ describe('a service without a reranker', () => {
       expect(published).toContainEqual(expect.stringContaining(`services/${service}`));
     for (const technique of ['agent', 'ka-svar', 'fact-check', 'scope-router', 'deep-research'])
       expect(published).toContainEqual(expect.stringContaining(`techniques/${technique}.yaml`));
+    const again = await seedDefinitions(
+      admin,
+      platform.definitions,
+      seeded.definitions,
+      platform.plugins,
+    );
+    expect(again.filter((o) => o.state === 'updated' || o.state === 'kept')).toEqual([]);
   });
 
   it('agent search says nothing about reranking when the service has no reranker', async () => {

@@ -1057,9 +1057,13 @@ if (
 )
   log('platform tenant registered', { tenant: platformTenant });
 
-for (const outcome of await seedDefinitions(admin, platform.definitions, seeded.definitions))
-  if (outcome.state === 'published') log('definition published', outcome);
-  else if (outcome.state === 'skipped') log('definition skipped', outcome);
+for (const outcome of await seedDefinitions(
+  admin,
+  platform.definitions,
+  seeded.definitions,
+  platform.plugins,
+))
+  if (outcome.state !== 'present') log(`definition ${outcome.state}`, outcome);
 
 const pipelineSeeds = readPipelineSeeds(join(configDir, 'pipelines'));
 for (const unreadable of pipelineSeeds.unreadable) log('pipeline seed unreadable', unreadable);
