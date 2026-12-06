@@ -212,6 +212,7 @@ export interface StreamOptions {
   live?: boolean;
   steps?: boolean;
   signal?: AbortSignal;
+  resumeDelaysMs?: readonly number[];
 }
 
 export interface AskHandlers {
@@ -252,6 +253,7 @@ export interface ConversationMessage {
   task?: string;
   runState?: 'running' | 'failed' | 'cancelled';
   stopped?: true;
+  failure?: { code: string };
 }
 
 export interface ConversationPage {

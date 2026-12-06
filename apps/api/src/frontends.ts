@@ -446,6 +446,7 @@ const channelPaths = {
     'GET /v1/sessions',
     'POST /v1/chat/completions',
     'POST /v1/tasks/{task}/cancel',
+    'GET /v1/tasks/{task}/stream',
     'GET /v1/tasks/{task}/media/{id}',
   ],
   rest: ['GET /api/tools/openapi.json', 'POST /api/tools/call/{tool}'],

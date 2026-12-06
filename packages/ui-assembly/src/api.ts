@@ -219,6 +219,9 @@ export const signedOutError = (error: unknown) =>
 /** Thrown by `ask`, before it yields anything, for a question the service would not take. */
 export class NotAsked extends Error {}
 
+export const failureKind = (code: unknown): AnswerFailure['kind'] =>
+  code === 'deadline_exceeded' ? 'timeout' : code === 'model_error' ? 'model' : 'unknown';
+
 /** What a failed question's status establishes, in the answer block's words. */
 export const failureOf = (error: unknown): AnswerFailure => {
   const status = error instanceof ApiError || error instanceof HttpError ? error.status : undefined;
@@ -240,7 +243,7 @@ export const failureOf = (error: unknown): AnswerFailure => {
     case 429:
       return { kind: 'busy' };
     default:
-      return { kind: 'unknown' };
+      return { kind: failureKind(error instanceof ApiError ? error.code : undefined) };
   }
 };
 
@@ -415,6 +418,8 @@ interface ApiMessage {
   /** A user message's input; `refine.of` names the answer a refine turn rewrote. */
   input?: unknown;
   plan?: unknown;
+  failure?: { code?: unknown };
+  runState?: unknown;
   followUps?: unknown;
 }
 
@@ -589,6 +594,14 @@ export const planField = (raw: unknown) => {
 };
 
 const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerData => {
+  if (message.failure)
+    return {
+      text: '',
+      status: 'failed',
+      created: message.created,
+      ...(message.task ? { runId: message.task } : {}),
+      failure: { kind: failureKind(message.failure.code) },
+    };
   const keptMarkers = storedMarkers(message.markers);
   const stored = {
     text: message.text,
@@ -956,6 +969,16 @@ export const createGenkiApi = ({
             askedAt: message.created,
             ...(attachments.length ? { attachments } : {}),
             ...(steering ? { steering } : {}),
+            ...(message.runState === 'failed' || message.runState === 'cancelled'
+              ? {
+                  answer: {
+                    text: '',
+                    status: message.runState === 'failed' ? 'failed' : 'aborted',
+                    created: message.created,
+                    ...(message.runState === 'failed' ? { failure: { kind: 'unknown' } } : {}),
+                  },
+                }
+              : {}),
           });
         } else if (message.role === 'assistant') {
           const last = turns.at(-1);

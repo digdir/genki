@@ -34,6 +34,7 @@ Rate limits apply per key. `401` means no or bad credentials, `403` a key that m
 | Ask, whole answer                           | `POST /v1/chat/completions`                                                                                     |
 | Ask, streamed                               | same with `"stream": true` (and `"genai_stream": "live"`)                                                       |
 | Stop an answer the person asked for         | `POST /v1/tasks/{task}/cancel` with the `genai-task` header value (see Stopping a run)                          |
+| Pick up a dropped stream                    | `GET /v1/tasks/{task}/stream` with `Last-Event-ID` (see Picking up a dropped stream)                            |
 | Conversations                               | `GET/POST /api/conversations`, `GET/PUT/DELETE /api/conversations/{id}`                                         |
 | Projects of the caller                      | `GET/POST /api/projects`, `GET/PUT/DELETE /api/projects/{id}`, `PUT /api/conversations/{id}/project`            |
 | «Om deg» and memory of the caller           | `GET/DELETE /api/memory`, `PUT /api/memory/about`, `PUT /api/memory/settings`, `PATCH/DELETE /api/memory/{id}`  |
@@ -409,7 +410,7 @@ A service whose steps make media, such as an image, a sound or a PDF, returns it
 ```
 
 - `type` is the part of `mediaType` before the slash (`image`, `audio`, `video`, `application`, `text`): pick the element from it, and use `mediaType` for the exact type. `step` is the step in the service that made it.
-- Fetch the bytes with `GET <url>` on the platform, with the same credential that asked (`X-API-Key` or the user's token). It answers the bytes with the media type as `content-type`, `cache-control: private, no-store`, and `404` to a caller that may not read the run. There are no public links: a browser frontend fetches it with its token and shows it from a blob URL; a server frontend fetches it and passes it on to its own user.
+- Fetch the bytes with `GET <url>` on the platform, with the same credential that asked (`X-API-Key` or the user's token), and the same `X-User-Id` when it sent one. It answers the bytes with the media type as `content-type`, `cache-control: private, no-store`, and `404` to a caller that may not read the run: the same caller rules as for stopping a run, so a run in a conversation needs the `X-User-Id` that owns it, and a run without a conversation is the key's own, served only to a request that names no `X-User-Id`, since genki cannot tell which end user asked it. An operator reads it only after giving that organisation a content reason today. There are no public links: a browser frontend fetches it with its token and shows it from a blob URL; a server frontend fetches it and passes it on to its own user.
 - In a stream, `attachments` comes in one frame of its own before the frame with `finish_reason: "stop"`.
 - Only media types the deployment allows are made at all; a service step that would make another type fails before the model is called.
 - The run timeline (`GET /tenants/{tenant}/tasks/{task}`) gives a step's media as a block with `media: [{ id, mediaType, bytes }]`; the bytes are at `GET /v1/tasks/{task}/media/{id}` as above. Genki's portal shows each item as a preview card (the image, a player for sound and video, type, size and a download link), never a public link.
@@ -512,6 +513,10 @@ With `genai_follow_ups: true` a frame with `follow_ups` comes before the one wit
 An answer whose tools gave data to show carries `figures`: at most 5, each with a `title`, a `table` (`columns` and `rows` by column key), an optional `tree` and `chart`, and a `source` with its cite line and credit, every text as `{ "nb", "en" }`. A stream sends them in a frame of their own before the one with `finish_reason: stop`, and a stored assistant message keeps them. Figure N is the Nth in the list, and the answer refers to it as «(figur N)». `@genai/client` gives them as `figures` on the answer ([ADR 0085](adr/0085-figures-come-from-a-tools-data.md)).
 
 Response headers: `genai-task` (use it for feedback and to stop the run), `genai-conversation`, `genai-service-version`, `genai-environment`, `genai-model`.
+
+### Picking up a dropped stream
+
+Every frame of a streamed answer after the opening one carries its number in the answer as its SSE `id`, from 1 up; the opening frame, the skipped-files frame and the searched-documents frame have none. When the connection drops before `data: [DONE]`, send `GET /v1/tasks/{task}/stream` with the `genai-task` header value and the last `id` you got as `Last-Event-ID` (or `?after=`), and `?live=true` and `?steps=true` as the ask had them. The numbered frames up to that one are left out, so no text comes twice, and the answer ends as a streamed ask ends; a run still going on another instance is followed until it ends or 330 seconds pass (`failure_code: "deadline_exceeded"`). It works for a run in a conversation, for the caller who could stop it; anyone else, and every run without a conversation, gets `404 task_not_found` (ADR 0057). `@genai/client` does this itself, after 1, 2 and 4 seconds. A streamed run in a conversation that fails while its instance streams it is stored as an assistant message with empty `text` and `failure: { code }`, the `failure_code` the stream ended with; for a run whose instance stopped, the question's `runState` says `failed`.
 
 ### Stopping a run
 

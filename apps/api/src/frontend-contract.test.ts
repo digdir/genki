@@ -277,7 +277,7 @@ describe('the run that answers the last question in a conversation', () => {
     expect(done.some((m) => 'runState' in m)).toBe(false);
   });
 
-  it('says the run failed when the last question got no answer', async () => {
+  it('stores a streamed run that failed as a failed answer with its failure code', async () => {
     const { send } = await boot({
       reply: () => ({ status: 400, json: { error: { message: 'refused', type: 'invalid' } } }),
     });
@@ -286,8 +286,9 @@ describe('the run that answers the last question in a conversation', () => {
 
     const messages = await messagesOf(send, asked.headers.get('genai-conversation') ?? '');
 
-    expect(messages.map((m) => m.role)).toEqual(['user']);
-    expect(messages.at(-1)).toMatchObject({ runState: 'failed' });
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(messages.at(-1)).toMatchObject({ text: '', failure: { code: expect.any(String) } });
+    expect(messages.some((m) => 'runState' in m)).toBe(false);
   });
 
   it.each([
@@ -518,6 +519,7 @@ describe('openapi.json for a frontend', () => {
     ['get', '/v1/models'],
     ['post', '/v1/chat/completions'],
     ['post', '/v1/tasks/{task}/cancel'],
+    ['get', '/v1/tasks/{task}/stream'],
     ['get', '/v1/models/{id}/schema'],
     ['get', '/api/conversations'],
     ['post', '/api/conversations'],
@@ -567,7 +569,7 @@ describe('openapi.json for a frontend', () => {
       'sources',
     );
     expect(Object.keys(spec.components.schemas.StoredMessage?.properties ?? {})).toEqual(
-      expect.arrayContaining(['text', 'chunks', 'task', 'stopped', 'input']),
+      expect.arrayContaining(['text', 'chunks', 'task', 'stopped', 'failure', 'input']),
     );
   });
 

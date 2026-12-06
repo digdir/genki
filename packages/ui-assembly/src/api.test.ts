@@ -640,6 +640,43 @@ describe('the excerpt markers a service names', () => {
 
   const reload = (sources: unknown[]) => reloadTurn({ text: 'Ned [1].', sources });
 
+  it('shows a stored failed answer as failed, with the reason its failure code gives', async () => {
+    const answer = await reloadTurn({
+      text: '',
+      task: 'run-1',
+      failure: { code: 'deadline_exceeded' },
+    });
+    expect(answer).toMatchObject({
+      text: '',
+      status: 'failed',
+      runId: 'run-1',
+      failure: { kind: 'timeout' },
+    });
+  });
+
+  it('shows a question whose run genki says failed or was stopped, with no answer stored, as such', async () => {
+    const lastQuestion = async (runState: string) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          json({
+            conversation: { id: 't1', topic: 'Ventetid', tags: [], created: 1 },
+            messages: [
+              { id: 'q', role: 'user', text: 'Ventetid?', created: 1, chunks: [], runState },
+            ],
+          }),
+        ),
+      );
+      return (await api().loadThread('t1')).turns[0]?.answer;
+    };
+    expect(await lastQuestion('failed')).toMatchObject({
+      status: 'failed',
+      failure: { kind: 'unknown' },
+    });
+    expect(await lastQuestion('cancelled')).toMatchObject({ status: 'aborted' });
+    expect(await lastQuestion('running')).toBeUndefined();
+  });
+
   it('shows a stored answer’s follow-up questions when the thread is opened again', async () => {
     expect(
       (await reloadTurn({ followUps: ['Hva med 2024?', 'Hvem har ansvaret?', 7] }))?.followUps,
@@ -1223,6 +1260,12 @@ describe('the host’s credentials', () => {
     const locked = new ApiError(403, 'Testmiljøet er låst.', 'locked-environment');
     expect(failureOf(locked)).toEqual({ kind: 'access', message: 'Testmiljøet er låst.' });
     expect(failureOf(new ApiError(403, 'Forbidden', 'other'))).toEqual({ kind: 'access' });
+  });
+
+  it('tells a run that failed in the stream by its failure code', () => {
+    expect(failureOf(new ApiError(500, 'x', 'deadline_exceeded'))).toEqual({ kind: 'timeout' });
+    expect(failureOf(new ApiError(500, 'x', 'model_error'))).toEqual({ kind: 'model' });
+    expect(failureOf(new ApiError(500, 'x', 'strategy_error'))).toEqual({ kind: 'unknown' });
   });
 
   it('stops at a new thread refused with 401, without sending the question', async () => {

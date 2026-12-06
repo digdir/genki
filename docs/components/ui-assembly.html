@@ -451,6 +451,16 @@
                   <td>between the conversation and the question field</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-assembly-finished-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>between the words and the buttons of «Svaret i «…» er klart.»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-assembly-finished-text</code></td>
+                  <td><code>12rem</code></td>
+                  <td>the narrowest those words get before the buttons wrap under them</td>
+                </tr>
+                <tr>
                   <td><code>--genai-assembly-panel-chat-gap</code></td>
                   <td><code>--ds-size-5</code></td>
                   <td>the same, with Chat in the secondary panel</td>
@@ -631,9 +641,30 @@
                 block's <code>onFetchAgain</code>: it reads the thread again in place and asks
                 nothing. A read that fails leaves the thread as it was, unless the thread is gone.
                 Older, read again after that, or a question whose answer failed on this page, it
-                says the question got no answer, with «Generer på nytt». The assembly does not read
-                genki's <code>runState</code> on the question yet, so the time asked is all it goes
-                by, and the thread is read again only when the reader asks.
+                says the question got no answer, with «Generer på nytt». A question genki's
+                <code>runState</code> calls <code>failed</code> says it got no answer at once, and
+                one called <code>cancelled</code> shows as stopped. An answer stored as failed shows
+                the reason its failure code gives: «deadline_exceeded» as a timeout, «model_error»
+                as the model's failure, anything else as unknown.
+              </li>
+              <li>
+                A stream cut by the network (a <code>TypeError</code>) after genki took the question
+                is picked up where it stopped: the client asks
+                <code>GET /v1/tasks/{task}/stream</code> with the last event id it got, after 1, 2
+                and 4 seconds, and the answer goes on in place. Only when that fails too, and genki
+                has named the thread, the turn says the answer may still be on its way, and the
+                assembly reads the thread again every 5 seconds until the answer is stored or five
+                minutes have passed since the question, then says the question got no answer.
+              </li>
+              <li>
+                A question sent is kept in the assistant's storage under <code>unseen</code> until
+                the reader has seen its answer. One whose answer comes while the reader is in
+                another thread, or that a later visit finds answered (read again every 30 seconds
+                while one waits), marks its thread «Ferdig» in Tråder and shows «Svaret i «…» er
+                klart.» with «Åpne» and «Lukk». «Lukk» hides the notice and keeps the mark; opening
+                the thread clears both. A failed or stopped answer marks nothing, and shows in the
+                thread when it is opened. A thread gone from the list, or waited on for more than a
+                week, is forgotten, and «Logg ut» forgets them all.
               </li>
               <li>
                 A stream cut by the network (a <code>TypeError</code>) after genki took the question

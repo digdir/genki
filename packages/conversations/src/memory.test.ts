@@ -230,6 +230,26 @@ describe('memory in conversation turns', () => {
     expect(learnt).toEqual([]);
   });
 
+  it('learns nothing from a failed answer', async () => {
+    const learnt: StoredTurn[] = [];
+    const { turns } = turnsWith({
+      read: async () => undefined,
+      learn: async (t) => void learnt.push(t),
+    });
+    const turn = request();
+    const opened = await turns.open(turn, { agentId: 'ka', capability: own });
+    if (!opened.ok) throw new Error('not opened');
+    await turns.append(turn, opened.id, { role: 'user', text: 'Hei', task: 't1' });
+    await turns.append(turn, opened.id, {
+      role: 'assistant',
+      text: '',
+      task: 't1',
+      failure: { code: 'model_error' },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(learnt).toEqual([]);
+  });
+
   it('a thread of one service continued through another neither reads nor learns memory', async () => {
     const read: unknown[] = [];
     const learnt: StoredTurn[] = [];

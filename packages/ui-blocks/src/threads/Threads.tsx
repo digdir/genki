@@ -307,6 +307,7 @@ export const Threads = ({
                   current={thread.id === currentId}
                   time={nav ? undefined : rowTime(thread.updatedAt, f, timeWords)}
                   dataset={thread.dataset}
+                  done={thread.done ? t('threads.done') : undefined}
                   wrap={nav}
                   onOpen={
                     onOpenThread ? () => onOpenThread(hostThread(thread.id) ?? thread) : undefined
