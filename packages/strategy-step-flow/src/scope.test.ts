@@ -259,6 +259,18 @@ describe('scope@1', () => {
     expect(started.output).toMatchObject({ next: 'run', query: question, format: 'answer-table' });
   });
 
+  it('a research run without the plan card searches with the whole question', async () => {
+    const long = `${question} ${'Ta med alle detaljer. '.repeat(120)}`.trim();
+    const out = await ask({
+      replies: [drafted()],
+      params: { card: 'ambiguous' },
+      data: { query: long },
+    });
+
+    expect(long.length).toBeGreaterThan(2000);
+    expect(out.output).toMatchObject({ next: 'run', query: long });
+  });
+
   it('lets the question decide between table and report when the user names none', async () => {
     const report = await ask({ replies: [drafted({ format: 'report', formatNamed: false })] });
     const table = await ask({ replies: [drafted({ format: 'answer-table', formatNamed: false })] });

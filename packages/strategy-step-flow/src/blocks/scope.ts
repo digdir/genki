@@ -108,9 +108,9 @@ const scopeFromPlan = (plan: ResearchPlan): ResearchScope | undefined => {
   });
 };
 
-const running = (query: string, scope?: ResearchScope) => ({
+const running = (query: string, scope?: ResearchScope, started = false) => ({
   next: 'run' as ScopeNext,
-  query: scope?.question ?? query,
+  query: (started ? scope?.question : undefined) ?? query,
   ...(scope ? { scope, format: scope.format } : {}),
 });
 
@@ -180,7 +180,7 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
       const scope = scopeFromPlan(edited);
       if (!scope) return running(input.query);
       const estimated = { ...scope, estimate: estimateOf(params) };
-      return scope.ambiguity ? card(estimated) : running(input.query, estimated);
+      return scope.ambiguity ? card(estimated) : running(input.query, estimated, true);
     }
     const context = historyText(input.history);
     const reply = yield* callModel(asPlanner(ctx), {
