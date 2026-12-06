@@ -360,13 +360,15 @@ const heading = (value: unknown, max: number) => {
   return text;
 };
 
+const plain = (value: unknown) => (typeof value === 'string' ? plainWords(value) : value);
+
 const highlightsOf = (value: unknown): Highlight[] =>
   (Array.isArray(value) ? value : [])
     .map((h: unknown) => {
       const item = h && typeof h === 'object' ? (h as Record<string, unknown>) : {};
       return {
-        headline: heading(item.headline, 80),
-        text: typeof item.text === 'string' ? oneLine(item.text, 300) : '',
+        headline: heading(plain(item.headline), 80),
+        text: typeof item.text === 'string' ? oneLine(plainWords(item.text), 300) : '',
       };
     })
     .filter((h) => h.headline && h.text)
@@ -376,12 +378,9 @@ export const parseSummary = (text: string): Summary | null => {
   const value = jsonIn(text);
   if (typeof value?.summary !== 'string' || !value.summary.trim()) return null;
   return {
-    title: plainWords(heading(value.title, 80)),
-    summary: plainWords(oneLine(value.summary, 600)),
-    highlights: highlightsOf(value.highlights).map((h) => ({
-      headline: plainWords(h.headline),
-      text: plainWords(h.text),
-    })),
+    title: heading(plain(value.title), 80),
+    summary: oneLine(plainWords(value.summary), 600),
+    highlights: highlightsOf(value.highlights),
   };
 };
 
@@ -421,15 +420,14 @@ export const retireWords = (text: string) =>
     return /^\p{Lu}/u.test(match) ? `T${word.slice(1)}` : word;
   });
 
-const stiffWords: [RegExp, (noun?: string) => string][] = [
-  [/\bdrifts?satte (\p{L}+)/giu, (noun) => `${noun} i drift`],
-  [/\bdrifts?satt\b/giu, () => 'tatt i bruk'],
-  [/\bdrifts?setter\b/giu, () => 'tar i bruk'],
-  [/\bdrifts?sette\b/giu, () => 'ta i bruk'],
-  [/\bdeployene\b/giu, () => 'utrullingene'],
-  [/\bdeployen\b/giu, () => 'utrullingen'],
-  [/\bdeployet\b/giu, () => 'rullet ut'],
-  [/\bdeploy\b/giu, () => 'utrulling'],
+const stiffWords: [RegExp, string][] = [
+  [/\bdrifts?satte?\b/giu, 'tatt i bruk'],
+  [/\bdrifts?setter\b/giu, 'tar i bruk'],
+  [/\bdrifts?sette\b/giu, 'ta i bruk'],
+  [/\bdeployene\b/giu, 'utrullingene'],
+  [/\bdeployen\b/giu, 'utrullingen'],
+  [/\bdeployet\b/giu, 'rullet ut'],
+  [/\bdeploy\b/giu, 'utrulling'],
 ];
 
 const sameStart = (match: string, word: string) =>
@@ -438,8 +436,7 @@ const sameStart = (match: string, word: string) =>
 export const plainWords = (text: string) =>
   retireWords(
     stiffWords.reduce(
-      (out, [pattern, word]) =>
-        out.replace(pattern, (match, noun?: string) => sameStart(match, word(noun))),
+      (out, [pattern, word]) => out.replace(pattern, (match) => sameStart(match, word)),
       text,
     ),
   );

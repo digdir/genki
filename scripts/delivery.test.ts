@@ -276,11 +276,38 @@ describe('the release per deploy', () => {
       }),
     );
     expect(parsed).toEqual({
-      title: 'Endringer i git når nå frem til definisjoner i drift ved hver utrulling',
+      title: 'Endringer i git når nå frem til tatt i bruk definisjoner ved hver utrulling',
       summary:
-        'Utrullingen ruller ut endringene. Tjenesten er tatt i bruk, og operatørene som tar i bruk genki merker det. Tjenester i drift får en teknikk.',
+        'Utrullingen ruller ut endringene. Tjenesten er tatt i bruk, og operatørene som tar i bruk genki merker det. Tatt i bruk tjenester får en teknikk.',
       highlights: [{ headline: 'Ny utrulling', text: 'Koden ble rullet ut i dag.' }],
     });
+  });
+
+  it('rewrites driftsatte in place without moving the words around it', () => {
+    const parsed = parseSummary(
+      JSON.stringify({
+        summary: 'Tjenestene er driftsatte i dag. Driftsatte og nye tjenester vises.',
+      }),
+    );
+    expect(parsed?.summary).toBe(
+      'Tjenestene er tatt i bruk i dag. Tatt i bruk og nye tjenester vises.',
+    );
+  });
+
+  it('keeps the title, summary and highlights within their limits after a rewrite', () => {
+    const title = `${'t'.repeat(73)} deploy`;
+    const parsed = parseSummary(
+      JSON.stringify({
+        title,
+        summary: `${'s'.repeat(593)} deploy`,
+        highlights: [{ headline: title, text: `${'x'.repeat(293)} deploy` }],
+      }),
+    );
+    expect(title).toHaveLength(80);
+    expect(parsed?.title.length).toBeLessThanOrEqual(80);
+    expect(parsed?.summary.length).toBeLessThanOrEqual(600);
+    expect(parsed?.highlights[0]?.headline.length).toBeLessThanOrEqual(80);
+    expect(parsed?.highlights[0]?.text.length).toBeLessThanOrEqual(300);
   });
 
   it('leaves words that only contain deploy or drift as they are', () => {
