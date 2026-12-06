@@ -79,6 +79,45 @@ describe('the ADR check', () => {
     expect(check({ 'docs/adr/0001-a.md': source })).toHaveLength(1);
   });
 
+  it('a test inside describe.skip does not verify a claim', () => {
+    const tests = [
+      "describe.skip('skipped group', () => {",
+      "  it('runs inside a skipped group', () => {});",
+      '});',
+      "describe.todo('todo group', () => {",
+      "  it('runs inside a todo group', () => {});",
+      '});',
+    ].join('\n');
+    const titles = testTitles('a.test.ts', tests);
+    for (const name of [
+      'skipped group',
+      'runs inside a skipped group',
+      'todo group',
+      'runs inside a todo group',
+    ])
+      expect(hasTitle(titles, name), name).toBe(false);
+  });
+
+  it('a conditional test does not verify a claim', () => {
+    const tests = [
+      "it.skipIf(process.env.CI)('skips in CI', () => {});",
+      "it.runIf(process.env.LIVE)('runs when live', () => {});",
+      "describe.skipIf(false)('a conditional group', () => {",
+      "  it('runs inside a conditional group', () => {});",
+      '});',
+      "it('always runs', () => {});",
+    ].join('\n');
+    const titles = testTitles('a.test.ts', tests);
+    for (const name of [
+      'skips in CI',
+      'runs when live',
+      'a conditional group',
+      'runs inside a conditional group',
+    ])
+      expect(hasTitle(titles, name), name).toBe(false);
+    expect(hasTitle(titles, 'always runs')).toBe(true);
+  });
+
   it('a Verified by line in another shape fails the check', () => {
     const source = adr('0001', 'proposed', verified('- refuses a stranger in a/rules.test.ts'));
     expect(check({ 'docs/adr/0001-a.md': source })[0]).toMatch(/:7: write a Verified by line as/);

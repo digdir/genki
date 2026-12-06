@@ -16,7 +16,7 @@ A record names the tests that prove its claims in a `## Verified by` section at 
 
 The claim in a few words, a colon, the test file in backticks, then the exact title of an `it`, `test` or `describe` in that file in double quotes. `npm run adr:check` runs in CI and in `npm run verify` and fails when:
 
-- a named file does not exist, or has no test with that title (a skipped or todo test does not count),
+- a named file does not exist, or has no test with that title that CI always runs: a test that is `.skip` or `.todo`, conditional (`.skipIf`, `.runIf`), or inside such a `describe` does not count,
 - two records share a number (gaps are fine),
 - a link points at a record that does not exist, or a `Status:` line has another value,
 - an accepted record added or changed in the pull request has no `## Verified by`.

@@ -67,7 +67,7 @@ export const verifiedBy = (source: string): VerifiedBy | undefined => {
 };
 
 const testFunctions = new Set(['it', 'test', 'describe', 'suite']);
-const skipped = new Set(['skip', 'todo']);
+const skipped = new Set(['skip', 'todo', 'skipIf', 'runIf']);
 const tables = new Set(['each', 'for']);
 
 const calleeOf = (expression: ts.Expression) => {
@@ -123,7 +123,8 @@ export const testTitles = (path: string, source: string): Titles => {
     if (ts.isCallExpression(node) && node.arguments[0]) {
       const callee = calleeOf(node.expression);
       const outer = ts.isCallExpression(node.parent) && node.parent.expression === node;
-      if (callee && !outer && !callee.modifiers.some((m) => skipped.has(m))) {
+      if (callee && !outer && callee.modifiers.some((m) => skipped.has(m))) return;
+      if (callee && !outer) {
         const table = callee.modifiers.some((m) => tables.has(m));
         const parts = titleParts(node.arguments[0]);
         if (parts.every((part) => 'any' in part || !part.text)) titles.unreadable++;

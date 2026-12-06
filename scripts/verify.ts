@@ -189,7 +189,13 @@ export interface Plan {
 }
 
 export const touchesAdrs = (paths: string[]) =>
-  paths.some((path) => path.startsWith('docs/adr/') || /\.test\.tsx?$/.test(path));
+  paths.some(
+    (path) =>
+      path.startsWith('docs/adr/') ||
+      path.endsWith('.md') ||
+      path === 'scripts/adr-check.ts' ||
+      /\.test\.tsx?$/.test(path),
+  );
 
 // Fewer workers under load, so overlapping verify runs time out less.
 export const vitestWorkers = (load: number, cores: number) =>
