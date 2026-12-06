@@ -39,6 +39,7 @@ const areas: Partial<Record<string, Area>> = {
     ],
   },
   '/catalog': { chunk: Screen.Catalog.preload },
+  '/datasets': { chunk: Screen.Datasets.preload },
   '/search-engines': { chunk: Screen.SearchEngines.preload },
   '/building-blocks': {
     chunk: Screen.BuildingBlocks.preload,

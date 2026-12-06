@@ -65,10 +65,10 @@ export const localId = (entry: ConfigEntry) =>
     ? entry.id.slice(entry.scope.length + 1)
     : entry.id;
 
-const editableIn = (entry: ConfigEntry, tenant: TenantView | undefined) =>
+export const editableIn = (entry: ConfigEntry, tenant: TenantView | undefined) =>
   tenant ? (entry.editable ?? entry.scope === tenant.id) : true;
 
-const ownerOf = (entry: ConfigEntry, tenant: TenantView | undefined, t: T) =>
+export const ownerOf = (entry: ConfigEntry, tenant: TenantView | undefined, t: T) =>
   !entry.scope || entry.scope === 'platform'
     ? t('config.platform')
     : entry.scope === tenant?.id
@@ -90,7 +90,10 @@ export const useConfigScope = (api: ApiClient, path: string, tab: string): Confi
   const [state] = useAsync((signal) => api.listTenants(signal), [api]);
   const tenants = state.status === 'ready' ? state.data : [];
   const go = (next: string | undefined, nextTab = tab) =>
-    navigate(path, next === undefined ? { tab: nextTab } : { tab: nextTab, tenant: next });
+    navigate(path, {
+      ...(nextTab ? { tab: nextTab } : {}),
+      ...(next === undefined ? {} : { tenant: next }),
+    });
   const view = tenant
     ? {
         id: tenant,
@@ -165,7 +168,7 @@ const problemText = (error: unknown, t: T) => {
     : t('config.noAnswer');
 };
 
-const History = ({ api, path }: { api: ApiClient; path: string }) => {
+export const History = ({ api, path }: { api: ApiClient; path: string }) => {
   const t = useT();
   const f = useFormat();
   const [state, retry] = useAsync((signal) => api.configHistory(path, signal), [api, path]);
@@ -193,7 +196,8 @@ const History = ({ api, path }: { api: ApiClient; path: string }) => {
   );
 };
 
-const Editor = ({
+/** The JSON editor of one entry; a page that shows the history apart leaves it out with history false. */
+export const Editor = ({
   api,
   paths,
   entry,
@@ -202,6 +206,7 @@ const Editor = ({
   detail,
   readOnlyDetail,
   tenant,
+  history = true,
   onSaved,
   onCancel,
 }: {
@@ -213,6 +218,7 @@ const Editor = ({
   detail?: ((entry: ConfigEntry) => ReactNode) | undefined;
   readOnlyDetail?: ((entry: ConfigEntry) => ReactNode) | undefined;
   tenant: TenantView | undefined;
+  history?: boolean;
   onSaved: (message: string) => void;
   onCancel: () => void;
 }) => {
@@ -376,7 +382,7 @@ const Editor = ({
       </div>
       {entry && detail && !readOnly ? detail(entry) : null}
       {entry && readOnlyDetail && readOnly ? readOnlyDetail(entry) : null}
-      {entry && !readOnly ? (
+      {entry && !readOnly && history ? (
         <div className="stack-sm">
           <Heading level={4} data-size="2xs">
             {t('config.versions')}

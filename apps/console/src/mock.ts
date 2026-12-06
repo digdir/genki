@@ -732,6 +732,19 @@ export const mockFetch = (
         data: configs.get(path) ?? [],
         backend: { name: 'elasticsearch', available: false, reason: 'no write key configured' },
       });
+    if (method === 'GET' && path === '/operator/datasets')
+      return json({
+        data: (configs.get('/operator/catalog/entries?kind=dataset') ?? []).map((e) => ({
+          id: e.id,
+          fullId: e.id,
+          owner: { tenant: '991825827', name: 'Digitaliseringsdirektoratet' },
+          engine: 'elasticsearch',
+          engineTitle: 'Elasticsearch',
+          documents: null,
+          lastExecution: null,
+          nextRunAt: null,
+        })),
+      });
     const engineOf = /^\/operator\/datasets\/([^/]+)\/engine$/.exec(path);
     if (method === 'GET' && engineOf) {
       const id = decodeURIComponent(engineOf[1] as string);

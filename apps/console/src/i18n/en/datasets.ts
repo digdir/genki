@@ -1,0 +1,46 @@
+import type { Translation } from '@genai/i18n';
+import type { datasets as source } from '../nb/datasets';
+
+export const datasets = {
+  title: 'Document collections',
+  introPlatform:
+    'The document collections the platform owns, with their content and last ingestion. Open one to search it, ingest, switch its search engine or change its settings.',
+  introTenant:
+    "The organisation's own document collections and those the platform shares with it. Open one to see its details.",
+  list: 'Document collections',
+  loading: 'Loading document collections',
+  none: 'No document collections yet.',
+  count: { one: '{count} document collection', other: '{count} document collections' },
+  new: 'New document collection',
+  colName: 'Name',
+  colOwner: 'Owner',
+  colEngine: 'Search engine and endpoint',
+  colDocuments: 'Documents',
+  colLastRun: 'Last ingestion',
+  colFailed: 'Failed in the last ingestion',
+  statusLoading: 'Loading status',
+  statusFailed:
+    'Could not load the status of the document collections. The list is shown without it.',
+  unknown: 'Unknown',
+  never: 'Never ingested',
+  back: 'All document collections',
+  notFound: 'Could not find the document collection {id}.',
+  tabs: 'The document collection',
+  tabOverview: 'Overview',
+  tabSearch: 'Search',
+  tabIngestions: 'Ingestions',
+  tabSettings: 'Settings',
+  tabEngine: 'Engine switch',
+  tabHistory: 'History',
+  facts: 'Facts',
+  factOwner: 'Owner',
+  factEngine: 'Search engine',
+  factEndpoint: 'Endpoint',
+  factDocuments: 'Documents',
+  factLastRun: 'Last ingestion',
+  factFailed: 'Failed in the last ingestion',
+  factNextRun: 'Next ingestion',
+  failedLink: { one: '{count} document failed', other: '{count} documents failed' },
+  noneFailed: 'None failed',
+  noNextRun: 'Not scheduled',
+} satisfies Translation<typeof source>;

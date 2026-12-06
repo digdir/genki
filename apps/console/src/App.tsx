@@ -330,6 +330,7 @@ export const App = ({ auth, fetch: send, baseUrl = '/api' }: Props) => {
     '/flags': () => <Screen.Flags api={api} />,
     '/model-operations': () => <Forward to="/models" params={apisTab} />,
     '/catalog': () => <Screen.Catalog api={api} tab={params.get('tab') ?? undefined} />,
+    '/datasets': () => <Screen.Datasets api={api} />,
     '/policies': () => <Screen.Policies api={api} tab={params.get('tab') ?? undefined} />,
     '/building-blocks': () => (
       <Screen.BuildingBlocks api={api} initial={params.get('block') ?? undefined} />

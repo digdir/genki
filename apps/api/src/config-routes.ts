@@ -1112,7 +1112,19 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
   app.get('/operator/datasets', async (c) => {
     const guard = await operator(c);
     if (guard.response) return guard.response;
-    return c.json({ data: deps.catalog.list({ kind: 'dataset' }).map(datasetView) });
+    const tenantNames = await ownerNames();
+    // Platform datasets carry their status, as on a tenant's list; the rest stay as they were.
+    return c.json({
+      data: await Promise.all(
+        deps.catalog
+          .list({ kind: 'dataset' })
+          .map((i) =>
+            i.scope === platformScope
+              ? withStatus(i, deps.platformTenant, guard.principal, false, tenantNames)
+              : datasetView(i),
+          ),
+      ),
+    });
   });
   app.post('/operator/datasets', async (c) => {
     const guard = await operator(c);
@@ -1182,6 +1194,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     const ownerTenant = item.scope === platformScope ? deps.platformTenant : item.scope;
     return {
       ...datasetView(item),
+      ...endpointEngine(item.scope, String(item.spec.endpoint)),
       owner: { tenant: ownerTenant, name: tenantNames.get(ownerTenant) ?? null },
       effectiveResidency: effectiveResidency(location),
       ...(location.embedding ? { embeddingResidency: location.embedding.residency ?? null } : {}),
