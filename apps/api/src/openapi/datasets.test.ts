@@ -444,4 +444,39 @@ describe('dataset, knowledge and catalogue API reference', () => {
       '/operator/model-endpoints/{id}',
     );
   });
+  it("the OpenAPI run schema lists replaces and the report's listing counts", () => {
+    const route = routeOf('get', '/operator/datasets/{dataset}/pipelines/{id}/executions');
+    const schema = schemaOf(route, 200, 'application/json');
+    if (!schema) throw new Error('no schema for the run list');
+    const run = {
+      id: 'r2',
+      dataset: 'kudos',
+      pipeline: 'filer',
+      pipelineVersion: 1,
+      backend: 'knowledge',
+      status: 'running',
+      startedBy: 'replacement',
+      startedAt: '2026-11-21T02:00:00Z',
+      replaces: 'r1',
+      report: {
+        stored: 3,
+        skipped: 1,
+        failed: [],
+        new: 6,
+        changed: 4,
+        deleted: 2,
+        unchanged: 90,
+        chunks: 120,
+      },
+    };
+    const parsed = schema.parse({
+      data: [run],
+      backend: { name: 'knowledge', available: true },
+      nextRunAt: null,
+    }) as { data: Record<string, unknown>[] };
+    expect(parsed.data[0]).toMatchObject({
+      replaces: 'r1',
+      report: { new: 6, changed: 4, deleted: 2, unchanged: 90, chunks: 120 },
+    });
+  });
 });
