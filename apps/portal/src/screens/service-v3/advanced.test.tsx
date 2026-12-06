@@ -140,6 +140,7 @@ describe('Avansert', () => {
       'Varianter',
       'Begrensninger',
       'Nøkler og kanaler',
+      'Utgaver i bruk',
       'App og innlogging',
       'Risiko og sikkerhet',
       'Effektiv konfigurasjon',
@@ -327,6 +328,48 @@ describe('Avansert', () => {
     const dialog = await openRecipeForm();
     expect(within(dialog).queryByRole('radio')).toBeNull();
     expect(within(dialog).queryByText(/Alle virksomheter|Bare vi/)).toBeNull();
+  });
+});
+
+describe('Utgaver i bruk', () => {
+  it('an owner can promote and roll back from the new service page', async () => {
+    const urls = await renderLive('#/services/rapportassistenten/advanced/environments', {
+      features: {
+        ...flags,
+        environments: { initial: { rapportassistenten: { prod: { version: 1 }, test: {} } } },
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole(
+        'button',
+        { name: 'Ta i bruk utgaven test kjører' },
+        { timeout: 12_000 },
+      ),
+    );
+    expect(
+      within(menu()).getByRole('link', { name: 'Utgaver i bruk' }).getAttribute('aria-current'),
+    ).toBe('page');
+    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
+      target: { value: 'Testerne er fornøyde' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
+    expect(await screen.findByText(/^Utgave \d+ er i bruk nå\.$/)).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Angre publisering (I bruk)' }));
+    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
+      target: { value: 'Den nye svarer feil' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Angre publisering (I bruk)' }));
+    expect(await screen.findByText(/^I bruk: utgave \d+ kjører nå\.$/)).toBeTruthy();
+    expect(urls.some((u) => u.endsWith('/environments/prod/promote'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/environments/prod/rollback'))).toBe(true);
+  });
+
+  it('sends the old Miljøer address to Avansert › Utgaver i bruk', async () => {
+    await renderLive('#/services/rapportassistenten/environments', { features: flags });
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/services/rapportassistenten/advanced/environments'),
+    );
   });
 });
 
