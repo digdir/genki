@@ -88,6 +88,9 @@ export const platformBlocks = defineNamespace({
   blockPlanName: 'Lag en plan',
   blockPlanDescription:
     'Foreslår en plan brukeren kan endre før et langt søk, eller svarer straks på et smalt spørsmål.',
+  blockScopeName: 'Avgrens undersøkelsen',
+  blockScopeDescription:
+    'Foreslår et plankort med hva spørsmålet betyr, regler, delspørsmål, filtre, form og et anslag, som brukeren endrer og starter.',
   blockRefineName: 'Juster svaret',
   blockRefineDescription: 'Skriver forrige svar om fra kildene det allerede leste, uten nytt søk.',
   blockScreenName: 'Sil dokumentene',

@@ -1,7 +1,7 @@
 import { textPart } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
 import { chunk, notices, run, steps, stubRetrieval } from './harness.test-utils.js';
-import { namedYears, questionScope } from './blocks/scope-filters.js';
+import { knownValues, namedYears, questionScope } from './blocks/scope-filters.js';
 import type { FlowDocument, FlowDocumentQuery, FlowRetrieval } from './services.js';
 
 const doc = (
@@ -101,7 +101,7 @@ const researchFlow = (limit = 20) =>
         chunks: '{{search.chunks}}',
         detections: '{{search.attribution.detections}}',
         query: '{{input.query}}',
-        scope: '{{input.scope}}',
+        scope: '{{search.scope}}',
       },
       params: { limit, ...fields },
     },
@@ -313,6 +313,52 @@ describe('scope from the question', () => {
       filters: { types: ['Evaluering'] },
     });
     expect(questionScope('Hva sier evalueringene?', {}, types, now)).toBeUndefined();
+  });
+
+  it('maps the words of a plan to the values of the dataset, and drops a word no value matches', () => {
+    const known = ['Evaluering', 'Årsrapport', 'NAV', 'Utdanningsdirektoratet'];
+    expect(knownValues(['evalueringer', 'Nav', 'Ukjent etat'], known)).toEqual([
+      'Evaluering',
+      'NAV',
+    ]);
+  });
+
+  it('searches the dataset values of the types and agencies a plan names in its own words', async () => {
+    const retrieval = corpusRetrieval();
+    const backend = retrieval.factory();
+    backend.facets = async (asked) =>
+      Object.fromEntries(
+        asked.map((f) => [
+          f,
+          [...new Set(corpus.flatMap((d) => valuesOf(d, f)))].map((value) => ({ value, count: 1 })),
+        ]),
+      );
+    const scope = { ...evaluations, filters: { types: ['evalueringer'], orgs: ['Nav'] } };
+
+    const out = await run(
+      { flows: [researchFlow()], entry: 'scoped@1', retrieval },
+      ask(scope, 'Hva sier evalueringene om digital dialog i Nav?'),
+    );
+
+    expect(retrieval.searched[0]?.filters).toEqual({ type: ['Evaluering'], orgs_short: ['NAV'] });
+    const found = (documentsNotice(out.events)?.documents as { id: string }[]).map((d) => d.id);
+    expect(found.toSorted()).toEqual(['nav21', 'nav23', 'nav25']);
+  });
+
+  it('takes the filters from the question when the plan names none', async () => {
+    const retrieval = corpusRetrieval();
+    const flow = steps('asked', [
+      {
+        id: 'search',
+        block: 'retrieve@1',
+        input: { query: '{{input.query}}', scope: '{{input.scope}}' },
+        params: { ...fields, scopeFromQuestion: true },
+      },
+    ]);
+
+    await run({ flows: [flow], entry: 'asked@1', retrieval }, ask({ ...evaluations, filters: {} }));
+
+    expect(retrieval.searched[0]?.filters).toEqual({ concerned_years: [2022, 2023, 2024] });
   });
 
   it("keeps the plan's filters over the ones the question names", async () => {

@@ -435,6 +435,8 @@ A service built on the `sparring` technique may answer a broad question with a p
 
 Show the plan so the user can change, remove or add a sub-question and change the scope and format, then send it back with the next question in the same conversation as `genai_plan`. Unknown fields are dropped; a plan without a question answers `400 invalid_plan`. The plan is written into the stored question text, so the thread shows what was asked, and it goes through the same input checks as the question. Only `genai_plan` on `/v1/chat/completions` starts a plan: `plan` or `refine` in tool-call arguments, A2A data parts or MCP arguments is ignored.
 
+A deep research step (`scope@1`) sends a **scope**: the same kind of plan with `research`, `brief`, `term`, `include` and `exclude` (what the question means and does not), `subQuestions` (the plan's `questions`), `filters` (`types`, `years: { from, to }`, `orgs`), `format` (`answer-table` or `report`) and `estimate` (`kr` and `seconds`). When a term has two meanings it also carries `ambiguity: { question, options }`: ask the question, and send the picked option back as `term` without `ambiguity`; a plan sent back with `ambiguity` shows the card again. The brief, the term, the rules (`+` included, `×` left out) and the filters are written into the question text like the sub-questions, and the server recomputes the estimate.
+
 **Refine.** Under a finished answer with sources, send a short question (the chip's label) with `genai_refine` in the same conversation:
 
 ```json
@@ -453,6 +455,7 @@ A service's owner can bind a deep research technique to Chat: `research: { techn
 - The server runs the technique and preset the definition names, for that turn only, in the same conversation. Nothing the caller sends chooses them.
 - A service without `research` answers `400 research_off`. Once the login has spent `monthlyKr` kroner on research for the service this calendar month (UTC), it answers `429 research_limit_reached`; show that the month's deep research is used up and let the reader ask without it.
 - Spend is counted from the priced model calls of research runs, per login, service and month. A run already started finishes even if it goes over.
+- A research technique may answer with a plan card first (the `deep-research` technique always does, with a scope). Send the edited plan back with `"genai_research": true` as well as `genai_plan`, or the turn runs the service's own technique instead.
 
 ### Suggested follow-up questions
 

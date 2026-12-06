@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { catalogueProblems } from '@genai/i18n';
-import type { ResearchPlan } from '@genai/contracts';
+import { scopePlan, type ResearchPlan, type ResearchScope } from '@genai/contracts';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { en, nb } from './i18n.js';
@@ -87,5 +87,101 @@ describe('the plan card', () => {
 
   it('has an English text for every Norwegian one', () => {
     expect(catalogueProblems(nb, en)).toEqual([]);
+  });
+});
+
+const research: ResearchScope = {
+  brief: 'Hva evalueringer sier om digital veiledning.',
+  include: ['Chat og veivisere'],
+  exclude: ['Veiledning av lærere'],
+  subQuestions: ['Hvilke tiltak er evaluert?', 'Hva var effekten for brukerne?'],
+  filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
+  format: 'answer-table',
+  estimate: { kr: 3.5, seconds: 110 },
+  ambiguity: {
+    question: 'Hva mener du med «digital veiledning»?',
+    options: ['Veiledning til innbyggere i digitale kanaler', 'Digital veiledning av lærere'],
+  },
+};
+
+const clear = (): ResearchScope =>
+  Object.fromEntries(
+    Object.entries(research).filter(([key]) => key !== 'ambiguity'),
+  ) as unknown as ResearchScope;
+
+const scoped = (scope: ResearchScope = research) => scopePlan(scope, 'thorough') as ResearchPlan;
+
+describe('the plan card with a scope', () => {
+  it('shows the brief, rules, filters, sub-questions, format and the kroner and time estimate', () => {
+    render(<PlanCard plan={scoped()} />);
+    expect(screen.getByText(research.brief)).toBeTruthy();
+    expect(screen.getByText('Chat og veivisere')).toBeTruthy();
+    expect(screen.getByText('Veiledning av lærere')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fjern Evaluering' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fjern 2022 til 2024' })).toBeTruthy();
+    expect(screen.getByText('Alle virksomheter')).toBeTruthy();
+    expect(screen.getByText('Hva var effekten for brukerne?')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Kort svar og tabell' })).toBeTruthy();
+    expect(screen.getByText('ca. 2 min, ca. 4 kr')).toBeTruthy();
+  });
+
+  it('a term with two meanings must be picked before Start, and the pick is sent as the term', () => {
+    const onStart = vi.fn();
+    render(<PlanCard plan={scoped()} onStart={onStart} />);
+    expect(start().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(
+      screen.getByRole('radio', { name: 'Veiledning til innbyggere i digitale kanaler' }),
+    );
+    fireEvent.click(start());
+    const sent = onStart.mock.calls[0]?.[0] as ResearchPlan;
+    expect(sent.research?.term).toBe('Veiledning til innbyggere i digitale kanaler');
+    expect(sent.research?.ambiguity).toBeUndefined();
+    expect(sent.questions).toEqual(research.subQuestions);
+  });
+
+  it('Endre lets the user change the brief, term, rules and sub-questions, and Start sends them', () => {
+    const onStart = vi.fn();
+    render(
+      <PlanCard plan={scoped({ ...clear(), term: 'digital veiledning' })} onStart={onStart} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Endre' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Hva undersøkelsen skal svare på' }), {
+      target: { value: 'Effekten av chat hos Nav.' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Begrep' }), {
+      target: { value: 'chat' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: /Holder utenfor/ }), {
+      target: { value: 'Lærere\n\nSkoler ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Fjern delspørsmål 1' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Rapport' }));
+    fireEvent.click(start());
+    const sent = onStart.mock.calls[0]?.[0] as ResearchPlan;
+    expect(sent.research).toMatchObject({
+      brief: 'Effekten av chat hos Nav.',
+      term: 'chat',
+      include: ['Chat og veivisere'],
+      exclude: ['Lærere', 'Skoler'],
+      subQuestions: ['Hva var effekten for brukerne?'],
+      format: 'report',
+    });
+    expect(sent.format).toBe('answer');
+  });
+
+  it('a removed filter is not sent, in the scope or in the plan', () => {
+    const onStart = vi.fn();
+    render(<PlanCard plan={scoped(clear())} onStart={onStart} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Fjern 2022 til 2024' }));
+    fireEvent.click(start());
+    const sent = onStart.mock.calls[0]?.[0] as ResearchPlan;
+    expect(sent.research?.filters).toEqual({ types: ['Evaluering'] });
+    expect(sent.scope).toEqual({ types: ['Evaluering'] });
+  });
+
+  it('a started scope is read only, with no Start and no Endre', () => {
+    render(<PlanCard plan={scoped()} disabled />);
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Endre' })).toBeNull();
   });
 });

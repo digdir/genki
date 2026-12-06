@@ -109,6 +109,9 @@ const nb = {
   contextTopK: { label: 'Tekstbiter som grunnlag' },
   maxDocs: { label: 'Flest dokumenter' },
   typeField: { label: 'Felt for dokumenttype' },
+  yearField: { label: 'Felt for år' },
+  organisationFields: { label: 'Felt for virksomhet' },
+  scopeFromQuestion: { label: 'Avgrens etter det spørsmålet nevner' },
   role: {
     label: 'Modell',
     values: {
@@ -190,6 +193,15 @@ const nb = {
   secondsPerQuestion: { label: 'Anslått tid per delspørsmål (sekunder)' },
   floor: { label: 'Laveste relevans for å beholde et dokument' },
   batch: { label: 'Dokumenter vurdert per modellkall' },
+  card: {
+    label: 'Planen vises',
+    values: { always: 'Alltid', ambiguous: 'Når et ord kan bety to ting' },
+  },
+  maxDocuments: { label: 'Flest dokumenter i anslaget' },
+  baseKr: { label: 'Fast kostnad i anslaget (kr)' },
+  krPerDocument: { label: 'Kostnad per dokument i anslaget (kr)' },
+  baseSeconds: { label: 'Fast tid i anslaget (sekunder)' },
+  secondsPerDocument: { label: 'Tid per dokument i anslaget (sekunder)' },
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
@@ -229,6 +241,9 @@ const en: Record<keyof typeof nb, LabelText> = {
   contextTopK: { label: 'Text chunks used as the basis' },
   maxDocs: { label: 'Most documents' },
   typeField: { label: 'Document type field' },
+  yearField: { label: 'Year field' },
+  organisationFields: { label: 'Organisation fields' },
+  scopeFromQuestion: { label: 'Narrow by what the question names' },
   role: {
     label: 'Model',
     values: {
@@ -310,6 +325,15 @@ const en: Record<keyof typeof nb, LabelText> = {
   secondsPerQuestion: { label: 'Estimated time per sub-question (seconds)' },
   floor: { label: 'Lowest relevance to keep a document' },
   batch: { label: 'Documents judged per model call' },
+  card: {
+    label: 'Show the plan',
+    values: { always: 'Always', ambiguous: 'When a word can mean two things' },
+  },
+  maxDocuments: { label: 'Most documents in the estimate' },
+  baseKr: { label: 'Fixed cost in the estimate (kr)' },
+  krPerDocument: { label: 'Cost per document in the estimate (kr)' },
+  baseSeconds: { label: 'Fixed time in the estimate (seconds)' },
+  secondsPerDocument: { label: 'Time per document in the estimate (seconds)' },
 };
 
 const prompt = { 'x-widget': 'prompt' } as const;
@@ -350,6 +374,7 @@ export const blockSchemaLabels: SchemaLabels = {
     plan: title('Lag en plan', 'Make a plan'),
     'read-document': title('Les dokument', 'Read a document'),
     refine: title('Juster svaret', 'Refine the answer'),
+    scope: title('Avgrens undersøkelsen', 'Scope the research'),
     rerank: title('Omranger', 'Rerank'),
     screen: title('Sil dokumentene', 'Screen the documents'),
     'research-figure': title('Figur med kilder', 'Figure with sources'),

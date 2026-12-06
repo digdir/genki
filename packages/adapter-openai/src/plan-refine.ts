@@ -1,4 +1,10 @@
-import { planFrom, planOf, type Part, type ResearchPlan } from '@genai/contracts';
+import {
+  planFrom,
+  planOf,
+  type Part,
+  type ResearchPlan,
+  type ResearchScope,
+} from '@genai/contracts';
 import type { StoredSource } from './app.js';
 
 export const planField = 'genai_plan';
@@ -47,14 +53,31 @@ export const readRefine = (
   };
 };
 
+const scopeOfPlanLines = (plan: ResearchPlan) => [
+  ...(plan.scope.types?.length ? [`${plan.scope.types.join(', ')}`] : []),
+  ...(plan.scope.bodies?.length ? [`${plan.scope.bodies.join(', ')}`] : []),
+  ...(plan.scope.years?.length ? [`${plan.scope.years.join(', ')}`] : []),
+];
+
+const yearsLine = ({ from, to }: { from?: number; to?: number }) =>
+  from === to ? String(from) : `${from ?? ''}-${to ?? ''}`;
+
+const scopeLines = (scope: ResearchScope) => [
+  scope.brief,
+  ...(scope.term ? [`«${scope.term}»`] : []),
+  ...scope.include.map((rule) => `+ ${rule}`),
+  ...scope.exclude.map((rule) => `× ${rule}`),
+  ...(scope.filters.types?.length ? [scope.filters.types.join(', ')] : []),
+  ...(scope.filters.orgs?.length ? [scope.filters.orgs.join(', ')] : []),
+  ...(scope.filters.years ? [yearsLine(scope.filters.years)] : []),
+];
+
 /** The question with the plan written out, so the input checks and the thread read it as text. */
 export const planQuery = (question: string, plan: ResearchPlan) =>
   [
     question.trim(),
     ...plan.questions.filter((q) => !question.includes(q)).map((q) => `- ${q}`),
-    ...(plan.scope.types?.length ? [`${plan.scope.types.join(', ')}`] : []),
-    ...(plan.scope.bodies?.length ? [`${plan.scope.bodies.join(', ')}`] : []),
-    ...(plan.scope.years?.length ? [`${plan.scope.years.join(', ')}`] : []),
+    ...(plan.research ? scopeLines(plan.research) : scopeOfPlanLines(plan)),
   ]
     .filter(Boolean)
     .join('\n');

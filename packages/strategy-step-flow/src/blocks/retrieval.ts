@@ -12,6 +12,8 @@ import type { FlowChunk, FlowRetrieval } from '../services.js';
 import { contextFromChunks } from './context.js';
 import { callModel, withUntrustedNote } from './model.js';
 import {
+  knownValues,
+  namesFilters,
   questionScope,
   scopeFieldParams,
   scopeFilters,
@@ -19,6 +21,7 @@ import {
   scopeQueries,
   scopeSchema,
   scopeSummary,
+  type Scope,
 } from './scope-filters.js';
 
 export { contextFromChunks, formatHeaders } from './context.js';
@@ -162,14 +165,33 @@ const searchEach = async (
   };
 };
 
-const typeValues = async (retrieval: FlowRetrieval, field: string, signal: AbortSignal) => {
-  if (!retrieval.facets) return [];
+const fieldValues = async (retrieval: FlowRetrieval, fields: string[], signal: AbortSignal) => {
+  if (!retrieval.facets || fields.length === 0) return undefined;
   try {
-    return ((await retrieval.facets([field], signal))[field] ?? []).map((f) => String(f.value));
+    const found = await retrieval.facets(fields, signal);
+    return fields.flatMap((f) => (found[f] ?? []).map((v) => String(v.value)));
   } catch (error) {
     if (signal.aborted) throw error;
-    return [];
+    return undefined;
   }
+};
+
+const datasetScope = async (
+  retrieval: FlowRetrieval,
+  scope: Scope,
+  params: z.infer<typeof retrieveParams>,
+  signal: AbortSignal,
+): Promise<Scope> => {
+  const filters = scope?.filters;
+  if (!filters) return scope;
+  const match = async (asked: string[] | null | undefined, fields: string[]) => {
+    if (!asked?.length) return asked;
+    const known = await fieldValues(retrieval, fields, signal);
+    return known ? knownValues(asked, known) : asked;
+  };
+  const types = await match(filters.types, params.typeField ? [params.typeField] : []);
+  const orgs = await match(filters.orgs, params.organisationFields ?? []);
+  return { ...scope, filters: { ...filters, types, orgs } };
 };
 
 const askedScope = async (
@@ -179,8 +201,10 @@ const askedScope = async (
   now: Date,
   signal: AbortSignal,
 ) => {
-  if (input.scope?.filters || !params.scopeFromQuestion) return input.scope;
-  const types = params.typeField ? await typeValues(retrieval, params.typeField, signal) : [];
+  if (namesFilters(input.scope)) return datasetScope(retrieval, input.scope, params, signal);
+  if (!params.scopeFromQuestion) return input.scope;
+  const types =
+    (params.typeField && (await fieldValues(retrieval, [params.typeField], signal))) || [];
   const named = questionScope(input.query, params, types, now);
   return named ? { ...input.scope, ...named } : input.scope;
 };

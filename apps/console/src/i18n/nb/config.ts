@@ -62,6 +62,9 @@ export const config = defineNamespace({
   ingestionBlocked:
     'Innlesing skriver til søkeindeksen og er slått av til en egen skrivenøkkel er satt opp og bruken er besluttet. Oppsettet er lagret og kan kjøres senere.',
   ingestionStarted: 'Innlesingen er startet.',
+  ingestionQueued: 'Innlesingen står i kø og starter når den åpne innlesingen er ferdig.',
+  ingestionConflict:
+    'Innlesingen ble ikke startet fordi en annen innlesing eller endring av dokumentsamlingen er i gang.',
   ingestionFailed: 'Kunne ikke starte innlesingen. Prøv igjen.',
   loadingPipelines: 'Henter innlesingsoppsett',
   pipelines: 'Innlesingsoppsett',

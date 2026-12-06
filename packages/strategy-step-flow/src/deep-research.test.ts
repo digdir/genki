@@ -1,4 +1,13 @@
-import { figuresOf, textPart, type Part } from '@genai/contracts';
+import {
+  figuresOf,
+  planFrom,
+  scopeOf,
+  scopePlan,
+  textPart,
+  type Part,
+  type ResearchPlan,
+  type ResearchScope,
+} from '@genai/contracts';
 import type { ChatRequest } from '@genai/port-model';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -114,6 +123,38 @@ const scripted =
 
 const ask = (question: string) => ({ parts: [textPart(question)] });
 
+const confirmed = scopeOf({
+  brief: 'Hva dokumentene sier.',
+  include: [],
+  exclude: [],
+  subQuestions: [],
+  filters: {},
+  format: 'answer-table',
+  estimate: { kr: 0, seconds: 0 },
+}) as ResearchScope;
+const started = { plan: scopePlan(confirmed, 'thorough') as ResearchPlan };
+
+const scopeDraft = {
+  brief: 'Hva evalueringene sier om digital veiledning av innbyggere.',
+  term: 'digital veiledning',
+  include: ['veiledning av innbyggere i digitale tjenester'],
+  exclude: ['veiledning av lærere'],
+  subQuestions: ['Hvilke tiltak er evaluert?'],
+  types: ['Evaluering'],
+  yearFrom: 2022,
+  yearTo: 2024,
+  orgs: [],
+  format: 'answer-table',
+  ambiguous: false,
+  question: '',
+  options: [],
+};
+
+const scoping = (request: ChatRequest) =>
+  request.jsonSchema?.name === 'research_scope'
+    ? JSON.stringify(scopeDraft)
+    : scripted(() => true)(request);
+
 describe('deep-research', () => {
   it('emits one row per document read and names the documents it could not read', async () => {
     const documents = docs(20);
@@ -121,7 +162,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Hva sier årsrapportene om KI: mål og resultater?'),
     );
 
@@ -139,7 +180,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Mål og resultater?'),
     );
 
@@ -162,7 +203,7 @@ describe('deep-research', () => {
     });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Mål og resultater?'),
     );
 
@@ -179,7 +220,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Mål og resultater?'),
     );
 
@@ -199,6 +240,7 @@ describe('deep-research', () => {
       {
         flows: [technique],
         entry: 'deep-research@1',
+        steering: started,
         models,
         retrieval,
         strategy: { settings: { columns: ['Tiltak', 'Effekt'], columnsEn: ['Measure'] } },
@@ -221,6 +263,7 @@ describe('deep-research', () => {
       {
         flows: [technique],
         entry: 'deep-research@1',
+        steering: started,
         models,
         retrieval,
         strategy: { settings: { columns: ['Tiltak', 'Effekt'] } },
@@ -268,7 +311,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask(annualReports),
     );
 
@@ -297,7 +340,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask(annualReports),
     );
 
@@ -319,7 +362,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Hva sier årsrapportene 2023 for Digdir om KI?'),
     );
 
@@ -337,7 +380,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Hva sier årsrapportene 2023 for Digdir om KI?'),
     );
 
@@ -363,7 +406,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask(annualReports),
     );
 
@@ -376,7 +419,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Hva sier dokumentene om KI?'),
     );
 
@@ -427,26 +470,47 @@ describe('deep-research', () => {
     return { ...base, searched };
   };
 
-  it('searches only Evaluering documents with concerned_years 2022 to 2024 when the question names evaluations from 2022 to 2024', async () => {
+  const evaluationsQuestion =
+    'Hva sier evalueringene fra 2022 til 2024 om digital veiledning? Vis funn og anbefalinger per evaluering.';
+
+  const startedWith = (filters: ResearchScope['filters']) => ({
+    plan: scopePlan({ ...confirmed, filters }, 'thorough') as ResearchPlan,
+  });
+
+  const onlyEvaluations = { type: ['Evaluering'], concerned_years: [2022, 2023, 2024] };
+
+  it('searches only Evaluering documents with concerned_years 2022 to 2024 when the started scope names evaluations from 2022 to 2024 in its own words', async () => {
     const retrieval = kudosRetrieval();
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+    const steering = startedWith({ types: ['evalueringer'], years: { from: 2022, to: 2024 } });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
-      ask(
-        'Hva sier evalueringene fra 2022 til 2024 om digital veiledning? Vis funn og anbefalinger per evaluering.',
-      ),
+      { flows: [technique], entry: 'deep-research@1', steering, models, retrieval },
+      ask(evaluationsQuestion),
     );
 
     expect(retrieval.searched.length).toBeGreaterThan(0);
-    expect(retrieval.searched).toEqual(
-      retrieval.searched.map(() => ({ type: ['Evaluering'], concerned_years: [2022, 2023, 2024] })),
-    );
+    expect(retrieval.searched).toEqual(retrieval.searched.map(() => onlyEvaluations));
     const [figure] = figuresOf(out.result as Part[]);
     expect(figure?.table.rows.map((r) => r.document)).toEqual([
       'Evaluering av veiledning på nett',
       'Evaluering av digitale veiledningstjenester',
     ]);
+  });
+
+  it('searches only Evaluering documents with concerned_years 2022 to 2024 when the question names evaluations from 2022 to 2024 and the scope names no filter', async () => {
+    const retrieval = kudosRetrieval();
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
+      ask(evaluationsQuestion),
+    );
+
+    expect(retrieval.searched.length).toBeGreaterThan(0);
+    expect(retrieval.searched).toEqual(retrieval.searched.map(() => onlyEvaluations));
+    const [figure] = figuresOf(out.result as Part[]);
+    expect(figure?.table.rows).toHaveLength(2);
   });
 
   it('reads only documents of the years the question names even when the datasets cannot list their document types', async () => {
@@ -455,7 +519,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Hva sier evalueringene fra 2022 til 2024 om digital veiledning?'),
     );
 
@@ -468,7 +532,7 @@ describe('deep-research', () => {
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Mål og resultater?'),
     );
 
@@ -482,6 +546,61 @@ describe('deep-research', () => {
   it('gives every shipped preset a cheaper verifier model than the service model', () => {
     for (const preset of shipped.spec.technique?.presets ?? [])
       expect(preset.models).toEqual({ verifier: 'foundry-openai/gpt-5.4-mini' });
+  });
+});
+
+describe('deep-research scope', () => {
+  it('stops at the plan card with the scope and its estimate before any document is searched', async () => {
+    const retrieval = retrievalOver(docs(5));
+    const models = fakeModels({ primary: [scoping], cheap: [scoping] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask('Hva sier evalueringer 2022 til 2024 om digital veiledning?'),
+    );
+
+    const plan = planFrom(out.result as Part[]);
+    expect(plan?.research).toEqual(
+      expect.objectContaining({
+        term: 'digital veiledning',
+        exclude: ['veiledning av lærere'],
+        filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
+        estimate: { kr: 4.3, seconds: 140 },
+      }),
+    );
+    expect(retrieval.calls.some((c) => c.method === 'retrieve')).toBe(false);
+    expect(figuresOf(out.result as Part[])).toEqual([]);
+  });
+
+  it('prices the estimate on the preset’s own number of documents', async () => {
+    const models = fakeModels({ primary: [scoping], cheap: [scoping] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        models,
+        retrieval: retrievalOver(docs(1)),
+        strategy: { settings: { maxDocuments: 50 } },
+      },
+      ask('Hva sier evalueringer om digital veiledning?'),
+    );
+
+    expect(planFrom(out.result as Part[])?.research?.estimate).toEqual({ kr: 9.1, seconds: 320 });
+  });
+
+  it('runs the research on the scope the user sends back, without asking the model for a scope again', async () => {
+    const retrieval = retrievalOver(docs(2));
+    const models = fakeModels({ primary: [scoping], cheap: [scoping] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
+      ask('Hva sier evalueringer om digital veiledning?'),
+    );
+
+    expect(planFrom(out.result as Part[])).toBeUndefined();
+    expect(figuresOf(out.result as Part[])[0]?.table.rows).toHaveLength(2);
+    expect(models.seen.some((s) => s.request.jsonSchema?.name === 'research_scope')).toBe(false);
   });
 });
 
@@ -500,7 +619,7 @@ describe('deep-research progress', () => {
     });
 
     const out = await run(
-      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      { flows: [technique], entry: 'deep-research@1', steering: started, models, retrieval },
       ask('Mål og resultater?'),
     );
 

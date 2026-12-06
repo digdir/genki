@@ -116,8 +116,10 @@
                 in the layout), the composer shows a «Dyp research» chip. It is on for the next
                 question only and sends <code>genai_research</code>; the server runs the technique
                 and preset from the definition, never from the caller, and refuses once the login
-                has spent <code>monthlyKr</code> on research for the service this month. Open: the
-                builder has no field for it yet, so the owner sets it in the definition.
+                has spent <code>monthlyKr</code> on research for the service this month. A research
+                technique may answer with a <a href="plan.html">Plan</a> card first; its «Start»
+                sends <code>genai_research</code> again with the plan. Open: the builder has no
+                field for it yet, so the owner sets it in the definition.
               </li>
               <li>
                 <strong>Attachments</strong> (built, in the hosted assistant since #1170): «+»

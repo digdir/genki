@@ -1,4 +1,5 @@
 import type { Part } from './index.js';
+import { scopeOf, type ResearchScope } from './scope.js';
 
 /** A research plan shown before a long run; the user edits it and sends it back to start. */
 
@@ -23,6 +24,7 @@ export interface ResearchPlan {
   format: PlanFormat;
   depth: PlanDepth;
   estimateSeconds?: number;
+  research?: ResearchScope;
 }
 
 export const maxPlanQuestions = 10;
@@ -63,6 +65,7 @@ export const planOf = (raw: unknown): ResearchPlan | undefined => {
   const years = yearsOf(scope.years);
   const columns = textsOf(raw.columns, maxPlanColumns, maxPlanScopeText);
   const estimate = raw.estimateSeconds;
+  const research = scopeOf(raw.research);
   return {
     questions,
     scope: {
@@ -76,8 +79,32 @@ export const planOf = (raw: unknown): ResearchPlan | undefined => {
     ...(typeof estimate === 'number' && Number.isFinite(estimate) && estimate > 0
       ? { estimateSeconds: Math.round(estimate) }
       : {}),
+    ...(research
+      ? { research: { ...research, subQuestions: research.subQuestions.length ? questions : [] } }
+      : {}),
   };
 };
+
+const yearsIn = ({ from, to }: { from?: number; to?: number }): number[] => {
+  if (from !== undefined && to !== undefined)
+    return Array.from({ length: Math.min(to - from + 1, maxPlanScopeItems) }, (_, i) => from + i);
+  const one = from ?? to;
+  return one === undefined ? [] : [one];
+};
+
+export const scopePlan = (scope: ResearchScope, depth: PlanDepth): ResearchPlan | undefined =>
+  planOf({
+    questions: scope.subQuestions.length ? scope.subQuestions : [scope.brief],
+    scope: {
+      types: scope.filters.types,
+      bodies: scope.filters.orgs,
+      years: scope.filters.years ? yearsIn(scope.filters.years) : [],
+    },
+    format: scope.format === 'report' ? 'answer' : 'table',
+    depth,
+    ...(scope.estimate.seconds ? { estimateSeconds: scope.estimate.seconds } : {}),
+    research: scope,
+  });
 
 export const planPart = (plan: ResearchPlan): Part => ({
   mime: PLAN_MIME,

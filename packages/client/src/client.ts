@@ -4,6 +4,7 @@ import type {
   Answer,
   AnswerFigure,
   AnswerPlan,
+  AnswerScope,
   AnswerMarker,
   TextQuote,
   AskHandlers,
@@ -208,6 +209,46 @@ const texts = (raw: unknown) =>
     ? raw.filter((t): t is string => typeof t === 'string' && t.trim() !== '')
     : [];
 
+const yearOf = (v: unknown) => (Number.isInteger(v) ? (v as number) : undefined);
+
+const scopeOf = (raw: unknown, subQuestions: string[]): AnswerScope | undefined => {
+  if (!isRecord(raw) || typeof raw.brief !== 'string' || !raw.brief.trim()) return undefined;
+  const filters = isRecord(raw.filters) ? raw.filters : {};
+  const types = texts(filters.types);
+  const orgs = texts(filters.orgs);
+  const range = isRecord(filters.years) ? filters.years : {};
+  const from = yearOf(range.from);
+  const to = yearOf(range.to);
+  const estimate = isRecord(raw.estimate) ? raw.estimate : {};
+  const amount = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  const ambiguity = isRecord(raw.ambiguity) ? raw.ambiguity : {};
+  const options = texts(ambiguity.options);
+  return {
+    brief: raw.brief,
+    ...(typeof raw.term === 'string' && raw.term.trim() ? { term: raw.term } : {}),
+    include: texts(raw.include),
+    exclude: texts(raw.exclude),
+    subQuestions,
+    filters: {
+      ...(types.length ? { types } : {}),
+      ...(from !== undefined || to !== undefined
+        ? {
+            years: {
+              ...(from === undefined ? {} : { from }),
+              ...(to === undefined ? {} : { to }),
+            },
+          }
+        : {}),
+      ...(orgs.length ? { orgs } : {}),
+    },
+    format: raw.format === 'report' ? 'report' : 'answer-table',
+    estimate: { kr: amount(estimate.kr), seconds: amount(estimate.seconds) },
+    ...(typeof ambiguity.question === 'string' && options.length >= 2
+      ? { ambiguity: { question: ambiguity.question, options } }
+      : {}),
+  };
+};
+
 /** `plan`: one with at least a question; unknown fields are left out. */
 export const planOf = (raw: unknown): AnswerPlan | undefined => {
   if (!isRecord(raw)) return undefined;
@@ -221,6 +262,7 @@ export const planOf = (raw: unknown): AnswerPlan | undefined => {
     : [];
   const columns = texts(raw.columns);
   const estimate = raw.estimateSeconds;
+  const research = scopeOf(raw.research, questions);
   return {
     questions,
     scope: {
@@ -232,6 +274,7 @@ export const planOf = (raw: unknown): AnswerPlan | undefined => {
     format: raw.format === 'bullets' || raw.format === 'table' ? raw.format : 'answer',
     depth: raw.depth === 'fast' ? 'fast' : 'thorough',
     ...(typeof estimate === 'number' && estimate > 0 ? { estimateSeconds: estimate } : {}),
+    ...(research ? { research } : {}),
   };
 };
 

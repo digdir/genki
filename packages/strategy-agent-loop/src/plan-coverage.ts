@@ -86,6 +86,11 @@ const formats = {
 export const planNote = (plan: ResearchPlan) =>
   [
     `The user's question lists the ${plan.questions.length} sub-questions of their plan and its scope. Search and read for each sub-question, stay within the scope, and answer them all from the sources.`,
+    ...(plan.research
+      ? [
+          'A line starting with + says what the question includes, and a line starting with × what it leaves out: never search for or answer what it leaves out.',
+        ]
+      : []),
     formats[plan.format],
   ].join(' ');
 

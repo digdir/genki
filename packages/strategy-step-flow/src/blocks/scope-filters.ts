@@ -78,6 +78,26 @@ export const namedYears = (query: string, now: Date) => {
   return [...years].toSorted((a, b) => a - b);
 };
 
+export const knownValues = (asked: string[], known: string[]) => [
+  ...new Set(
+    asked.flatMap((value) => {
+      const same = known.filter((k) => fold(k.trim()) === fold(value.trim()));
+      return same.length > 0 ? same : namedTypes(value, known);
+    }),
+  ),
+];
+
+export const namesFilters = (scope: Scope) => {
+  const f = scope?.filters;
+  return Boolean(
+    f &&
+    (f.types?.some((t) => t.trim()) ||
+      f.orgs?.some((o) => o.trim()) ||
+      typeof f.years?.from === 'number' ||
+      typeof f.years?.to === 'number'),
+  );
+};
+
 export const questionScope = (
   query: string,
   fields: ScopeFields,

@@ -1428,6 +1428,12 @@ export const useAssistant = ({
    * coming has ended. A failed `/v1/models` or `/api/datasets` is tried again; if it or the thread
    * fails, the question waits in the field, under the failure.
    */
+  const startsResearch = (turnId: string) => {
+    if (!researchOn) return false;
+    const turn = turns.find((t) => t.id === turnId);
+    return turn?.research ?? turn?.answer?.plan?.research !== undefined;
+  };
+
   const send = (question: string, options: Omit<Asking, 'question'> = {}) => {
     // A question from the field takes the field's files with it, and the field is cleared of them.
     const files = options.fromField
@@ -1528,6 +1534,7 @@ export const useAssistant = ({
       ...(plan || refine
         ? { steering: { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } }
         : {}),
+      ...(researchOn ? { research: deep === true } : {}),
       answer: { text: '', status: 'streaming', created: Date.now() },
       ...(approachOn ? { approach: { frames: [], startedAt: Date.now() } } : {}),
       scope: {
@@ -2072,6 +2079,7 @@ export const useAssistant = ({
     model,
     setModel,
     research: researchOn ? { on: research, set: setResearch } : undefined,
+    startsResearch,
     // The field's files, when the service takes files with a question (#1170).
     attachments,
     // collection and filter

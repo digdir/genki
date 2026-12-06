@@ -312,6 +312,29 @@ export const AnswerFigure = z
   )
   .openapi('AnswerFigure');
 
+const ResearchScope = z
+  .object({
+    brief: z.string(),
+    term: z.string().optional(),
+    include: z.array(z.string()),
+    exclude: z.array(z.string()),
+    subQuestions: z.array(z.string()),
+    filters: z.object({
+      types: z.array(z.string()).optional(),
+      years: z
+        .object({ from: z.number().int().optional(), to: z.number().int().optional() })
+        .optional(),
+      orgs: z.array(z.string()).optional(),
+    }),
+    format: z.enum(['answer-table', 'report']),
+    estimate: z.object({ kr: z.number(), seconds: z.number().int() }),
+    ambiguity: z.object({ question: z.string(), options: z.array(z.string()) }).optional(),
+  })
+  .describe(
+    'The scope of a deep research run (`scope@1`): what the question means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting.',
+  )
+  .openapi('ResearchScope');
+
 export const ResearchPlan = z
   .object({
     questions: z.array(z.string()).min(1).max(10),
@@ -324,6 +347,7 @@ export const ResearchPlan = z
     format: z.enum(['answer', 'bullets', 'table']),
     depth: z.enum(['fast', 'thorough']),
     estimateSeconds: z.number().int().optional(),
+    research: ResearchScope.optional(),
   })
   .describe(
     'A plan a service shows before a long run: sub-questions, scope and format. The user edits it and sends it back as `genai_plan` to start (ADR 0089).',
