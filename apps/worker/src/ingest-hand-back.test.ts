@@ -1,5 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { knowledgeIngestQueue, knowledgePlatformQueues } from '@genai/jobs';
+import {
+  knowledgeIngestQueue,
+  knowledgePlatformQueues,
+  type JobQueue,
+  type QueueWork,
+  type RunJobs,
+} from '@genai/jobs';
 import { installJobQueue, PgBossJobQueue } from '@genai/providers-pgboss';
 import {
   createPostgresStores,
@@ -9,6 +15,7 @@ import {
   PostgresJobRuns,
   PostgresListingPages,
   runtimeRole,
+  type IngestionExecution,
   workerRole,
 } from '@genai/providers-postgres';
 import { stopPostgres } from '@genai/providers-postgres/testing';
@@ -18,9 +25,10 @@ import {
   handBackDelayMs,
   handBackLimit,
   handingBack,
+  queueOnceOpen,
   type HandBackDeps,
 } from './ingest-hand-back.js';
-import { admittedWork } from './knowledge-jobs.js';
+import { admittedWork, openWorkerJobs } from './knowledge-jobs.js';
 import { listingProgressFor } from './listing-progress.js';
 
 const ORG = '991825827';
@@ -268,5 +276,150 @@ describe("a run's kept listing pages (issue 1416)", () => {
         fields: { run: run.id, part: 'cellar:subjects:REG:abc', pages: 2, offset: 10_000 },
       },
     ]);
+  });
+
+  it('logs a page store failure by the error name alone', async () => {
+    const run = await startRun();
+    const logged: { msg: string; fields: Record<string, unknown> }[] = [];
+    const progress = listingProgressFor(pages, run, (msg, fields) => logged.push({ msg, fields }));
+    progress.failed?.('cellar:subjects:REG:abc', new TypeError('row 3 of /secret/path'));
+    expect(logged).toEqual([
+      {
+        msg: 'knowledge listing pages not kept',
+        fields: { run: run.id, part: 'cellar:subjects:REG:abc', error: 'TypeError' },
+      },
+    ]);
+  });
+});
+
+describe('handing an ingest job back, with fakes (issue 1416)', () => {
+  const run = {
+    id: 'run-1',
+    dataset: `${ORG}/eu-documents`,
+    pipeline: 'cellar',
+  } as unknown as IngestionExecution;
+  const ingestJob = (key?: string) => ({
+    id: 'job-1',
+    queue: knowledgeIngestQueue.name,
+    data: { run: run.id, tenant: ORG },
+    retryCount: 0,
+    signal: new AbortController().signal,
+    ...(key ? { key } : {}),
+  });
+  const stoppedOn = Object.assign(new Error('aborted'), { name: 'AbortError' });
+
+  /** A handler that fails with `error`, with the shutdown aborted first when `shutdown` says so. */
+  const handBack = (
+    error: Error,
+    options: { shutdown?: boolean; found?: boolean; sendFails?: boolean } = {},
+  ) => {
+    const shutdown = new AbortController();
+    const sent: { key?: string }[] = [];
+    const logged: { msg: string; fields: Record<string, unknown> }[] = [];
+    let count = 0;
+    const entry = handingBack(
+      {
+        queue: knowledgeIngestQueue,
+        handler: async () => {
+          if (options.shutdown ?? true) shutdown.abort();
+          throw error;
+        },
+      },
+      {
+        shutdown: shutdown.signal,
+        starting: () => false,
+        queue: {
+          sendAgain: async (_queue, _job, sendOptions) => {
+            if (options.sendFails) throw new Error('could not be sent again');
+            sent.push(sendOptions.key ? { key: sendOptions.key } : {});
+          },
+        },
+        records: { find: async () => ((options.found ?? true) ? run : undefined) },
+        handBacks: {
+          handBacksOf: async () => count,
+          handBack: async () => (count += 1),
+        },
+        log: (msg, fields) => logged.push({ msg, fields }),
+        now: () => clock,
+      },
+    );
+    return { entry, sent, logged, count: () => count };
+  };
+
+  it('throws again an error that comes outside a shutdown, and hands nothing back', async () => {
+    const failing = new Error('CELLAR is down');
+    const h = handBack(failing, { shutdown: false });
+    await expect(h.entry.handler(ingestJob())).rejects.toBe(failing);
+    expect(h.sent).toEqual([]);
+    expect(h.count()).toBe(0);
+  });
+
+  it('throws again when the run is gone, and hands nothing back', async () => {
+    const h = handBack(stoppedOn, { found: false });
+    await expect(h.entry.handler(ingestJob())).rejects.toBe(stoppedOn);
+    expect(h.sent).toEqual([]);
+  });
+
+  it('hands a job sent with no key back under the key its run names', async () => {
+    const h = handBack(stoppedOn);
+    await h.entry.handler(ingestJob());
+    expect(h.sent).toEqual([{ key: `${run.dataset}#cellar` }]);
+  });
+
+  it('hands a job back under its own key when it has one', async () => {
+    const h = handBack(stoppedOn);
+    await h.entry.handler(ingestJob('its-own-key'));
+    expect(h.sent).toEqual([{ key: 'its-own-key' }]);
+  });
+
+  it('counts a hand-back only once the job was sent again', async () => {
+    const h = handBack(stoppedOn, { sendFails: true });
+    await expect(h.entry.handler(ingestJob())).rejects.toThrow('could not be sent again');
+    expect(h.count()).toBe(0);
+  });
+
+  it('logs the name of the error a handed-back job stopped on', async () => {
+    const h = handBack(stoppedOn);
+    await h.entry.handler(ingestJob());
+    expect(h.logged).toContainEqual({
+      msg: 'knowledge job handed back',
+      fields: expect.objectContaining({ handBacks: 1, error: 'AbortError' }),
+    });
+  });
+
+  it('a job that comes while the platform queue is still opening gives way once it is open', async () => {
+    const opening = queueOnceOpen();
+    const sent: string[] = [];
+    const entry = handingBack(
+      { queue: knowledgeIngestQueue, handler: async () => undefined },
+      {
+        shutdown: new AbortController().signal,
+        starting: () => true,
+        queue: opening.queue,
+        records: { find: async () => run },
+        handBacks: { handBacksOf: async () => 0, handBack: async () => 1 },
+      },
+    );
+    const handled = entry.handler(ingestJob());
+    opening.open({ sendAgain: async (_q, job) => void sent.push(job.id) });
+    await handled;
+    expect(sent).toEqual(['job-1']);
+  });
+
+  it('gives the platform queue to the hand-back before it works any queue', async () => {
+    const order: string[] = [];
+    const fake = {
+      work: async (queue: { name: string }) => void order.push(`work ${queue.name}`),
+    } as unknown as JobQueue;
+    await openWorkerJobs({
+      platform: { owner: {}, worker: {} },
+      markerTimeoutMs: 1,
+      work: [{ queue: knowledgeIngestQueue, handler: async () => undefined } as QueueWork],
+      open: async () => fake,
+      runJobs: () => ({}) as RunJobs,
+      platformOpened: () => void order.push('opened'),
+      log: () => undefined,
+    });
+    expect(order).toEqual(['opened', `work ${knowledgeIngestQueue.name}`]);
   });
 });

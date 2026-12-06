@@ -171,7 +171,7 @@ import {
   type HeavyDeps,
 } from './heavy-work.js';
 import { dropWork } from './knowledge-drop.js';
-import { handingBack } from './ingest-hand-back.js';
+import { handingBack, queueOnceOpen } from './ingest-hand-back.js';
 import { listingProgressFor } from './listing-progress.js';
 import { knownDatasets } from './knowledge-orphans.js';
 import { fieldsWork } from './knowledge-fields.js';
@@ -789,6 +789,8 @@ const keptWork =
         }),
       ]
     : [];
+// The hand-back sends on the platform queue as soon as it opens, before late.jobs is set (issue 1416).
+const platformQueue = queueOnceOpen();
 const workerJobs = db
   ? await openWorkerJobs({
       platform: { owner: db.pool, worker: db.runtimePool },
@@ -807,10 +809,7 @@ const workerJobs = db
             ? (handingBack(entry as Parameters<typeof handingBack>[0], {
                 shutdown: shutdown.signal,
                 starting: () => !late.runtime,
-                queue: {
-                  sendAgain: (queue, job, options) =>
-                    openedJobs().platform.sendAgain(queue, job, options),
-                },
+                queue: platformQueue.queue,
                 records: knowledgeRunRecords,
                 handBacks: db.listingPages,
                 log,
@@ -857,6 +856,7 @@ const workerJobs = db
               conversionRunJobs(jobs, knowledgeConversionsOf(knowledgeWriter)),
           }
         : {}),
+      platformOpened: platformQueue.open,
       onError: jobError,
       log,
     })

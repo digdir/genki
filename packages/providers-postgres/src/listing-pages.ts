@@ -63,6 +63,18 @@ export class PostgresListingPages {
     };
   }
 
+  /** How often the run's ingest job has been handed back. */
+  handBacksOf(run: ListingRun): Promise<number> {
+    const scope = executionScope(run.dataset);
+    return withTenant(this.pool, scope, async (client) => {
+      const { rows } = await client.query<{ count: number }>(
+        'select count from listing_hand_backs where scope = $1 and run = $2',
+        [scope, run.id],
+      );
+      return rows[0]?.count ?? 0;
+    });
+  }
+
   /** Counts one more hand-back of the run's ingest job, and gives the count with it. */
   handBack(run: ListingRun): Promise<number> {
     const scope = executionScope(run.dataset);

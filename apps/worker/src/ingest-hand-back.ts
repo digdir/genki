@@ -24,8 +24,11 @@ export interface HandBackDeps {
   queue: Pick<JobQueue, 'sendAgain'>;
   /** The run as its record says: its dataset and pipeline name the job's key. */
   records: { find(id: string): Promise<IngestionExecution | undefined> };
-  /** Counts one more hand-back of the run's job, and gives the count with it. */
-  handBacks: { handBack(run: { id: string; dataset: string }): Promise<number> };
+  /** How often the run's job was handed back, and one more counted once it is. */
+  handBacks: {
+    handBacksOf(run: { id: string; dataset: string }): Promise<number>;
+    handBack(run: { id: string; dataset: string }): Promise<number>;
+  };
   log?: (msg: string, fields: Record<string, unknown>) => void;
   now?: () => Date;
 }
@@ -63,19 +66,42 @@ export const handingBack = (
         if (!deps.shutdown.aborted) throw error;
         const run = await deps.records.find(job.data.run);
         if (!run) throw error;
-        const handBacks = await deps.handBacks.handBack(run);
-        if (handBacks > handBackLimit) {
+        const before = await deps.handBacks.handBacksOf(run);
+        if (before >= handBackLimit) {
           deps.log?.('knowledge job not handed back', {
             job: job.id,
             run: run.id,
-            handBacks,
+            handBacks: before,
             limit: handBackLimit,
           });
           throw error;
         }
+        // Counted once sent: a job pg-boss already failed is not sent again, and uses its retry.
         await sendAgain(job, run);
-        deps.log?.('knowledge job handed back', { job: job.id, run: run.id, handBacks });
+        const handBacks = await deps.handBacks.handBack(run);
+        deps.log?.('knowledge job handed back', {
+          job: job.id,
+          run: run.id,
+          handBacks,
+          error: error instanceof Error ? error.name : typeof error,
+        });
       }
+    },
+  };
+};
+
+type SendAgain = Pick<JobQueue, 'sendAgain'>;
+
+/** A queue whose sends wait until the platform queue is open: a job can come before openWorkerJobs returns. */
+export const queueOnceOpen = (): { open(queue: SendAgain): void; queue: SendAgain } => {
+  let open: (queue: SendAgain) => void = () => undefined;
+  const opened = new Promise<SendAgain>((resolve) => {
+    open = resolve;
+  });
+  return {
+    open: (queue) => open(queue),
+    queue: {
+      sendAgain: async (queue, job, options) => (await opened).sendAgain(queue, job, options),
     },
   };
 };

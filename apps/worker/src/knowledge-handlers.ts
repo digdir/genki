@@ -766,13 +766,7 @@ export const knowledgeWork = (
       if (await cancelled()) return;
       if (deps.prepare && !(await deps.generationExists?.(generation)))
         await deps.prepare(dataset, generation);
-      const { listing, chunking } = await listingFor(
-        deps,
-        run,
-        signal,
-        undefined,
-        deps.listingProgress?.(run),
-      );
+      const { listing, chunking } = await listingFor(deps, run, signal);
       const kept = await deps.records.chunking(generation, run.pipeline, recipeChunking(chunking));
       const counts = await pushRecord({
         records: deps.records,

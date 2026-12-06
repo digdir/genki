@@ -609,18 +609,20 @@ const sparqlRows = async (
   const part = partOf(query, size);
   const rows: Row[] = [];
   const seen = new Set<string>();
+  // A whole term, as DISTINCT compares it: "T"@en and "T"^^xsd:string are two rows.
+  const rowKey = (binding: Binding) =>
+    JSON.stringify(
+      variables.map((v) => {
+        const term = binding[v.slice(1)];
+        return term ? [term.type, term.datatype, term['xml:lang'], term.value] : null;
+      }),
+    );
   // Adds a page's rows; true when it is the query's last page.
   const take = (bindings: Binding[], offset: number) => {
     // SPARQL does not promise the order across pages: a repeated row means another was left out.
     if (!aggregate)
       for (const binding of bindings) {
-        // A whole term, as DISTINCT compares it: "T"@en and "T"^^xsd:string are two rows.
-        const key = JSON.stringify(
-          variables.map((v) => {
-            const term = binding[v.slice(1)];
-            return term ? [term.type, term.datatype, term['xml:lang'], term.value] : null;
-          }),
-        );
+        const key = rowKey(binding);
         if (seen.has(key))
           throw new CellarListingIncomplete(
             `the cellar query ${name} gave a row twice at offset ${offset}: its pages were not in one order`,
@@ -632,54 +634,80 @@ const sparqlRows = async (
     );
     return aggregate || bindings.length < size;
   };
+  // A page as CELLAR answers it now.
+  const read = async (page: number) => {
+    const offset = page * size;
+    const paged = aggregate
+      ? query
+      : `${query.slice(0, at)}SELECT ${variables.join(' ')} WHERE {\n {\n ${query.slice(at)}\n ORDER BY ${variables.join(' ')}\n }\n}\nLIMIT ${size} OFFSET ${offset}`;
+    const response = await paced(
+      access,
+      sparqlEndpoint,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/sparql-results+json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': userAgent,
+        },
+        body: new URLSearchParams({ query: paged }).toString(),
+      },
+      sparqlTimeoutMs,
+      signal,
+      async (answer) => {
+        const message = await queryRefusal(answer);
+        return message === undefined
+          ? undefined
+          : new CellarQueryRefused(name, offset, answer.status, message);
+      },
+    );
+    if (response.status !== 200)
+      throw new CellarUnavailable(`CELLAR's SPARQL endpoint answered HTTP ${response.status}`);
+    return sparqlResult.parse(JSON.parse(await response.text())).results.bindings;
+  };
+  // The page store is a help, not a source: when it fails, the listing goes on without it.
+  const stored = async <T>(work: () => Promise<T>, otherwise: T) => {
+    try {
+      return await work();
+    } catch (error) {
+      kept?.failed?.(part, error);
+      return otherwise;
+    }
+  };
   try {
     let first = 0;
     if (kept) {
-      const pages = await kept.pages(part);
+      const pages = await stored(() => kept.pages(part), new Map<number, unknown[]>());
+      let last: Binding[] = [];
       for (; pages.has(first); first++) {
         const parsed = sparqlBindings.safeParse(pages.get(first));
         // A page the store holds in another shape is read again, with every page after it.
         if (!parsed.success) break;
-        if (take(parsed.data, first * size)) return rows;
+        last = parsed.data;
+        if (take(parsed.data, first * size)) {
+          kept.resumed?.(part, first + 1, (first + 1) * size);
+          return rows;
+        }
+      }
+      // A row CELLAR added or dropped on a kept page moves the last one: the part starts over.
+      if (first > 0 && (await read(first - 1)).map(rowKey).join() !== last.map(rowKey).join()) {
+        await stored(() => kept.drop(part), undefined);
+        rows.length = 0;
+        seen.clear();
+        first = 0;
       }
       if (first > 0) kept.resumed?.(part, first, first * size);
     }
     for (let page = first; ; page++) {
-      const offset = page * size;
-      const paged = aggregate
-        ? query
-        : `${query.slice(0, at)}SELECT ${variables.join(' ')} WHERE {\n {\n ${query.slice(at)}\n ORDER BY ${variables.join(' ')}\n }\n}\nLIMIT ${size} OFFSET ${offset}`;
-      const response = await paced(
-        access,
-        sparqlEndpoint,
-        {
-          method: 'POST',
-          headers: {
-            Accept: 'application/sparql-results+json',
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': userAgent,
-          },
-          body: new URLSearchParams({ query: paged }).toString(),
-        },
-        sparqlTimeoutMs,
-        signal,
-        async (answer) => {
-          const message = await queryRefusal(answer);
-          return message === undefined
-            ? undefined
-            : new CellarQueryRefused(name, offset, answer.status, message);
-        },
-      );
-      if (response.status !== 200)
-        throw new CellarUnavailable(`CELLAR's SPARQL endpoint answered HTTP ${response.status}`);
-      const bindings = sparqlResult.parse(JSON.parse(await response.text())).results.bindings;
-      const last = take(bindings, offset);
+      const bindings = await read(page);
+      const last = take(bindings, page * size);
       // Kept once it passed the repeated-row check, so a kept page never holds a row twice.
-      await kept?.keep(part, page, bindings);
+      if (kept) await stored(() => kept.keep(part, page, bindings), undefined);
       if (last) return rows;
     }
   } catch (error) {
-    if (error instanceof CellarListingIncomplete) await kept?.drop(part);
+    if (error instanceof CellarListingIncomplete && kept)
+      await stored(() => kept.drop(part), undefined);
     throw error;
   }
 };
@@ -702,6 +730,11 @@ const listWorks = async (
   progress?: ListingProgress,
 ) => {
   const http = accessOf(access);
+  // Forgets a part that failed its count; a store that fails then is told, and the error stays the count's.
+  const dropPart = async (query: string) => {
+    const part = partOf(query, access.pageSize ?? defaultPageSize);
+    await progress?.drop(part).catch((error: unknown) => progress.failed?.(part, error));
+  };
   // A page that comes back short ends a query, so each query's rows are checked against its count.
   const rows = async (query: string) => {
     const read = await sparqlRows(http, query, signal, access.pageSize, progress);
@@ -711,7 +744,7 @@ const listWorks = async (
     );
     if (read.length !== counted) {
       // Its kept pages disagree with CELLAR now, or were short: the next attempt reads it whole.
-      await progress?.drop(partOf(query, access.pageSize ?? defaultPageSize));
+      await dropPart(query);
       throw new CellarListingIncomplete(
         `the cellar query ${query.slice(0, query.indexOf('\n'))} gave ${read.length} rows, and CELLAR counts ${counted}`,
       );
@@ -750,7 +783,7 @@ const listWorks = async (
     }
     // Complete or nothing: every page came back, and the works listed are the works CELLAR counts.
     if (own.size !== counted) {
-      await progress?.drop(partOf(queries.works, access.pageSize ?? defaultPageSize));
+      await dropPart(queries.works);
       throw new CellarListingIncomplete(
         `the cellar listing of ${slice.name} gave ${own.size} works, and CELLAR counts ${counted}`,
       );
