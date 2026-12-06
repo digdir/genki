@@ -303,6 +303,59 @@ describe('the v3 service page', () => {
     expect(within(head).getByText('Alt er publisert')).toBeTruthy();
   });
 
+  it('puts the testutgave back to the older version in use when production does not run the latest published one', async () => {
+    const writes: { method: string; body: unknown }[] = [];
+    const base = mockFetch(undefined, undefined, undefined, undefined, {
+      features: {
+        ...v3On.features,
+        environments: { initial: { rapportassistenten: { prod: { version: 6 }, test: {} } } },
+      },
+    });
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/rapportassistenten/draft') && method !== 'GET')
+        writes.push({ method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const response = await base(input, init);
+      if (!url.endsWith('/rapportassistenten/versions/6')) return response;
+      const old = (await response.json()) as {
+        definition: { spec: { strategy: { config: Record<string, unknown> } } };
+      };
+      const spec = old.definition.spec;
+      return Response.json({
+        ...old,
+        definition: {
+          ...old.definition,
+          spec: {
+            ...spec,
+            strategy: {
+              ...spec.strategy,
+              config: { ...spec.strategy.config, instructions: 'Svar kort.' },
+            },
+          },
+        },
+      });
+    };
+    const auth = mockAnsattporten(kari);
+    await auth.login();
+    window.location.hash = '#/services/rapportassistenten/setup';
+    render(<App auth={auth} fetch={fetch} live />);
+    await screen.findByText(/^\d+ endring(er)? ikke publisert$/, {}, { timeout: 12000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Flere valg for Rapportassistenten' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forkast endringer', hidden: true }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/går tilbake til utgave 6, som er i bruk/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Forkast \d+ endring/ }));
+    expect(await screen.findByText(/^Endringene er forkastet\. Du ser nå utgave 6/)).toBeTruthy();
+    expect(writes.map((w) => w.method)).toEqual(['PUT']);
+    expect(writes[0]?.body).toMatchObject({
+      definition: { spec: { strategy: { config: { instructions: 'Svar kort.' } } } },
+    });
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    expect(within(head).getByText('Alt er publisert')).toBeTruthy();
+    expect(screen.queryByText(/endring(er)? ikke publisert$/)).toBeNull();
+  });
+
   it('in I bruk, Publiser keeps its place, disabled with a short reason', async () => {
     await renderLive('#/services/rapportassistenten/setup?edition=in-use', v3On);
     await serviceTabs();
