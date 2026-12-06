@@ -310,6 +310,7 @@ export const playgroundUi = {
     typeReading: 'Lesing av filer',
     typeStep: 'Steg',
     typeNote: 'Merknad',
+    typeTechnique: 'Teknikk',
     stateWaiting: 'Venter',
     statePending: 'Ikke startet',
     stateFailed: 'Feilet',

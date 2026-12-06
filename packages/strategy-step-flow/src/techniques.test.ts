@@ -256,6 +256,37 @@ describe('techniques in the step-flow runtime', () => {
     ]);
   });
 
+  it('says which technique ran and names each step by the name the technique gives it', async () => {
+    const named = flowFrom({
+      metadata: { tenant, id: 'named', name: 'Dyp research' },
+      spec: {
+        purpose: 'Named',
+        technique: {
+          purpose: 'answer',
+          presets: [{ id: 'kort', default: true, off: ['extra'] }],
+        },
+        steps: [
+          { id: 'say', name: 'Si hei', block: 'template@1', input: { text: 'Hei' } },
+          { id: 'extra', name: 'Si mer', block: 'template@1', input: { text: 'Mer' } },
+        ],
+      },
+    });
+    const { events } = await run({ flows: [named], entry: 'named@1' });
+    expect(notices(events)).toEqual([
+      { kind: 'technique', technique: 'named@1', name: 'Dyp research', preset: 'kort' },
+      {
+        kind: 'step',
+        step: 'extra',
+        name: 'Si mer',
+        path: 'extra',
+        status: 'skipped',
+        reason: 'preset',
+      },
+      expect.objectContaining({ step: 'say', name: 'Si hei', status: 'started' }),
+      expect.objectContaining({ step: 'say', name: 'Si hei', status: 'done' }),
+    ]);
+  });
+
   it('a technique used as a subflow runs with the fills of the calling step', async () => {
     const { agent, configs } = recordingAgent();
     const outer = flowFrom({

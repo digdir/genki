@@ -24,6 +24,11 @@
       "default": "./dist/figure/index.js"
     },
     "./figure.css": "./src/figure/figure.css",
+    "./composer-i18n": {
+      "source": "./src/composer/i18n.ts",
+      "types": "./dist/composer/i18n.d.ts",
+      "default": "./dist/composer/i18n.js"
+    },
     "./declarative": {
       "source": "./src/declarative/index.ts",
       "types": "./dist/declarative/index.d.ts",

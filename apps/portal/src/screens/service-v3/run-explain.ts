@@ -63,10 +63,21 @@ const searchLine = (step: TimelineStep, t: T) => {
     : t('v3Try.explainSearchedFor', { query });
 };
 
+export const techniqueLine = (steps: TimelineStep[]) => {
+  const step = steps.find((s) => s.type === 'technique');
+  return step
+    ? [step.title, step.summary]
+        .filter(Boolean)
+        .map((s) => sentence(s))
+        .join(' ')
+    : undefined;
+};
+
 export const explainSteps = (steps: TimelineStep[], t: T, ctx: ExplainContext): ExplainLine[] => {
   const href = (tab: 'setup' | 'advanced', rest: string) =>
     v3Href(ctx.routeId, tab, ctx.edition, rest);
-  const lines: ExplainLine[] = [];
+  const technique = techniqueLine(steps);
+  const lines: ExplainLine[] = technique ? [{ text: technique, deciding: false }] : [];
   const written = steps.filter((s) => s.type === 'model' && !s.role).at(-1);
   let searched = false;
   for (const step of steps) {

@@ -3,6 +3,7 @@ import { useFormat } from '@genai/i18n/react';
 import { useState } from 'react';
 import { useT, type T } from '../../i18n';
 import type { TimelineBlock, TimelineStep } from '../../types';
+import { techniqueLine } from './run-explain';
 import { useModelName } from './run-answer';
 
 const rowsOf = (block: TimelineBlock): [string, string][] =>
@@ -167,45 +168,54 @@ const numbered = (steps: TimelineStep[]) => {
 
 const phasesOf = (steps: TimelineStep[], t: T) => {
   const numbers = numbered(steps);
-  return steps.reduce<{ phase: string; steps: [TimelineStep, number | undefined][] }[]>(
-    (groups, step, i) => {
-      const last = groups.at(-1);
-      const phase =
-        step.iteration !== undefined ? t('v3Try.round', { n: step.iteration }) : (step.phase ?? '');
-      if (last && last.phase === phase) last.steps.push([step, numbers[i]]);
-      else groups.push({ phase, steps: [[step, numbers[i]]] });
-      return groups;
-    },
-    [],
-  );
+  return steps.reduce<
+    { phase: string; title: string; steps: [TimelineStep, number | undefined][] }[]
+  >((groups, step, i) => {
+    const last = groups.at(-1);
+    const phase =
+      step.iteration !== undefined ? t('v3Try.round', { n: step.iteration }) : (step.phase ?? '');
+    if (last && last.phase === phase) last.steps.push([step, numbers[i]]);
+    else groups.push({ phase, title: step.phaseTitle ?? phase, steps: [[step, numbers[i]]] });
+    return groups;
+  }, []);
 };
 
 export const RunSteps = ({ steps }: { steps: TimelineStep[] }) => {
   const t = useT();
-  const shown = steps.filter((s) => s.type !== 'trigger' && s.type !== 'result');
-  if (!shown.length) return <p className="v3-run-meta">{t('v3Try.noSteps')}</p>;
+  const shown = steps.filter(
+    (s) => s.type !== 'trigger' && s.type !== 'result' && s.type !== 'technique',
+  );
+  const technique = techniqueLine(steps);
+  const lead = technique ? <p className="v3-run-meta">{technique}</p> : null;
+  if (!shown.length) return lead ?? <p className="v3-run-meta">{t('v3Try.noSteps')}</p>;
   const numbers = numbered(shown);
   const written = shown.filter((s) => s.type === 'model').at(-1);
   if (!shown.some((s) => s.phase || s.iteration !== undefined))
     return (
-      <ol className="v3-steps" aria-label={t('v3Try.traceTab')}>
-        {shown.map((step, i) => (
-          <StepCard key={step.id} step={step} n={numbers[i]} answer={step === written} />
-        ))}
-      </ol>
+      <>
+        {lead}
+        <ol className="v3-steps" aria-label={t('v3Try.traceTab')}>
+          {shown.map((step, i) => (
+            <StepCard key={step.id} step={step} n={numbers[i]} answer={step === written} />
+          ))}
+        </ol>
+      </>
     );
   return (
-    <ol className="v3-steps-phases" aria-label={t('v3Try.traceTab')}>
-      {phasesOf(shown, t).map((group, g) => (
-        <li key={`${g}-${group.phase}`} className="v3-steps-phase">
-          <h3 className="v3-steps-phase-title">{group.phase}</h3>
-          <ol className="v3-steps">
-            {group.steps.map(([step, n]) => (
-              <StepCard key={step.id} step={step} n={n} answer={step === written} />
-            ))}
-          </ol>
-        </li>
-      ))}
-    </ol>
+    <>
+      {lead}
+      <ol className="v3-steps-phases" aria-label={t('v3Try.traceTab')}>
+        {phasesOf(shown, t).map((group, g) => (
+          <li key={`${g}-${group.phase}`} className="v3-steps-phase">
+            <h3 className="v3-steps-phase-title">{group.title}</h3>
+            <ol className="v3-steps">
+              {group.steps.map(([step, n]) => (
+                <StepCard key={step.id} step={step} n={n} answer={step === written} />
+              ))}
+            </ol>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 };

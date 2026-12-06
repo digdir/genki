@@ -2,6 +2,7 @@ import { usageUnits, type Event, type Part, type Usage } from '@genai/contracts'
 import { mediaAttachments } from '@genai/kernel';
 import { intlLocale } from '@genai/i18n';
 import { builtinBlocks } from '@genai/strategy-step-flow';
+import { translator as composerWords } from '@genai/ui-blocks/composer-i18n';
 import { failureOf, failureReason, type RunFailure } from './failures.js';
 import { requestLocale, t, type ApiKey } from './i18n/index.js';
 
@@ -212,6 +213,12 @@ const decimal = (n: number) =>
   new Intl.NumberFormat(intlLocale(requestLocale()), { maximumFractionDigits: 2 }).format(n);
 
 const plain = t as unknown as (key: ApiKey) => string;
+
+const localName = (value: unknown) => {
+  if (typeof value === 'string') return value || undefined;
+  const names = record(value);
+  return str(names[requestLocale()]) ?? str(names.nb) ?? str(names.en);
+};
 
 const readers = {
   docling: 'steps.readingByDocling',
@@ -566,6 +573,7 @@ export interface RunMapperOptions {
   usage?: boolean;
   startedAt?: string;
   erased?: boolean;
+  research?: boolean;
 }
 
 export class RunMapper {
@@ -574,6 +582,7 @@ export class RunMapper {
   private readonly details: boolean;
   private readonly usageShown: boolean;
   private readonly erased: boolean;
+  private readonly research: boolean;
   private start: number | undefined;
   private prev: number | undefined;
   private out: RunChange[] = [];
@@ -583,6 +592,7 @@ export class RunMapper {
   private pendingUsage: TimelineStep[] = [];
   private readonly flow = new Map<string, TimelineStep>();
   private readonly flowBlocks = new Map<string, string>();
+  private readonly flowNames = new Map<string, string>();
   private readonly skippedItems = new Map<string, number>();
   private readonly skippedDocs = new Set<string>();
   private readonly documents = new Set<string>();
@@ -618,6 +628,7 @@ export class RunMapper {
     this.details = options.details ?? false;
     this.usageShown = options.usage ?? true;
     this.erased = options.erased ?? false;
+    this.research = options.research ?? false;
     if (options.startedAt) this.start = Date.parse(options.startedAt);
   }
 
@@ -643,7 +654,7 @@ export class RunMapper {
   private assignPhase(step: TimelineStep, phase?: AgentPhase) {
     if (this.flowPhase !== undefined) {
       step.phase = this.flowPhase;
-      step.phaseTitle = this.flowPhase;
+      step.phaseTitle = this.flowNames.get(this.flowPhase) ?? this.flowPhase;
       return;
     }
     const current = phase ?? this.loopPhase;
@@ -951,6 +962,7 @@ export class RunMapper {
     if (kind === 'external-step') return this.externalStep(e, ts, data);
     if (stage === 'evidence') return this.evidenceStep(e, ts, prev, data);
     if (kind === 'guarantee') return this.guarantee(e, ts, data);
+    if (kind === 'technique') return this.techniqueStep(e, ts, data);
     if (kind === 'step') return this.flowStep(e, ts, data);
     if (kind === 'row') return this.rowChecked(e, ts, data);
     if (stage === 'read-signal') return this.readSignal(e, ts, prev, data);
@@ -1436,6 +1448,23 @@ export class RunMapper {
     });
   }
 
+  private techniqueStep(e: Event, ts: number, data: Data) {
+    const ref = str(data.technique) ?? '';
+    this.add({
+      id: `e${e.seq}`,
+      type: 'technique',
+      title: t('runs.techniqueTitle', { name: localName(data.name) ?? ref, ref }),
+      summary: this.research
+        ? t('runs.techniqueFromChat', {
+            research: composerWords(requestLocale())('composer.research'),
+          })
+        : '',
+      at: this.offset(ts),
+      blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
   private flowStep(e: Event, ts: number, data: Data) {
     const stage = str(data.stage);
     if (stage) {
@@ -1453,6 +1482,8 @@ export class RunMapper {
     }
     const key = typeof data.path === 'string' ? data.path : String(data.step ?? '');
     const top = topStep(key);
+    const named = localName(data.name);
+    if (named) this.flowNames.set(key, named);
     this.flowPhase = top;
     if (data.status === 'started' && typeof data.block === 'string')
       this.flowBlocks.set(key, data.block);
@@ -1462,7 +1493,8 @@ export class RunMapper {
   }
 
   private flowProgress(e: Event, ts: number, data: Data, key: string) {
-    const name = String(data.step ?? '');
+    const named = localName(data.name);
+    const name = named ?? String(data.step ?? '');
     const block = typeof data.block === 'string' ? ` (${data.block})` : '';
     const depth = depthOf(data.path);
     const nested = depth > 0 ? { depth } : {};
@@ -1517,7 +1549,7 @@ export class RunMapper {
     const step: TimelineStep = {
       id: open?.id ?? `e${e.seq}`,
       type: 'step',
-      title: t('runs.stepTitle', { step: name, block }),
+      title: named ? `${named}${block}` : t('runs.stepTitle', { step: name, block }),
       summary:
         data.status === 'done' && skipped > 0
           ? t('runs.doneWithSkipped', { count: skipped })

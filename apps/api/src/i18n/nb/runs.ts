@@ -57,6 +57,8 @@ export const runs = defineNamespace({
   stepFailed: 'Steget «{step}» feilet',
   flowContinued: 'Flyten fortsatte etter feilen.',
   stepTitle: 'Steg «{step}»{block}',
+  techniqueTitle: 'Teknikk: {name} ({ref})',
+  techniqueFromChat: 'Startet som «{research}» fra chatten',
   doneWithSkipped: {
     one: 'Ferdig, {count} element hoppet over',
     other: 'Ferdig, {count} elementer hoppet over',

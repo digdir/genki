@@ -312,6 +312,7 @@ export const playgroundUi = {
     typeReading: 'Reading files',
     typeStep: 'Step',
     typeNote: 'Note',
+    typeTechnique: 'Technique',
     stateWaiting: 'Waiting',
     statePending: 'Not started',
     stateFailed: 'Failed',

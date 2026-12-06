@@ -229,9 +229,40 @@ const withPresetModels = (
   };
 };
 
-const presetSkipped = (step: string): Emitted => ({
+const presetSkipped = (step: string, name: string | undefined): Emitted => ({
   type: 'kernel.notice',
-  data: { kind: 'step', step, path: step, status: 'skipped', reason: 'preset' },
+  data: {
+    kind: 'step',
+    step,
+    ...(name ? { name } : {}),
+    path: step,
+    status: 'skipped',
+    reason: 'preset',
+  },
+});
+
+const stepNames = (steps: FlowStep[], names = new Map<string, string>()) => {
+  for (const step of steps) {
+    if (step.name) names.set(step.id, step.name);
+    for (const nested of [
+      step.repeat?.steps,
+      step.forEach?.steps,
+      ...(step.cases ?? []).map((c) => c.steps),
+      step.else,
+    ])
+      if (nested) stepNames(nested, names);
+  }
+  return names;
+};
+
+const techniqueRan = (flow: StepFlowDefinition, ref: string, preset: string): Emitted => ({
+  type: 'kernel.notice',
+  data: {
+    kind: 'technique',
+    technique: ref,
+    ...(flow.metadata.name ? { name: flow.metadata.name } : {}),
+    preset,
+  },
 });
 
 const fileRefs = (input: Input): MediaRef[] =>
@@ -567,6 +598,7 @@ class Runner {
       data: {
         kind: 'step',
         step: step.id,
+        ...(step.name ? { name: step.name } : {}),
         path: key,
         action,
         ...(step.block ? { block: step.block } : {}),
@@ -654,14 +686,28 @@ class Runner {
       if (step.onError === 'skip') {
         yield {
           type: 'kernel.notice',
-          data: { kind: 'step', step: step.id, path: key, status: 'failed', error: message },
+          data: {
+            kind: 'step',
+            step: step.id,
+            ...(step.name ? { name: step.name } : {}),
+            path: key,
+            status: 'failed',
+            error: message,
+          },
         };
         return { status: 'skipped', output: null };
       }
       if (step.onError === 'use-default') {
         yield {
           type: 'kernel.notice',
-          data: { kind: 'step', step: step.id, path: key, status: 'failed', error: message },
+          data: {
+            kind: 'step',
+            step: step.id,
+            ...(step.name ? { name: step.name } : {}),
+            path: key,
+            status: 'failed',
+            error: message,
+          },
         };
         return { status: 'defaulted', output: step.default };
       }
@@ -801,6 +847,7 @@ class Runner {
         data: {
           kind: 'step',
           step: step.id,
+          ...(step.name ? { name: step.name } : {}),
           path: `${key}#${i}`,
           item: i,
           ...(frame.item ? { items: frame.item.count } : {}),
@@ -925,8 +972,11 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
       vars: { ...strategy.vars },
       flows: [strategy.flow],
     };
-    if (technique && progress.executed === 0 && Object.keys(progress.done).length === 0)
-      for (const step of technique.skipped) yield presetSkipped(step);
+    if (technique && progress.executed === 0 && Object.keys(progress.done).length === 0) {
+      yield techniqueRan(found, strategy.flow, technique.preset.id);
+      const names = stepNames(found.spec.steps);
+      for (const step of technique.skipped) yield presetSkipped(step, names.get(step));
+    }
     try {
       const last = yield* runner.runFlow(flow, frame, '');
       const value = strategy.result

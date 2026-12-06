@@ -1,6 +1,8 @@
 import type { Event, Task } from '@genai/contracts';
 import type { Kernel } from '@genai/kernel';
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
+import { localeMiddleware } from './i18n/index.js';
 import { kernelTaskReader, toTimeline, warningText, withoutFeedback } from './timeline.js';
 
 const task = {
@@ -640,5 +642,104 @@ describe('the reading step in Logg (#1316)', () => {
       ['reading', 0],
       ['trigger', 79],
     ]);
+  });
+});
+
+describe('run timeline of a technique', () => {
+  const researchTask = {
+    ...task,
+    service: { capability: { id: '991825827/ka-agent-test/default.research@12', version: '12' } },
+  } as unknown as Task;
+  const notice = (seq: number, data: unknown) =>
+    ({ seq, ts: '2026-10-07T12:32:01.000Z', type: 'kernel.notice', data }) as unknown as Event;
+  const techniqueRun = (name: unknown) => [
+    notice(1, {
+      kind: 'technique',
+      technique: 'deep-research@1',
+      name: 'Dyp research',
+      preset: 'standard',
+    }),
+    notice(2, {
+      kind: 'step',
+      step: 'search',
+      name,
+      path: 'search',
+      block: 'retrieve@1',
+      status: 'started',
+    }),
+    notice(3, {
+      kind: 'step',
+      step: 'search',
+      name,
+      path: 'search',
+      block: 'retrieve@1',
+      status: 'done',
+      ms: 400,
+    }),
+    notice(4, { kind: 'step', step: 'each', path: 'each', status: 'started' }),
+    notice(5, { kind: 'step', step: 'each', path: 'each', status: 'done', ms: 900 }),
+  ];
+  const at = new Date('2026-10-07T12:32:04.000Z');
+
+  it('names a step by the name its technique gives it', () => {
+    const timeline = toTimeline(researchTask, techniqueRun('Søk etter dokumentene'), at);
+
+    expect(timeline.steps.filter((s) => s.type === 'step').map((s) => s.title)).toEqual([
+      'Søk etter dokumentene (retrieve@1)',
+      'Steg «each»',
+    ]);
+  });
+
+  it('names a step in the language of the request when its technique names it in both', async () => {
+    const app = new Hono();
+    app.use(localeMiddleware);
+    app.get('/', (c) =>
+      c.json(
+        toTimeline(
+          researchTask,
+          techniqueRun({ nb: 'Søk etter dokumentene', en: 'Search for the documents' }),
+          at,
+        ),
+      ),
+    );
+
+    const english = (await (
+      await app.request('/', { headers: { 'accept-language': 'en' } })
+    ).json()) as ReturnType<typeof toTimeline>;
+    const bokmal = toTimeline(
+      researchTask,
+      techniqueRun({ nb: 'Søk etter dokumentene', en: 'Search for the documents' }),
+      at,
+    );
+
+    expect(english.steps.find((s) => s.type === 'step')?.title).toBe(
+      'Search for the documents (retrieve@1)',
+    );
+    expect(english.steps.find((s) => s.type === 'step')?.phaseTitle).toBe(
+      'Search for the documents',
+    );
+    expect(bokmal.steps.find((s) => s.type === 'step')?.title).toBe(
+      'Søk etter dokumentene (retrieve@1)',
+    );
+  });
+
+  it('says which technique ran and that the chat started it as research', () => {
+    const timeline = toTimeline(researchTask, techniqueRun('Søk etter dokumentene'), at);
+
+    expect(timeline.steps[0]).toMatchObject({
+      type: 'technique',
+      title: 'Teknikk: Dyp research (deep-research@1)',
+      summary: 'Startet som «Dyp research» fra chatten',
+    });
+  });
+
+  it('says which technique ran without calling it research when the chat did not ask for it', () => {
+    const timeline = toTimeline(task, techniqueRun('Søk etter dokumentene'), at);
+
+    expect(timeline.steps[0]).toMatchObject({
+      type: 'technique',
+      title: 'Teknikk: Dyp research (deep-research@1)',
+      summary: '',
+    });
   });
 });
