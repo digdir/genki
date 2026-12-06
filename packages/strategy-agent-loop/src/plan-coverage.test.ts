@@ -11,7 +11,7 @@ import {
   type Script,
 } from './harness.test-utils.js';
 import type { AgentLoopRuntimeConfig } from './index.js';
-import { covers, uncoveredQuestions } from './plan-coverage.js';
+import { covers, planNote, uncoveredQuestions } from './plan-coverage.js';
 
 const plan: ResearchPlan = {
   questions: [
@@ -166,5 +166,26 @@ describe('plan-covered@1', () => {
     expect(
       covers('Hvilke hindringer finnes for deling av data?', 'Hindringer for deling av data'),
     ).toBe(true);
+  });
+});
+
+describe('planNote', () => {
+  it('with a scope, tells the model in fixed words that a × line is left out, not one more sub-question', () => {
+    const scoped = planNote({
+      ...plan,
+      research: {
+        brief: 'Brief',
+        include: [],
+        exclude: ['Lærere'],
+        subQuestions: plan.questions,
+        filters: {},
+        format: 'report',
+        estimate: { kr: 0, seconds: 0 },
+      },
+    });
+
+    expect(scoped).toContain('a line starting with × what it leaves out');
+    expect(scoped).not.toContain('Lærere');
+    expect(planNote(plan)).not.toContain('×');
   });
 });

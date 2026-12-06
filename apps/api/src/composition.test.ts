@@ -922,19 +922,29 @@ describe('the composed platform', () => {
     );
     expect(published).toMatchObject({ ok: true });
 
-    const res = await app.request('/v1/chat/completions', {
-      method: 'POST',
-      headers: { authorization: 'Bearer kari', 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: 'dyp__default',
-        messages: [
-          {
-            role: 'user',
-            content: 'Hva sier årsrapportene 2023 om KI: tiltak, mål og resultater?',
-          },
-        ],
-      }),
-    });
+    const asked = (extra: Record<string, unknown> = {}) =>
+      app.request('/v1/chat/completions', {
+        method: 'POST',
+        headers: { authorization: 'Bearer kari', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'dyp__default',
+          messages: [
+            {
+              role: 'user',
+              content: 'Hva sier årsrapportene 2023 om KI: tiltak, mål og resultater?',
+            },
+          ],
+          ...extra,
+        }),
+      });
+    const card = (await (await asked()).json()) as {
+      plan?: { research?: unknown };
+      figures?: Figure[];
+    };
+    expect(card.plan?.research).toBeDefined();
+    expect(card.figures).toBeUndefined();
+
+    const res = await asked({ genai_plan: card.plan });
     const body = (await res.json()) as {
       figures?: Figure[];
       sources?: { excerpts: { chunk_id: string }[] }[];
@@ -1054,7 +1064,15 @@ describe('the composed platform', () => {
           }),
         });
 
-      const researched = await ask({ genai_research: true, technique: 'other@1' });
+      const card = (await (await ask({ genai_research: true })).json()) as {
+        plan?: { research?: unknown };
+      };
+      expect(card.plan?.research).toBeDefined();
+      const researched = await ask({
+        genai_research: true,
+        genai_plan: card.plan,
+        technique: 'other@1',
+      });
       const body = (await researched.json()) as { figures?: Figure[] };
       expect(researched.status).toBe(200);
       expect(body.figures?.[0]?.origin).toBe('extracted');

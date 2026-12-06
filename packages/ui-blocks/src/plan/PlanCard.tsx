@@ -12,6 +12,7 @@ import { PlusIcon, TrashIcon } from '@navikt/aksel-icons';
 import { useId, useRef, useState } from 'react';
 import { classes } from '../dom.js';
 import { useT } from './i18n.js';
+import { ScopeCard } from './ScopeCard.js';
 
 export const maxPlanCardQuestions = 10;
 
@@ -36,7 +37,7 @@ export interface PlanCardProps {
 const minutesOf = (seconds: number) => Math.max(1, Math.round(seconds / 60));
 
 /** A plan to edit before a long run: sub-questions, scope and form, then «Start». */
-export const PlanCard = ({
+const QuestionsCard = ({
   plan,
   onStart,
   disabled,
@@ -170,3 +171,10 @@ export const PlanCard = ({
     </Card>
   );
 };
+
+export const PlanCard = (props: PlanCardProps) =>
+  props.plan.research ? (
+    <ScopeCard {...props} scope={props.plan.research} />
+  ) : (
+    <QuestionsCard {...props} />
+  );

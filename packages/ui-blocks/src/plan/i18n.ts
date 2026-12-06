@@ -14,6 +14,21 @@ export const nbPlan = defineNamespace({
   table: 'Tabell',
   estimate: 'ca. {minutes} min',
   start: 'Start',
+  brief: 'Hva undersøkelsen skal svare på',
+  term: 'Begrep',
+  include: 'Tar med',
+  exclude: 'Holder utenfor',
+  rulesHint: 'Én per linje',
+  subQuestions: 'Delspørsmål',
+  years: '{from} til {to}',
+  yearsFrom: 'fra {from}',
+  yearsTo: 'til {to}',
+  allOrgs: 'Alle virksomheter',
+  answerAs: 'Svaret blir',
+  answerTable: 'Kort svar og tabell',
+  report: 'Rapport',
+  cost: 'ca. {minutes} min, ca. {kr} kr',
+  edit: 'Endre',
 });
 
 export const enPlan = {
@@ -29,6 +44,21 @@ export const enPlan = {
   table: 'Table',
   estimate: 'about {minutes} min',
   start: 'Start',
+  brief: 'What the research answers',
+  term: 'Term',
+  include: 'Includes',
+  exclude: 'Leaves out',
+  rulesHint: 'One per line',
+  subQuestions: 'Sub-questions',
+  years: '{from} to {to}',
+  yearsFrom: 'from {from}',
+  yearsTo: 'up to {to}',
+  allOrgs: 'All organisations',
+  answerAs: 'The answer is',
+  answerTable: 'Short answer and table',
+  report: 'Report',
+  cost: 'about {minutes} min, about {kr} kr',
+  edit: 'Edit',
 } satisfies Translation<typeof nbPlan>;
 
 /** The plan card's own catalogue, out of the package's shared one. */

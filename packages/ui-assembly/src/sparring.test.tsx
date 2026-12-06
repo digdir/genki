@@ -137,6 +137,34 @@ describe('sparring in the hosted assistant', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Start' })).toBeNull());
   });
 
+  it('a scope plan asks which meaning the user means, then starts a new turn with the chosen term', async () => {
+    const research = {
+      brief: 'Hva evalueringer sier om digital veiledning.',
+      include: [],
+      exclude: [],
+      subQuestions: plan.questions,
+      filters: { types: ['Evaluering'] },
+      format: 'answer-table' as const,
+      estimate: { kr: 3.5, seconds: 110 },
+      ambiguity: { question: 'Hva mener du?', options: ['Innbyggere', 'Lærere'] },
+    };
+    const { api, asked } = fake((params) =>
+      params.plan ? { sources } : { text: 'Forslag til plan.', plan: { ...plan, research } },
+    );
+    draw(api);
+    await ask('Hva sier evalueringene om digital veiledning?');
+    fireEvent.click(await screen.findByRole('radio', { name: 'Innbyggere' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    });
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]?.plan?.research).toMatchObject({
+      term: 'Innbyggere',
+      subQuestions: plan.questions,
+    });
+    expect(asked[1]?.plan?.research).not.toHaveProperty('ambiguity');
+  });
+
   it('refine chips send a refine of the answer’s run', async () => {
     const { api, asked } = fake(() => ({ sources }));
     draw(api);

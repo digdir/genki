@@ -54,12 +54,12 @@ export const planSystemPrompt = (always: boolean, maxQuestions: number) =>
 
 export { planLead };
 
-const languageOf = (ctx: BlockContext) => {
+export const languageOf = (ctx: BlockContext) => {
   const languages = (ctx.config as { languages?: unknown }).languages;
   return Array.isArray(languages) && languages[0] === 'en' ? 'en' : 'nb';
 };
 
-const asPlanner = (ctx: BlockContext): BlockContext => {
+export const asPlanner = (ctx: BlockContext): BlockContext => {
   const roles = (ctx.config.model as { roles?: Record<string, string | undefined> } | undefined)
     ?.roles;
   const id = roles?.planner;
@@ -68,10 +68,10 @@ const asPlanner = (ctx: BlockContext): BlockContext => {
     : ctx;
 };
 
-const isRefine = (raw: unknown) =>
+export const isRefine = (raw: unknown) =>
   typeof raw === 'object' && raw !== null && !Array.isArray(raw) && 'ask' in raw;
 
-const historyText = (history: { role: string; text: string }[] | null | undefined) =>
+export const historyText = (history: { role: string; text: string }[] | null | undefined) =>
   (history ?? [])
     .slice(-4)
     .map((h) => `${h.role}: ${h.text.slice(0, 600)}`)

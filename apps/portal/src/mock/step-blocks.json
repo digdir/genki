@@ -2283,6 +2283,189 @@
     }
   },
   {
+    "ref": "scope@1",
+    "name": "scope",
+    "version": "1",
+    "description": "Scope a research question: brief, term, include and exclude rules, sub-questions, filters, format and an estimate the user edits and starts",
+    "title": {
+      "nb": "Avgrens undersøkelsen",
+      "en": "Scope the research"
+    },
+    "summary": {
+      "nb": "Foreslår et plankort med hva spørsmålet betyr, regler, delspørsmål, filtre, form og et anslag, som brukeren endrer og starter.",
+      "en": "Proposes a plan card with the meaning of the question, rules, sub-questions, filters, format and an estimate, which the user edits and starts."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "history": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": ["role", "text"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan": {},
+        "refine": {}
+      },
+      "required": ["query"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "card": {
+          "default": "always",
+          "type": "string",
+          "enum": ["always", "ambiguous"],
+          "x-label": {
+            "nb": "Planen vises",
+            "en": "Show the plan"
+          },
+          "x-enumLabels": {
+            "always": {
+              "nb": "Alltid",
+              "en": "Always"
+            },
+            "ambiguous": {
+              "nb": "Når et ord kan bety to ting",
+              "en": "When a word can mean two things"
+            }
+          },
+          "x-widget": "select"
+        },
+        "depth": {
+          "default": "thorough",
+          "type": "string",
+          "enum": ["fast", "thorough"],
+          "x-label": {
+            "nb": "Dybde",
+            "en": "Depth"
+          },
+          "x-enumLabels": {
+            "fast": {
+              "nb": "Rask",
+              "en": "Fast"
+            },
+            "thorough": {
+              "nb": "Grundig",
+              "en": "Thorough"
+            }
+          },
+          "x-widget": "select"
+        },
+        "maxQuestions": {
+          "default": 5,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "x-label": {
+            "nb": "Flest delspørsmål i planen",
+            "en": "Most sub-questions in the plan"
+          },
+          "x-widget": "number"
+        },
+        "maxDocuments": {
+          "default": 15,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "x-label": {
+            "nb": "Flest dokumenter i anslaget",
+            "en": "Most documents in the estimate"
+          },
+          "x-widget": "number"
+        },
+        "baseKr": {
+          "default": 1.1,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "x-label": {
+            "nb": "Fast kostnad i anslaget (kr)",
+            "en": "Fixed cost in the estimate (kr)"
+          },
+          "x-widget": "number"
+        },
+        "krPerDocument": {
+          "default": 0.16,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "x-label": {
+            "nb": "Kostnad per dokument i anslaget (kr)",
+            "en": "Cost per document in the estimate (kr)"
+          },
+          "x-widget": "number"
+        },
+        "baseSeconds": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "x-label": {
+            "nb": "Fast tid i anslaget (sekunder)",
+            "en": "Fixed time in the estimate (seconds)"
+          },
+          "x-widget": "number"
+        },
+        "secondsPerDocument": {
+          "default": 6,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "x-label": {
+            "nb": "Tid per dokument i anslaget (sekunder)",
+            "en": "Time per document in the estimate (seconds)"
+          },
+          "x-widget": "number"
+        },
+        "temperature": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "next": {
+          "type": "string",
+          "enum": ["plan", "run", "refine"]
+        }
+      },
+      "required": ["next"],
+      "additionalProperties": {}
+    }
+  },
+  {
     "ref": "screen@1",
     "name": "screen",
     "version": "1",
