@@ -71,11 +71,34 @@ describe('the security sweep workflow', () => {
     for (const step of models) {
       const args = step.with?.claude_args ?? '';
       expect(args).toContain('--model claude-opus-5-5');
-      expect(args).toMatch(/--max-budget-usd 6\b/);
+      expect(args).toMatch(/--max-budget-usd \d+\b/);
       expect(args).toMatch(/--max-turns \d+/);
     }
     for (const pass of ['tenancy', 'rights', 'secrets'])
       expect(models.find((s) => s.id === `pass_${pass}`)?.with?.prompt).toContain(`Pass: ${pass}`);
+  });
+
+  it('gives the tenancy pass more turns and a larger cost cap than the other passes', () => {
+    const limits = (id: string) => {
+      const args = models.find((s) => s.id === id)?.with?.claude_args ?? '';
+      return {
+        turns: Number(/--max-turns (\d+)/.exec(args)?.[1]),
+        usd: Number(/--max-budget-usd (\d+)/.exec(args)?.[1]),
+      };
+    };
+    expect(limits('pass_tenancy')).toEqual({ turns: 150, usd: 8 });
+    for (const id of ['pass_rights', 'pass_secrets'])
+      expect(limits(id)).toEqual({ turns: 80, usd: 6 });
+    expect(limits('coordinate')).toEqual({ turns: 60, usd: 6 });
+  });
+
+  it('runs every pass with the same model, tools and output schema, whatever its limits', () => {
+    const rest = (id: string) =>
+      (models.find((s) => s.id === id)?.with?.claude_args ?? '')
+        .replace(/--max-turns \d+ /, '')
+        .replace(/--max-budget-usd \d+ /, '');
+    expect(rest('pass_tenancy')).toBe(rest('pass_rights'));
+    expect(rest('pass_secrets')).toBe(rest('pass_rights'));
   });
 
   it('gives every model step only tools that read', () => {

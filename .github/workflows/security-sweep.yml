@@ -56,10 +56,10 @@ jobs:
             Run only the pass named on the last line, yourself, and skip the Coordinate step. Return `candidates`: every candidate with file and line evidence, or an empty list.
 
             Pass: tenancy
-          claude_args: &pass-args >-
+          claude_args: &tenancy-args >-
             --model claude-opus-5-5
-            --max-turns 80
-            --max-budget-usd 6
+            --max-turns 150
+            --max-budget-usd 8
             --allowedTools "Read,Grep,Glob,Bash(git grep:*),Bash(git ls-files:*),Bash(git log:*),Bash(git show:*)"
             --json-schema '{"type":"object","required":["candidates"],"properties":{"candidates":{"type":"array","items":{"type":"object","required":["title","rule","path","line","problem","evidence"],"properties":{"title":{"type":"string"},"rule":{"type":"string"},"invariant":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"start_line":{"type":"integer"},"problem":{"type":"string"},"evidence":{"type":"string"}}}}}}'
       - if: always()
@@ -79,7 +79,7 @@ jobs:
           display_report: 'false'
           show_full_output: 'false'
           prompt: *tenancy-prompt
-          claude_args: *pass-args
+          claude_args: *tenancy-args
       - if: always()
         env:
           EXECUTION: ${{ steps.pass_tenancy_retry.outputs.execution_file }}
@@ -101,7 +101,12 @@ jobs:
             Run only the pass named on the last line, yourself, and skip the Coordinate step. Return `candidates`: every candidate with file and line evidence, or an empty list.
 
             Pass: rights
-          claude_args: *pass-args
+          claude_args: &pass-args >-
+            --model claude-opus-5-5
+            --max-turns 80
+            --max-budget-usd 6
+            --allowedTools "Read,Grep,Glob,Bash(git grep:*),Bash(git ls-files:*),Bash(git log:*),Bash(git show:*)"
+            --json-schema '{"type":"object","required":["candidates"],"properties":{"candidates":{"type":"array","items":{"type":"object","required":["title","rule","path","line","problem","evidence"],"properties":{"title":{"type":"string"},"rule":{"type":"string"},"invariant":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"start_line":{"type":"integer"},"problem":{"type":"string"},"evidence":{"type":"string"}}}}}}'
       - if: always()
         env:
           EXECUTION: ${{ steps.pass_rights.outputs.execution_file }}
