@@ -16,6 +16,7 @@ import {
   retrieveBlock,
   synthesizeBlock,
 } from './blocks/retrieval.js';
+import { screenBlock } from './blocks/screen.js';
 import { sourceCheckBlock } from './blocks/source-check.js';
 import { tableBlock } from './blocks/table.js';
 import { toolBlock } from './blocks/tools.js';
@@ -45,4 +46,5 @@ export const builtinBlocks = () =>
     .register(cellCheckBlock)
     .register(researchFigureBlock)
     .register(planBlock)
-    .register(refineBlock);
+    .register(refineBlock)
+    .register(screenBlock);

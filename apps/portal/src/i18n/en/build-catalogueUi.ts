@@ -226,6 +226,8 @@ export const catalogueUi: Translation<typeof nb> = {
     depth: 'How thoroughly the plan is run.',
     maxQuestions: 'How many sub-questions the plan may have.',
     secondsPerQuestion: 'The time the plan estimates for each sub-question.',
+    floor: 'Documents below this relevance are set aside before they are read.',
+    batch: 'How many documents the model assesses in one call.',
     retrieval: 'Overrides the search settings for this step.',
     reason: 'Why the case needs approval.',
     prompt: 'The text the approver sees.',

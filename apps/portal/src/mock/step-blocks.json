@@ -2283,6 +2283,226 @@
     }
   },
   {
+    "ref": "screen@1",
+    "name": "screen",
+    "version": "1",
+    "description": "Keep or drop each candidate document against the scope with a one-line reason, before any is read",
+    "title": {
+      "nb": "Sil dokumentene",
+      "en": "Screen the documents"
+    },
+    "summary": {
+      "nb": "Beholder eller velger bort hvert dokument mot avgrensningen før noe leses, med en kort begrunnelse. Brukeren ser det som ble valgt bort og kan ta det med igjen.",
+      "en": "Keeps or drops each document against the scope before any is read, with a short reason. The user sees what was dropped and can add it back."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "publishedAt": {
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "additionalProperties": {}
+          }
+        },
+        "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "brief": {
+                  "type": "string"
+                },
+                "term": {
+                  "type": "string"
+                },
+                "include": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "exclude": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "subQuestions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "query": {
+          "type": ["string", "null"]
+        },
+        "keep": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["documents"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "floor": {
+          "default": 0.5,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "x-label": {
+            "nb": "Laveste relevans for å beholde et dokument",
+            "en": "Lowest relevance to keep a document"
+          },
+          "x-widget": "number"
+        },
+        "batch": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "x-label": {
+            "nb": "Dokumenter vurdert per modellkall",
+            "en": "Documents judged per model call"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
+        "temperature": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "kept": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "publishedAt": {
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "additionalProperties": {}
+          }
+        },
+        "dropped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "doc": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "publishedAt": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": {}
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": ["doc", "reason"],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "required": ["kept", "dropped"],
+      "additionalProperties": {}
+    }
+  },
+  {
     "ref": "source-check@1",
     "name": "source-check",
     "version": "1",

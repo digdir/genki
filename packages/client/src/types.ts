@@ -172,6 +172,7 @@ export interface AskRequest {
   /** The earlier answer this turn rewrites (`genai_refine`); needs `conversationId`. */
   refine?: RefineRequest;
   followUps?: boolean;
+  keep?: string[];
 }
 
 export type Step = {
@@ -183,7 +184,15 @@ export type Step = {
   item?: number;
   items?: number;
   count?: number;
+  dropped?: DroppedDocument[];
 } & Record<string, unknown>;
+
+export interface DroppedDocument {
+  id: string;
+  title: string;
+  url?: string;
+  reason: string;
+}
 
 export type StreamEvent =
   | { type: 'task'; taskId: string }

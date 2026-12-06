@@ -188,6 +188,8 @@ const nb = {
   depth: { label: 'Dybde', values: { fast: 'Rask', thorough: 'Grundig' } },
   maxQuestions: { label: 'Flest delspørsmål i planen' },
   secondsPerQuestion: { label: 'Anslått tid per delspørsmål (sekunder)' },
+  floor: { label: 'Laveste relevans for å beholde et dokument' },
+  batch: { label: 'Dokumenter vurdert per modellkall' },
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
@@ -306,6 +308,8 @@ const en: Record<keyof typeof nb, LabelText> = {
   depth: { label: 'Depth', values: { fast: 'Fast', thorough: 'Thorough' } },
   maxQuestions: { label: 'Most sub-questions in the plan' },
   secondsPerQuestion: { label: 'Estimated time per sub-question (seconds)' },
+  floor: { label: 'Lowest relevance to keep a document' },
+  batch: { label: 'Documents judged per model call' },
 };
 
 const prompt = { 'x-widget': 'prompt' } as const;
@@ -324,6 +328,7 @@ export const blockSchemaLabels: SchemaLabels = {
     arguments: { 'x-widget': 'code' },
     retrieval: { 'x-widget': 'code', 'x-advanced': true },
     advanced: { 'x-widget': 'code', 'x-advanced': true },
+    batch: { 'x-advanced': true },
     fills: { 'x-widget': 'map' },
     tool: {
       'x-widget': 'tool',
@@ -346,6 +351,7 @@ export const blockSchemaLabels: SchemaLabels = {
     'read-document': title('Les dokument', 'Read a document'),
     refine: title('Juster svaret', 'Refine the answer'),
     rerank: title('Omranger', 'Rerank'),
+    screen: title('Sil dokumentene', 'Screen the documents'),
     'research-figure': title('Figur med kilder', 'Figure with sources'),
     retrieve: title('Søk', 'Search'),
     route: title('Send videre', 'Route'),

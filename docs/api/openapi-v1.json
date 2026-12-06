@@ -1260,6 +1260,16 @@
             "type": "boolean",
             "description": "Ask for two or three follow-up questions under the answer, when the service offers them (ADR 0090)."
           },
+          "genai_keep": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 60,
+            "description": "Ids of documents a `screen` step frame listed as dropped that the user added back, at most 60; `screen@1` keeps them without asking its model, and an id that is not among its candidates changes nothing. Else 400 `invalid_keep` (ADR 0089)."
+          },
           "genai_documents": {
             "type": "array",
             "items": {
