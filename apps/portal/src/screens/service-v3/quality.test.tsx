@@ -6,6 +6,7 @@ import type { ConfigEntry } from '../../api';
 import type { EvalRun } from '../../api/quality';
 import type { TaskRow } from '../../types';
 import { translator } from '../../i18n';
+import { mockFetch } from '../../mock';
 import { renderLive } from '../../test-utils';
 import { changeOf, compareEditions, type EditionComparison } from './compare';
 import { startEditions } from './compare-store';
@@ -358,6 +359,104 @@ describe('paid runs', () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(posted).toHaveLength(once);
       expect(once).toBeLessThanOrEqual(2);
+    },
+  );
+});
+
+describe('runs sent to Langfuse', () => {
+  const connections = (url: string) =>
+    /\/tracing\/connections$/.test(url)
+      ? json({ data: [{ id: 'lokal', services: ['rapportassistenten'], residency: 'global' }] })
+      : undefined;
+
+  it(
+    'a run from the new service page can be sent to Langfuse when the owner ticks it',
+    { timeout: 30000 },
+    async () => {
+      const bodies: Record<string, unknown>[] = [];
+      await renderLive('#/services/rapportassistenten/quality', v3On, (url, method, init) => {
+        if (/\/eval-runs$/.test(url) && method === 'POST')
+          bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        if (/\/eval-runs\/sending/.test(url))
+          return json({ connection: { id: 'lokal', residency: 'global' }, judges: [] });
+        return connections(url);
+      });
+      const send = await screen.findByRole(
+        'checkbox',
+        { name: 'Send kjøringen til Langfuse (lokal). Låste testtilfeller sendes aldri.' },
+        { timeout: 12000 },
+      );
+      expect((send as HTMLInputElement).checked).toBe(false);
+      fireEvent.click(send);
+      fireEvent.click(screen.getByRole('button', { name: /^Kjør/ }));
+      await waitFor(() => expect(bodies.length).toBeGreaterThan(0));
+      expect(bodies.every((b) => b.trace === true)).toBe(true);
+    },
+  );
+
+  it('sends no run to Langfuse while the box is unticked', { timeout: 30000 }, async () => {
+    const bodies: Record<string, unknown>[] = [];
+    await renderLive('#/services/rapportassistenten/quality', v3On, (url, method, init) => {
+      if (/\/eval-runs$/.test(url) && method === 'POST')
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return connections(url);
+    });
+    await screen.findByRole(
+      'checkbox',
+      { name: /Send kjøringen til Langfuse/ },
+      { timeout: 12000 },
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Kjør/ }));
+    await waitFor(() => expect(bodies.length).toBeGreaterThan(0));
+    expect(bodies.some((b) => 'trace' in b)).toBe(false);
+  });
+
+  it(
+    'the new service page says when judges differ and when a judge did not score',
+    { timeout: 30000 },
+    async () => {
+      const base = mockFetch(undefined, undefined, undefined, undefined, v3On);
+      const posted: string[] = [];
+      await renderLive('#/services/rapportassistenten/quality', v3On, (url, method, init) => {
+        if (/\/eval-runs$/.test(url) && method === 'POST') posted.push(url);
+        if (/\/eval-runs\/sending/.test(url))
+          return json({
+            connection: { id: 'lokal', residency: 'global' },
+            judges: [{ id: 'lokal/tone', name: 'tone' }],
+            refused: {
+              reason: 'judges-differ',
+              connection: 'lokal',
+              notInUse: ['tone-eksperimenter'],
+              unreadable: [],
+            },
+          });
+        if (/\/services\/rapportassistenten\/eval-runs$/.test(url) && method === 'GET')
+          return base(url, init)
+            .then((r) => r.json() as Promise<{ data: EvalRun[] }>)
+            .then(({ data }) =>
+              json({
+                data: data.map((r) => ({
+                  ...r,
+                  unsentJudges: [{ id: 'lokal/tone', name: 'tone' }],
+                })),
+              }),
+            ) as unknown as Response;
+        return connections(url);
+      });
+      expect(
+        await screen.findByText(
+          'Ikke sendt til Langfuse, så de automatiske vurderingene i Langfuse (tone) vurderte ikke denne kjøringen.',
+          undefined,
+          { timeout: 12000 },
+        ),
+      ).toBeTruthy();
+      const send = await screen.findByRole('checkbox', { name: /Send kjøringen til Langfuse/ });
+      fireEvent.click(send);
+      expect(await screen.findByText(/^Kjøringen kan ikke starte\. Langfuse kjører/)).toBeTruthy();
+      expect(screen.getByText('Fjern haken for å kjøre uten Langfuse.')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /^Kjør/ }));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(posted).toHaveLength(0);
     },
   );
 });
