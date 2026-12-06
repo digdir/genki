@@ -1,3 +1,4 @@
+import type { ConversionState, ConverterKey } from './conversions.js';
 import type { PartKind, PartRegion, UnitKind } from './parts.js';
 import type { IndexDocument } from './writer.js';
 export const residencies = ['norway', 'eu', 'global'] as const;
@@ -201,6 +202,8 @@ export interface KnowledgePort {
   ): Promise<Record<string, FacetValue[]>>;
   documents?(request: DocumentsRequest): Promise<DocumentPage>;
   resolveCitations?(ids: string[]): Promise<CitationResolution[]>;
+  /** The dataset's conversion state, with `current` as the worker's own Docling (issue 921). */
+  conversionState?(current: ConverterKey): Promise<ConversionState>;
   export?: DatasetExport;
 }
 

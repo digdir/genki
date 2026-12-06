@@ -960,6 +960,23 @@ export interface DatasetSearchRequest {
   limit?: number;
 }
 
+/** A dataset's conversion counts on the knowledge server, per file (#921). */
+export interface ConversionState {
+  conversions: {
+    converter: string;
+    version: string;
+    settings: Record<string, unknown>;
+    settingsHash: string;
+    derivation: { name: string; version: number };
+    files: number;
+    refused: number;
+  }[];
+  textLayerOnly: number;
+  short: number;
+  unmeasured: number;
+  failed: number | null;
+}
+
 /** The engine a platform dataset searches now, and the switch it is in, if any. */
 export interface DatasetEngine {
   dataset: string;

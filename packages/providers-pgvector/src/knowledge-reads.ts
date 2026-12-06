@@ -1,6 +1,10 @@
 import {
+  acceptedConverters,
   KnowledgeError,
+  settingsHash,
+  shortEnd,
   tombstoneHash,
+  type ConversionState,
   type CitationResolution,
   type CitationStatus,
   type DatasetConfig,
@@ -17,6 +21,35 @@ import {
 } from '@genai/port-knowledge';
 import type { Pool, PoolClient } from 'pg';
 import { filterRows, notReadyCode } from './read-functions.js';
+
+/** How long counting a dataset's conversion state may take: Kudos has about 45,000 documents (issue 921). */
+export const conversionStateTimeoutMs = 10_000;
+
+/** SQLSTATE undefined_function: a knowledge server the worker has not yet migrated has no `kn_conversion_state`. */
+const undefinedFunction = '42883';
+
+/** The accepted converters as `kn_conversion_state` reads them: the replacement runs' own (`acceptedConverters`). */
+const acceptedJson = JSON.stringify(
+  acceptedConverters.map((a) => ({
+    converter: a.converter,
+    derivation: a.derivation.name,
+    derivation_version: a.derivation.version,
+    kept: a.kept,
+  })),
+);
+
+interface ConversionStateRow extends Omit<ConversionState, 'conversions'> {
+  conversions: {
+    converter: string;
+    version: string;
+    settingsHash: string;
+    settings: Record<string, unknown>;
+    derivation: string;
+    derivationVersion: number;
+    files: number;
+    refused: number;
+  }[];
+}
 import { candidatesFor, type SearchOne } from './hybrid.js';
 import type { Profile } from './sql.js';
 
@@ -432,6 +465,60 @@ export const knowledgeReads = <D>(
             fields: r.fields,
           })),
         found: rows[0]?.total ?? 0,
+      };
+    },
+    conversionState: async (dataset, current, signal) => {
+      failIfAborted(signal);
+      const allowed = dataset.allowed;
+      if (!allowed?.includes(dataset.id))
+        throw new KnowledgeError(
+          'forbidden',
+          `dataset ${dataset.id} is read only through the knowledge router`,
+        );
+      // On the primary: the records and conversions are the worker's, and a read host may lag them.
+      const row = await attempt(
+        primary,
+        allowed,
+        false,
+        async (client) =>
+          (
+            await client.query<{ state: ConversionStateRow }>(
+              `select kn_conversion_state($1, $2::jsonb, $3, $4, $5, $6) as state`,
+              [
+                dataset.id,
+                acceptedJson,
+                shortEnd,
+                current.converter,
+                current.version,
+                settingsHash(current.settings),
+              ],
+            )
+          ).rows[0]?.state,
+        conversionStateTimeoutMs,
+      ).catch((error: unknown) => {
+        failIfAborted(signal);
+        if ((error as { code?: string }).code === undefinedFunction)
+          throw new KnowledgeError(
+            'unsupported',
+            `the knowledge server cannot count conversions of ${dataset.id} yet`,
+          );
+        throw refused(error, dataset);
+      });
+      if (!row) throw new KnowledgeError('unavailable', `no conversion state for ${dataset.id}`);
+      return {
+        conversions: row.conversions.map((c) => ({
+          converter: c.converter,
+          version: c.version,
+          settings: c.settings,
+          settingsHash: c.settingsHash,
+          derivation: { name: c.derivation, version: c.derivationVersion },
+          files: Number(c.files),
+          refused: Number(c.refused),
+        })),
+        textLayerOnly: Number(row.textLayerOnly),
+        short: Number(row.short),
+        unmeasured: Number(row.unmeasured),
+        failed: row.failed === null ? null : Number(row.failed),
       };
     },
     resolveCitations: async (dataset, ids, signal) => {

@@ -6,10 +6,65 @@ import {
   type DatasetConfig,
   type FilterValue,
 } from '@genai/port-knowledge';
+import {
+  acceptedKinds,
+  convertedFile,
+  replaceableFile,
+  replacedRecord,
+  shortFile,
+} from './conversion-sql.js';
 import { bestChunk, textRankCap } from './sql.js';
 
 /** SQLSTATE a read function raises when this server does not hold the generation it was asked for. */
 export const notReadyCode = 'KN503';
+
+/** The convert queue's dead letters on the knowledge server, which `kn_conversion_state` counts (issue 921). */
+export const convertDeadLetters = 'knowledge.convert.dead';
+
+/** A dataset's conversion counts per file, with the worker's conditions; dead letters once pgboss exists (#921). */
+const conversionState = `create or replace function kn_conversion_state(
+       p_dataset text, p_accepted jsonb, p_short_end numeric,
+       p_converter text, p_version text, p_settings_hash text) returns jsonb
+     language plpgsql stable security definer set search_path = pg_catalog, public as $$
+     declare v_files text[]; v_state jsonb; v_failed bigint;
+     begin
+       perform kn_allowed(p_dataset);
+       select coalesce(array_agg(distinct f.sha256), '{}') into v_files
+         from src_documents d
+         join src_files f on f.dataset = d.dataset and f.document = d.id
+        where d.dataset = p_dataset and cardinality(d.owners) > 0
+          and ${replacedRecord('d')} and ${convertedFile('f')};
+       with kinds as (${acceptedKinds('p_accepted')}),
+       f as materialized (select unnest(v_files) as sha256),
+       stored as (
+         select c.converter, c.version, c.settings_hash, c.settings, c.derivation, c.derivation_version,
+                count(*) as files, count(*) filter (where c.failure is not null) as refused
+           from f join src_conversions c on c.sha256 = f.sha256
+          group by 1, 2, 3, 4, 5, 6)
+       select jsonb_build_object(
+         'conversions', coalesce((select jsonb_agg(jsonb_build_object(
+             'converter', s.converter, 'version', s.version, 'settingsHash', s.settings_hash,
+             'settings', s.settings, 'derivation', s.derivation,
+             'derivationVersion', s.derivation_version, 'files', s.files, 'refused', s.refused)
+             order by s.converter, s.version, s.settings_hash, s.derivation, s.derivation_version)
+           from stored s), '[]'::jsonb),
+         'textLayerOnly', (select count(*) from f where ${replaceableFile('f', 'kinds')}),
+         'short', (select count(*) from f where ${shortFile('f', 'kinds', {
+           end: 'p_short_end',
+           converter: 'p_converter',
+           version: 'p_version',
+           settingsHash: 'p_settings_hash',
+         })}),
+         'unmeasured', (select count(*) from f where exists (
+           select 1 from src_conversions c where c.sha256 = f.sha256 and c.page_count is null)))
+         into v_state;
+       if to_regclass('pgboss.job') is not null then
+         select count(distinct j.data ->> 'file') into v_failed from pgboss.job j
+          where j.name = '${convertDeadLetters}' and j.state in ('created', 'retry')
+            and j.data ->> 'file' in (select unnest(v_files));
+       end if;
+       return v_state || jsonb_build_object('failed', v_failed);
+     end $$`;
 
 /** The functions the reader may execute; everything else on the knowledge server is the owner's. */
 export const readFunctions = [
@@ -21,6 +76,7 @@ export const readFunctions = [
   'kn_facets(text, text, text[], jsonb)',
   'kn_documents(text, text, text[], jsonb, integer, integer)',
   'kn_resolve_citation(text, text, text[], text[])',
+  'kn_conversion_state(text, jsonb, numeric, text, text, text)',
 ] as const;
 
 /** Owner-only helpers: the checks, and one function per read that returns the statement it runs. */
@@ -557,6 +613,7 @@ const createFunctions = (filtered: FilteredSearch) => [
        perform kn_attached(p_dataset, p_generation);
        return query execute kn_versioned_sql(p_generation, kn_resolve_citation_sql(p_dataset, p_generation, p_ids, p_id_hashes));
      end $$`,
+  conversionState,
 ];
 
 /** How a vector search reads a generation: filtered (issue 800) and unfiltered (issue 674). */

@@ -27,3 +27,17 @@ A chip keeps the cost and wait visible to the user for one question, and keeps t
 - A service needs no deep research variant.
 - Model calls on an unpriced model count as nothing toward the cap; an owner should bind research to priced models.
 - Removing or erasing a guest of a hosted app deletes its research spend rows with its other usage.
+
+## Verified by
+
+- The server picks the technique: `packages/adapter-openai/src/research.test.ts` "runs the capability the server picks for the service when the caller sends genai_research"
+- Nothing in the request names it: `packages/adapter-openai/src/research.test.ts` "takes no technique, preset or capability from the caller"
+- invalid_research: `packages/adapter-openai/src/research.test.ts` "refuses genai_research that is not a boolean"
+- research_off: `packages/adapter-openai/src/research.test.ts` "refuses research on a service without it, and runs nothing"
+- research_limit_reached: `packages/adapter-openai/src/research.test.ts` "refuses with research_limit_reached and a clear message once the login's monthly cap is spent"
+- The research capability is bound to the base: `apps/api/src/research-turns.test.ts` "runs the research capability of the version the caller is on, bound to its base capability"
+- The cap is per login and service: `apps/api/src/research-turns.test.ts` "is refused once the login has spent the owner's monthly cap on this service, and others still may"
+- The cap is per month: `apps/api/src/research-turns.test.ts` "starts each month with nothing spent"
+- Guest removal deletes research spend: `apps/api/src/research-turns.test.ts` "keys a guest's research spend as guest removal deletes it"
+- The chip is on for one question: `packages/ui-assembly/src/research-chip.test.tsx` "sends the next question with research, then turns itself off for the question after"
+- A plan card starts deep research: `packages/ui-assembly/src/research-chip.test.tsx` "starts the run as deep research, with the edited scope, though the chip turned itself off"

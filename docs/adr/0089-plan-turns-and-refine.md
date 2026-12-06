@@ -39,3 +39,18 @@ Every path ends in a check: `direct` and `run` through the preset's verifier, `r
 - Answers stored before this release have no plan, and a client that ignores `plan` shows the lead line.
 - A regenerated plan or refine turn sends its `genai_plan` or `genai_refine` again; the hosted assistant keeps them on the turn, and after a reload reads them from the stored user turn's `input`.
 - Cost per run on the KA copy: plan turn about 0.05 kr, thorough run about 1.6 kr, fast run about 0.6 kr, refine about 0.6 kr.
+
+## Verified by
+
+- A broad question gets a plan turn: `packages/strategy-step-flow/src/sparring.test.ts` "a broad question gets a plan and no answer, a narrow one gets the answer"
+- The owner can turn the plan off: `packages/strategy-step-flow/src/sparring.test.ts` "the owner can turn the plan off: no plan call, straight to the answer"
+- Only the server steers plan and refine: `packages/strategy-step-flow/src/sparring.test.ts` "a plan or refine in the caller’s data is ignored: only the server steers a turn"
+- Tool-call arguments never carry a plan: `packages/adapter-openai/src/adapter.test.ts` "a plan or refine in tool-call arguments never reaches the run: only genai_plan and genai_refine steer"
+- The edited plan is user input the checks read: `packages/adapter-openai/src/adapter.test.ts` "an edited plan reaches the run as data and as question text the input checks read"
+- Refine reads only the caller's own thread: `packages/adapter-openai/src/adapter.test.ts` "refine reads the cited excerpts from the caller’s own thread, never from the request"
+- Refine of another thread's answer is 404: `packages/adapter-openai/src/adapter.test.ts` "refine of an answer the caller’s thread does not hold answers 404, and runs nothing"
+- Refine never searches: `packages/strategy-step-flow/src/sparring.test.ts` "refine never searches, and a refined answer keeps only claims its excerpts support"
+- plan-covered@1 keeps searching until covered: `packages/strategy-agent-loop/src/plan-coverage.test.ts` "keeps searching while a plan question has no read excerpt, then stops once all have one"
+- The plan's words stay out of the system message: `packages/strategy-agent-loop/src/plan-coverage.test.ts` "the plan’s own words never reach the system message, only the checked question"
+- The fast preset is gated on claim support: `apps/api/src/sparring-gate.test.ts` "the fast preset is refused at publish when claim support drops"
+- The fast preset is gated on citation precision: `apps/api/src/sparring-gate.test.ts` "the fast preset is refused at publish when citation precision drops"

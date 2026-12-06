@@ -17,7 +17,15 @@ import {
   TrashIcon,
 } from '@navikt/aksel-icons';
 import { Icon } from '../../components/Icon';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import type { AssistantProposal } from '../../api/assistant';
 import { PlaygroundPanel } from '../../components/playground/PlaygroundPanel';
@@ -356,6 +364,17 @@ class ShownRefusal extends Error {}
 
 // New services whose Publiser was pressed this page session; the publish page remounts the Builder.
 const publishTriedFor = new Set<string>();
+
+const closeMenuOf = (item: Element | null): HTMLElement | null => {
+  const menu = item?.closest<HTMLElement>('[popover]');
+  if (!menu?.id) return null;
+  menu.hidePopover?.();
+  return (
+    [...document.querySelectorAll<HTMLElement>('[popovertarget]')].find(
+      (trigger) => trigger.getAttribute('popovertarget') === menu.id,
+    ) ?? null
+  );
+};
 
 export const Builder = ({
   api,
@@ -1072,6 +1091,13 @@ export const Builder = ({
     () => (inUseBase ? asServiceDefinition(inUseBase.definition) : undefined),
     [inUseBase],
   );
+  const discardTarget = !v3
+    ? liveVersion
+    : liveVersion && inUseVersion === liveVersion.version
+      ? liveVersion
+      : olderInUse.status === 'ready' && olderInUse.data?.version === inUseVersion
+        ? olderInUse.data
+        : undefined;
   const productionHasApp = inUseDefinition?.spec.interface?.layout !== undefined;
   // A published service whose address sources both answered without one.
   const noAddress = productionHasApp && !address && addressKnown && !archived;
@@ -1669,15 +1695,34 @@ export const Builder = ({
   };
 
   const discardDraft = async () => {
-    if (!liveVersion) return;
+    const target = discardTarget;
+    if (!liveVersion || !target) return;
+    const toOlder = target.version !== liveVersion.version;
     draftBlocked.current = true;
+    let reset: Awaited<ReturnType<typeof api.quality.saveDraft>> | undefined;
     try {
-      await api.quality.deleteDraft(
-        tenant,
-        id,
-        revisionRef.current,
-        tRef.current('serviceDraft.discardReason'),
-      );
+      if (toOlder)
+        reset = await api.quality.saveDraft(
+          tenant,
+          id,
+          {
+            definition: forTenant(asServiceDefinition(target.definition), {
+              tenant,
+              id: serviceId,
+              version: current + 1,
+            }) as unknown as Record<string, unknown>,
+            files: target.files ?? {},
+            revision: revisionRef.current,
+          },
+          tRef.current('serviceDraft.discardReason'),
+        );
+      else
+        await api.quality.deleteDraft(
+          tenant,
+          id,
+          revisionRef.current,
+          tRef.current('serviceDraft.discardReason'),
+        );
     } catch (error) {
       draftBlocked.current = false;
       throw new Error(
@@ -1689,15 +1734,15 @@ export const Builder = ({
     }
     unsaved.current = false;
     draftBlocked.current = false;
-    keepRevision(0);
-    setService(asServiceDefinition(liveVersion.definition));
-    setFiles(liveVersion.files ?? {});
+    keepRevision(reset?.revision ?? 0);
+    setService(asServiceDefinition(target.definition));
+    setFiles(target.files ?? {});
     setSaveState('idle');
-    setSavedAt(undefined);
-    setSavedBy(undefined);
+    setSavedAt(reset?.at);
+    setSavedBy(reset ? savedByOf(reset) : undefined);
     discardedNow.current = true;
     setDiscarding(false);
-    setDiscardedTo(liveVersion.version);
+    setDiscardedTo(target.version);
   };
 
   const testsetFact = hasTestSet ? scoreFact : t('services.testsetNotMade');
@@ -2796,6 +2841,7 @@ export const Builder = ({
       </ServicePageContext.Provider>
     ) : null;
   if (v3) {
+    const v3ChangeList = v3Changes(listedChanges, inUseDefinition ?? publishedDefinition, service);
     const v3Base: ServiceV3Base = {
       api,
       tenant,
@@ -2815,7 +2861,7 @@ export const Builder = ({
       inUseFiles: inUseBase?.files ?? liveVersion?.files ?? {},
       inUseVersion: inUseVersion ?? liveVersion?.version,
       draftRevision,
-      changes: v3Changes(listedChanges, inUseDefinition ?? publishedDefinition, service),
+      changes: v3ChangeList,
       changeNames: {
         ...changeNames,
         model: (mid) =>
@@ -2925,20 +2971,35 @@ export const Builder = ({
             onDiscard={() => setDiscarding(true)}
           />
         ) : null}
-        {discarding && liveVersion ? (
+        {discarding && discardTarget ? (
           <DiscardDialog
             name={name}
-            version={liveVersion.version}
-            items={changeList.map((c) => ({
-              label: changeLabel(t, c),
-              text: changeText(t, c, changeNames),
-            }))}
+            version={discardTarget.version}
+            items={[
+              ...new Map(
+                v3ChangeList.map((c) => {
+                  const item = { label: changeLabel(t, c), text: changeText(t, c, changeNames) };
+                  return [`${item.label}\n${item.text}`, item] as const;
+                }),
+              ).values(),
+            ]}
             savedAt={savedAt ? dayAndTime(savedAt) : undefined}
             savedBy={saverOf(savedBy, self)}
             detailsHref={publishHref}
             onKeep={() => setDiscarding(false)}
             onConfirm={discardDraft}
           />
+        ) : null}
+        {discardedTo !== undefined ? (
+          <Alert
+            ref={discardedAlert}
+            tabIndex={-1}
+            data-color="success"
+            data-size="sm"
+            role="status"
+          >
+            {t('serviceDraft.discarded', { n: discardedTo })}
+          </Alert>
         ) : null}
         {archived && lifecycle ? (
           <ArchivedBanner
@@ -2981,6 +3042,18 @@ export const Builder = ({
                     key: 'open',
                     label: t('v3Frame.openInUse'),
                     onSelect: () => window.open(address, '_blank', 'noopener,noreferrer'),
+                  },
+                ]
+              : []),
+            ...(draftBar && !readOnly && discardTarget && v3ChangeList.length
+              ? [
+                  {
+                    key: 'discard',
+                    label: t('serviceDraft.discard'),
+                    onSelect: (event: MouseEvent<HTMLButtonElement>) => {
+                      discardTrigger.current = closeMenuOf(event.currentTarget);
+                      setDiscarding(true);
+                    },
                   },
                 ]
               : []),

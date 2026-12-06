@@ -55,6 +55,8 @@ export interface WorkerJobServers<Pool> {
   /** Wraps the knowledge server's run jobs, so records waiting on a conversion count as open work. */
   knowledgeRunJobs?: (jobs: RunJobs) => RunJobs;
   onError?: (error: unknown) => void;
+  /** Given the platform queue once it is open, before any of its queues is worked. */
+  platformOpened?: (queue: JobQueue) => void;
   /** Where each failed attempt of a knowledge job is logged. */
   log: (msg: string, fields: Record<string, unknown>) => void;
 }
@@ -160,6 +162,7 @@ export const openWorkerJobs = async <Pool>(
       },
     ),
   );
+  servers.platformOpened?.(platform);
   await workQueues(platform, servers.work);
   const runJobs: RunJobs[] = [
     servers.runJobs(servers.platform.worker, platform, knowledgePlatformQueues),
