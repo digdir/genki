@@ -84,6 +84,12 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           npm run comments:check -- "$BASE" HEAD
+      - if: github.event.pull_request.base.sha || github.event.merge_group.base_sha
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          npm run adr:check -- "$BASE" HEAD
       - run: npm run flags:expired
         continue-on-error: true
       - if: needs.scope.outputs.static == 'true'

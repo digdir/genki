@@ -2,6 +2,27 @@
 
 Each record says whether it is built, and names what is missing if not. Numbers that are not listed (0009, 0012 to 0014, 0016, 0018 and 0019) were withdrawn or merged into other records before the repository was published.
 
+A record's `Status:` line starts with `proposed`, `accepted`, `superseded` or `withdrawn`.
+
+## Verified by
+
+A record names the tests that prove its claims in a `## Verified by` section at the end, one line per claim:
+
+```markdown
+## Verified by
+
+- Strangers are refused: `apps/api/src/rights.test.ts` "refuses a caller from another tenant"
+```
+
+The claim in a few words, a colon, the test file in backticks, then the exact title of an `it`, `test` or `describe` in that file in double quotes. `npm run adr:check` runs in CI and in `npm run verify` and fails when:
+
+- a named file does not exist, or has no test with that title that CI always runs: a test that is `.skip` or `.todo`, conditional (`.skipIf`, `.runIf`), or inside such a `describe` does not count,
+- two records share a number (gaps are fine),
+- a link points at a record that does not exist, or a `Status:` line has another value,
+- an accepted record added or changed in the pull request has no `## Verified by`.
+
+Accepted records from before the rule are listed in [verified-by-baseline.txt](verified-by-baseline.txt). The list may only shrink: a record that gets the section, or is changed, leaves it. The check reads titles that are string literals, template strings (a `${...}` matches any text) and `it.each` tables (`%s` and `$name` match any text). A title built only from a variable or a function call cannot be matched; name another test, or give that one a literal title.
+
 | ADR                                                              | Title                                                                 | Status                                                                                                                                                                                                                                                                                                          |
 | ---------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [0001](0001-foundations.md)                                      | Foundations                                                           | Accepted, partly built                                                                                                                                                                                                                                                                                          |

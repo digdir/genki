@@ -307,6 +307,19 @@ describe('the steps verify runs', () => {
     ]);
   });
 
+  it('checks the ADRs against the merge base when the change touches Markdown, a test file or the check, deleted ones included', () => {
+    const adr = (changedPaths: string[]) =>
+      verifySteps(plan({ changedFiles: [], changedPaths })).find((s) => s.name === 'adr')?.display;
+    expect(adr(['docs/adr/0091-deep-research-per-question.md'])).toBe(
+      'npm run adr:check -- abc123',
+    );
+    expect(adr(['apps/api/src/gone.test.ts'])).toBe('npm run adr:check -- abc123');
+    expect(adr(['README.md'])).toBe('npm run adr:check -- abc123');
+    expect(adr(['scripts/adr-check.ts'])).toBe('npm run adr:check -- abc123');
+    expect(adr(['docs/adr/verified-by-baseline.txt'])).toBe('npm run adr:check -- abc123');
+    expect(adr(['apps/api/src/a.ts', 'scripts/comment-check.ts'])).toBeUndefined();
+  });
+
   it('runs only the static steps with --static', () => {
     expect(names(plan({ staticOnly: true }))).not.toContain('tests');
     expect(names(plan({ staticOnly: true }))).not.toContain('size');

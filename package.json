@@ -35,6 +35,7 @@
     "components:changelog": "node scripts/component-changes.ts",
     "components:changes:check": "node scripts/component-changes.ts --check",
     "comments:check": "node scripts/comment-check.ts",
+    "adr:check": "node scripts/adr-check.ts",
     "definitions:compat": "tsx --conditions=source scripts/definition-compat.ts",
     "parity": "npm run parity --workspace apps/parity --",
     "elements:build": "tsx --tsconfig scripts/tsconfig.element-docs.json --conditions=source scripts/element-docs.ts",
