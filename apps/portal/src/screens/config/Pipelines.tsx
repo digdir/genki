@@ -24,11 +24,7 @@ type RunState =
   | { kind: 'started' }
   | { kind: 'failed' };
 
-/**
- * Kjør. It is busy and sends nothing more while its request runs, so a double click starts one
- * run. A 409 is either ingestion not being available (the write-key notice) or a run the
- * pipeline already has, each with its own text.
- */
+/** Kjør: busy and silent while its request runs; a 409 is the write-key notice or a run conflict. */
 const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) => {
   const t = useT();
   const tRef = useRef(t);

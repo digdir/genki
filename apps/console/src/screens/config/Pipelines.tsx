@@ -35,11 +35,7 @@ const runOf = (body: unknown): Pick<PipelineRun, 'id' | 'status'> | undefined =>
 const messagesOf = (problem: ValidationProblem | undefined) =>
   problem?.errors?.map((e) => e.message).join(' ') ?? '';
 
-/**
- * Kjør. It is busy and sends nothing more while its request runs, so a double click starts one
- * run. A 409 is either ingestion not being available (the write-key notice) or a run the
- * pipeline already has, each with its own text.
- */
+/** Kjør: busy and silent while its request runs; a 409 is the write-key notice or a run conflict. */
 const Run = ({
   api,
   base,
