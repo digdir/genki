@@ -745,6 +745,36 @@ describe('Kjør in the console', () => {
     expect(reads).toBeLessThan(15);
   });
 
+  it('waits again for the next run Kjør starts after an earlier one never showed', async () => {
+    let reads = 0;
+    let later = Number.POSITIVE_INFINITY;
+    const { api } = platform({
+      [`GET ${list}`]: () => {
+        reads += 1;
+        return listing(
+          reads >= later
+            ? [run('r-b', { status: 'running', endedAt: undefined }), run('r-old')]
+            : [run('r-old')],
+        )({} as Call);
+      },
+    });
+    const view = render(
+      <PipelineRuns api={api} base={base} id="filer" pollMs={5} started={1} startedRun="r-a" />,
+    );
+    await rowOf('Fullført');
+    await new Promise((done) => setTimeout(done, 300));
+    later = reads + 2;
+    view.rerender(
+      <PipelineRuns api={api} base={base} id="filer" pollMs={5} started={2} startedRun="r-b" />,
+    );
+    const row = await rowOf(/Lister dokumenter/);
+    await waitFor(() =>
+      expect(
+        row.getByRole('button', { name: 'Skjul detaljer' }).getAttribute('aria-expanded'),
+      ).toBe('true'),
+    );
+  });
+
   it("says the run is queued when Kjør's run waits for the open one", async () => {
     await openPipeline(
       () => [202, run('r-new', { status: 'queued', endedAt: undefined })],
