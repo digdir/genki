@@ -1113,8 +1113,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     const guard = await operator(c);
     if (guard.response) return guard.response;
     const tenantNames = await ownerNames();
-    // Platform datasets carry their status, as on a tenant's list, and the operator owns them;
-    // the rest add only their engine.
+    // Platform datasets carry their status and the operator owns them; the rest add their engine.
     return c.json({
       data: await Promise.all(
         deps.catalog
