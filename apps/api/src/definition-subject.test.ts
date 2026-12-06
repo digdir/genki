@@ -38,6 +38,34 @@ describe('the subject a test run and a publish share', () => {
     expect(definitionSubject({ ...spec, interface: { icon: 'x' } })).toBe(definitionSubject(spec));
   });
 
+  it("changes with the technique of any of the chat block's modes, and not with its label or cap", () => {
+    const withMode = (technique: string, monthlyKr = 50, nb = 'Sammendrag') => ({
+      ...spec,
+      interface: {
+        layout: {
+          version: 1,
+          zones: {
+            primary: [],
+            main: [
+              {
+                block: 'chat',
+                modes: [{ id: 'sammendrag', label: { nb, en: 'Summary' }, technique, monthlyKr }],
+              },
+            ],
+            secondary: [],
+          },
+        },
+      },
+    });
+    expect(definitionSubject(withMode('summary@1'))).not.toBe(definitionSubject(spec));
+    expect(definitionSubject(withMode('summary@2'))).not.toBe(
+      definitionSubject(withMode('summary@1')),
+    );
+    expect(definitionSubject(withMode('summary@1', 80, 'Kort'))).toBe(
+      definitionSubject(withMode('summary@1')),
+    );
+  });
+
   it('ignores who confirmed the risk class and when, which publishing rewrites', () => {
     const draft = {
       ...spec,

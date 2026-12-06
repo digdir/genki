@@ -150,12 +150,15 @@
     margin-inline-end: auto;
   }
 
-  .uib-composer-research {
-    flex: 0 0 auto;
+  .uib-composer-modes {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: var(--genai-composer-modes-gap, var(--ds-size-1));
     margin-inline-end: auto;
   }
 
-  .uib-composer-attach:has(+ .uib-composer-research) {
+  .uib-composer-attach:has(+ .uib-composer-modes) {
     margin-inline-end: 0;
   }
 
@@ -200,7 +203,7 @@
     order: 3;
   }
 
-  .uib-composer-frame[data-variant='inline'] .uib-composer-research {
+  .uib-composer-frame[data-variant='inline'] .uib-composer-modes {
     order: 3;
     margin-inline-end: 0;
   }

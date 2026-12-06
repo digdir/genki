@@ -14,6 +14,7 @@ import {
 import { hostPacer } from './host-pacer.js';
 import { metadataHash, planRun, type ListedDocument } from './document-records.js';
 import { knowledgeListingOf, pipelineSpec, sourceOf } from './pipeline-sources.js';
+import { memoryListingProgress, type ListingProgress } from './listing-progress.js';
 
 const today = '2026-12-05';
 const signal = new AbortController().signal;
@@ -920,6 +921,244 @@ describe('the cellar listing', () => {
       (recordOf(withCommission.listed, com.celex).record as unknown as CellarRecord).fields
         .document_type,
     ).toBe('communication');
+  });
+});
+
+describe('a resumed cellar listing (issue 1416)', () => {
+  // Five subjects at two rows a page: the subjects query of REG is three pages.
+  const works = [{ ...aiAct, subjects: ['3030', '4486', '5181', '5595', '1190'] }, beefDecision];
+  const subjectsPage = (query: string | undefined, offset: number) =>
+    query?.startsWith('# cellar:subjects:REG\n') === true && query.endsWith(` OFFSET ${offset}`);
+
+  /** One attempt of the run, stopped as a deploy stops it once `stopAfter` holds for a query sent. */
+  const attempt = async (
+    progress: ListingProgress,
+    fake: Partial<FakeCellar> = {},
+    stopAfter?: (query: string | undefined) => boolean,
+  ) => {
+    const { access, sent } = fakeCellar({ works, ...fake });
+    const controller = new AbortController();
+    const fetch: CellarFetch = async (url, init) => {
+      const answered = await access.fetch(url, init);
+      const query = init.body ? (new URLSearchParams(init.body).get('query') ?? '') : undefined;
+      if (stopAfter?.(query)) controller.abort();
+      return answered;
+    };
+    const listing = cellarListing(spec(), {
+      access: { ...access, fetch },
+      signal: controller.signal,
+      progress,
+    });
+    const listed: ListedDocument[] = [];
+    try {
+      for await (const doc of listing.documents()) listed.push(doc);
+    } catch (error) {
+      return { listed, sent, complete: listing.complete(), error: error as Error };
+    }
+    return { listed, sent, complete: listing.complete(), error: undefined };
+  };
+  const stoppedMidSubjects = (query: string | undefined) => subjectsPage(query, 2);
+  const keptPart = (progress: ReturnType<typeof memoryListingProgress>, name: string) =>
+    [...progress.kept.keys()].find((part) => part.startsWith(`${name}:`));
+
+  it('a resumed listing reads again only the last page it kept, to check it', async () => {
+    const progress = memoryListingProgress();
+    const first = await attempt(progress, {}, stoppedMidSubjects);
+    expect(first.error?.name).toBe('AbortError');
+    expect(keptPart(progress, 'cellar:subjects:REG')).toBeDefined();
+    const kept = [...progress.kept].map(([part, pages]) => ({
+      name: part.slice(0, part.lastIndexOf(':')),
+      pages: [...pages.keys()],
+    }));
+
+    const second = await attempt(progress);
+    expect(second.error).toBeUndefined();
+    expect(second.complete).toBe(true);
+    for (const { name, pages } of kept)
+      for (const page of pages.slice(0, -1))
+        expect(
+          second.sent.some(
+            (s) => s.query?.startsWith(`# ${name}\n`) && s.query.endsWith(` OFFSET ${page * 2}`),
+          ),
+          `${name} page ${page} was read again`,
+        ).toBe(false);
+    expect(second.sent.some((s) => subjectsPage(s.query, 2))).toBe(true);
+    expect(second.sent.some((s) => subjectsPage(s.query, 4))).toBe(true);
+    expect(progress.resumes).toContainEqual({
+      part: keptPart(progress, 'cellar:subjects:REG'),
+      pages: 2,
+      offset: 4,
+    });
+  });
+
+  it('a resumed listing gives the same documents as an uninterrupted one', async () => {
+    const uninterrupted = await listAll({ works });
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    const resumed = await attempt(progress);
+    expect(resumed.sent.some((s) => subjectsPage(s.query, 0))).toBe(false);
+    expect(resumed.complete).toBe(true);
+    expect(resumed.listed).toEqual(uninterrupted.listed);
+  });
+
+  it('rebuilds the repeated-row check from kept pages, so a page repeated after resuming still fails the listing', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    // The page read after resuming starts a row early: it repeats the last row of a kept page.
+    const second = await attempt(progress, {
+      shift: (q, offset) => (q === 'subjects:REG' && offset === 4 ? 1 : 0),
+    });
+    expect(second.sent.some((s) => subjectsPage(s.query, 0))).toBe(false);
+    expect(second.error?.name).toBe('CellarListingIncomplete');
+    expect(second.error?.message).toContain('cellar:subjects:REG');
+    expect(second.complete).toBe(false);
+    expect(keptPart(progress, 'cellar:subjects:REG')).toBeUndefined();
+  });
+
+  it("drops a part's kept pages when the part fails its count check", async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    const second = await attempt(progress, {
+      short: (q, offset) => (q === 'subjects:REG' && offset === 4 ? 1 : 0),
+    });
+    expect(second.error?.name).toBe('CellarListingIncomplete');
+    expect(keptPart(progress, 'cellar:subjects:REG')).toBeUndefined();
+    // Parts that passed their checks keep their pages for the next attempt.
+    expect(keptPart(progress, 'cellar:works:REG')).toBeDefined();
+
+    // The works CELLAR counts for the slice differ from those its kept pages list.
+    const third = await attempt(progress, { countOff: { REG: 1 } });
+    expect(third.error?.name).toBe('CellarListingIncomplete');
+    expect(keptPart(progress, 'cellar:works:REG')).toBeUndefined();
+  });
+
+  it('starts a part over when its last kept page reads differently now, so a row CELLAR dropped from a kept page loses no other row', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    // CELLAR no longer lists subject 5595, which sits on a kept page: every later row moves up one.
+    const changed = [{ ...aiAct, subjects: ['3030', '4486', '5181', '1190'] }, beefDecision];
+    const uninterrupted = await listAll({ works: changed });
+    const second = await attempt(progress, { works: changed });
+    expect(second.error).toBeUndefined();
+    expect(second.complete).toBe(true);
+    expect(second.sent.some((s) => subjectsPage(s.query, 0))).toBe(true);
+    expect(second.listed).toEqual(uninterrupted.listed);
+  });
+
+  it('starts a part over when the store holds a page in another shape, and replaces every page it kept', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    const part = keptPart(progress, 'cellar:subjects:REG') ?? '';
+    const fresh = progress.kept.get(part)?.get(1);
+    progress.kept.get(part)?.set(1, [{ celex: 'not a term' }]);
+    const second = await attempt(progress);
+    expect(second.complete).toBe(true);
+    expect(second.sent.some((s) => subjectsPage(s.query, 0))).toBe(true);
+    expect(progress.kept.get(part)?.get(1)).toEqual(fresh);
+  });
+
+  it('starts a part over when its kept pages have a gap, so pages of two attempts are never read together', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress);
+    const part = keptPart(progress, 'cellar:subjects:REG') ?? '';
+    // A page whose keep failed: the pages after it are from an earlier attempt.
+    progress.kept.get(part)?.delete(1);
+    progress.kept
+      .get(part)
+      ?.set(2, [{ s: { type: 'uri', value: 'http://eurovoc.europa.eu/stale' } }]);
+    const second = await attempt(progress);
+    expect(second.complete).toBe(true);
+    expect(second.sent.some((s) => subjectsPage(s.query, 0))).toBe(true);
+    expect(JSON.stringify(progress.kept.get(part)?.get(2))).not.toContain('stale');
+  });
+
+  it('takes a kept page whose terms come back with their keys in another order as unchanged', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    // Postgres jsonb gives an object's keys in its own order.
+    for (const pages of progress.kept.values())
+      for (const [page, rows] of pages)
+        pages.set(
+          page,
+          rows.map((row) =>
+            Object.fromEntries(
+              Object.entries(row as Record<string, Record<string, string>>)
+                .reverse()
+                .map(([k, term]) => [k, Object.fromEntries(Object.entries(term).reverse())]),
+            ),
+          ),
+        );
+    const second = await attempt(progress);
+    expect(second.complete).toBe(true);
+    expect(second.sent.some((s) => subjectsPage(s.query, 0))).toBe(false);
+  });
+
+  it('says a part was resumed when every one of its pages was kept', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress);
+    const second = await attempt(progress);
+    expect(second.complete).toBe(true);
+    expect(progress.resumes).toContainEqual({
+      part: keptPart(progress, 'cellar:subjects:REG'),
+      pages: 3,
+      offset: 6,
+    });
+  });
+
+  it('a listing whose page store fails goes on without keeping, and says so', async () => {
+    const failing = new Error('the platform database is gone');
+    const failed: string[] = [];
+    const progress: ListingProgress = {
+      pages: () => Promise.reject(failing),
+      keep: () => Promise.reject(failing),
+      drop: () => Promise.reject(failing),
+      failed: (part, error) =>
+        void failed.push(`${part.slice(0, part.lastIndexOf(':'))}: ${String(error)}`),
+    };
+    const uninterrupted = await listAll({ works });
+    const run = await attempt(progress);
+    expect(run.error).toBeUndefined();
+    expect(run.complete).toBe(true);
+    expect(run.listed).toEqual(uninterrupted.listed);
+    expect(failed).toContain('cellar:subjects:REG: Error: the platform database is gone');
+  });
+
+  it("a listing that fails its count while its page store fails gives the count's error, not the store's", async () => {
+    const failed: string[] = [];
+    const progress: ListingProgress = {
+      ...memoryListingProgress(),
+      drop: () => Promise.reject(new Error('the platform database is gone')),
+      failed: (part) => void failed.push(part.slice(0, part.lastIndexOf(':'))),
+    };
+    const run = await attempt(progress, { countOff: { REG: 1 } });
+    expect(run.error?.name).toBe('CellarListingIncomplete');
+    expect(failed).toContain('cellar:works:REG');
+  });
+
+  it("a listing that gives a row twice while its page store fails gives the row's error, not the store's", async () => {
+    const progress: ListingProgress = {
+      ...memoryListingProgress(),
+      drop: () => Promise.reject(new Error('the platform database is gone')),
+    };
+    const run = await attempt(progress, {
+      shift: (q, offset) => (q === 'subjects:REG' && offset === 2 ? 1 : 0),
+    });
+    expect(run.error?.name).toBe('CellarListingIncomplete');
+    expect(run.error?.message).toContain('gave a row twice');
+  });
+
+  it('a changed page size starts a part over rather than read on from pages of another size', async () => {
+    const progress = memoryListingProgress();
+    await attempt(progress, {}, stoppedMidSubjects);
+    const { access, sent } = fakeCellar({ works });
+    const listing = cellarListing(spec(), { access: { ...access, pageSize: 3 }, signal, progress });
+    for await (const doc of listing.documents()) void doc;
+    expect(listing.complete()).toBe(true);
+    expect(
+      sent.some(
+        (s) => s.query?.startsWith('# cellar:subjects:REG\n') && s.query.endsWith('OFFSET 0'),
+      ),
+    ).toBe(true);
   });
 });
 

@@ -223,7 +223,7 @@ export type TemplateText = TextPart | TextPart[];
 export type TemplateHref = string | { bind: TemplatePath } | { page: string };
 
 export type TemplateAction =
-  | { name: 'ask'; question: TemplateText }
+  | { name: 'ask'; question: TemplateText; mode?: string }
   | { name: 'open-document'; source: TemplatePath }
   | { name: 'set-filter'; field: string; values: TemplatePath | string[] }
   | { name: 'open-page'; page: string }
@@ -301,7 +301,7 @@ export interface BlockTemplate extends TemplateExtensions {
 
 /** What a declarative block sends its host when the person acts on it. */
 export type TemplateEvent =
-  | { name: 'ask'; question: string }
+  | { name: 'ask'; question: string; mode?: string }
   | { name: 'open-document'; index: number }
   | { name: 'set-filter'; field: string; values: string[] }
   | { name: 'open-page'; page: string }

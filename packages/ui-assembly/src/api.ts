@@ -67,7 +67,7 @@ export interface Turn {
   attachments?: readonly string[] | undefined;
   /** The plan it started or the answer it rewrote, sent again when it is regenerated. */
   steering?: TurnSteering | undefined;
-  research?: boolean | undefined;
+  mode?: string | false | undefined;
   answer?: AnswerData | undefined;
   /** The step frames of a question asked here, for «Fremgangsmåte». */
   approach?:
@@ -164,7 +164,7 @@ export interface AskParams {
   /** The earlier answer this turn rewrites. */
   refine?: RefineRequest | undefined;
   followUps?: boolean | undefined;
-  research?: boolean | undefined;
+  mode?: string | undefined;
   keep?: readonly string[] | undefined;
   signal: AbortSignal;
 }
@@ -187,6 +187,7 @@ export interface AssistantApi {
   loadAbout(dataset: DatasetRef, documentId: string): Promise<readonly string[] | undefined>;
   /** Makes the thread first when there is none, then asks into it, as kunnskapsassistenten does. */
   ask(params: AskParams): AsyncGenerator<StreamEvent, void>;
+  cancel?(taskId: string): Promise<void>;
   /** «Om deg» and what the assistant remembers, for a service with `spec.memory`. */
   memory?: MemoryApi | undefined;
 }
@@ -225,7 +226,7 @@ export const failureKind = (code: unknown): AnswerFailure['kind'] =>
   code === 'deadline_exceeded' ? 'timeout' : code === 'model_error' ? 'model' : 'unknown';
 
 /** What a failed question's status establishes, in the answer block's words. */
-export const failureOf = (error: unknown): AnswerFailure => {
+export const failureOf = (error: unknown, mode?: string): AnswerFailure => {
   const status = error instanceof ApiError || error instanceof HttpError ? error.status : undefined;
   switch (status) {
     case 401:
@@ -243,8 +244,10 @@ export const failureOf = (error: unknown): AnswerFailure => {
     case 413:
       return { kind: 'tooLong' };
     case 429:
-      return error instanceof ApiError && error.code === 'research_limit_reached'
-        ? { kind: 'researchSpent' }
+      if (error instanceof ApiError && error.code === 'research_limit_reached')
+        return { kind: 'researchSpent' };
+      return error instanceof ApiError && error.code === 'mode_limit_reached'
+        ? { kind: mode === 'research' ? 'researchSpent' : 'modeSpent' }
         : { kind: 'busy' };
     default:
       return { kind: failureKind(error instanceof ApiError ? error.code : undefined) };
@@ -425,6 +428,7 @@ interface ApiMessage {
   failure?: { code?: unknown };
   runState?: unknown;
   followUps?: unknown;
+  stopped?: boolean;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -609,7 +613,7 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
   const keptMarkers = storedMarkers(message.markers);
   const stored = {
     text: message.text,
-    status: 'complete' as const,
+    status: message.stopped === true ? ('aborted' as const) : ('complete' as const),
     created: message.created,
     ...(message.task ? { runId: message.task } : {}),
     ...figuresField(message.figures),
@@ -1143,11 +1147,18 @@ export const createGenkiApi = ({
           ...(params.plan ? { plan: params.plan } : {}),
           ...(params.refine ? { refine: params.refine } : {}),
           ...(params.followUps ? { followUps: true } : {}),
-          ...(params.research ? { research: true } : {}),
+          ...(params.mode ? { mode: params.mode } : {}),
           ...(params.keep?.length ? { keep: [...params.keep] } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },
       );
+    },
+
+    cancel: async (taskId) => {
+      await askClient.cancel(taskId).catch((error: unknown) => {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return;
+        throw error;
+      });
     },
   };
 };

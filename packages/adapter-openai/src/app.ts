@@ -28,6 +28,9 @@ import {
   mediaAttachments,
   quotaExhaustedProblem,
   withoutSteering,
+  modeRefusalStatus,
+  readModeId,
+  type ModeLookup,
   type Kernel,
   type Run,
   type UserContext,
@@ -166,6 +169,8 @@ export const stepsField = 'genai_steps';
 export const followUpsField = 'genai_follow_ups';
 
 export const researchField = 'genai_research';
+
+export const modeField = 'genai_mode';
 
 export const conversationField = 'conversation_id';
 
@@ -351,11 +356,31 @@ export interface OpenAiAdapterOptions {
   serviceSchema?: (entry: ModelEntry) => Promise<Record<string, unknown> | undefined>;
   /** The published interface of the version an entry runs, for a host that draws it. */
   serviceInterface?: (entry: ModelEntry) => Promise<Record<string, unknown> | undefined>;
-  research?: (
-    principal: Principal,
-    entry: ModelEntry,
-  ) => Promise<{ capability: string } | { refused: string; message: string }>;
+  mode?: ModeLookup;
 }
+
+const researchRefusals: Record<string, string> = {
+  mode_off: 'research_off',
+  mode_limit_reached: 'research_limit_reached',
+};
+
+const readMode = (
+  body: Record<string, unknown>,
+): { mode?: string; alias?: true } | { code: string; error: string } => {
+  const research = body[researchField];
+  const mode = body[modeField];
+  if (research !== undefined && typeof research !== 'boolean')
+    return { code: 'invalid_research', error: '`genai_research` must be true or false.' };
+  const read = readModeId(mode);
+  if ('error' in read) return { code: 'invalid_mode', error: read.error };
+  if (mode !== undefined && research !== undefined && (research === true) !== (mode === 'research'))
+    return {
+      code: 'invalid_mode',
+      error: '`genai_research` and `genai_mode` name different modes; send one.',
+    };
+  if (research === true) return { mode: 'research', alias: true };
+  return read.mode !== undefined ? { mode: read.mode } : {};
+};
 
 interface ChatMessage {
   role: string;
@@ -1091,20 +1116,23 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     if ('error' in askedKeep) return fail(c, 'invalid_keep', askedKeep.error, 400);
     const followUps =
       body[followUpsField] === true && !askedPlan.plan ? (true as const) : undefined;
-    if (body[researchField] !== undefined && typeof body[researchField] !== 'boolean')
-      return fail(c, 'invalid_research', '`genai_research` must be true or false.', 400);
+    const askedMode = readMode(body);
+    if ('error' in askedMode) return fail(c, askedMode.code, askedMode.error, 400);
     let capability = resolved.entry.capability;
-    if (body[researchField] === true) {
-      const turn = options.research
-        ? await options.research(principal, resolved.entry)
-        : { refused: 'research_off', message: 'This service has no deep research.' };
-      if ('refused' in turn)
-        return fail(
-          c,
-          turn.refused,
-          turn.message,
-          turn.refused === 'research_limit_reached' ? 429 : 400,
-        );
+    if (askedMode.mode) {
+      const turn = options.mode
+        ? await options.mode(principal, resolved.entry, askedMode.mode)
+        : {
+            refused: 'mode_off',
+            message:
+              askedMode.mode === 'research'
+                ? 'This service has no deep research.'
+                : 'This service has no such mode.',
+          };
+      if ('refused' in turn) {
+        const code = (askedMode.alias && researchRefusals[turn.refused]) || turn.refused;
+        return fail(c, code, turn.message, modeRefusalStatus(turn.refused) as 400 | 429);
+      }
       capability = turn.capability;
     }
     const sentDocuments =
@@ -1229,12 +1257,13 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           ...(conversationId ? { thread: conversationId } : {}),
           ...(userInstructions ? { userInstructions } : {}),
           ...(userContext ? { userContext } : {}),
-          ...(askedPlan.plan || refine || followUps
+          ...(askedPlan.plan || refine || followUps || askedMode.mode
             ? {
                 steering: {
                   ...(askedPlan.plan ? { plan: askedPlan.plan } : {}),
                   ...(refine ? { refine } : {}),
                   ...(followUps ? { followUps } : {}),
+                  ...(askedMode.mode ? { mode: askedMode.mode } : {}),
                 },
               }
             : {}),

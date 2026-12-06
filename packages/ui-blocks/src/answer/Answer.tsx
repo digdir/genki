@@ -37,6 +37,7 @@ export type AnswerFailureKind =
   | 'access'
   | 'busy'
   | 'researchSpent'
+  | 'modeSpent'
   | 'tooLong'
   | 'filter'
   | 'threadGone'
@@ -165,6 +166,8 @@ const failureText = (t: T, { kind, message }: AnswerFailure, name: string) => {
           t('answer.researchSpentWhat'),
           t('answer.researchSpentAdvice'),
         ];
+      case 'modeSpent':
+        return [t('answer.modeSpentTitle'), t('answer.modeSpentWhat'), t('answer.modeSpentAdvice')];
       case 'tooLong':
         return [t('answer.tooLongTitle'), t('answer.tooLongWhat'), t('answer.tooLongAdvice')];
       case 'filter':

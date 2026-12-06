@@ -733,6 +733,21 @@ describe('run timeline of a technique', () => {
     });
   });
 
+  it('says which mode of the chat started a technique run', () => {
+    const modeTask = {
+      ...task,
+      service: {
+        capability: { id: '991825827/ka-agent-test/default.mode.sammendrag@12', version: '12' },
+      },
+    } as unknown as Task;
+    const timeline = toTimeline(modeTask, techniqueRun('Lag et sammendrag'), at);
+
+    expect(timeline.steps[0]).toMatchObject({
+      type: 'technique',
+      summary: 'Startet som «sammendrag» fra chatten',
+    });
+  });
+
   it('says which technique ran without calling it research when the chat did not ask for it', () => {
     const timeline = toTimeline(task, techniqueRun('Søk etter dokumentene'), at);
 

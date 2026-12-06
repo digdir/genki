@@ -36,6 +36,7 @@ import { PostgresAppGuests } from './app-guests.js';
 import { PostgresResearchSpend } from './research-spend.js';
 import { PostgresBlockDrafts } from './block-drafts.js';
 import { PostgresKeptDocuments } from './kept-documents.js';
+import { PostgresListingPages } from './listing-pages.js';
 import { PostgresTenantSecrets } from './secrets.js';
 import { PostgresSettingsStore } from './settings.js';
 import { PostgresBroadcast } from './broadcast.js';
@@ -55,6 +56,12 @@ import {
 
 export { PostgresBlockDrafts } from './block-drafts.js';
 export { PostgresKeptDocuments, keptDocumentScope } from './kept-documents.js';
+export {
+  PostgresListingPages,
+  keptPageHours,
+  listingPagesKeptMs,
+  type ListingRun,
+} from './listing-pages.js';
 export {
   createPool,
   defaultConnectionTimeoutMs,
@@ -262,6 +269,7 @@ export const createPostgresStores = async (
     researchSpend: new PostgresResearchSpend(pool),
     blockDrafts: new PostgresBlockDrafts(pool),
     keptDocuments: new PostgresKeptDocuments(pool, keys),
+    listingPages: new PostgresListingPages(pool),
     connections: new PostgresConnections(pool),
     eval: {
       testSets: new PostgresTestSetStore(pool),

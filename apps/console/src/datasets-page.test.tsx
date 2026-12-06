@@ -420,6 +420,136 @@ describe('one dataset in the console', () => {
   });
 });
 
+const conversions = {
+  conversions: [
+    {
+      converter: 'docling',
+      version: '2.146.0',
+      settings: { pipeline: 'standard', ocr: 'tesseract' },
+      settingsHash: 'abc',
+      derivation: { name: 'docling-pages', version: 1 },
+      files: 4100,
+      refused: 12,
+    },
+    {
+      converter: 'text-layer',
+      version: '1',
+      settings: {},
+      settingsHash: 'def',
+      derivation: { name: 'text-layer', version: 1 },
+      files: 300,
+      refused: 0,
+    },
+  ],
+  textLayerOnly: 90,
+  short: 7,
+  unmeasured: 0,
+  failed: 3,
+};
+const conversionsPath = `GET /operator/datasets/${encoded}/conversions`;
+const conversionCard = async () =>
+  within(
+    (await screen.findByRole('heading', { name: 'Konvertering' })).closest(
+      'section',
+    ) as HTMLElement,
+  );
+
+describe("a dataset's conversion state in the console", () => {
+  it('the Oversikt tab shows the conversion counts with a line on what each means', async () => {
+    at(`/datasets?id=${encoded}`);
+    const { api } = platform(platformRoutes({ [conversionsPath]: () => [200, conversions] }));
+    render(<Datasets api={api} />);
+
+    const card = await conversionCard();
+    expect(await card.findByText('docling 2.146.0')).toBeTruthy();
+    expect(card.getByText('docling-pages 1 · pipeline: standard, ocr: tesseract')).toBeTruthy();
+    expect(card.getByText(/^4\s100 filer, 12 avvist$/)).toBeTruthy();
+    // The text layer's converter and its derivation share a name and version.
+    expect(card.getAllByText('text-layer 1')).toHaveLength(2);
+    for (const [label, count, line] of [
+      [
+        'Bare tekstlag',
+        '90',
+        'Docling har ikke lest filen ennå. Der plattformen har Docling, sender neste erstatningskjøring den dit.',
+      ],
+      [
+        'Korte sider',
+        '7',
+        'Filer der Doclings konvertering stoppet før slutten, så de siste sidene er tomme.',
+      ],
+      [
+        'Ikke målt',
+        '0',
+        'Filer der sidetall og tomme sider ikke er telt ennå. Der plattformen har Docling, måler neste erstatningskjøring dem.',
+      ],
+      ['Feilet', '3', 'Konverteringen feilet og ligger i feilkøen.'],
+    ]) {
+      const term = card.getByText(label as string, { selector: 'dt' });
+      const value = term.nextElementSibling as HTMLElement;
+      expect(value.textContent, label).toContain(count);
+      expect(value.textContent, label).toContain(line);
+    }
+  });
+
+  it('the failed conversion count links to the Innlesinger tab', async () => {
+    at(`/datasets?id=${encoded}`);
+    const { api } = platform(platformRoutes({ [conversionsPath]: () => [200, conversions] }));
+    render(<Datasets api={api} />);
+
+    const link = await (await conversionCard()).findByRole('link', { name: '3' });
+    expect(link.getAttribute('href')).toBe(`#/datasets?id=${encoded}&tab=ingestions`);
+  });
+
+  it('shows no conversion card on a platform dataset shared with a tenant, nor on another engine', async () => {
+    at(`/datasets?tenant=${org}&id=${encoded}`);
+    const shared = platform(
+      tenantRoutes({ [`GET /tenants/${org}/datasets`]: () => [200, { data: [kudosHealth] }] }),
+    );
+    render(<Datasets api={shared.api} />);
+    expect(await screen.findByText('6 dokumenter feilet')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Konvertering' })).toBeNull();
+    expect(shared.calls.some((c) => c.path.endsWith('/conversions'))).toBe(false);
+    cleanup();
+
+    at(`/datasets?id=${encodeURIComponent(guide.id)}`);
+    const other = platform(platformRoutes());
+    render(<Datasets api={other.api} />);
+    expect(await screen.findByRole('heading', { name: 'Fakta' })).toBeTruthy();
+    expect(await screen.findByText('Lokalt søk')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Konvertering' })).toBeNull();
+    expect(other.calls.some((c) => c.path.endsWith('/conversions'))).toBe(false);
+  });
+
+  it('the conversion card says when counting took too long, and the rest of Oversikt still shows', async () => {
+    at(`/datasets?id=${encoded}`);
+    const { api } = platform(
+      platformRoutes({
+        [conversionsPath]: () => [504, { title: 'Counting conversions took too long' }],
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    const card = await conversionCard();
+    expect(await card.findByText('Tellingen tok for lang tid. Prøv igjen om litt.')).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Prøv igjen' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '6 dokumenter feilet' })).toBeTruthy();
+  });
+
+  it('the conversion card says when the knowledge server cannot count conversions yet', async () => {
+    at(`/datasets?id=${encoded}`);
+    const { api } = platform(
+      platformRoutes({ [conversionsPath]: () => [503, { title: 'cannot count yet' }] }),
+    );
+    render(<Datasets api={api} />);
+
+    expect(
+      await (
+        await conversionCard()
+      ).findByText('Kunnskapsserveren kan ikke telle konverteringer ennå.'),
+    ).toBeTruthy();
+  });
+});
+
 describe('Katalog without datasets', () => {
   it('forwards an old Katalog dataset link to the dataset page with its tenant', async () => {
     at(`/catalog?tab=dataset&tenant=${org}`);

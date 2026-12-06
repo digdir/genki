@@ -46,7 +46,12 @@ import {
 } from './definition-sources.js';
 import { withoutUnknownVariantModels } from './seed-variants.js';
 import { writerInstructions } from './memory-writer.js';
-import { InMemoryResearchSpend, researchMonth, researchPerson } from './research-turns.js';
+import {
+  InMemoryResearchSpend,
+  modeSpendKey,
+  researchMonth,
+  researchPerson,
+} from './research-turns.js';
 import { kernelTaskReader, toTimeline } from './timeline.js';
 import { policyKind } from './building-blocks.js';
 import {
@@ -1093,6 +1098,206 @@ describe('the composed platform', () => {
       expect(((await plain.json()) as { figures?: Figure[] }).figures).toBeUndefined();
     },
   );
+
+  const modesOnEveryEntryPoint = async (auth: {
+    headers: Record<string, string>;
+    boot?: Parameters<typeof boot>[0];
+  }) => {
+    const { corpus, reply } = deepResearchFixture();
+    const researchSpend = new InMemoryResearchSpend();
+    const now = () => Date.UTC(2026, 0, 31, 23, 30);
+    const owner = '991825827';
+    const { platform, app } = await boot(auth.boot, {
+      corpus,
+      reply,
+      researchSpend,
+      now,
+      prices: {
+        'foundry-openai/gpt-5.6-terra': { inputPerThousand: 0.05, outputPerThousand: 0.15 },
+        'foundry-openai/gpt-5.4-mini': { inputPerThousand: 0.01, outputPerThousand: 0.03 },
+      },
+    });
+    expect(
+      await platform.definitions.publish(
+        {
+          ...(yaml('techniques/deep-research.yaml') as { metadata: object }),
+          metadata: {
+            ...(yaml('techniques/deep-research.yaml') as { metadata: object }).metadata,
+            tenant: owner,
+          },
+        },
+        'test',
+        'test',
+      ),
+    ).toMatchObject({ ok: true });
+    expect(
+      await platform.definitions.publish(
+        {
+          apiVersion: 'genai/v1',
+          kind: 'Service',
+          metadata: { tenant: owner, id: 'svar', name: 'Svar' },
+          spec: {
+            purpose: 'Svarer kort, og leser grundig når brukeren ber om det',
+            input: { accepts: ['text/plain'] },
+            output: { kind: 'answer', withSources: true },
+            strategy: { id: 'single-call', version: 1, config: { instructions: 'Svar kort.' } },
+            knowledge: {
+              datasets: [{ dataset: 'digdir/kudos' }],
+              retrieval: { maxPerDocument: 10 },
+            },
+            model: {
+              primary: 'foundry-openai/gpt-5.6-terra',
+              roles: { verifier: 'foundry-openai/gpt-5.4-mini' },
+              residency: 'global',
+            },
+            exposure: { openai: true, mcp: true, a2a: true },
+            riskClass: 'limited',
+            availableTo: '*',
+            interface: {
+              layout: {
+                version: 1,
+                zones: {
+                  primary: [],
+                  main: [
+                    {
+                      block: 'chat',
+                      modes: [
+                        {
+                          id: 'grundig',
+                          label: { nb: 'Grundig', en: 'Thorough' },
+                          technique: 'deep-research@1',
+                          preset: 'standard',
+                          monthlyKr: 50,
+                        },
+                      ],
+                    },
+                  ],
+                  secondary: [],
+                },
+              },
+            },
+          },
+        },
+        'test',
+        'test',
+      ),
+    ).toMatchObject({ ok: true });
+    const name = 'svar__default';
+    const query = 'Hva sier årsrapportene 2023 om KI: tiltak, mål og resultater?';
+    const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      (app as unknown as Hono).request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...auth.headers, ...headers },
+        body: JSON.stringify(body),
+      });
+    const entryPoints = {
+      openai: (mode: string) =>
+        post('/v1/chat/completions', {
+          model: name,
+          messages: [{ role: 'user', content: query }],
+          genai_mode: mode,
+        }),
+      mcp: (mode: string) =>
+        post(
+          '/api/mcp',
+          {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name, arguments: { query, genai_mode: mode } },
+          },
+          { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/call', 'Mcp-Name': name },
+        ),
+      a2a: (mode: string) =>
+        post(`/a2a/${name}`, {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'SendMessage',
+          params: {
+            message: {
+              messageId: 'm1',
+              role: 'ROLE_USER',
+              parts: [{ text: query }],
+              metadata: { genai_mode: mode },
+            },
+          },
+        }),
+    };
+    return { entryPoints, researchSpend, now, owner };
+  };
+
+  it('a mode works the same from /v1, MCP and A2A, with the same cap and refusals', async () => {
+    const { entryPoints, researchSpend, now, owner } = await modesOnEveryEntryPoint({
+      headers: { authorization: 'Bearer kari' },
+    });
+    const month = researchMonth(new Date(now()));
+    const spent = () =>
+      researchSpend.spent(owner, modeSpendKey('svar', 'grundig'), researchPerson(kari), month);
+
+    for (const send of Object.values(entryPoints)) {
+      const before = await spent();
+      const response = await send('grundig');
+      expect(response.status).toBe(200);
+      expect(JSON.stringify(await response.json())).not.toContain('mode_');
+      await vi.waitFor(async () => expect(await spent()).toBeGreaterThan(before));
+    }
+
+    for (const send of Object.values(entryPoints))
+      expect(JSON.stringify(await (await send('nope')).json())).toContain('mode_off');
+    for (const send of Object.values(entryPoints))
+      expect(JSON.stringify(await (await send('Not A Mode')).json())).toContain('invalid_mode');
+
+    await researchSpend.add(
+      owner,
+      modeSpendKey('svar', 'grundig'),
+      researchPerson(kari),
+      month,
+      50_000_000,
+    );
+    const capped = Object.fromEntries(
+      await Promise.all(
+        Object.entries(entryPoints).map(async ([at, send]) => {
+          const response = await send('grundig');
+          return [at, JSON.stringify(await response.json()).includes('mode_limit_reached')];
+        }),
+      ),
+    );
+    expect(capped).toEqual({ openai: true, mcp: true, a2a: true });
+  });
+
+  it('an API key granted the service runs its modes on /v1, MCP and A2A', async () => {
+    const keys = new InMemoryApiKeys();
+    keys.add({
+      id: 'svar-key',
+      name: 'svar-key',
+      digest: apiKeyDigest('svar-key'),
+      tenant: '991825827',
+      scopes: ['query'],
+      datasets: [],
+      agents: ['svar'],
+    });
+    const authenticator = createAuthenticator({ apiKeys: keys });
+    const { entryPoints } = await modesOnEveryEntryPoint({
+      headers: { 'x-api-key': 'svar-key' },
+      boot: {
+        authenticate: async (request) => {
+          const found = await authenticator.authenticate(request);
+          return found && callerFrom(found);
+        },
+      },
+    });
+
+    const answered = Object.fromEntries(
+      await Promise.all(
+        Object.entries(entryPoints).map(async ([at, send]) => {
+          const response = await send('grundig');
+          const body = JSON.stringify(await response.json());
+          return [at, response.status === 200 && !/forbidden|not granted/i.test(body)];
+        }),
+      ),
+    );
+    expect(answered).toEqual({ openai: true, mcp: true, a2a: true });
+  });
 
   it('the local KA definition grants state-accounts@1 and stortinget@1', () => {
     const service = yaml('services/kunnskapsassistenten.yaml') as { spec: { tools?: unknown[] } };
@@ -3299,7 +3504,12 @@ describe('a service without a reranker', () => {
       (id) => platform.plugins.models.has(id),
     );
 
-    const outcomes = await seedDefinitions(admin, platform.definitions, seeded.definitions);
+    const outcomes = await seedDefinitions(
+      admin,
+      platform.definitions,
+      seeded.definitions,
+      platform.plugins,
+    );
 
     expect([...(platform.plugins.rerankers ?? [])]).toEqual([]);
     expect(
@@ -3310,6 +3520,13 @@ describe('a service without a reranker', () => {
       expect(published).toContainEqual(expect.stringContaining(`services/${service}`));
     for (const technique of ['agent', 'ka-svar', 'fact-check', 'scope-router', 'deep-research'])
       expect(published).toContainEqual(expect.stringContaining(`techniques/${technique}.yaml`));
+    const again = await seedDefinitions(
+      admin,
+      platform.definitions,
+      seeded.definitions,
+      platform.plugins,
+    );
+    expect(again.filter((o) => o.state === 'updated' || o.state === 'kept')).toEqual([]);
   });
 
   it('agent search says nothing about reranking when the service has no reranker', async () => {

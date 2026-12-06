@@ -10,6 +10,7 @@ import {
   docxParts,
   copyOwner,
   doclingIdentity,
+  doclingKey,
   FileUnreachable,
   htmlParts,
   isPartsStrategy,
@@ -35,6 +36,7 @@ import {
   type HtmlPages,
   type KnowledgeListingScope,
   type Listing,
+  type ListingProgress,
   type PdfLayout,
   type PipelineSpec,
   type RecordTransaction,
@@ -177,13 +179,16 @@ export interface KnowledgeHandlerDeps {
    * it; chunks from pages never name those columns. Without it, the columns are taken as there.
    */
   chunkColumns?(): Promise<boolean>;
-  /** A run's listing; index jobs pass the stored-conversion reader as its converter. */
+  /** A run's listing, with index jobs' converter and the ingest job's kept pages (issue 1416). */
   listingOf(
     spec: PipelineSpec,
     scope: KnowledgeListingScope,
     signal: AbortSignal,
     converter?: DocumentConverter,
+    progress?: ListingProgress,
   ): Promise<Listing>;
+  /** The pages a run's listing keeps on the platform server; none when left out. */
+  listingProgress?(run: IngestionExecution): ListingProgress;
   embedder(
     dataset: DatasetConfig,
     ctx: PortContext,
@@ -231,6 +236,7 @@ const listingFor = async (
   converterFor?: (
     chunking: ChunkDocumentConfig,
   ) => Promise<DocumentConverter | undefined> | DocumentConverter | undefined,
+  progress?: ListingProgress,
 ) => {
   if (run.pipeline === copyOwner) {
     if (!run.engineSwitch || !deps.copyListingOf)
@@ -241,12 +247,20 @@ const listingFor = async (
   const chunking = chunkingOf(spec.chunking);
   const converter = await converterFor?.(chunking);
   return {
-    listing: await deps.listingOf(
-      spec,
-      listingScope(run, deps.admission.platformTenant),
-      signal,
-      ...(converter ? [converter] : []),
-    ),
+    listing: await (progress
+      ? deps.listingOf(
+          spec,
+          listingScope(run, deps.admission.platformTenant),
+          signal,
+          converter,
+          progress,
+        )
+      : deps.listingOf(
+          spec,
+          listingScope(run, deps.admission.platformTenant),
+          signal,
+          ...(converter ? [converter] : []),
+        )),
     chunking,
   };
 };
@@ -475,13 +489,6 @@ const conversionTarget = (sha256: string, converter?: string): ConversionTarget 
   };
 };
 
-/** Docling as this worker converts with it: a file it has converted or refused is not short. */
-const doclingKey = {
-  converter: doclingIdentity.name,
-  version: doclingIdentity.version,
-  settings: doclingIdentity.settings,
-};
-
 /** The text layer as an accepted converter, to find a file's own text-layer conversion. */
 const textLayerOnly = [{ converter: textLayer.name, derivation: textLayerDerivation, kept: false }];
 /** The text layer's parts, to find whether a file has them. */
@@ -704,7 +711,13 @@ export const knowledgeWork = (
       if (await cancelled()) return;
       if (deps.prepare && !(await deps.generationExists?.(generation)))
         await deps.prepare(dataset, generation);
-      const { listing, chunking } = await listingFor(deps, run, signal);
+      const { listing, chunking } = await listingFor(
+        deps,
+        run,
+        signal,
+        undefined,
+        deps.listingProgress?.(run),
+      );
       const kept = await deps.records.chunking(generation, run.pipeline, recipeChunking(chunking));
       // A copy's skips, by reason, as `skipped.<reason>` beside the listing's counts.
       const skips = () =>

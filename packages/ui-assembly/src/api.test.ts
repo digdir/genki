@@ -103,6 +103,47 @@ describe("the host's fetch", () => {
   });
 });
 
+describe('stopping a run', () => {
+  it('cancels the run at /v1/tasks/{task}/cancel', async () => {
+    const fetch = vi.fn(async () => json({ id: 'task-1', status: 'cancelled' }));
+    vi.stubGlobal('fetch', fetch);
+    await api().cancel?.('task-1');
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/genki/v1/tasks/task-1/cancel');
+    expect(init.method).toBe('POST');
+  });
+
+  it('takes a run that already ended or is gone as stopped', async () => {
+    for (const [status, code] of [
+      [409, 'run_finished'],
+      [404, 'task_not_found'],
+    ] as const) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () =>
+            new Response(JSON.stringify({ error: { code, message: code } }), {
+              status,
+              headers: { 'content-type': 'application/json' },
+            }),
+        ),
+      );
+      await expect(api().cancel?.('task-1')).resolves.toBeUndefined();
+    }
+  });
+
+  it('passes on any other failure to cancel', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } }),
+      ),
+    );
+    await expect(api().cancel?.('task-1')).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
 describe('files sent with a question (#1170)', () => {
   it('sends the question’s files to genki as genai_documents, in base64', async () => {
     const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
@@ -675,6 +716,12 @@ describe('the excerpt markers a service names', () => {
     });
     expect(await lastQuestion('cancelled')).toMatchObject({ status: 'aborted' });
     expect(await lastQuestion('running')).toBeUndefined();
+  });
+
+  it('shows a stored answer the reader stopped as stopped, with the text it had come to', async () => {
+    const answer = await reloadTurn({ text: 'Ned', stopped: true, task: 'task-1' });
+    expect(answer).toMatchObject({ text: 'Ned', status: 'aborted', runId: 'task-1' });
+    expect((await reloadTurn({}))?.status).toBe('complete');
   });
 
   it('shows a stored answer’s follow-up questions when the thread is opened again', async () => {

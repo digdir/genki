@@ -3769,6 +3769,76 @@ describe('leaving a thread while its answer streams', () => {
     expect(streams[0]?.params.signal.aborted).toBe(false);
   });
 
+  it('stopping an answer cancels its run on the server once', async () => {
+    const { api, streams } = streaming();
+    const cancel = vi.fn(async () => {});
+    api.cancel = cancel;
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(
+      named,
+      { type: 'task', taskId: 'task-1' },
+      { type: 'text', text: 'Det' },
+    );
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    expect(streams[0]?.params.signal.aborted).toBe(true);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Avbryt genereringen' })).toBeNull(),
+    );
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledWith('task-1');
+  });
+
+  it('stopping before genki names the run shows the answer as stopped at once', async () => {
+    const { api, streams } = streaming();
+    const cancel = vi.fn(async () => {});
+    api.cancel = cancel;
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(named);
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    expect(screen.queryByRole('button', { name: 'Avbryt genereringen' })).toBeNull();
+    expect(screen.getByText('Du stoppet søket før svaret begynte.')).toBeTruthy();
+    expect(streams[0]?.params.signal.aborted).toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('stopping before genki names the run cancels the run once genki names it, and shows nothing more of it', async () => {
+    const { api, streams } = streaming();
+    const cancel = vi.fn(async () => {});
+    api.cancel = cancel;
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(named);
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    await streams[0]?.send({ type: 'task', taskId: 'task-2' }, { type: 'text', text: 'Mer' });
+    expect(streams[0]?.params.signal.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledWith('task-2');
+    expect(answerText()).not.toContain('Mer');
+    expect(screen.getByText('Du stoppet søket før svaret begynte.')).toBeTruthy();
+  });
+
+  it('an answer stopped before genki names its run stays stopped when genki refuses it', async () => {
+    const { api, streams } = streaming();
+    api.cancel = vi.fn(async () => {});
+    draw(state('without-filter').layout, api, true);
+    await send('Hva er nytt?');
+    await streams[0]?.send(named);
+    await act(async () => {
+      fireEvent.click(stop());
+    });
+    await streams[0]?.send(new Error('429 quota_exceeded'));
+    expect(screen.getByText('Du stoppet søket før svaret begynte.')).toBeTruthy();
+    expect(api.cancel).not.toHaveBeenCalled();
+  });
+
   it('keeps following the answer on screen when the reader opens its thread from the list', async () => {
     const { api, streams } = streaming();
     draw(state('without-filter').layout, api, true);
