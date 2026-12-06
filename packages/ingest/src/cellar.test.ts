@@ -982,6 +982,7 @@ describe('a resumed cellar listing (issue 1416)', () => {
           ),
           `${name} page ${page} was read again`,
         ).toBe(false);
+    expect(second.sent.some((s) => subjectsPage(s.query, 2))).toBe(true);
     expect(second.sent.some((s) => subjectsPage(s.query, 4))).toBe(true);
     expect(progress.resumes).toContainEqual({
       part: keptPart(progress, 'cellar:subjects:REG'),
@@ -1105,6 +1106,30 @@ describe('a resumed cellar listing (issue 1416)', () => {
     expect(run.complete).toBe(true);
     expect(run.listed).toEqual(uninterrupted.listed);
     expect(failed).toContain('cellar:subjects:REG: Error: the platform database is gone');
+  });
+
+  it("a listing that fails its count while its page store fails gives the count's error, not the store's", async () => {
+    const failed: string[] = [];
+    const progress: ListingProgress = {
+      ...memoryListingProgress(),
+      drop: () => Promise.reject(new Error('the platform database is gone')),
+      failed: (part) => void failed.push(part.slice(0, part.lastIndexOf(':'))),
+    };
+    const run = await attempt(progress, { countOff: { REG: 1 } });
+    expect(run.error?.name).toBe('CellarListingIncomplete');
+    expect(failed).toContain('cellar:works:REG');
+  });
+
+  it("a listing that gives a row twice while its page store fails gives the row's error, not the store's", async () => {
+    const progress: ListingProgress = {
+      ...memoryListingProgress(),
+      drop: () => Promise.reject(new Error('the platform database is gone')),
+    };
+    const run = await attempt(progress, {
+      shift: (q, offset) => (q === 'subjects:REG' && offset === 2 ? 1 : 0),
+    });
+    expect(run.error?.name).toBe('CellarListingIncomplete');
+    expect(run.error?.message).toContain('gave a row twice');
   });
 
   it('a changed page size starts a part over rather than read on from pages of another size', async () => {
