@@ -2152,6 +2152,31 @@ describe('the filter in the next look (dev-filter-panel)', () => {
     expect(screen.queryByText(/Avgrenset til/)).toBeNull();
   });
 
+  it('shows the filters a research run searched by in the filter the answer built on, not «Alle»', async () => {
+    const fake = counted();
+    const ask = fake.api.ask;
+    fake.api.ask = async function* (params) {
+      yield {
+        type: 'step',
+        step: {
+          stage: 'documents',
+          label: 'Fant 2 dokumenter',
+          count: 2,
+          filters: { type: ['Årsrapport'], concerned_years: ['2023'] },
+        },
+      };
+      yield* ask(params);
+    };
+    drawNext(fake.api);
+    await screen.findByRole('textbox', { name: questionField });
+    await askMore('Hva sier årsrapportene?');
+
+    expect(bases()).toEqual([['Dokumenttype: Årsrapport']]);
+    expect(document.querySelector('.uib-filter-basis-lead')?.textContent).toMatch(
+      /^Leste fra 2 dokumenter/,
+    );
+  });
+
   it('says what changed in the filter since the answer before, and nothing when it did not', async () => {
     const { api, asked } = counted();
     drawNext(api);

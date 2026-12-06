@@ -2127,6 +2127,9 @@
       "ResearchScope": {
         "type": "object",
         "properties": {
+          "question": {
+            "type": "string"
+          },
           "brief": {
             "type": "string"
           },
@@ -2183,7 +2186,8 @@
             "type": "string",
             "enum": [
               "answer-table",
-              "report"
+              "report",
+              "answer"
             ]
           },
           "estimate": {
@@ -2229,7 +2233,7 @@
           "format",
           "estimate"
         ],
-        "description": "The scope of a deep research run (`scope@1`): what the question means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting."
+        "description": "The scope of a deep research run (`scope@1`): the question asked, what it means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting."
       },
       "ServiceDataset": {
         "type": "object",

@@ -30,6 +30,7 @@ const scopeParams = z.strictObject({
   baseSeconds: z.number().int().min(0).max(3600).default(20),
   secondsPerDocument: z.number().int().min(0).max(600).default(6),
   temperature: z.number().min(0).max(2).default(0),
+  format: z.enum(['auto', ...scopeFormats]).default('auto'),
 });
 
 type ScopeParams = z.infer<typeof scopeParams>;
@@ -51,6 +52,7 @@ const draftSchema = {
     yearTo: yearField,
     orgs: { type: 'array', items: { type: 'string' } },
     format: { type: 'string', enum: [...scopeFormats] },
+    formatNamed: { type: 'boolean' },
     ambiguous: { type: 'boolean' },
     question: { type: 'string' },
     options: { type: 'array', items: { type: 'string' } },
@@ -66,6 +68,7 @@ const draftSchema = {
     'yearTo',
     'orgs',
     'format',
+    'formatNamed',
     'ambiguous',
     'question',
     'options',
@@ -80,7 +83,7 @@ export const scopeSystemPrompt = (maxQuestions: number) =>
     `subQuestions: at most ${maxQuestions} short sub-questions that together answer the question.`,
     'Filters: only what the question states, never more. types: document types. yearFrom and yearTo: the years as a range, null when not stated. orgs: public bodies. Leave a list empty when the question names none.',
     'When the key term has two clearly different senses in public administration documents, set ambiguous to true, ask one short question in question, and give the senses as two to four short options. Otherwise set ambiguous to false and leave question and options empty.',
-    'format: report when the question asks for a report or a written overview, else answer-table.',
+    'format: answer-table when the answer compares the same attributes across many documents, answer when a few sentences answer it, else report. formatNamed: true only when the question itself asks for a table, a report or a short answer.',
   ].join('\n\n');
 
 const estimateOf = (params: ScopeParams) => ({
@@ -105,6 +108,12 @@ const scopeFromPlan = (plan: ResearchPlan): ResearchScope | undefined => {
   });
 };
 
+const running = (query: string, scope?: ResearchScope) => ({
+  next: 'run' as ScopeNext,
+  query: scope?.question ?? query,
+  ...(scope ? { scope, format: scope.format } : {}),
+});
+
 const draftOf = (content: string): Record<string, unknown> | undefined => {
   try {
     const draft = JSON.parse(content) as unknown;
@@ -116,12 +125,16 @@ const draftOf = (content: string): Record<string, unknown> | undefined => {
   }
 };
 
+const formatOf = (draft: Record<string, unknown> | undefined, params: ScopeParams) =>
+  params.format === 'auto' || draft?.formatNamed === true ? draft?.format : params.format;
+
 const scopeOfDraft = (
   draft: Record<string, unknown> | undefined,
   query: string,
   params: ScopeParams,
 ): ResearchScope | undefined =>
   scopeOf({
+    question: query,
     brief: draft?.brief ?? query,
     term: draft?.term,
     include: draft?.include,
@@ -134,7 +147,7 @@ const scopeOfDraft = (
       orgs: draft?.orgs,
       years: { from: draft?.yearFrom, to: draft?.yearTo },
     },
-    format: draft?.format,
+    format: formatOf(draft, params),
     estimate: estimateOf(params),
     ...(draft?.ambiguous === true
       ? { ambiguity: { question: draft.question, options: draft.options } }
@@ -152,7 +165,7 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
   output: z.looseObject({ next: z.enum(['plan', 'run', 'refine']) }),
   part: 'plan',
   run: async function* (ctx, input, params) {
-    if (isRefine(input.refine)) return { next: 'refine' as ScopeNext };
+    if (isRefine(input.refine)) return { next: 'refine' as ScopeNext, query: input.query };
     const card = (scope: ResearchScope) => {
       const plan = scopePlan(scope, params.depth);
       return {
@@ -165,9 +178,9 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
     const edited = planOf(input.plan);
     if (edited) {
       const scope = scopeFromPlan(edited);
-      if (!scope) return { next: 'run' as ScopeNext };
+      if (!scope) return running(input.query);
       const estimated = { ...scope, estimate: estimateOf(params) };
-      return scope.ambiguity ? card(estimated) : { next: 'run' as ScopeNext, scope: estimated };
+      return scope.ambiguity ? card(estimated) : running(input.query, estimated);
     }
     const context = historyText(input.history);
     const reply = yield* callModel(asPlanner(ctx), {
@@ -191,8 +204,8 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
       maxTokens: 1200,
     });
     const scope = scopeOfDraft(draftOf(reply.content), input.query, params);
-    if (!scope) return { next: 'run' as ScopeNext };
+    if (!scope) return running(input.query);
     if (params.card === 'always' || scope.ambiguity) return card(scope);
-    return { next: 'run' as ScopeNext, scope };
+    return running(input.query, scope);
   },
 };

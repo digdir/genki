@@ -224,6 +224,7 @@ const scopeOf = (raw: unknown, subQuestions: string[]): AnswerScope | undefined 
   const ambiguity = isRecord(raw.ambiguity) ? raw.ambiguity : {};
   const options = texts(ambiguity.options);
   return {
+    ...(typeof raw.question === 'string' && raw.question.trim() ? { question: raw.question } : {}),
     brief: raw.brief,
     ...(typeof raw.term === 'string' && raw.term.trim() ? { term: raw.term } : {}),
     include: texts(raw.include),
@@ -241,7 +242,7 @@ const scopeOf = (raw: unknown, subQuestions: string[]): AnswerScope | undefined 
         : {}),
       ...(orgs.length ? { orgs } : {}),
     },
-    format: raw.format === 'report' ? 'report' : 'answer-table',
+    format: raw.format === 'report' || raw.format === 'answer' ? raw.format : 'answer-table',
     estimate: { kr: amount(estimate.kr), seconds: amount(estimate.seconds) },
     ...(typeof ambiguity.question === 'string' && options.length >= 2
       ? { ambiguity: { question: ambiguity.question, options } }

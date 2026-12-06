@@ -33,6 +33,28 @@ describe('step flow progress on /v1', () => {
     expect(progress.step({ kind: 'documents', count: 1 })?.label).toBe('Fant 1 dokument');
   });
 
+  it('says which filters the documents were found by, per dataset field, and drops what is not a list of words', () => {
+    const progress = new FlowProgress('nb');
+
+    expect(
+      progress.step({
+        kind: 'documents',
+        count: 20,
+        selection: {
+          type: ['Evaluering'],
+          concerned_years: ['2022', '2023', '2024'],
+          orgs_long: [],
+          bad: [{ not: 'text' }],
+        },
+      }),
+    ).toEqual({
+      stage: 'documents',
+      label: 'Fant 20 dokumenter',
+      count: 20,
+      filters: { type: ['Evaluering'], concerned_years: ['2022', '2023', '2024'] },
+    });
+  });
+
   it('counts the documents read in a loop in the order they start, whatever their place', () => {
     const progress = new FlowProgress('en');
 

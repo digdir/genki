@@ -76,6 +76,9 @@ const scopeLines = (scope: ResearchScope) => [
 export const planQuery = (question: string, plan: ResearchPlan) =>
   [
     question.trim(),
+    ...(plan.research?.question && !question.includes(plan.research.question)
+      ? [plan.research.question]
+      : []),
     ...plan.questions.filter((q) => !question.includes(q)).map((q) => `- ${q}`),
     ...(plan.research ? scopeLines(plan.research) : scopeOfPlanLines(plan)),
   ]

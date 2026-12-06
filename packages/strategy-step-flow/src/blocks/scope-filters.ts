@@ -180,8 +180,8 @@ export const scopeLookups = (
 export const scopeQueries = (scope: Scope, query: string) => {
   const asked = clean(scope?.subQuestions);
   if (asked.length === 0) return [];
-  const take = Math.min(Math.max(asked.length, minQueries), maxQueries);
-  return clean([...asked.slice(0, maxQueries), scope?.brief, query]).slice(0, take);
+  const take = Math.min(Math.max(asked.length + 1, minQueries), maxQueries);
+  return clean([query, ...asked, scope?.brief]).slice(0, take);
 };
 
 export const scopeSummary = (scoped: ScopeFilters) => ({

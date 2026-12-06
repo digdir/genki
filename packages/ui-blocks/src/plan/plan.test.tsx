@@ -121,7 +121,8 @@ describe('the plan card with a scope', () => {
     expect(screen.getByRole('button', { name: 'Fjern 2022 til 2024' })).toBeTruthy();
     expect(screen.getByText('Alle virksomheter')).toBeTruthy();
     expect(screen.getByText('Hva var effekten for brukerne?')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Kort svar og tabell' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Tabell' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Kort svar' })).toBeTruthy();
     expect(screen.getByText('ca. 2 min, ca. 4 kr')).toBeTruthy();
   });
 
@@ -167,6 +168,16 @@ describe('the plan card with a scope', () => {
       format: 'report',
     });
     expect(sent.format).toBe('answer');
+  });
+
+  it('uses the format the user chose on the plan card, and sends the question the scope was drawn from back unchanged', () => {
+    const onStart = vi.fn();
+    const question = 'Hva sier evalueringene om digital veiledning?';
+    render(<PlanCard plan={scoped({ ...clear(), question })} onStart={onStart} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Kort svar' }));
+    fireEvent.click(start());
+    const sent = onStart.mock.calls[0]?.[0] as ResearchPlan;
+    expect(sent.research).toMatchObject({ question, format: 'answer' });
   });
 
   it('a removed filter is not sent, in the scope or in the plan', () => {

@@ -93,7 +93,7 @@ import { blockRegistry } from './registry.js';
 import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
-import { droppedOf, useAddedBack } from './screened.js';
+import { droppedOf, filtersFound, useAddedBack } from './screened.js';
 
 export const withStepFrame = (frames: readonly StepFrame[], frame: StepFrame): StepFrame[] => {
   if (typeof frame.items !== 'number' || typeof frame.stage !== 'string') return [...frames, frame];
@@ -1637,6 +1637,17 @@ export const useAssistant = ({
           );
           const dropped = droppedOf(frame);
           if (dropped) update((a) => ({ ...a, dropped }));
+          const narrowedBy = filtersFound(frame, facets);
+          if (narrowedBy)
+            change((t) => ({
+              ...t,
+              scope: {
+                narrowedTo: t.scope?.narrowedTo ?? [],
+                ...t.scope,
+                selection: { ...t.scope?.selection, ...narrowedBy },
+                ...(typeof frame.count === 'number' ? { documents: frame.count } : {}),
+              },
+            }));
           const row = frame.stage === 'row' ? rowOf(frame, found.length) : undefined;
           if (row) {
             found.push(row);
