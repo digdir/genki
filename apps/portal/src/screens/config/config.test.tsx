@@ -217,7 +217,9 @@ describe('Kjør in the portal', () => {
     fireEvent.click(kjor);
     fireEvent.click(kjor);
     await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/execute')).length).toBe(1));
-    expect(screen.getByRole('button', { name: 'Kjør' }).hasAttribute('disabled')).toBe(true);
+    expect(
+      screen.getByRole('button', { name: 'Starter innlesingen …' }).getAttribute('aria-disabled'),
+    ).toBe('true');
     answer([202, { id: 'r-new', status: 'running' }]);
     await screen.findByText('Innlesingen er startet.');
     expect(calls.filter((c) => c.path.endsWith('/execute')).length).toBe(1);

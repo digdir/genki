@@ -659,12 +659,12 @@ describe('Kjør in the console', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Kjør' }).getAttribute('aria-busy')).toBe('true'),
     );
-    expect(screen.getByRole('button', { name: 'Kjør' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Kjør' }).getAttribute('aria-disabled')).toBe('true');
     pending.answer([202, run('r-new', { status: 'running', endedAt: undefined })]);
     await screen.findByText('Innlesingen er startet.');
     const kjor = screen.getByRole('button', { name: 'Kjør' });
     expect(kjor.getAttribute('aria-busy')).not.toBe('true');
-    expect(kjor.hasAttribute('disabled')).toBe(false);
+    expect(kjor.getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it("opens the new run's row in the run list after Kjør starts it", async () => {

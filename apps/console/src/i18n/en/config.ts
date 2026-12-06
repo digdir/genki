@@ -65,7 +65,7 @@ export const config = {
   ingestionStarted: 'The ingestion has started.',
   ingestionQueued: 'The ingestion is queued and starts when the open ingestion has ended.',
   ingestionConflict:
-    'The ingestion was not started because another ingestion or change on the dataset is under way.',
+    'The ingestion was not started because another ingestion or change to the document collection is under way.',
   ingestionFailed: 'Could not start the ingestion. Try again.',
   loadingPipelines: 'Loading ingestion setups',
   pipelines: 'Ingestion setups',

@@ -1,14 +1,7 @@
-import {
-  Alert,
-  Button,
-  Heading,
-  Paragraph,
-  Spinner,
-  Tag,
-  Textfield,
-} from '@digdir/designsystemet-react';
+import { Alert, Heading, Paragraph, Tag, Textfield } from '@digdir/designsystemet-react';
 import { useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
+import { BusyButton } from '../../components/BusyButton';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { ErrorState, Loading } from '../../states';
@@ -74,17 +67,16 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
-      <Button
+      <BusyButton
         variant="secondary"
         data-size="sm"
         className="align-start"
-        aria-busy={busy || undefined}
-        disabled={busy}
+        busy={busy}
+        busyLabel={t('config.runStarting')}
         onClick={() => void run()}
       >
-        {busy ? <Spinner aria-hidden data-size="xs" /> : null}
         {t('config.runAction')}
-      </Button>
+      </BusyButton>
       {state.kind === 'unavailable' ? (
         <Alert data-color="info" data-size="sm" role="status">
           <Heading level={5} data-size="2xs">

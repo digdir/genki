@@ -64,7 +64,7 @@ export const config = defineNamespace({
   ingestionStarted: 'Innlesingen er startet.',
   ingestionQueued: 'Innlesingen står i kø og starter når den åpne innlesingen er ferdig.',
   ingestionConflict:
-    'Innlesingen ble ikke startet fordi en annen innlesing eller endring på datasettet er i gang.',
+    'Innlesingen ble ikke startet fordi en annen innlesing eller endring av dokumentsamlingen er i gang.',
   ingestionFailed: 'Kunne ikke starte innlesingen. Prøv igjen.',
   loadingPipelines: 'Henter innlesingsoppsett',
   pipelines: 'Innlesingsoppsett',

@@ -1,12 +1,4 @@
-import {
-  Alert,
-  Button,
-  Heading,
-  Paragraph,
-  Spinner,
-  Tag,
-  Textfield,
-} from '@digdir/designsystemet-react';
+import { Alert, Button, Heading, Paragraph, Tag, Textfield } from '@digdir/designsystemet-react';
 import { useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useAsync } from '../../hooks';
@@ -102,11 +94,10 @@ const Run = ({
         variant="secondary"
         data-size="sm"
         className="align-start"
-        aria-busy={busy || undefined}
-        disabled={busy}
+        loading={busy}
+        aria-disabled={busy || undefined}
         onClick={() => void run()}
       >
-        {busy ? <Spinner aria-hidden data-size="xs" /> : null}
         {t('config.run')}
       </Button>
       {state.kind === 'unavailable' ? (
