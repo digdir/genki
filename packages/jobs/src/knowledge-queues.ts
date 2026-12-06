@@ -114,11 +114,12 @@ export interface SeedTarget {
 
 const retried = { retryLimit: 2, retryDelaySeconds: 30, retryBackoff: true } as const;
 
+/** Six hours: a full CELLAR listing took about 110 minutes on 5 December 2026 (issue 1404). */
 export const knowledgeIngestQueue = defineQueue({
   name: 'knowledge.ingest',
   policy: 'exclusive',
   payload: runPayload,
-  expireInSeconds: 2 * hour,
+  expireInSeconds: 6 * hour,
   heartbeatSeconds: minute,
   ...retried,
   deadLetter: true,

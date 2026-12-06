@@ -166,6 +166,34 @@ export class CellarUnavailable extends Error {
   override readonly name = 'CellarUnavailable';
 }
 
+/** A query Virtuoso refuses as a query, not an outage: asking again gets the same answer (issue 1404). */
+export class CellarQueryRefused extends Error {
+  override readonly name = 'CellarQueryRefused';
+  /** Virtuoso's error code, such as SR353, or the HTTP status when CELLAR's text names none. */
+  readonly code: string;
+  /** The query part, its offset and CELLAR's public message: safe for the failed-job log to print. */
+  readonly detail: string;
+  constructor(query: string, offset: number, status: number, message: string) {
+    const detail = `${query} at offset ${offset}, HTTP ${status}: ${message}`;
+    super(`CELLAR refused the query ${detail}`);
+    this.detail = detail;
+    this.code = /\bError ([A-Z]{2}\d{3})\b/.exec(message)?.[1] ?? `HTTP ${status}`;
+  }
+}
+
+/** The most of CELLAR's message a refusal quotes. */
+const refusalChars = 400;
+
+/** CELLAR's message when it refuses the query itself: a 400, or a 500 naming Virtuoso class 22023 or 37000. */
+const queryRefusal = async (response: CellarResponse) => {
+  if (response.status !== 400 && response.status !== 500) return undefined;
+  const text = await response.text();
+  if (response.status === 500 && !/\bVirtuoso (?:22023|37000)\b/.test(text)) return undefined;
+  // CELLAR echoes the whole query after its message; the query is named in the error already.
+  const message = (text.split(/\n\s*SPARQL query:/)[0] ?? '').replace(/\s+/g, ' ').trim();
+  return message.length > refusalChars ? `${message.slice(0, refusalChars)} …` : message;
+};
+
 /** A text CELLAR does not have: an act or version listed with English XHTML that answers 404. */
 class CellarNotFound extends Error {
   override readonly name = 'CellarNotFound';
@@ -181,16 +209,14 @@ const retryable = (status: number) => status >= 500 || status === 429 || status 
 const isAbort = (error: unknown) =>
   error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
 
-/**
- * One request, paced, retried with backoff on a server error, a timeout or a lost connection, and
- * failed after the last attempt. The run's own abort is never retried.
- */
+/** One request, paced and retried on an outage; never on the run's abort or what `refused` turns into an error. */
 const paced = async (
   access: Required<Pick<CellarAccess, 'fetch' | 'pacer' | 'sleep'>>,
   url: string,
   init: Omit<Parameters<CellarFetch>[1], 'signal' | 'redirect'>,
   timeoutMs: number,
   signal: AbortSignal,
+  refused?: (response: CellarResponse) => Promise<CellarQueryRefused | undefined>,
 ): Promise<CellarResponse> => {
   let last = '';
   let heldMs = 0;
@@ -206,10 +232,10 @@ const paced = async (
         redirect: 'manual',
         signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       });
-      if (!retryable(response.status)) {
-        access.pacer.served(url);
-        return response;
-      }
+      const queryRefusal = await refused?.(response);
+      if (queryRefusal || !retryable(response.status)) access.pacer.served(url);
+      if (queryRefusal) throw queryRefusal;
+      if (!retryable(response.status)) return response;
       last = `HTTP ${response.status}`;
       if (response.status === 429 || response.status === 503) {
         const refusal = new HttpStatusError(
@@ -225,7 +251,7 @@ const paced = async (
         }
       }
     } catch (error) {
-      if (signal.aborted) throw error;
+      if (signal.aborted || error instanceof CellarQueryRefused) throw error;
       last = isAbort(error) ? 'a timeout' : (error as Error).message;
     }
   }
@@ -234,7 +260,17 @@ const paced = async (
 
 const sparqlResult = z.object({
   results: z.object({
-    bindings: z.array(z.record(z.string(), z.object({ value: z.string() }))),
+    bindings: z.array(
+      z.record(
+        z.string(),
+        z.object({
+          type: z.string().optional(),
+          value: z.string(),
+          datatype: z.string().optional(),
+          'xml:lang': z.string().optional(),
+        }),
+      ),
+    ),
   }),
 });
 
@@ -284,7 +320,7 @@ const slicesOf = (spec: CellarSourceSpec): Slice[] => [
 /** The listing's queries for one slice. Each starts with a `# cellar:` line naming it in logs and tests. */
 const sliceQueries = (slice: Slice) => {
   const named = (what: string, select: string, where: string) =>
-    `# cellar:${what}:${slice.name}\n${prefixes}\nSELECT ${select} WHERE {\n ${slice.pattern}\n ${where}\n}`;
+    `# cellar:${what}:${slice.name}\n${prefixes}\nSELECT ${what === 'count' ? '' : 'DISTINCT '}${select} WHERE {\n ${slice.pattern}\n ${where}\n}`;
   return {
     count: named('count', '(COUNT(DISTINCT ?celex) AS ?n)', ''),
     works: named(
@@ -328,7 +364,7 @@ const sliceQueries = (slice: Slice) => {
 };
 
 const vocabularyQuery = (name: string, scheme: string, broader: boolean) =>
-  `# cellar:vocabulary:${name}\n${prefixes}\nSELECT ?s ?l${broader ? ' ?b' : ''} WHERE {\n ?s skos:inScheme <${scheme}> ; skos:prefLabel ?l FILTER(LANG(?l) = "en")${broader ? '\n OPTIONAL { ?s skos:broader ?b }' : ''}\n}`;
+  `# cellar:vocabulary:${name}\n${prefixes}\nSELECT DISTINCT ?s ?l${broader ? ' ?b' : ''} WHERE {\n ?s skos:inScheme <${scheme}> ; skos:prefLabel ?l FILTER(LANG(?l) = "en")${broader ? '\n OPTIONAL { ?s skos:broader ?b }' : ''}\n}`;
 
 const vocabularies = {
   eurovoc: vocabularyQuery('eurovoc', 'http://eurovoc.europa.eu/100141', true),
@@ -542,21 +578,25 @@ const accessOf = (access: CellarAccess) => ({
   sleep: access.sleep ?? wait,
 });
 
-/** One SPARQL query's rows, read page by page in a fixed order until a page comes back short. */
+/** One query's distinct rows, sorted in a subquery and paged outside it, as Virtuoso sorts at most 10,000 (SR353). */
 const sparqlRows = async (
   access: ReturnType<typeof accessOf>,
   query: string,
   signal: AbortSignal,
   pageSize?: number,
 ): Promise<Row[]> => {
+  const size = pageSize ?? defaultPageSize;
+  const name = query.slice(0, query.indexOf('\n')).replace(/^# /, '');
+  const at = query.indexOf('SELECT ');
   const select = /SELECT (.*?) WHERE/.exec(query)?.[1] ?? '';
   const variables = [...select.matchAll(/\?(\w+)/g)].map((m) => `?${m[1]}`);
   const aggregate = select.includes('COUNT(');
   const rows: Row[] = [];
-  for (let offset = 0; ; offset += pageSize ?? defaultPageSize) {
+  const seen = new Set<string>();
+  for (let offset = 0; ; offset += size) {
     const paged = aggregate
       ? query
-      : `${query} ORDER BY ${variables.join(' ')} LIMIT ${pageSize ?? defaultPageSize} OFFSET ${offset}`;
+      : `${query.slice(0, at)}SELECT ${variables.join(' ')} WHERE {\n {\n ${query.slice(at)}\n ORDER BY ${variables.join(' ')}\n }\n}\nLIMIT ${size} OFFSET ${offset}`;
     const response = await paced(
       access,
       sparqlEndpoint,
@@ -571,16 +611,37 @@ const sparqlRows = async (
       },
       sparqlTimeoutMs,
       signal,
+      async (answer) => {
+        const message = await queryRefusal(answer);
+        return message === undefined
+          ? undefined
+          : new CellarQueryRefused(name, offset, answer.status, message);
+      },
     );
     if (response.status !== 200)
       throw new CellarUnavailable(`CELLAR's SPARQL endpoint answered HTTP ${response.status}`);
-    const page = sparqlResult
-      .parse(JSON.parse(await response.text()))
-      .results.bindings.map((b) =>
-        Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value])),
-      );
+    const bindings = sparqlResult.parse(JSON.parse(await response.text())).results.bindings;
+    // SPARQL does not promise the order across pages: a repeated row means another was left out.
+    if (!aggregate)
+      for (const binding of bindings) {
+        // A whole term, as DISTINCT compares it: "T"@en and "T"^^xsd:string are two rows.
+        const key = JSON.stringify(
+          variables.map((v) => {
+            const term = binding[v.slice(1)];
+            return term ? [term.type, term.datatype, term['xml:lang'], term.value] : null;
+          }),
+        );
+        if (seen.has(key))
+          throw new CellarListingIncomplete(
+            `the cellar query ${name} gave a row twice at offset ${offset}: its pages were not in one order`,
+          );
+        seen.add(key);
+      }
+    const page = bindings.map((b) =>
+      Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value])),
+    );
     rows.push(...page);
-    if (aggregate || page.length < (pageSize ?? defaultPageSize)) return rows;
+    if (aggregate || page.length < size) return rows;
   }
 };
 

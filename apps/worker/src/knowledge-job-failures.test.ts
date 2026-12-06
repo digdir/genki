@@ -7,6 +7,7 @@ import {
   type QueueDefinition,
   type RunJobs,
 } from '@genai/jobs';
+import { CellarQueryRefused } from '@genai/ingest';
 import { describe, expect, it, vi } from 'vitest';
 import { KnowledgeJobFailed, openWorkerJobs } from './knowledge-jobs.js';
 
@@ -146,6 +147,29 @@ describe('failed knowledge jobs', () => {
     expect(w.logged[0]?.fields).toMatchObject({
       code: 'DoclingFailed',
       detail: 'HTTP 200: status partial_success with errors backend_failure',
+    });
+    await w.stop();
+  });
+
+  it("logs a CELLAR query refusal's query part and CELLAR's message in the failed-job log", async () => {
+    const w = await workerJobs(
+      () =>
+        new CellarQueryRefused(
+          'cellar:subjects:REG',
+          10_000,
+          500,
+          'Virtuoso 22023 Error SR353: Sorted TOP clause specifies more then 15000 rows to sort. Only 10000 are allowed.',
+        ),
+    );
+    await w.jobs.knowledge?.send(knowledgeSeedQueue, seedBatch);
+
+    await vi.waitFor(() => expect(w.logged).toHaveLength(1));
+
+    expect(w.logged[0]?.fields).toMatchObject({
+      error: 'CellarQueryRefused',
+      code: 'SR353',
+      detail:
+        'cellar:subjects:REG at offset 10000, HTTP 500: Virtuoso 22023 Error SR353: Sorted TOP clause specifies more then 15000 rows to sort. Only 10000 are allowed.',
     });
     await w.stop();
   });
