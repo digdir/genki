@@ -106,7 +106,6 @@ const tenantRoutes = (extra: Routes = {}): Routes => ({
     200,
     { data: [{ orgNumber: org, name: 'Testetaten', status: 'active', services: 1 }] },
   ],
-  [`GET /tenants/${org}/catalog`]: () => [200, { data: [], tenantKinds: ['dataset'] }],
   [`GET /tenants/${org}/catalog?kind=dataset`]: () => [
     200,
     {
@@ -114,6 +113,7 @@ const tenantRoutes = (extra: Routes = {}): Routes => ({
         { ...kudos, editable: false },
         { ...theirs, editable: true },
       ],
+      tenantKinds: ['dataset'],
     },
   ],
   [`GET /tenants/${org}/datasets`]: () => [
@@ -218,10 +218,63 @@ describe('the dataset list in the console', () => {
     const own = await rowOf('Notater');
     expect(within(own).getByText('notater')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Kudos' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'GenKI-dokumentasjon' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Notater' }).getAttribute('href')).toBe(
       `#/datasets?tenant=${org}&id=${encodeURIComponent(`${org}/notater`)}&tab=overview`,
     );
+  });
+
+  it('shows the last run as unknown when the status leaves it out', async () => {
+    at('/datasets');
+    const { api } = platform(
+      platformRoutes({ 'GET /operator/datasets': () => [200, { data: [{ fullId: kudos.id }] }] }),
+    );
+    render(<Datasets api={api} />);
+
+    const row = await rowOf('Kudos');
+    await waitFor(() => expect(within(row).queryByText('Henter status')).toBeNull());
+    expect(within(row).queryByText('Aldri lest inn')).toBeNull();
+    expect(within(row).getAllByText('Ukjent').length).toBeGreaterThan(0);
+  });
+
+  it('marks a built-in dataset in the list', async () => {
+    at('/datasets');
+    const { api } = platform(
+      platformRoutes({
+        'GET /operator/catalog/entries?kind=dataset': () => [
+          200,
+          { data: [{ ...kudos, builtin: true }, guide] },
+        ],
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    expect(within(await rowOf('Kudos')).getByText('Innebygd')).toBeTruthy();
+    expect(within(await rowOf('GenKI-dokumentasjon')).queryByText('Innebygd')).toBeNull();
+  });
+
+  it('shows no New button to a tenant that cannot register datasets', async () => {
+    at(`/datasets?tenant=${org}`);
+    const { api } = platform(
+      tenantRoutes({
+        [`GET /tenants/${org}/catalog?kind=dataset`]: () => [
+          200,
+          { data: [{ ...kudos, editable: false }], tenantKinds: ['model'] },
+        ],
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    await rowOf('Kudos');
+    expect(screen.queryByRole('button', { name: 'Ny dokumentsamling' })).toBeNull();
+  });
+
+  it('offers a New button to a tenant that can register datasets', async () => {
+    at(`/datasets?tenant=${org}`);
+    const { api } = platform(tenantRoutes());
+    render(<Datasets api={api} />);
+
+    await rowOf('Notater');
+    expect(screen.getByRole('button', { name: 'Ny dokumentsamling' })).toBeTruthy();
   });
 });
 
@@ -288,6 +341,34 @@ describe('one dataset in the console', () => {
     expect(
       (within(again).getByRole('textbox', { name: 'Søketekst' }) as HTMLInputElement).value,
     ).toBe('tilskudd');
+  });
+
+  it('returns to the list after a dataset is deleted', async () => {
+    at(`/datasets?id=${encoded}&tab=settings`);
+    let deleted = false;
+    const { api } = platform(
+      platformRoutes({
+        'GET /operator/catalog/entries?kind=dataset': () => [
+          200,
+          { data: deleted ? [guide] : [kudos, guide] },
+        ],
+        [`DELETE /operator/catalog/dataset/${encoded}`]: () => {
+          deleted = true;
+          return [200, {}];
+        },
+      }),
+    );
+    render(<Datasets api={api} />);
+
+    fireEvent.change(await screen.findByRole('textbox', { name: /Begrunnelse/ }), {
+      target: { value: 'Samlingen er erstattet' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Slett' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/datasets'));
+    expect(await screen.findByRole('link', { name: 'GenKI-dokumentasjon' })).toBeTruthy();
+    expect(screen.queryByText(/Fant ikke dokumentsamlingen/)).toBeNull();
+    expect(screen.getByText(/er slettet/)).toBeTruthy();
   });
 
   it('falls back to the overview tab for an unknown tab', async () => {

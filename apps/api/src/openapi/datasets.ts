@@ -184,6 +184,13 @@ const LastExecution = z.object({
   endedAt: z.string().nullable(),
   stored: z.number().int().nullable(),
   skipped: z.number().int().nullable(),
+  failed: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      'Documents the run could not read plus those sent to dead letters; null before the run has a report',
+    ),
 });
 const SkippedDocument = z.object({
   document: z.string(),
@@ -200,6 +207,7 @@ const SkippedDocument = z.object({
 });
 
 const DatasetWithStatus = Dataset.extend({
+  ...engineFields,
   effectiveResidency: Residency,
   embeddingResidency: Residency.nullable().optional(),
   editable: z.boolean(),
@@ -1461,7 +1469,11 @@ const datasetRoutes = (base: Base): RouteConfig[] => {
       request: { params: z.object(base.params) },
       responses: {
         200: json(
-          list(tenantSide ? DatasetListItem : z.union([DatasetWithStatus, Dataset])),
+          list(
+            tenantSide
+              ? DatasetListItem
+              : z.union([DatasetWithStatus, Dataset.extend(engineFields)]),
+          ),
           'Datasets',
         ),
         ...withoutNotFound(base, guarded(base)),

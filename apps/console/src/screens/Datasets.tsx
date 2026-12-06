@@ -114,6 +114,8 @@ const LastRun = ({ health }: { health: Health }) => {
   const t = useT();
   const f = useFormat();
   const last = health.lastExecution;
+  // Left out (an older API answer) is unknown; null is a dataset never read in.
+  if (last === undefined) return <span className="meta">{t('datasets.unknown')}</span>;
   if (!last) return <span className="meta">{t('datasets.never')}</span>;
   const { text, color } = runText(t, last.status, last.failed ?? 0);
   return (
@@ -179,9 +181,19 @@ const List = ({
               <tr key={`${r.scope ?? ''}/${r.id}`}>
                 <th scope="row" className="row-head">
                   <span className="two-line">
-                    <a className="ds-link" href={linkOf(r)}>
-                      {nameOf(r)}
-                    </a>
+                    <span>
+                      <a className="ds-link" href={linkOf(r)}>
+                        {nameOf(r)}
+                      </a>
+                      {r.builtin ? (
+                        <>
+                          {' '}
+                          <Tag data-size="sm" data-color="neutral">
+                            {t('config.builtin')}
+                          </Tag>
+                        </>
+                      ) : null}
+                    </span>
                     <span className="meta">{tenant ? localId(r) : r.id}</span>
                   </span>
                 </th>
@@ -295,6 +307,7 @@ const Detail = ({
   datasetBase,
   drafts,
   onSaved,
+  onRemoved,
 }: {
   api: ApiClient;
   entry: ConfigEntry;
@@ -305,6 +318,7 @@ const Detail = ({
   datasetBase: string;
   drafts: SearchDrafts;
   onSaved: (message: string) => void;
+  onRemoved: (message: string) => void;
 }) => {
   const t = useT();
   const readOnly = !editableIn(entry, tenant);
@@ -363,6 +377,7 @@ const Detail = ({
                 tenant={view}
                 history={false}
                 onSaved={onSaved}
+                onRemoved={onRemoved}
                 onCancel={() => go('overview')}
               />
             ) : x.id === 'engine' ? (
@@ -413,15 +428,11 @@ const InScope = ({
   // The rows come from the catalogue; the health cells fill from one status call, never per row.
   const [entries, retryEntries] = useAsync(
     async (signal) => {
-      const [list, kinds] = await Promise.all([
-        api.configList(paths.list, signal),
-        base
-          ? api.configList(`${base}/catalog`, signal).then((r) => r.tenantKinds ?? [])
-          : Promise.resolve(['dataset']),
-      ]);
+      const list = await api.configList(paths.list, signal);
       return {
         rows: base ? list.data : list.data.filter(platformOnly),
-        canCreate: kinds.includes('dataset'),
+        // A tenant's catalogue answer says which kinds it may register; an operator may always.
+        canCreate: base ? (list.tenantKinds ?? []).includes('dataset') : true,
       };
     },
     [api, paths.list, base],
@@ -442,12 +453,17 @@ const InScope = ({
     setCreating(false);
     refetch();
   };
+  const scoped = tenant ? { tenant: tenant.id } : {};
+  // A deleted dataset has no page left: go back to the list, keeping the scope.
+  const removed = (message: string) => {
+    navigate('/datasets', scoped);
+    saved(message);
+  };
   if (entries.status === 'loading')
     return <Loading label={t('datasets.loading')} shape="table" onRetry={retryEntries} />;
   if (entries.status === 'error')
     return <ErrorState error={entries.error} onRetry={retryEntries} />;
   const { rows, canCreate } = entries.data;
-  const scoped = tenant ? { tenant: tenant.id } : {};
   const statusAlert =
     status.status === 'error' ? (
       <Alert data-color="warning" data-size="sm">
@@ -474,6 +490,7 @@ const InScope = ({
             datasetBase={datasetBase(entry)}
             drafts={drafts}
             onSaved={saved}
+            onRemoved={removed}
           />
         ) : (
           <EmptyState title={t('datasets.notFound', { id })}>

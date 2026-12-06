@@ -53,8 +53,6 @@ interface Props {
   mandatory?: boolean;
   describe?: (entry: ConfigEntry) => string;
   detail?: (entry: ConfigEntry) => ReactNode;
-  /** What a row the viewer cannot edit shows under its content, such as a dataset's search. */
-  readOnlyDetail?: (entry: ConfigEntry) => ReactNode;
   filter?: (entry: ConfigEntry) => boolean;
 }
 
@@ -204,10 +202,10 @@ export const Editor = ({
   template,
   mandatory,
   detail,
-  readOnlyDetail,
   tenant,
   history = true,
   onSaved,
+  onRemoved,
   onCancel,
 }: {
   api: ApiClient;
@@ -216,10 +214,11 @@ export const Editor = ({
   template: Record<string, unknown>;
   mandatory: boolean;
   detail?: ((entry: ConfigEntry) => ReactNode) | undefined;
-  readOnlyDetail?: ((entry: ConfigEntry) => ReactNode) | undefined;
   tenant: TenantView | undefined;
   history?: boolean;
   onSaved: (message: string) => void;
+  /** After a delete; onSaved when left out. */
+  onRemoved?: (message: string) => void;
   onCancel: () => void;
 }) => {
   const t = useT();
@@ -286,7 +285,7 @@ export const Editor = ({
     setFailed(undefined);
     try {
       await api.configDelete(paths.item(target), reason);
-      onSaved(t('config.removed', { id: target, logged }));
+      (onRemoved ?? onSaved)(t('config.removed', { id: target, logged }));
     } catch (error) {
       setFailed(problemText(error, tRef.current));
     } finally {
@@ -381,7 +380,6 @@ export const Editor = ({
         </Button>
       </div>
       {entry && detail && !readOnly ? detail(entry) : null}
-      {entry && readOnlyDetail && readOnly ? readOnlyDetail(entry) : null}
       {entry && !readOnly && history ? (
         <div className="stack-sm">
           <Heading level={4} data-size="2xs">
@@ -402,7 +400,6 @@ export const Registry = ({
   mandatory = false,
   describe,
   detail,
-  readOnlyDetail,
   filter,
   tenant,
 }: Props) => {
@@ -533,7 +530,6 @@ export const Registry = ({
           mandatory={mandatory}
           tenant={tenant}
           detail={detail}
-          readOnlyDetail={readOnlyDetail}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);

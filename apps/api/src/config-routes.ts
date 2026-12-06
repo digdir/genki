@@ -1113,15 +1113,16 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     const guard = await operator(c);
     if (guard.response) return guard.response;
     const tenantNames = await ownerNames();
-    // Platform datasets carry their status, as on a tenant's list; the rest stay as they were.
+    // Platform datasets carry their status, as on a tenant's list, and the operator owns them;
+    // the rest add only their engine.
     return c.json({
       data: await Promise.all(
         deps.catalog
           .list({ kind: 'dataset' })
           .map((i) =>
             i.scope === platformScope
-              ? withStatus(i, deps.platformTenant, guard.principal, false, tenantNames)
-              : datasetView(i),
+              ? withStatus(i, deps.platformTenant, guard.principal, false, tenantNames, true)
+              : { ...datasetView(i), ...endpointEngine(i.scope, String(i.spec.endpoint)) },
           ),
       ),
     });
@@ -1166,6 +1167,8 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     principal: Principal,
     detail: boolean,
     tenantNames: Map<string, string>,
+    /** The caller owns the dataset though it is not the tenant's: an operator on a platform dataset. */
+    owner = false,
   ) => {
     const { skipped, ...status } = await datasetStatus(
       {
@@ -1184,7 +1187,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       item,
     );
     const owned = item.scope === tenant || item.scope === platformScope;
-    const own = item.scope === tenant;
+    const own = owner || item.scope === tenant;
     const starter = own ? status.lastExecution?.startedBy : undefined;
     const starterName = starter ? (await namesOf([starter])).get(starter) : undefined;
     const lastExecution =
@@ -1198,7 +1201,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       owner: { tenant: ownerTenant, name: tenantNames.get(ownerTenant) ?? null },
       effectiveResidency: effectiveResidency(location),
       ...(location.embedding ? { embeddingResidency: location.embedding.residency ?? null } : {}),
-      editable: item.scope === tenant,
+      editable: own,
       ...status,
       ...(lastExecution ? { lastExecution } : {}),
       ...(owned

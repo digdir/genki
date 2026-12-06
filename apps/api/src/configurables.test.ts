@@ -936,6 +936,43 @@ describe('ingestion pipelines', () => {
     });
   });
 
+  it('marks platform datasets editable and names who started the last run on the operator dataset list', async () => {
+    const { call } = await boot({ ingestion: new InMemoryIngestionBackend() });
+    const base = `/operator/datasets/${encodeURIComponent('digdir/kudos')}/pipelines`;
+    await call(base, 'drift', { body: pipeline });
+    await call(`${base}/nettsider/execute`, 'drift', { body: {} });
+
+    const listed = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const kudos = listed.data.find((d) => d.id === 'digdir/kudos');
+
+    expect(kudos?.editable).toBe(true);
+    expect(kudos?.lastExecution).toEqual(
+      expect.objectContaining({ startedBy: expect.any(String) }),
+    );
+  });
+
+  it("gives other organisations' datasets their engine but no status on the operator dataset list", async () => {
+    const { call } = await boot();
+    await call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: { id: 'veiledere', name: 'Veiledere', endpoint: 'sok', residency: 'eu' },
+    });
+
+    const listed = await json<{ data: Record<string, unknown>[] }>(
+      await call('/operator/datasets', 'drift'),
+    );
+    const theirs = listed.data.find((d) => d.fullId === `${digdir}/veiledere`);
+
+    expect(theirs).toMatchObject({ engine: 'http-search', engineTitle: expect.any(String) });
+    expect(theirs).not.toHaveProperty('lastExecution');
+    expect(theirs).not.toHaveProperty('documents');
+  });
+
   it('refuses the operator dataset list to a non-operator', async () => {
     const { call } = await boot();
 
