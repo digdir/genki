@@ -2,6 +2,16 @@ import { z } from 'zod';
 import type { Block, BlockContext } from '../blocks.js';
 import type { FlowChunk, FlowDocument, FlowRetrieval } from '../services.js';
 import { chunkSchema, retrievalFor } from './retrieval.js';
+import {
+  namedTypes,
+  scopeFieldParams,
+  scopeFilters,
+  scopeLabel,
+  scopeLookups,
+  scopeSchema,
+  scopeSummary,
+  type ScopeFilters,
+} from './scope-filters.js';
 
 const scalar = z.union([z.string(), z.number(), z.boolean()]);
 const clause = z.union([
@@ -75,11 +85,12 @@ const documentsInput = z.looseObject({
   chunks: z.array(z.looseObject({ document: z.string().optional() })).nullish(),
   detections: z.array(detectionSchema).nullish(),
   query: z.string().nullish(),
+  scope: scopeSchema,
 });
 const documentsParams = z.strictObject({
   filters: filterMap,
   limit: z.number().int().positive().max(1000).default(50),
-  typeField: z.string().min(1).optional(),
+  ...scopeFieldParams,
 });
 
 type Detection = z.infer<typeof detectionSchema>;
@@ -95,22 +106,12 @@ export interface Narrowing {
 
 const fold = (text: string) => text.normalize('NFC').toLowerCase();
 
-const wordsOf = (text: string) => fold(text).match(/[\p{L}\p{N}]+/gu) ?? [];
-
 const valuesOf = (value: unknown): string[] =>
   Array.isArray(value)
     ? value.flatMap(valuesOf)
     : typeof value === 'string' || typeof value === 'number'
       ? [String(value)]
       : [];
-
-export const namedTypes = (query: string, types: string[]) => {
-  const words = wordsOf(query);
-  return [...new Set(types)].filter((type) => {
-    const name = fold(type.trim());
-    return name.length >= 4 && words.some((w) => w.startsWith(name));
-  });
-};
 
 const unique = (documents: FlowDocument[]) => {
   const seen = new Set<string>();
@@ -195,6 +196,63 @@ export const narrowingNote = (n: Narrowing) => {
   return '';
 };
 
+const countBy = (documents: FlowDocument[], fields: string[], wanted: (string | number)[]) => {
+  const counts: Record<string, number> = {};
+  for (const value of wanted.map(String)) counts[value] = 0;
+  for (const d of documents) {
+    const own = new Set(fields.flatMap((f) => valuesOf(d.fields?.[f])));
+    for (const value of Object.keys(counts))
+      if (own.has(value)) counts[value] = (counts[value] ?? 0) + 1;
+  }
+  return counts;
+};
+
+const scopeCounts = (
+  documents: FlowDocument[],
+  scoped: ScopeFilters,
+  params: z.infer<typeof documentsParams>,
+) => ({
+  ...(scoped.types.length > 0 && params.typeField
+    ? { types: countBy(documents, [params.typeField], scoped.types) }
+    : {}),
+  ...(scoped.years.length > 0 && params.yearField
+    ? { years: countBy(documents, [params.yearField], scoped.years) }
+    : {}),
+  ...(scoped.orgs.length > 0
+    ? { orgs: countBy(documents, scoped.organisationFields, scoped.orgs) }
+    : {}),
+});
+
+const listScoped = async (
+  retrieval: FlowRetrieval & Required<Pick<FlowRetrieval, 'documents'>>,
+  scoped: ScopeFilters,
+  base: Record<string, unknown>,
+  hitIds: string[] | undefined,
+  ids: string[],
+  params: z.infer<typeof documentsParams>,
+  signal: AbortSignal,
+) => {
+  const among = hitIds ?? ids;
+  if (hitIds && hitIds.length === 0) return [];
+  const lists = await Promise.all(
+    scopeLookups(scoped, base).map((filters) =>
+      retrieval.documents(
+        {
+          ...(among.length > 0 ? { ids: among } : {}),
+          filters,
+          limit: among.length > 0 ? Math.min(among.length, 1000) : params.limit,
+        },
+        signal,
+      ),
+    ),
+  );
+  const rank = new Map(among.map((id, i) => [id, i]));
+  const found = unique(lists.flat());
+  return among.length > 0
+    ? found.toSorted((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity))
+    : found;
+};
+
 const listed = (documents: FlowDocument[]) =>
   documents.map((d) => ({
     id: d.id,
@@ -215,6 +273,7 @@ export const documentsBlock: Block<
   output: z.strictObject({
     documents: z.array(documentSchema),
     narrowing: z.looseObject({}).optional(),
+    scope: z.looseObject({}).optional(),
     note: z.string().optional(),
   }),
   run: async function* (ctx, input, params) {
@@ -223,6 +282,42 @@ export const documentsBlock: Block<
     const hitIds = [
       ...new Set((input.chunks ?? []).flatMap((c) => (c.document ? [c.document] : []))),
     ];
+    const recognised = input.detections?.some(
+      (d) => d.kind === 'organisation' && d.values.length > 0,
+    );
+    const scoped =
+      input.scope?.from === 'question' && recognised
+        ? undefined
+        : scopeFilters(input.scope, params, ctx.services.now());
+    if (scoped) {
+      const matched = await listScoped(
+        retrieval,
+        scoped,
+        filters,
+        input.chunks ? hitIds : undefined,
+        input.ids,
+        params,
+        ctx.invocation.signal,
+      );
+      const documents = matched.slice(0, params.limit);
+      const scope = {
+        filters: scopeSummary(scoped),
+        matched: matched.length,
+        counts: scopeCounts(matched, scoped, params),
+      };
+      const note = documents.length === 0 ? `No document matched ${scopeLabel(scoped)}.` : '';
+      yield {
+        type: 'kernel.notice',
+        data: {
+          kind: 'documents',
+          step: ctx.step,
+          count: documents.length,
+          documents: listed(documents),
+          scope,
+        },
+      };
+      return { documents, scope, note };
+    }
     const narrow = input.detections?.length
       ? await narrowed(
           retrieval,

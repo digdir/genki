@@ -50,11 +50,15 @@ export interface FlowRetrieval {
   ): Promise<{ queries: string[]; userIntent?: string }>;
   retrieve(
     queries: string[],
-    options: { userIntent?: string; filters?: Record<string, (string | number)[]> },
+    options: { userIntent?: string; filters?: Record<string, unknown> },
     signal: AbortSignal,
   ): Promise<{ chunks: FlowChunk[]; attribution?: unknown }>;
   rerank(query: string, chunks: FlowChunk[], signal: AbortSignal): Promise<FlowChunk[]>;
   documents?(query: FlowDocumentQuery, signal: AbortSignal): Promise<FlowDocument[]>;
+  facets?(
+    fields: string[],
+    signal: AbortSignal,
+  ): Promise<Record<string, { value: string; count: number }[]>>;
   readDocument?(document: string, maxChunks: number, signal: AbortSignal): Promise<FlowChunk[]>;
 }
 
