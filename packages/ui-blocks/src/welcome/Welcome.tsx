@@ -1,6 +1,7 @@
 import { Button, Heading } from '@digdir/designsystemet-react';
 import { FileTextIcon } from '@navikt/aksel-icons';
 import { classes } from '../dom.js';
+import { SeasonalTree } from '../seasonal/Decorations.js';
 import { useT } from './i18n.js';
 
 export interface WelcomeProps {
@@ -21,6 +22,7 @@ export const Welcome = ({ name, headingLevel = 2, color = 'neutral', className }
   const t = useT();
   return (
     <div className={classes('uib-welcome', className)} data-color={color}>
+      <SeasonalTree size={28} />
       <Heading data-size="lg" level={headingLevel}>
         {name ? t('welcome.greeting', { name }) : t('welcome.greetingUnnamed')}{' '}
         <span aria-hidden="true">👋</span>

@@ -65,7 +65,13 @@ import {
   type SourceSelection,
   type SourceTarget,
 } from '@genai/ui-blocks';
-import { ChristmasLights, christmasShown, Snow, type Decorations } from '@genai/ui-blocks/seasonal';
+import {
+  ChristmasLights,
+  ChristmasShown,
+  christmasShown,
+  Snow,
+  type Decorations,
+} from '@genai/ui-blocks/seasonal';
 import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import type { TemplateSlotFills } from '@genai/contracts/block-template';
 import { ArrowLeftIcon, FileTextIcon, FolderIcon, PlusIcon } from '@navikt/aksel-icons';
@@ -417,7 +423,13 @@ export const AssistantView = ({
   </BuiltInLookScope>
 );
 
-const AssistantBody = ({
+const AssistantBody = (props: AssistantViewProps) => (
+  <ChristmasShown.Provider value={christmasShown(props.decorations)}>
+    <AssistantLayout {...props} />
+  </ChristmasShown.Provider>
+);
+
+const AssistantLayout = ({
   assistant: a,
   mainId = 'main-content',
   frameWidth,
@@ -1764,7 +1776,7 @@ const AssistantBody = ({
   const christmas = christmasShown(decorations);
   return (
     <Shell
-      {...(christmas ? { className: 'uib-christmas' } : {})}
+      {...(christmas ? { className: 'uib-christmas', ornament: <ChristmasLights /> } : {})}
       primary={primary}
       // P3: «Legg i prosjekt» on the title's line in the next look, over the conversation otherwise.
       {...(moveThread ? (next ? { mainActions: moveThread } : { mainPinned: moveThread }) : {})}
@@ -1799,7 +1811,6 @@ const AssistantBody = ({
         ) : null
       }
     >
-      {christmas ? <ChristmasLights /> : null}
       {christmas && next && frameWidth === undefined ? <Snow /> : null}
       {settingsPage || projectPage ? (
         <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense>

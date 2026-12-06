@@ -189,6 +189,11 @@
                 til skrivefeltet».
               </li>
               <li>
+                <code>ornament</code>: drawn first in the main column and in every open panel's box,
+                not on a rail, such as the seasonal string of lights. The host hides it from screen
+                readers.
+              </li>
+              <li>
                 <code>frameWidth</code>: drawn in a host's preview of that width, as a builder's try
                 view draws it. The shell lays out for that width, not the window's, leaves the
                 page's <code>&lt;main&gt;</code> and skip links to the host, and titles the main
@@ -945,11 +950,15 @@
             <h3>Christmas decorations</h3>
             <p>
               When the service's theme turns on <code>decorations.christmas</code>, the shell gets
-              <code>uib-christmas</code> from 1 December to 6 January: a string of lights over the
-              main column, snow on the field, a hat on the reader's avatar and, in the cards frame,
-              falling snow behind the cards, never in a preview. No snow falls and the lights stand
-              still for a reader who prefers reduced motion. Buttons, links and focus keep their
-              look.
+              <code>uib-christmas</code> from 1 December to 6 January: a string of lights at the top
+              of the main column and of every open panel (threads and filter, the tool panel, and a
+              panel that fills a narrow window), never on a rail; a small tree over the welcome and
+              over «Ingen kilder ennå»; a touch of snow along the top of «Ny tråd» and the send
+              button, gone while either has the keyboard's focus; snow on the field; a hat on the
+              reader's avatar and, in the cards frame, falling snow behind the cards, never in a
+              preview. Every string twinkles in step. No snow falls and the lights stand still for a
+              reader who prefers reduced motion. All of it is hidden from screen readers, and
+              buttons, links and focus keep their look.
             </p>
             <div class="table-wrap">
               <table>
@@ -1004,7 +1013,7 @@
                   <tr>
                     <td><code>--genai-seasonal-lights-inset</code></td>
                     <td><code>--ds-size-4</code></td>
-                    <td>the lights' margin from the main column's sides</td>
+                    <td>the lights' margin from the main column's and a panel's sides</td>
                   </tr>
                   <tr>
                     <td><code>--genai-seasonal-wire-width</code></td>
@@ -1035,6 +1044,21 @@
                     <td><code>--genai-seasonal-hat-start</code></td>
                     <td>12px</td>
                     <td>the hat from the start of the profile button</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-tree-color</code></td>
+                    <td><code>--ds-color-success-text-subtle</code></td>
+                    <td>the tree over an empty state</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-frost-height</code></td>
+                    <td>5px</td>
+                    <td>the snow along the top of «Ny tråd» and the send button</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-frost-inset</code></td>
+                    <td>0</td>
+                    <td>that snow's margin from the button's sides</td>
                   </tr>
                   <tr>
                     <td><code>--genai-seasonal-snow-color</code></td>

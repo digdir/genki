@@ -1177,3 +1177,31 @@ describe('a wide window', () => {
     expect(folded(secondary())).toBe(false);
   });
 });
+
+describe('the ornament', () => {
+  const ornament = <i className="ornament" aria-hidden="true" />;
+  const inBox = (panel: HTMLElement) =>
+    panel.querySelectorAll(':scope > .uib-shell-box > .ornament').length;
+
+  it('stands at the top of the main column and every open panel, never on a rail', () => {
+    draw({ ornament });
+    expect(document.querySelectorAll('.uib-shell-main > .ornament')).toHaveLength(1);
+    expect([inBox(primary()), inBox(secondary())]).toEqual([1, 0]);
+
+    fireEvent.click(button('Vis kilder'));
+    expect([inBox(primary()), inBox(secondary())]).toEqual([1, 1]);
+  });
+
+  it('stands at the top of a panel that fills a narrow window', () => {
+    draw({ ornament }, 600);
+    fireEvent.click(button('Vis tråder og filter'));
+    expect(fillOf(primary())?.querySelectorAll(':scope > .uib-shell-box > .ornament')).toHaveLength(
+      1,
+    );
+  });
+
+  it('draws nothing when the host gives none', () => {
+    draw();
+    expect(document.querySelector('.ornament')).toBeNull();
+  });
+});

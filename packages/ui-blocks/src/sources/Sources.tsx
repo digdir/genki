@@ -32,6 +32,7 @@ import {
   type SearchableItem,
   type SearchHit,
 } from '../markdown/textSearch.js';
+import { SeasonalTree } from '../seasonal/Decorations.js';
 import { excerptMarkdown, headingText } from './excerptMarkdown.js';
 import { ExcerptTool } from './ExcerptTool.js';
 import { isOwn } from './own.js';
@@ -520,6 +521,7 @@ const EmptyState = ({
   })();
   return (
     <div className="uib-sources-empty" data-kind={kind}>
+      {kind === 'unasked' ? <SeasonalTree size={22} /> : null}
       <Heading level={level as Level} data-size="2xs">
         {title}
       </Heading>

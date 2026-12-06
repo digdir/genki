@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
 const flakeCount = 60;
@@ -102,14 +102,15 @@ export const ChristmasLights = () => {
   useEffect(() => {
     const lights = ref.current;
     if (reduced || !lights) return;
-    let phase = 0;
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      phase = (phase % 4) + 1;
-      lights.dataset.phase = String(phase);
-    }, twinkleMs);
+    let timer = 0;
+    const twinkle = () => {
+      const now = Date.now();
+      if (!document.hidden) lights.dataset.phase = String((Math.floor(now / twinkleMs) % 4) + 1);
+      timer = window.setTimeout(twinkle, twinkleMs - (now % twinkleMs));
+    };
+    timer = window.setTimeout(twinkle, twinkleMs - (Date.now() % twinkleMs));
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       delete lights.dataset.phase;
     };
   }, [reduced]);
@@ -122,9 +123,20 @@ export const ChristmasLights = () => {
   );
 };
 
-export const ChristmasTree = () => (
-  <svg className="christmas-tree" viewBox="0 0 16 18" width={14} height={16} aria-hidden="true">
+export const ChristmasTree = ({ size = 14 }: { size?: number | undefined }) => (
+  <svg
+    className="christmas-tree"
+    viewBox="0 0 16 18"
+    width={size}
+    height={Math.round((size * 18) / 16)}
+    aria-hidden="true"
+  >
     <path d="M8 1l3 4H9.5l3 4H11l3.5 5h-13L5 9H3.5l3-4H5z" fill="currentColor" />
     <rect x="7" y="14" width="2" height="3" fill="currentColor" />
   </svg>
 );
+
+export const ChristmasShown = createContext(false);
+
+export const SeasonalTree = ({ size }: { size?: number | undefined }) =>
+  useContext(ChristmasShown) ? <ChristmasTree size={size} /> : null;
