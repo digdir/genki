@@ -178,10 +178,7 @@ export interface KnowledgeHandlerDeps {
    * it; chunks from pages never name those columns. Without it, the columns are taken as there.
    */
   chunkColumns?(): Promise<boolean>;
-  /**
-   * A run's listing; index jobs pass the stored-conversion reader as its converter, and the ingest
-   * job the run's kept pages, so a long listing reads on after a restart (issue 1416).
-   */
+  /** A run's listing, with index jobs' converter and the ingest job's kept pages (issue 1416). */
   listingOf(
     spec: PipelineSpec,
     scope: KnowledgeListingScope,

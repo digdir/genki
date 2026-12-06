@@ -8,8 +8,7 @@
  * versions and amending acts, and the two vocabularies' labels and broader concepts. It counts as
  * complete only when every query's rows equal a COUNT of the same query, and the works listed equal a
  * COUNT of the slice's works; otherwise it fails, and the run changes and deletes nothing. An act that leaves the
- * listing is deleted after two complete runs (ADR 0042, "Ingestion runs"). With the run's progress, each
- * page is kept as it is read, so the run's next attempt reads on from there (issue 1416).
+ * listing is deleted after two complete runs (ADR 0042, "Ingestion runs").
  *
  * The act is the document: a new consolidated version is a change to it, read again in place. An
  * amended act is two documents, its articles and annexes from its latest consolidated version in
@@ -584,22 +583,14 @@ const accessOf = (access: CellarAccess) => ({
 const sparqlBindings = sparqlResult.shape.results.shape.bindings;
 type Binding = z.infer<typeof sparqlBindings>[number];
 
-/**
- * The key a query's pages are kept under (issue 1416): its `# cellar:` name, then a hash of its text
- * and page size, so a release that changes the query, or another page size, reads it whole.
- */
+/** A query's kept-page key: its name and a hash of its text and page size (issue 1416). */
 const partOf = (query: string, pageSize: number) =>
   `${query.slice(0, query.indexOf('\n')).replace(/^# /, '')}:${createHash('sha256')
     .update(`${pageSize}\n${query}`)
     .digest('hex')
     .slice(0, 16)}`;
 
-/**
- * One query's distinct rows, sorted in a subquery and paged outside it, as Virtuoso sorts at most
- * 10,000 (SR353). With a run's progress, each page is kept as it comes back, and an attempt reads on
- * after the pages kept; the repeated-row check is rebuilt from them, and a part that fails it is
- * forgotten, so the next attempt reads it whole.
- */
+/** One query's distinct rows, sorted in a subquery and paged outside it (SR353); kept pages read on. */
 const sparqlRows = async (
   access: ReturnType<typeof accessOf>,
   query: string,

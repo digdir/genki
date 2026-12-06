@@ -30,14 +30,7 @@ export interface HandBackDeps {
   now?: () => Date;
 }
 
-/**
- * The `knowledge.ingest` work of a worker that hands its running job back when it is told to stop,
- * and gives way to a job that comes while it is still starting, each without using one of the job's
- * retries (issue 1416): a shutdown is not a failure. The handler sees the shutdown in its job's
- * signal, so a listing stops at once, inside the queue's own grace before it fails what still runs.
- * A run handed back more than `handBackLimit` times fails on the next stop as before; a crash, which
- * runs nothing here, ends in the queue's heartbeat and a retry.
- */
+/** Ingest work that hands its job back on a shutdown, or while starting, using no retry (issue 1416). */
 export const handingBack = (
   work: QueueWork<IngestJob['data']>,
   deps: HandBackDeps,

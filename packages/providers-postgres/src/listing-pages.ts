@@ -14,12 +14,7 @@ export interface ListingRun {
   dataset: string;
 }
 
-/**
- * The pages a run's long listing has read, kept on the platform server so the run's next attempt
- * reads on from them (issue 1416), and how often its ingest job was handed back on a shutdown. Kept
- * per organisation, read and written as the worker. Gone when the run ends, when its dataset is
- * dropped, and two days on at the latest.
- */
+/** A run's kept listing pages and hand-back count, per organisation, as the worker (issue 1416). */
 export class PostgresListingPages {
   constructor(
     private readonly pool: Pool,

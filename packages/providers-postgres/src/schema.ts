@@ -1643,8 +1643,7 @@ const migrations: string[] = [
   `grant usage, select on all sequences in schema public to ${runtimeRole}`,
   ...definerFunctions.map((fn) => `revoke all on function ${fn} from public`),
   `grant execute on function ${definerFunctions.join(', ')} to ${runtimeRole}`,
-  // The pages a run's long listing has read, so its next attempt reads on from them, and how often
-  // its ingest job was handed back on a shutdown (issue 1416). The worker's alone: the API never reads them.
+  // A run's kept listing pages and hand-back count, the worker's alone (issue 1416).
   `create table if not exists listing_pages (
      scope text not null,
      dataset text not null,

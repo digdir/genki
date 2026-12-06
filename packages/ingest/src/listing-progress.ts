@@ -1,9 +1,4 @@
-/**
- * What a long listing keeps of itself while it reads, so the next attempt of its run reads on from
- * there instead of starting over (issue 1416). A part is one paged query, keyed by its text and page
- * size, so a changed query or page size starts that part over; a page is its rows as they came back.
- * The store keeps them for one run only, and for a bounded time.
- */
+/** The pages a run's listing has read, so its next attempt reads on from them (issue 1416). */
 export interface ListingProgress {
   /** The pages kept of a part, by their number from 0. */
   pages(part: string): Promise<Map<number, unknown[]>>;
