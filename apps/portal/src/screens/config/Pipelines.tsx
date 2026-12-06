@@ -1,4 +1,12 @@
-import { Alert, Button, Heading, Paragraph, Tag, Textfield } from '@digdir/designsystemet-react';
+import {
+  Alert,
+  Button,
+  Heading,
+  Paragraph,
+  Spinner,
+  Tag,
+  Textfield,
+} from '@digdir/designsystemet-react';
 import { useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useAsync } from '../../hooks';
@@ -15,18 +23,31 @@ export const pipelineTemplate = {
   enabled: true,
 };
 
+type RunState =
+  | { kind: 'idle' }
+  | { kind: 'busy' }
+  | { kind: 'unavailable'; reason: string }
+  | { kind: 'conflict'; reason: string }
+  | { kind: 'started' }
+  | { kind: 'failed' };
+
+/**
+ * Kjør. It is busy and sends nothing more while its request runs, so a double click starts one
+ * run. A 409 is either ingestion not being available (the write-key notice) or a run the
+ * pipeline already has, each with its own text.
+ */
 const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) => {
   const t = useT();
   const tRef = useRef(t);
   tRef.current = t;
   const [reason, setReason] = useState('');
-  const [state, setState] = useState<
-    | { kind: 'idle' }
-    | { kind: 'blocked'; reason: string }
-    | { kind: 'started' }
-    | { kind: 'failed' }
-  >({ kind: 'idle' });
+  const [state, setState] = useState<RunState>({ kind: 'idle' });
+  // A ref, not the state: two clicks in one frame both see the state from before the first.
+  const sending = useRef(false);
   const run = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setState({ kind: 'busy' });
     try {
       await api.configPost(
         `${base}/${encodeURIComponent(id)}/execute`,
@@ -34,14 +55,18 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
       );
       setState({ kind: 'started' });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409)
+      if (error instanceof ApiError && error.status === 409) {
+        const errors = error.problem?.errors;
         setState({
-          kind: 'blocked',
-          reason: error.problem?.errors?.map((e) => e.message).join(' ') ?? '',
+          kind: errors?.some((e) => e.path === 'backend') ? 'unavailable' : 'conflict',
+          reason: errors?.map((e) => e.message).join(' ') || (error.problem?.title ?? ''),
         });
-      else setState({ kind: 'failed' });
+      } else setState({ kind: 'failed' });
+    } finally {
+      sending.current = false;
     }
   };
+  const busy = state.kind === 'busy';
   return (
     <div className="stack-sm">
       <Textfield
@@ -49,10 +74,18 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
-      <Button variant="secondary" data-size="sm" className="align-start" onClick={() => void run()}>
+      <Button
+        variant="secondary"
+        data-size="sm"
+        className="align-start"
+        aria-busy={busy || undefined}
+        disabled={busy}
+        onClick={() => void run()}
+      >
+        {busy ? <Spinner aria-hidden data-size="xs" /> : null}
         {t('config.runAction')}
       </Button>
-      {state.kind === 'blocked' ? (
+      {state.kind === 'unavailable' ? (
         <Alert data-color="info" data-size="sm" role="status">
           <Heading level={5} data-size="2xs">
             {t('config.writeKeyNotice')}
@@ -61,6 +94,12 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
             {t('config.writeKeyBody')}
             {state.reason ? ` (${state.reason})` : ''}
           </Paragraph>
+        </Alert>
+      ) : null}
+      {state.kind === 'conflict' ? (
+        <Alert data-color="warning" data-size="sm" role="status">
+          {t('config.runConflict')}
+          {state.reason ? ` (${state.reason})` : ''}
         </Alert>
       ) : null}
       {state.kind === 'started' ? (

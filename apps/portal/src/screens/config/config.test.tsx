@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient } from '../../api';
 import { RightsProvider } from '../../Shell';
@@ -21,7 +21,9 @@ interface Call {
   headers: Headers;
 }
 
-const platform = (routes: Record<string, (call: Call) => [number, unknown]>) => {
+const platform = (
+  routes: Record<string, (call: Call) => [number, unknown] | Promise<[number, unknown]>>,
+) => {
   const calls: Call[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input), 'http://localhost');
@@ -35,7 +37,7 @@ const platform = (routes: Record<string, (call: Call) => [number, unknown]>) => 
     };
     calls.push(call);
     const handler = routes[`${method} ${path}`];
-    const [status, body] = handler ? handler(call) : [404, { title: 'Not found' }];
+    const [status, body] = handler ? await handler(call) : [404, { title: 'Not found' }];
     return new Response(JSON.stringify(body), {
       status,
       headers: { 'content-type': 'application/json' },
@@ -164,6 +166,75 @@ describe("the tenant's own datasets and endpoints", () => {
     expect(
       await screen.findByRole('heading', { name: 'Krever egen skrivenøkkel og en beslutning' }),
     ).toBeTruthy();
+  });
+});
+
+describe('Kjør in the portal', () => {
+  const pipelines = `/tenants/${tenant}/datasets/handboker/pipelines`;
+  const openPipeline = async (
+    execute: (call: Call) => [number, unknown] | Promise<[number, unknown]>,
+  ) => {
+    const platformOf = platform({
+      [`GET /tenants/${tenant}/catalog?kind=dataset`]: () => [
+        200,
+        {
+          data: [
+            {
+              kind: 'dataset',
+              id: `${tenant}/handboker`,
+              scope: tenant,
+              version: 1,
+              spec: { name: 'Håndbøker' },
+            },
+          ],
+        },
+      ],
+      [`GET /tenants/${tenant}/catalog/dataset/handboker/versions`]: () => [200, { data: [] }],
+      [`GET ${pipelines}`]: () => [
+        200,
+        {
+          data: [{ id: 'nettsider', version: 1, spec: { name: 'Nettsider' } }],
+          backend: { name: 'elasticsearch', available: true },
+        },
+      ],
+      [`GET ${pipelines}/nettsider/versions`]: () => [200, { data: [] }],
+      [`POST ${pipelines}/nettsider/execute`]: execute,
+    });
+    render(<TenantCatalog api={platformOf.api} tenant={tenant} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Åpne/ }));
+    await screen.findByText('Nettsider');
+    const opens = screen.getAllByRole('button', { name: /Åpne/ });
+    fireEvent.click(opens[opens.length - 1] as HTMLElement);
+    await screen.findByRole('button', { name: 'Kjør' });
+    return platformOf;
+  };
+
+  it("sends one execute request when the portal's Kjør is clicked twice while the first runs", async () => {
+    let answer: (value: [number, unknown]) => void = () => undefined;
+    const answered = new Promise<[number, unknown]>((resolve) => (answer = resolve));
+    const { calls } = await openPipeline(() => answered);
+    const kjor = screen.getByRole('button', { name: 'Kjør' });
+    fireEvent.click(kjor);
+    fireEvent.click(kjor);
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/execute')).length).toBe(1));
+    expect(screen.getByRole('button', { name: 'Kjør' }).hasAttribute('disabled')).toBe(true);
+    answer([202, { id: 'r-new', status: 'running' }]);
+    await screen.findByText('Innlesingen er startet.');
+    expect(calls.filter((c) => c.path.endsWith('/execute')).length).toBe(1);
+  });
+
+  it("shows a run conflict's own text in the portal, not the write-key notice", async () => {
+    const words = 'pipeline nettsider of handboker already has a queued run';
+    await openPipeline(() => [
+      409,
+      { title: 'Conflict', errors: [{ path: 'pipeline', message: words }] },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
+    const alert = await screen.findByText(/Innlesingen ble ikke startet fordi en annen/);
+    expect(alert.textContent).toContain(words);
+    expect(
+      screen.queryByRole('heading', { name: 'Krever egen skrivenøkkel og en beslutning' }),
+    ).toBeNull();
   });
 });
 

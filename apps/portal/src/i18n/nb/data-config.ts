@@ -8,6 +8,8 @@ export const config = defineNamespace({
   writeKeyBody:
     'Innlesing skriver til søkeindeksen og er slått av til en egen skrivenøkkel er satt opp og bruken er besluttet. Oppsettet er lagret og kan kjøres senere.',
   runStarted: 'Innlesingen er startet.',
+  runConflict:
+    'Innlesingen ble ikke startet fordi en annen innlesing eller endring på datasettet er i gang.',
   runFailed: 'Kunne ikke starte innlesingen. Prøv igjen.',
   pipelinesLoading: 'Henter innlesingsoppsett',
   pipelinesTitle: 'Innlesing',

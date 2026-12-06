@@ -13,7 +13,7 @@ import {
   Tag,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { ReasonField } from '../../components/ReasonField';
 import { useAsync } from '../../hooks';
@@ -308,6 +308,7 @@ export const PipelineRuns = ({
   id,
   pollMs = runsPollMs,
   started = 0,
+  startedRun,
   now = Date.now,
 }: {
   api: ApiClient;
@@ -318,6 +319,8 @@ export const PipelineRuns = ({
   now?: () => number;
   /** Counts the runs started from this screen, so the list is read again after each start. */
   started?: number;
+  /** The run Kjør started last: its row opens and comes into view once the list holds it. */
+  startedRun?: string;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -337,6 +340,24 @@ export const PipelineRuns = ({
     if (started > 0) reload();
   }, [started, reload]);
 
+  const goTo = useCallback((target: string) => {
+    setExpanded(target);
+    requestAnimationFrame(() => {
+      const row = document.getElementById(rowId(target));
+      row?.scrollIntoView?.({ block: 'nearest' });
+      row?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
+    });
+  }, []);
+
+  // Opens Kjør's run once, when a read first holds it; the operator may close it after.
+  const shown = useRef<string>(undefined);
+  const holdsStarted = !!startedRun && !!runs?.some((r) => r.id === startedRun);
+  useEffect(() => {
+    if (!startedRun || !holdsStarted || shown.current === startedRun) return;
+    shown.current = startedRun;
+    goTo(startedRun);
+  }, [startedRun, holdsStarted, goTo]);
+
   useEffect(() => {
     if (!anyOpen || state.status === 'loading') return;
     const timer = setTimeout(reload, pollMs);
@@ -352,14 +373,6 @@ export const PipelineRuns = ({
 
   const list = runs;
   const byId = new Map(list.map((r) => [r.id, r]));
-  const goTo = (target: string) => {
-    setExpanded(target);
-    requestAnimationFrame(() => {
-      const row = document.getElementById(rowId(target));
-      row?.scrollIntoView?.({ block: 'nearest' });
-      row?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
-    });
-  };
   const send = (run: PipelineRun, action: Action) => (r: string) =>
     api.configPost(`${path}/${encodeURIComponent(run.id)}/${action}`, r);
   const actionLabels = {

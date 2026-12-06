@@ -1,9 +1,17 @@
-import { Alert, Button, Heading, Paragraph, Tag, Textfield } from '@digdir/designsystemet-react';
-import { useState } from 'react';
+import {
+  Alert,
+  Button,
+  Heading,
+  Paragraph,
+  Spinner,
+  Tag,
+  Textfield,
+} from '@digdir/designsystemet-react';
+import { useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
-import type { ValidationProblem } from '../../types';
+import type { PipelineRun, ValidationProblem } from '../../types';
 import { ErrorState, Loading } from '../../states';
 import { PipelineRuns } from './PipelineRuns';
 import { Registry } from './Registry';
@@ -15,6 +23,31 @@ export const pipelineTemplate = {
   enabled: true,
 };
 
+type RunState =
+  | { kind: 'idle' }
+  | { kind: 'busy' }
+  | { kind: 'unavailable'; reason: string }
+  | { kind: 'conflict'; reason: string }
+  | { kind: 'started' }
+  | { kind: 'queued' }
+  | { kind: 'failed' };
+
+/** The run in execute's 202 answer: its id and status, when the answer holds them. */
+const runOf = (body: unknown): Pick<PipelineRun, 'id' | 'status'> | undefined => {
+  const run = body as Partial<PipelineRun> | null | undefined;
+  return typeof run?.id === 'string' && typeof run.status === 'string'
+    ? { id: run.id, status: run.status }
+    : undefined;
+};
+
+const messagesOf = (problem: ValidationProblem | undefined) =>
+  problem?.errors?.map((e) => e.message).join(' ') ?? '';
+
+/**
+ * Kjør. It is busy and sends nothing more while its request runs, so a double click starts one
+ * run. A 409 is either ingestion not being available (the write-key notice) or a run the
+ * pipeline already has, each with its own text.
+ */
 const Run = ({
   api,
   base,
@@ -24,36 +57,40 @@ const Run = ({
   api: ApiClient;
   base: string;
   id: string;
-  onStarted: () => void;
+  onStarted: (run: Pick<PipelineRun, 'id' | 'status'> | undefined) => void;
 }) => {
   const t = useT();
   const [reason, setReason] = useState('');
-  const [state, setState] = useState<
-    | { kind: 'idle' }
-    | { kind: 'blocked'; reason: string }
-    | { kind: 'started' }
-    | { kind: 'failed' }
-  >({ kind: 'idle' });
+  const [state, setState] = useState<RunState>({ kind: 'idle' });
+  // A ref, not the state: two clicks in one frame both see the state from before the first.
+  const sending = useRef(false);
   const run = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setState({ kind: 'busy' });
     try {
-      await api.configPost(
-        `${base}/${encodeURIComponent(id)}/execute`,
-        reason || t('config.ingestionDefaultReason'),
+      const started = runOf(
+        await api.configPost(
+          `${base}/${encodeURIComponent(id)}/execute`,
+          reason || t('config.ingestionDefaultReason'),
+        ),
       );
-      setState({ kind: 'started' });
-      onStarted();
+      setState({ kind: started?.status === 'queued' ? 'queued' : 'started' });
+      onStarted(started);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409)
+      if (error instanceof ApiError && error.status === 409) {
+        const problem = error.problem as ValidationProblem | undefined;
+        const unavailable = problem?.errors?.some((e) => e.path === 'backend') ?? false;
         setState({
-          kind: 'blocked',
-          reason:
-            (error.problem as ValidationProblem | undefined)?.errors
-              ?.map((e) => e.message)
-              .join(' ') ?? '',
+          kind: unavailable ? 'unavailable' : 'conflict',
+          reason: messagesOf(problem) || (problem?.title ?? ''),
         });
-      else setState({ kind: 'failed' });
+      } else setState({ kind: 'failed' });
+    } finally {
+      sending.current = false;
     }
   };
+  const busy = state.kind === 'busy';
   return (
     <div className="stack-sm">
       <Textfield
@@ -61,10 +98,18 @@ const Run = ({
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
-      <Button variant="secondary" data-size="sm" className="align-start" onClick={() => void run()}>
+      <Button
+        variant="secondary"
+        data-size="sm"
+        className="align-start"
+        aria-busy={busy || undefined}
+        disabled={busy}
+        onClick={() => void run()}
+      >
+        {busy ? <Spinner aria-hidden data-size="xs" /> : null}
         {t('config.run')}
       </Button>
-      {state.kind === 'blocked' ? (
+      {state.kind === 'unavailable' ? (
         <Alert data-color="info" data-size="sm" role="status">
           <Heading level={5} data-size="2xs">
             {t('config.writeKeyNotice')}
@@ -75,9 +120,20 @@ const Run = ({
           </Paragraph>
         </Alert>
       ) : null}
+      {state.kind === 'conflict' ? (
+        <Alert data-color="warning" data-size="sm" role="status">
+          {t('config.ingestionConflict')}
+          {state.reason ? ` (${state.reason})` : ''}
+        </Alert>
+      ) : null}
       {state.kind === 'started' ? (
         <Alert data-color="success" data-size="sm" role="status">
           {t('config.ingestionStarted')}
+        </Alert>
+      ) : null}
+      {state.kind === 'queued' ? (
+        <Alert data-color="info" data-size="sm" role="status">
+          {t('config.ingestionQueued')}
         </Alert>
       ) : null}
       {state.kind === 'failed' ? (
@@ -89,13 +145,28 @@ const Run = ({
   );
 };
 
-/** Kjør and the pipeline's runs; a run started here shows in the list at once. */
+/** Kjør and the pipeline's runs; a run started here shows in the list at once, opened. */
 const PipelineDetail = ({ api, base, id }: { api: ApiClient; base: string; id: string }) => {
   const [started, setStarted] = useState(0);
+  const [startedRun, setStartedRun] = useState<string>();
   return (
     <>
-      <Run api={api} base={base} id={id} onStarted={() => setStarted((n) => n + 1)} />
-      <PipelineRuns api={api} base={base} id={id} started={started} />
+      <Run
+        api={api}
+        base={base}
+        id={id}
+        onStarted={(run) => {
+          setStartedRun(run?.id);
+          setStarted((n) => n + 1);
+        }}
+      />
+      <PipelineRuns
+        api={api}
+        base={base}
+        id={id}
+        started={started}
+        {...(startedRun ? { startedRun } : {})}
+      />
     </>
   );
 };

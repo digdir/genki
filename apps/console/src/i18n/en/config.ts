@@ -63,6 +63,9 @@ export const config = {
   ingestionBlocked:
     'Ingestion writes to the search index and is switched off until a separate write key is set up and its use is decided. The setup is saved and can be run later.',
   ingestionStarted: 'The ingestion has started.',
+  ingestionQueued: 'The ingestion is queued and starts when the open ingestion has ended.',
+  ingestionConflict:
+    'The ingestion was not started because another ingestion or change on the dataset is under way.',
   ingestionFailed: 'Could not start the ingestion. Try again.',
   loadingPipelines: 'Loading ingestion setups',
   pipelines: 'Ingestion setups',

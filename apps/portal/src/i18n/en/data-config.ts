@@ -9,6 +9,8 @@ export const config = {
   writeKeyBody:
     'Ingestion writes to the search index and is switched off until a separate write key is set up and its use is decided. The setup is saved and can be run later.',
   runStarted: 'The ingestion has started.',
+  runConflict:
+    'The ingestion was not started because another ingestion or change on the dataset is under way.',
   runFailed: 'Could not start the ingestion. Try again.',
   pipelinesLoading: 'Fetching ingestion setups',
   pipelinesTitle: 'Ingestion',

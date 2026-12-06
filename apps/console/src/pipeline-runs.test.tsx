@@ -22,7 +22,7 @@ interface Call {
   headers: Headers;
 }
 
-type Route = (call: Call) => [number, unknown];
+type Route = (call: Call) => [number, unknown] | Promise<[number, unknown]>;
 
 const platform = (routes: Record<string, Route>) => {
   const calls: Call[] = [];
@@ -33,7 +33,7 @@ const platform = (routes: Record<string, Route>) => {
     const call = { method, path, headers: new Headers(init?.headers) };
     calls.push(call);
     const handler = routes[`${method} ${path}`];
-    const [status, body] = handler ? handler(call) : [404, { title: 'Not found' }];
+    const [status, body] = handler ? await handler(call) : [404, { title: 'Not found' }];
     return new Response(JSON.stringify(body), {
       status,
       headers: { 'content-type': 'application/json' },
@@ -602,5 +602,124 @@ describe('a pipeline run list in the console', () => {
     await screen.findByText('Ingen innlesinger ennå.');
     fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
     expect(await rowOf(/Lister dokumenter/)).toBeTruthy();
+  });
+});
+
+describe('Kjør in the console', () => {
+  /** Opens the pipeline Filer with the given execute route and an empty or given run list. */
+  const openPipeline = async (execute: Route, before: PipelineRun[] = []) => {
+    let runs = before;
+    const platformOf = platform({
+      [`GET ${base}`]: () => [
+        200,
+        {
+          data: [{ id: 'filer', version: 1, spec: { name: 'Filer' } }],
+          backend: { name: 'knowledge', available: true },
+        },
+      ],
+      [`GET ${base}/filer/versions`]: () => [200, { data: [] }],
+      [`GET ${list}`]: () => listing(runs)({} as Call),
+      [`POST ${base}/filer/execute`]: async (call) => {
+        const answer = await execute(call);
+        if (answer[0] === 202) runs = [answer[1] as PipelineRun, ...runs];
+        return answer;
+      },
+    });
+    render(<Pipelines api={platformOf.api} base={base} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Åpne/ }));
+    await screen.findByRole('button', { name: 'Kjør' });
+    return platformOf;
+  };
+
+  const held = () => {
+    let answer: (value: [number, unknown]) => void = () => undefined;
+    const answered = new Promise<[number, unknown]>((resolve) => (answer = resolve));
+    return { route: (() => answered) as Route, answer };
+  };
+
+  const executes = (calls: Call[]) =>
+    calls.filter((c) => c.method === 'POST' && c.path.endsWith('/execute')).length;
+
+  it('sends one execute request when Kjør is clicked twice while the first runs', async () => {
+    const pending = held();
+    const { calls } = await openPipeline(pending.route);
+    const kjor = screen.getByRole('button', { name: 'Kjør' });
+    fireEvent.click(kjor);
+    fireEvent.click(kjor);
+    await waitFor(() => expect(executes(calls)).toBe(1));
+    pending.answer([202, run('r-new', { status: 'running', endedAt: undefined })]);
+    await screen.findByText('Innlesingen er startet.');
+    expect(executes(calls)).toBe(1);
+  });
+
+  it('shows Kjør busy and disabled until the execute request answers', async () => {
+    const pending = held();
+    await openPipeline(pending.route);
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Kjør' }).getAttribute('aria-busy')).toBe('true'),
+    );
+    expect(screen.getByRole('button', { name: 'Kjør' }).hasAttribute('disabled')).toBe(true);
+    pending.answer([202, run('r-new', { status: 'running', endedAt: undefined })]);
+    await screen.findByText('Innlesingen er startet.');
+    const kjor = screen.getByRole('button', { name: 'Kjør' });
+    expect(kjor.getAttribute('aria-busy')).not.toBe('true');
+    expect(kjor.hasAttribute('disabled')).toBe(false);
+  });
+
+  it("opens the new run's row in the run list after Kjør starts it", async () => {
+    await openPipeline(
+      () => [202, run('r-new', { status: 'running', endedAt: undefined })],
+      [run('r-old')],
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
+    const row = await rowOf(/Lister dokumenter/);
+    await waitFor(() =>
+      expect(
+        row.getByRole('button', { name: 'Skjul detaljer' }).getAttribute('aria-expanded'),
+      ).toBe('true'),
+    );
+    expect(await rowOf('Fullført')).toBeTruthy();
+  });
+
+  it("says the run is queued when Kjør's run waits for the open one", async () => {
+    await openPipeline(
+      () => [202, run('r-new', { status: 'queued', endedAt: undefined })],
+      [run('r-open', { status: 'running', endedAt: undefined })],
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
+    expect(
+      await screen.findByText(
+        'Innlesingen står i kø og starter når den åpne innlesingen er ferdig.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('Innlesingen er startet.')).toBeNull();
+  });
+
+  it("shows a run conflict's own text with the API's words, not the write-key notice", async () => {
+    const words = 'pipeline filer of kudos already has a queued run';
+    await openPipeline(() => [
+      409,
+      { title: 'Conflict', errors: [{ path: 'pipeline', message: words }] },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
+    const alert = await screen.findByText(/Innlesingen ble ikke startet fordi en annen/);
+    expect(alert.textContent).toContain(words);
+    expect(screen.queryByText('Krever egen skrivenøkkel og en beslutning')).toBeNull();
+  });
+
+  it('keeps the write-key notice when ingestion is not available', async () => {
+    await openPipeline(() => [
+      409,
+      {
+        title: 'Ingestion is not available',
+        errors: [{ path: 'backend', message: 'no write key' }],
+      },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Krever egen skrivenøkkel og en beslutning' }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Innlesingen ble ikke startet fordi en annen/)).toBeNull();
   });
 });
