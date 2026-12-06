@@ -70,6 +70,7 @@ const tenantTables = [
   'app_invites',
   'app_guest_usage',
   'user_memory',
+  'research_spend',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -588,6 +589,15 @@ const migrations: string[] = [
      primary key (tenant, client, person_key, day)
    )`,
   ...tenantIsolation('app_guest_usage'),
+  `create table if not exists research_spend (
+     tenant text not null,
+     service text not null,
+     person_key text not null,
+     month date not null,
+     cost_micro_nok bigint not null default 0,
+     primary key (tenant, service, person_key, month)
+   )`,
+  ...tenantIsolation('research_spend'),
   `create or replace function ended_app_guests(p_at timestamptz, p_limit integer)
      returns setof app_guests
      language plpgsql stable security definer set search_path = public

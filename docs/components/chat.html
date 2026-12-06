@@ -111,6 +111,15 @@
                 field in the current look when no question was written.
               </li>
               <li>
+                <strong>Dyp research</strong> (built, 5 December 2026): when the owner binds a
+                technique to the chat block (<code>research: { technique, preset, monthlyKr }</code>
+                in the layout), the composer shows a «Dyp research» chip. It is on for the next
+                question only and sends <code>genai_research</code>; the server runs the technique
+                and preset from the definition, never from the caller, and refuses once the login
+                has spent <code>monthlyKr</code> on research for the service this month. Open: the
+                builder has no field for it yet, so the owner sets it in the definition.
+              </li>
+              <li>
                 <strong>Attachments</strong> (built, in the hosted assistant since #1170): «+»
                 (Aksel <code>Plus</code>), named and titled «Last opp dokumenter», and drop on the
                 field where the service takes files; «+» switched off with «Kommer snart» where
@@ -149,12 +158,14 @@
                 moved. Uploading is the host's; the block draws and refuses.
               </li>
               <li>
-                <code>followUps</code>, <code>onScrollToBottom</code>, <code>actions</code> (a slot
-                beside the send button, for the variant picker), <code>assistantName</code>,
-                <code>placeholder</code>, <code>showDisclaimer</code>, <code>shortcut</code> and
-                <code>sticky</code>. Docked with <code>sticky</code>, the block keeps its own height
-                clear under whatever the browser scrolls to in the same column, so the field never
-                hides the focus (WCAG 2.4.11), as kunnskapsassistenten does.
+                <code>research</code> (<code>{ on, onChange }</code>, draws the «Dyp research»
+                chip), <code>followUps</code>, <code>onScrollToBottom</code>,
+                <code>actions</code> (a slot beside the send button, for the variant picker),
+                <code>assistantName</code>, <code>placeholder</code>, <code>showDisclaimer</code>,
+                <code>shortcut</code> and <code>sticky</code>. Docked with <code>sticky</code>, the
+                block keeps its own height clear under whatever the browser scrolls to in the same
+                column, so the field never hides the focus (WCAG 2.4.11), as kunnskapsassistenten
+                does.
               </li>
               <li>
                 <code>variant</code>: <code>stacked</code>, the default, puts the field over its

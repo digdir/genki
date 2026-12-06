@@ -76,6 +76,8 @@ import {
   SettingsRegistry,
   strategyKey,
   toCapabilities,
+  researchCapabilityOf,
+  type PromptFiles,
   serviceDataLocation,
   validateDefinition,
   variantId,
@@ -201,6 +203,14 @@ import {
   guestUnfitness,
   type OwnHostDeps,
 } from './app-guests.js';
+import {
+  InMemoryResearchSpend,
+  researchMonth,
+  researchPersonOfTask,
+  researchServiceOf,
+  researchTurn,
+  type ResearchSpendStore,
+} from './research-turns.js';
 import { guestAdminHandlers, registerGuestRoutes } from './app-guest-routes.js';
 import {
   admitConfined,
@@ -744,6 +754,7 @@ export interface PlatformInput {
   serviceRequirement?: (tenant: string, service: string) => ServiceRequirementShape;
   clients?: ClientStore;
   appGuests?: AppGuestStore;
+  researchSpend?: ResearchSpendStore;
   reservedClientIds?: string[];
   hosting?: HostingRules;
   blockOrigin?: string | undefined;
@@ -1690,18 +1701,40 @@ export const createPlatform = async (input: PlatformInput) => {
     guestRuns.set(task, guest ?? null);
     return guest;
   };
-  const meterGuest = async (event: Pick<Event, 'task' | 'data'>) => {
+  const usageCostOf = (event: Pick<Event, 'data'>) => {
     const data = event.data as { usage?: Usage; model?: { id?: string } | string };
     const model = typeof data.model === 'string' ? data.model : data.model?.id;
-    if (!data.usage || !model) return;
-    const guest = await guestOfRun(event.task);
-    if (!guest) return;
+    if (!data.usage || !model) return undefined;
     const spec = prices[model];
     const units =
       unitPricesFor(spec, 'chat') ??
       (spec && !isPerThousandPrice(spec) ? Object.values(spec as ModelPrices)[0] : undefined);
-    const cost = pricedUsage(data.usage, units).costMicroNok ?? 0;
+    return pricedUsage(data.usage, units).costMicroNok ?? 0;
+  };
+  const meterGuest = async (event: Pick<Event, 'task' | 'data'>) => {
+    const cost = usageCostOf(event);
+    if (cost === undefined) return;
+    const guest = await guestOfRun(event.task);
+    if (!guest) return;
     await addGuestCost(appGuests, guest, cost, new Date());
+  };
+  const researchSpend = input.researchSpend ?? new InMemoryResearchSpend();
+  const meterResearch = async (event: Pick<Event, 'task' | 'data'>) => {
+    const cost = usageCostOf(event);
+    if (!cost) return;
+    let task = (await taskStore.get(event.task))?.task;
+    for (let depth = 0; task?.parent && depth < 8; depth += 1)
+      task = (await taskStore.get(task.parent))?.task;
+    const research = task ? researchServiceOf(task.service.capability.id) : undefined;
+    const person = task ? researchPersonOfTask(task.principal) : undefined;
+    if (!task || !research || !person || research.tenant !== task.owner) return;
+    await researchSpend.add(
+      research.tenant,
+      research.service,
+      person,
+      researchMonth(input.now ? new Date(input.now()) : new Date()),
+      cost,
+    );
   };
   const costCapQuota = serviceCostCapQuota(
     guestQuota(
@@ -1724,10 +1757,14 @@ export const createPlatform = async (input: PlatformInput) => {
   const usageLog: EventLog = {
     append: async (event, scope) => {
       const stored = await tracker.log.append(event, scope);
-      if (event.type === 'kernel.usage')
+      if (event.type === 'kernel.usage') {
         await meterGuest(event).catch((error: unknown) =>
           input.logger?.('guest usage not counted', { error: String(error) }),
         );
+        await meterResearch(event).catch((error: unknown) =>
+          input.logger?.('research usage not counted', { error: String(error) }),
+        );
+      }
       if (
         event.type === 'kernel.task.status' &&
         ended.has(String((event.data as { status?: unknown }).status))
@@ -2452,6 +2489,33 @@ export const createPlatform = async (input: PlatformInput) => {
       registry.replace((c) => c.descriptor.id === id, [decorated]);
     }
     return pinned;
+  };
+  const registerResearch = async (
+    found: { definition: ServiceDefinition; version: number; files?: PromptFiles },
+    base: string,
+  ) => {
+    const compiled = (await definitions.capabilities()).find(
+      (c) => c.capability.descriptor.id === base,
+    );
+    const own = researchCapabilityOf(found.definition, found.version, base, found.files);
+    if (!own || !compiled) return undefined;
+    const shared = compiled.capability.descriptor.availableTo;
+    const descriptor = { ...own.descriptor };
+    if (shared === undefined) delete descriptor.availableTo;
+    else descriptor.availableTo = shared;
+    const capability = { ...own, descriptor };
+    const id = descriptor.id;
+    if (!registry.all().some((c) => c.descriptor.id === id)) {
+      const decorated = limited(
+        await decorate(capability, {
+          compiled: { ...compiled, capability, variant: 'research', chat: false },
+          definition: found.definition,
+          origin: 'service',
+        }),
+      );
+      registry.replace((c) => c.descriptor.id === id, [decorated]);
+    }
+    return id;
   };
   const healthOf = (compiled: CompiledCapability) =>
     serviceHealth(
@@ -3594,6 +3658,18 @@ export const createPlatform = async (input: PlatformInput) => {
         },
         filterIssues: async (principal, entry, filters) =>
           askFilterIssues(knowledge, principal, entry, filters),
+        research: researchTurn({
+          definition: async (tenant, service, version) => {
+            const found = await definitions.get('Service', tenant, service, version);
+            return found?.definition.kind === 'Service' &&
+              found.definition.metadata.tenant === tenant
+              ? { definition: found.definition, version: found.version, files: found.files }
+              : undefined;
+          },
+          register: registerResearch,
+          spend: researchSpend,
+          ...(input.now ? { now: () => new Date(input.now?.() ?? 0) } : {}),
+        }),
         serviceInterface: async (entry) => {
           const [tenant, service] = entry.capability.split('/');
           const found =

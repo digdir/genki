@@ -152,9 +152,24 @@ export const parseBlockRef = (ref: string) => {
     : undefined;
 };
 
+export const chatResearch = z.strictObject({
+  technique: z
+    .string()
+    .regex(
+      /^[a-z0-9][a-z0-9.-]*@\d+(\.\d+)*$/,
+      'must be a versioned technique, like deep-research@1',
+    ),
+  preset: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'must be lowercase letters, digits and dashes'),
+  monthlyKr: z.number().min(0.01).max(100_000),
+});
+export type ChatResearch = z.output<typeof chatResearch>;
+
 const placed = z.strictObject({
   block: interfaceBlockId,
   ref: blockRef.optional(),
+  research: chatResearch.optional(),
   settings: z
     .record(
       z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,63}$/, 'must be letters, digits and dashes'),
@@ -174,7 +189,14 @@ const placed = z.strictObject({
     .optional(),
 });
 
-const zone = z.array(placed).max(interfaceLimits.blocksPerZone);
+const zone = z
+  .array(
+    placed.refine((p) => p.research === undefined || p.block === 'chat', {
+      message: 'only the chat block takes research',
+      path: ['research'],
+    }),
+  )
+  .max(interfaceLimits.blocksPerZone);
 
 const layoutId = z
   .string()
@@ -192,6 +214,16 @@ export const chatFollowUpsOn = (layout: z.output<typeof assistantLayout> | undef
   Object.values(layout?.zones ?? {}).some((zone) =>
     zone.some((placed) => placed.block === 'chat' && placed.settings?.followUps === true),
   );
+
+export const chatResearchOf = (
+  layout: z.output<typeof assistantLayout> | undefined,
+): (ChatResearch & { path: string }) | undefined => {
+  for (const [name, zone] of Object.entries(layout?.zones ?? {}))
+    for (const [i, placed] of zone.entries())
+      if (placed.block === 'chat' && placed.research)
+        return { ...placed.research, path: `spec.interface.layout.zones.${name}[${i}].research` };
+  return undefined;
+};
 
 /** A page's id, which is also its address on the host: `/{id}`. */
 export const interfacePageId = z

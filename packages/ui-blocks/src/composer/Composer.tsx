@@ -46,6 +46,7 @@ export interface ComposerProps {
   /** Questions under the field that are sent as they are. */
   followUps?: readonly string[] | undefined;
   attachments?: ComposerAttachments | undefined;
+  research?: { on: boolean; onChange: (on: boolean) => void } | undefined;
   /** Draws «Bla til bunnen» over the field. Leave it out when the conversation is at its end. */
   onScrollToBottom?: (() => void) | undefined;
   /** The host's controls beside the send button, such as the variant picker. */
@@ -116,6 +117,7 @@ export const Composer = ({
   showDisclaimer = true,
   followUps,
   attachments,
+  research,
   onScrollToBottom,
   actions,
   note,
@@ -377,6 +379,17 @@ export const Composer = ({
         />
         <div className="uib-composer-controls">
           {inline ? null : attach}
+          {research ? (
+            <Chip.Checkbox
+              className="uib-composer-research"
+              data-color={actionColor}
+              data-size="sm"
+              checked={research.on}
+              onChange={(event) => research.onChange(event.currentTarget.checked)}
+            >
+              {t('composer.research')}
+            </Chip.Checkbox>
+          ) : null}
           {actions ? <div className="uib-composer-actions">{actions}</div> : null}
           {working && onCancel ? (
             <Button

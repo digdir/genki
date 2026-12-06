@@ -265,6 +265,7 @@ interface Asking {
   plan?: AnswerPlan | undefined;
   /** The earlier answer it rewrites. */
   refine?: RefineRequest | undefined;
+  research?: boolean | undefined;
 }
 
 /** What `/v1/models` says the service takes with a question (`_documents`), when it takes files. */
@@ -534,6 +535,12 @@ export const useAssistant = ({
   const sourcesOn = has('sources');
   const documentOn = has('document-view');
   const chatOn = has('chat');
+  const researchOn =
+    chatOn &&
+    Object.values(layout.zones).some((zone) =>
+      zone.some((placed) => placed.block === 'chat' && placed.research !== undefined),
+    );
+  const [research, setResearch] = useState(false);
   const chatZone = chatOn ? zoneOf(layout, 'chat') : undefined;
   const approachOn = has('approach');
   const settingsOn = has('settings');
@@ -1427,7 +1434,14 @@ export const useAssistant = ({
       ? picked.flatMap((one) => (one.file ? [one.file] : []))
       : undefined;
     if (options.fromField && picked.length) setPicked([]);
-    const asking = { question, ...options, ...(files?.length ? { files } : {}) };
+    const deep = researchOn && research;
+    if (deep) setResearch(false);
+    const asking = {
+      question,
+      ...options,
+      ...(files?.length ? { files } : {}),
+      ...(deep ? { research: true } : {}),
+    };
     if (!working && models && ownerKnown && view !== 'loading') {
       void start(asking);
       return;
@@ -1454,6 +1468,7 @@ export const useAssistant = ({
     files,
     plan,
     refine,
+    research: deep,
   }: Asking) => {
     const controller = new AbortController();
     const startedIn = currentId;
@@ -1567,6 +1582,7 @@ export const useAssistant = ({
         ...(plan ? { plan } : {}),
         ...(refine ? { refine } : {}),
         ...(option('chat', 'followUps') ? { followUps: true } : {}),
+        ...(deep ? { research: true } : {}),
         ...(keep.length ? { keep } : {}),
         signal: controller.signal,
       })) {
@@ -2055,6 +2071,7 @@ export const useAssistant = ({
     variants,
     model,
     setModel,
+    research: researchOn ? { on: research, set: setResearch } : undefined,
     // The field's files, when the service takes files with a question (#1170).
     attachments,
     // collection and filter

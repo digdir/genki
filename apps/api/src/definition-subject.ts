@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { chatResearchOf, type ServiceDefinition } from '@genai/definitions';
 
 const stable = (value: unknown): string =>
   Array.isArray(value)
@@ -13,9 +14,18 @@ const stable = (value: unknown): string =>
 const digest = (value: unknown) =>
   createHash('sha256').update(stable(value)).digest('hex').slice(0, 16);
 
+const researchOf = (spec: object) => {
+  const layout = (spec as { interface?: ServiceDefinition['spec']['interface'] }).interface?.layout;
+  const research = chatResearchOf(layout);
+  return research ? { research: { technique: research.technique, preset: research.preset } } : {};
+};
+
 const without = (spec: unknown, keys: ReadonlySet<string>) =>
   spec && typeof spec === 'object' && !Array.isArray(spec)
-    ? Object.fromEntries(Object.entries(spec).filter(([k]) => !keys.has(k)))
+    ? {
+        ...Object.fromEntries(Object.entries(spec).filter(([k]) => !keys.has(k))),
+        ...(keys.has('interface') ? researchOf(spec) : {}),
+      }
     : spec;
 
 /** What a run's result does not depend on: publish stamps the risk confirmation; runs never read the interface. */

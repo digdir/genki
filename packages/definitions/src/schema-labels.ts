@@ -262,6 +262,13 @@ const interfaceFields: Record<string, Pair> = {
         `layout.zones.${zone}.ref`,
         ['Fast utgave av designelementet', 'Pinned design element edition'],
       ],
+      [`layout.zones.${zone}.research`, ['Dyp research', 'Deep research']],
+      [`layout.zones.${zone}.research.technique`, ['Teknikk', 'Technique']],
+      [`layout.zones.${zone}.research.preset`, ['Utgave', 'Preset']],
+      [
+        `layout.zones.${zone}.research.monthlyKr`,
+        ['Høyst kroner per bruker i måneden', 'Most kroner per user a month'],
+      ],
     ]),
   ),
   'layout.profile': ['Tekster', 'Texts'],

@@ -852,6 +852,7 @@ const platform = await createPlatform({
       }
     : {}),
   appGuests,
+  ...(db?.researchSpend ? { researchSpend: db.researchSpend } : {}),
   policy: allowWorker(
     guestPolicy(
       serviceAccessPolicy(

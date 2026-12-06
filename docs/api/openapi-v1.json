@@ -385,7 +385,7 @@
             }
           },
           "400": {
-            "description": "invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable",
+            "description": "invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable, invalid_research, research_off",
             "content": {
               "application/json": {
                 "schema": {
@@ -456,6 +456,16 @@
           },
           "422": {
             "description": "document_encrypted, document_no_text, document_too_long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "research_limit_reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -1365,6 +1375,10 @@
           "genai_follow_ups": {
             "type": "boolean",
             "description": "Ask for two or three follow-up questions under the answer, when the service offers them (ADR 0090)."
+          },
+          "genai_research": {
+            "type": "boolean",
+            "description": "Run this one question with the deep research technique the service's owner bound to the chat block (`research` in `spec.interface.layout`). The server takes the technique and preset from the service definition only. Refused with `research_off` when the service has none, and with 429 `research_limit_reached` once the login has spent the owner's monthly kroner cap for the service."
           },
           "genai_keep": {
             "type": "array",

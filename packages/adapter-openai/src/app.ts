@@ -165,6 +165,8 @@ export const stepsField = 'genai_steps';
 
 export const followUpsField = 'genai_follow_ups';
 
+export const researchField = 'genai_research';
+
 export const conversationField = 'conversation_id';
 
 export const newConversationField = 'genai_conversation';
@@ -349,6 +351,10 @@ export interface OpenAiAdapterOptions {
   serviceSchema?: (entry: ModelEntry) => Promise<Record<string, unknown> | undefined>;
   /** The published interface of the version an entry runs, for a host that draws it. */
   serviceInterface?: (entry: ModelEntry) => Promise<Record<string, unknown> | undefined>;
+  research?: (
+    principal: Principal,
+    entry: ModelEntry,
+  ) => Promise<{ capability: string } | { refused: string; message: string }>;
 }
 
 interface ChatMessage {
@@ -1085,6 +1091,22 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     if ('error' in askedKeep) return fail(c, 'invalid_keep', askedKeep.error, 400);
     const followUps =
       body[followUpsField] === true && !askedPlan.plan ? (true as const) : undefined;
+    if (body[researchField] !== undefined && typeof body[researchField] !== 'boolean')
+      return fail(c, 'invalid_research', '`genai_research` must be true or false.', 400);
+    let capability = resolved.entry.capability;
+    if (body[researchField] === true) {
+      const turn = options.research
+        ? await options.research(principal, resolved.entry)
+        : { refused: 'research_off', message: 'This service has no deep research.' };
+      if ('refused' in turn)
+        return fail(
+          c,
+          turn.refused,
+          turn.message,
+          turn.refused === 'research_limit_reached' ? 429 : 400,
+        );
+      capability = turn.capability;
+    }
     const sentDocuments =
       body[documentsField] === undefined
         ? []
@@ -1202,7 +1224,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       };
       let run: Run;
       try {
-        run = await kernel.invoke(principal, resolved.entry.capability, input, {
+        run = await kernel.invoke(principal, capability, input, {
           entryPoint: 'openai',
           ...(conversationId ? { thread: conversationId } : {}),
           ...(userInstructions ? { userInstructions } : {}),

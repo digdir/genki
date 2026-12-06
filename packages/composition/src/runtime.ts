@@ -1076,7 +1076,7 @@ export const createRuntime = async (input: RuntimeInput) => {
   const released: { catalog?: CatalogRegistry } = {};
   const grantNames = new Map<string, string[]>();
   const namesOf = (ref: Ref) =>
-    grantNames.get(ref.id.replace(/\.batch$/, '').replace(pinnedSuffix, '')) ?? [ref.id];
+    grantNames.get(ref.id.replace(pinnedSuffix, '').replace(/\.(batch|research)$/, '')) ?? [ref.id];
   const policy =
     typeof input.policy === 'function'
       ? input.policy({ namesOf, catalog: () => released.catalog })

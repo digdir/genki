@@ -163,6 +163,7 @@ export interface AskParams {
   /** The earlier answer this turn rewrites. */
   refine?: RefineRequest | undefined;
   followUps?: boolean | undefined;
+  research?: boolean | undefined;
   keep?: readonly string[] | undefined;
   signal: AbortSignal;
 }
@@ -241,7 +242,9 @@ export const failureOf = (error: unknown): AnswerFailure => {
     case 413:
       return { kind: 'tooLong' };
     case 429:
-      return { kind: 'busy' };
+      return error instanceof ApiError && error.code === 'research_limit_reached'
+        ? { kind: 'researchSpent' }
+        : { kind: 'busy' };
     default:
       return { kind: failureKind(error instanceof ApiError ? error.code : undefined) };
   }
@@ -1139,6 +1142,7 @@ export const createGenkiApi = ({
           ...(params.plan ? { plan: params.plan } : {}),
           ...(params.refine ? { refine: params.refine } : {}),
           ...(params.followUps ? { followUps: true } : {}),
+          ...(params.research ? { research: true } : {}),
           ...(params.keep?.length ? { keep: [...params.keep] } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },

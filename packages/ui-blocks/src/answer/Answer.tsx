@@ -36,6 +36,7 @@ export type AnswerFailureKind =
   | 'timeout'
   | 'access'
   | 'busy'
+  | 'researchSpent'
   | 'tooLong'
   | 'filter'
   | 'threadGone'
@@ -158,6 +159,12 @@ const failureText = (t: T, { kind, message }: AnswerFailure, name: string) => {
         ];
       case 'busy':
         return [t('answer.busyTitle'), t('answer.busyWhat'), t('answer.busyAdvice')];
+      case 'researchSpent':
+        return [
+          t('answer.researchSpentTitle'),
+          t('answer.researchSpentWhat'),
+          t('answer.researchSpentAdvice'),
+        ];
       case 'tooLong':
         return [t('answer.tooLongTitle'), t('answer.tooLongWhat'), t('answer.tooLongAdvice')];
       case 'filter':

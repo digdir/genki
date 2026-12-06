@@ -98,6 +98,9 @@ const inviteOf = (r: InviteDbRow): AppInviteRow => ({
 });
 
 /** Guests of hosted apps, their invites and their daily usage (ADR 0086), per tenant. */
+const guestResearchKey = (row: { issuer: string; person_key: string }) =>
+  JSON.stringify(['guest', row.issuer, row.person_key]);
+
 export class PostgresAppGuests {
   constructor(private readonly pool: Pool) {}
 
@@ -274,6 +277,10 @@ export class PostgresAppGuests {
         'delete from app_guest_usage where tenant = $1 and client = $2 and person_key = $3',
         [tenant, client, found.person_key],
       );
+      await db.query('delete from research_spend where tenant = $1 and person_key = $2', [
+        tenant,
+        guestResearchKey(found),
+      ]);
       return guestOf(found);
     });
   }
@@ -293,6 +300,10 @@ export class PostgresAppGuests {
         `delete from app_guest_usage
          where tenant = $1 and client = $2 and person_key = any($3::text[])`,
         [tenant, client, rows.map((r) => r.person_key)],
+      );
+      await db.query(
+        'delete from research_spend where tenant = $1 and person_key = any($2::text[])',
+        [tenant, rows.map(guestResearchKey)],
       );
       return rows.map(guestOf);
     });

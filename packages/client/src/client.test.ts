@@ -728,6 +728,19 @@ describe('@genai/client streaming', () => {
     expect(bodyOf(calls[1])).not.toHaveProperty('genai_follow_ups');
   });
 
+  it('asks for deep research with genai_research only when the request says so', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar.' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', fetch: fetchFn });
+
+    await client.ask({ service: 's', question: 'q', research: true });
+    await client.ask({ service: 's', question: 'q' });
+
+    expect(bodyOf(calls[0]).genai_research).toBe(true);
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_research');
+  });
+
   it('yields the follow-up questions as their own event and keeps them on the answer', async () => {
     const { fetchFn } = recording(() =>
       sse([
