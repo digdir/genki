@@ -114,10 +114,7 @@ export interface SeedTarget {
 
 const retried = { retryLimit: 2, retryDelaySeconds: 30, retryBackoff: true } as const;
 
-/**
- * Six hours an attempt: a full CELLAR listing of acts, COM and SWD took about 110 minutes on 5
- * December 2026, and some nights CELLAR is slower (issue 1404). The heartbeat still catches a dead worker.
- */
+/** Six hours: a full CELLAR listing took about 110 minutes on 5 December 2026 (issue 1404). */
 export const knowledgeIngestQueue = defineQueue({
   name: 'knowledge.ingest',
   policy: 'exclusive',
