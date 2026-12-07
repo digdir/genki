@@ -83,12 +83,25 @@ spec:
               pattern: (?i)digitale? ferdighet
             - fact: Det er vanskeligere å veilede digitalt
               pattern: (?i)veiled\w*\s+digitalt|digital\w*\s+veiledning
+          subQuestions:
+            - question: Hva fant evalueringene om chat og andre anonyme digitale tjenester?
+              pattern: (?i)chat
+            - question: Hva fant evalueringene om digitale kurs og veiledning over video?
+              pattern: (?i)digitale? kurs|norskopplæring|teams|smartbriller
+            - question: Hvem passer digital veiledning for, og hvem passer den ikke for?
+              pattern: (?i)digitale? ferdighet|passer
+          firstSearchThin: true
       tags:
         - research
         - trap
         - years
         - type
+        - depth
       needsReview: true
+      notes:
+        A plain search for «evaluering digital veiledning» finds only the norskopplæring report among
+        the gold; «Det finnes hjelp» and «Mer læring for flere» say chat and Teams, not digital
+        veiledning, and come up only when the run searches again in other words.
     - id: dr-ki-arsrapporter-2023-tre-virksomheter
       split: validation
       type: criteria
@@ -898,3 +911,146 @@ spec:
         - years
         - orgs
       needsReview: true
+    - id: dr-ki-utproving-2022-2025
+      split: validation
+      type: criteria
+      input: Hva har evalueringer fra 2022 til 2025 funnet om å ta i bruk kunstig intelligens i
+        forvaltningen og i opplæringen?
+      expected:
+        criteria:
+          criteria:
+            Svaret bygger på evalueringer fra 2022 til 2025 der KI selv ble prøvd ut, i forvaltningen,
+            i skolen og i voksenopplæringen og til oversetting, og sier hva hver fant. Det tar ikke
+            med evalueringer som bare brukte en språkmodell som metode, eller som bare nevner KI.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2025
+          gold:
+            - document: kudos:6883c6a7-5de4-4d67-a629-342c3bd4e5ac
+              title: 'Kunnskapsassistenten: Erfaringer og funn fra utprøving'
+              type: Evaluering
+              inScope: true
+            - document: kudos:a2a2fd5a-7872-4589-9f9c-4188cab71fbd
+              title: Å gi rom for variasjon og valgfrihet, mens vi venter på digital dømmekraft
+              type: Evaluering
+              inScope: true
+            - document: kudos:a8a75afc-e989-4d59-af9f-6fd4602ab381
+              title: Mer læring for flere
+              type: Evaluering
+              inScope: true
+            - document: kudos:a2faba9c-b43f-414a-b1cd-7a7796164351
+              title: 'Frå bokmål til nynorsk: Evaluering av maskinomsetjingsverktøy hausten 2025'
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:0fe066f2-e677-4140-ae8f-d8a0f1577627
+              title: Evaluering av Nærings-ph.d.-ordningen
+              type: Evaluering
+              inScope: true
+              why: brukte en språkmodell som metode i evalueringen, evaluerer ikke KI
+            - document: kudos:8909d869-d8e5-4101-a118-9ed3d28242da
+              title: Sluttevaluering av Områdesatsingene i Oslo 2017 til 2026
+              type: Evaluering
+              inScope: true
+              why: brukte ChatGPT til å oppsummere sluttrapporter, evaluerer ikke KI
+            - document: kudos:eadad713-b566-48d6-a98d-a241251943ab
+              title: Evaluering av bioteknologiloven 2024 til 2025, delrapport 2
+              type: Evaluering
+              inScope: true
+              why: omtaler KI i genomforskning, ingen utprøving i forvaltningen eller opplæringen
+            - document: kudos:a19c7cce-d977-4419-9501-8ef194e34990
+              title: Evaluering av innovasjonsordningen Stimulab
+              type: Evaluering
+              inScope: true
+              why: innovasjon i offentlig sektor, ikke KI
+          keyFacts:
+            - fact: De fleste i utprøvingen hadde ikke brukt Kunnskapsassistenten i reelle
+                arbeidsoppgaver
+              pattern: (?i)(reelle|faktiske) arbeidsoppgaver
+            - fact: Lærerne i voksenopplæringen har ikke fått tydelige føringer for hvordan de skal
+                bruke KI
+              pattern: (?i)føringer
+            - fact: Utprøving av KI i skolen beskrives som krevende for lærerne
+              pattern: (?i)krevende
+            - fact: Maskinomsett tekst må kontrollerast manuelt
+              pattern: (?i)manuell\w* kontroll|kontroll\w* manuelt
+          subQuestions:
+            - question: Hva fant evalueringene om KI-assistenter i forvaltningen?
+              pattern: (?i)kunnskapsassistent|forvaltning
+            - question: Hva fant evalueringene om KI i skolen og voksenopplæringen?
+              pattern: (?i)lærer|elev|skole|språkbot
+            - question: Hva fant evalueringene om maskinoversetting fra bokmål til nynorsk?
+              pattern: (?i)omsetj|oversett|nynorsk
+          firstSearchThin: true
+      tags:
+        - research
+        - trap
+        - years
+        - type
+        - depth
+      needsReview: true
+      notes:
+        A plain search for «kunstig intelligens i offentlig sektor» finds Kunnskapsassistenten and the
+        tempting Nærings-ph.d. and Stimulab reports; the school, voksenopplæring and nynorsk reports
+        say KI, språkbot or maskinomsetjing and come up only when the run searches per sub-question.
+    - id: dr-saksbehandlingstid-erstatning-2022-2024
+      split: validation
+      type: criteria
+      input: Hva sier evalueringer fra 2022 til 2024 om saksbehandlingstiden i erstatningsordningene
+        for pasientskader og for voldsofre?
+      expected:
+        criteria:
+          criteria:
+            Svaret dekker begge ordningene, pasientskadeerstatning og voldserstatning, med funn om
+            saksbehandlingstid fra hver sin evaluering, og tar ikke med tilskudd eller trygdeytelser.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:22b4cef9-95a9-429d-8986-ae79c2fffa72
+              title: Riktig vedtak til rett tid
+              type: Evaluering
+              inScope: true
+            - document: kudos:a2c07897-a86c-41e7-ab4e-0eda115cd1b9
+              title: Evaluering av voldserstatningsloven
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:a1c2f51b-eb1b-44ea-b5ab-f96ffe2ad54e
+              title: Evaluering av Miljøteknologiordningen
+              type: Evaluering
+              inScope: true
+              why: saksbehandlingstid for tilskudd i Innovasjon Norge, ikke erstatning
+            - document: kudos:5ffb5a53-ff5f-4332-b139-6d5d0ac3aaf3
+              title: Evaluering av ny pleiepengeordning
+              type: Evaluering
+              inScope: true
+              why: saksbehandling av en trygdeytelse, ikke erstatning
+          keyFacts:
+            - fact: NPE og Helseklage bør redusere den innledende liggetiden med tidsavgrensede
+                prosjekter
+              pattern: (?i)liggetid
+            - fact: Saksbehandlingstiden er kortere for saker etter ny voldserstatningslov
+              pattern: (?i)kortere\b.*\bny\w* lov|\bny\w* lov\b.*kortere
+          subQuestions:
+            - question: Hva sier evalueringen om saksbehandlingstiden for pasientskader?
+              pattern: (?i)pasientskade|NPE|Helseklage
+            - question: Hva sier evalueringen om saksbehandlingstiden for voldserstatning?
+              pattern: (?i)voldserstatning|voldsoffer|Kontoret for voldsoffererstatning|KFV
+      tags:
+        - research
+        - years
+        - type
+        - depth
+      needsReview: true
+      notes:
+        The first search finds both reports; the case tests that the answer covers both ordningene,
+        not only the one with the most hits.

@@ -228,6 +228,15 @@ const SearchedFiles = ({ a, turn }: { a: AssistantState; turn: ConversationAnswe
   );
 };
 
+const saveFile = (blob: Blob, name: string) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 // No time at the end of the row: the answer's time said little and crowded the actions.
 const AnswerRow = ({
   a,
@@ -251,8 +260,38 @@ const AnswerRow = ({
   };
   const copying = a.option('chat', 'copy');
   const feedback = a.option('chat', 'feedback') && !!a.onFeedback;
+  const stored = a.turns.find((one) => one.id === turn.id)?.answer;
+  const runId =
+    turn.status === 'complete' && !turn.noAnswer && !turn.plan ? stored?.runId : undefined;
+  const { saveAnswer, downloadAnswer } = a;
+  const thread = a.threadRows?.find((row) => row.id === a.currentId);
+  const projects = [...(a.projectList ?? [])].sort(
+    (x, y) => Number(y.id === thread?.projectId) - Number(x.id === thread?.projectId),
+  );
   return (
     <AnswerActions
+      {...(runId && saveAnswer
+        ? {
+            saveProjects: projects,
+            onSaveToProject: (project: string) => {
+              const name = projects.find((p) => p.id === project)?.name ?? '';
+              saveAnswer(project, runId).then(
+                () => setCopied({ kind: 'saved', project: name }),
+                () => setCopied({ kind: 'saveFailed' }),
+              );
+            },
+          }
+        : {})}
+      {...(runId && downloadAnswer
+        ? {
+            onDownload: (format: 'docx' | 'pdf') => {
+              downloadAnswer(runId, format).then(
+                ({ blob, name }) => saveFile(blob, name),
+                () => setCopied({ kind: 'saveFailed' }),
+              );
+            },
+          }
+        : {})}
       {...(copying
         ? {
             // The words as drawn, without footnotes or the reference list.
@@ -705,7 +744,8 @@ const AssistantLayout = ({
             : {})}
           onRegenerate={(turn, question) => {
             const own = a.turns.find((t) => t.id === turn.id || `${t.id}-q` === question?.id);
-            const asked = question?.text ?? own?.question;
+            // The turn's own text: a started plan's message on screen is not what it sent.
+            const asked = own?.question || question?.text;
             if (asked) a.send(asked, { replaces: own?.id ?? turn.id, ...own?.steering });
           }}
           onAtEndChange={setAtEnd}

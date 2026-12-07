@@ -117,7 +117,10 @@ export interface ProjectDocumentsApi {
   /** The new row, `reading`; a refusal rejects with a `DocumentUploadError` that says why. */
   upload(projectId: string, file: File): Promise<OwnDocument>;
   remove(projectId: string, id: string): Promise<void>;
+  saveAnswer?(projectId: string, threadId: string, runId: string): Promise<OwnDocument>;
 }
+
+export type AnswerDocumentFormat = 'docx' | 'pdf';
 
 /** The reader's own kept documents, «Dine dokumenter» (#1169, #1171). */
 export interface KeptDocumentsApi {
@@ -190,6 +193,11 @@ export interface AssistantApi {
   cancel?(taskId: string): Promise<void>;
   /** «Om deg» and what the assistant remembers, for a service with `spec.memory`. */
   memory?: MemoryApi | undefined;
+  answerDocument?(
+    threadId: string,
+    runId: string,
+    format: AnswerDocumentFormat,
+  ): Promise<{ blob: Blob; name: string }>;
 }
 
 export class HttpError extends Error {
@@ -632,6 +640,16 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
   return stored;
 };
 
+const maxThreadTitle = 60;
+
+/** A new thread's name, as genki's `titleOf` makes it: the first line, at most 60 characters. */
+const threadTitle = (question: string) => {
+  const line = [...(question.trim().split('\n')[0] ?? '').replace(/\s+/g, ' ').trim()];
+  if (line.length <= maxThreadTitle) return line.join('');
+  const cut = line.slice(0, maxThreadTitle - 1).join('');
+  return `${cut.trimEnd()}…`;
+};
+
 /**
  * The latest attempt per question, as kunnskapsassistenten's `withoutRetriedAttempts`: genki stores
  * a retry as a new turn, so a reload would show a retried question two or three times.
@@ -882,6 +900,13 @@ export const createGenkiApi = ({
     list: (projectId) => keptPlace(`${projectPath(projectId)}/documents`).list(),
     upload: (projectId, file) => keptPlace(`${projectPath(projectId)}/documents`).upload(file),
     remove: (projectId, id) => keptPlace(`${projectPath(projectId)}/documents`).remove(id),
+    saveAnswer: async (projectId, threadId, runId) =>
+      ownDocumentOf(
+        await sendForJson<KeptDocument>('POST', `${projectPath(projectId)}/documents/answers`, {
+          conversation: threadId,
+          task: runId,
+        }),
+      ),
   });
   const keptDocuments = ({ maxBytes }: { maxBytes: number }): KeptDocumentsApi => ({
     maxBytes,
@@ -921,6 +946,23 @@ export const createGenkiApi = ({
         ...(reasons.length > 0 ? { reasons: [...reasons] } : {}),
         ...(comment ? { comment } : {}),
       });
+    },
+    answerDocument: async (threadId, runId, format) => {
+      const response = await send(
+        `${baseUrl}/api/conversations/${encodeURIComponent(threadId)}/answers/${encodeURIComponent(runId)}/document?format=${format}`,
+        { headers: { 'Accept-Language': language } },
+      );
+      if (!response.ok) throw await httpError(response);
+      const named = /filename\*=UTF-8''([^;]+)/.exec(
+        response.headers.get('content-disposition') ?? '',
+      )?.[1];
+      let name = `svar.${format}`;
+      try {
+        if (named) name = decodeURIComponent(named);
+      } catch {
+        name = `svar.${format}`;
+      }
+      return { blob: await response.blob(), name };
     },
     renameThread: (thread, title) => sendJson('PUT', conversationPath(thread), { title }),
     deleteThread: (thread) => sendJson('DELETE', conversationPath(thread)),
@@ -1111,7 +1153,7 @@ export const createGenkiApi = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({
-            title: params.question.trim().replace(/\s+/g, ' '),
+            title: threadTitle(params.question),
             'agent-id': params.model.split('__')[0],
             tags: params.dataset ? [`corpus:${params.dataset.key}`] : [],
           }),
