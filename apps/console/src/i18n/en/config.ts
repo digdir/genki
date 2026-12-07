@@ -59,7 +59,7 @@ export const config = {
   ingestion: 'Ingestion',
   chunkingStandard: 'Standard: {label}',
   chunkingStandardHelp:
-    "The dataset's standard, chosen by the platform when the setup is saved. {help}",
+    "The document collection's standard, chosen by the platform when the setup is saved. {help}",
   chunkingPartsUnavailable: 'Chunking from the conversion cannot be used here: {reason}',
   chunkingLocked: 'The chunking cannot be changed: {reason}',
   chunkingNeedsJson: 'Correct the content to valid JSON to pick a chunking.',

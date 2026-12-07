@@ -57,7 +57,8 @@ export const config = defineNamespace({
   writeKeyNotice: 'Krever egen skrivenøkkel og en beslutning',
   ingestion: 'Innlesing',
   chunkingStandard: 'Standard: {label}',
-  chunkingStandardHelp: 'Datasettets standard, valgt av plattformen når oppsettet lagres. {help}',
+  chunkingStandardHelp:
+    'Dokumentsamlingens standard, valgt av plattformen når oppsettet lagres. {help}',
   chunkingPartsUnavailable: 'Oppdeling fra konverteringen kan ikke brukes her: {reason}',
   chunkingLocked: 'Oppdelingen kan ikke endres: {reason}',
   chunkingNeedsJson: 'Rett innholdet til gyldig JSON for å velge oppdeling.',
