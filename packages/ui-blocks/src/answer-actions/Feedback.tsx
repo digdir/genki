@@ -4,9 +4,9 @@ import {
   Field,
   Fieldset,
   Label,
-  Paragraph,
   Textarea,
   Tooltip,
+  ValidationMessage,
 } from '@digdir/designsystemet-react';
 import {
   ThumbDownFillIcon,
@@ -32,6 +32,8 @@ export const FEEDBACK_MAX_LENGTH = 300;
 
 interface FeedbackProps {
   status: AnswerFeedbackStatus | undefined;
+  /** The service the thanks names, «Tilbakemeldingen din gjør Kunnskapsassistenten bedre». */
+  serviceName?: string | undefined;
   onSend: (feedback: AnswerFeedback) => void;
 }
 
@@ -43,6 +45,7 @@ interface FeedbackProps {
  */
 export const useFeedback = ({
   status,
+  serviceName,
   onSend,
 }: FeedbackProps): {
   thumbs: ReactNode;
@@ -121,14 +124,19 @@ export const useFeedback = ({
     send({ rating, reasons, comment }, true);
   };
 
-  const message =
-    result === 'sent'
-      ? withDetails
-        ? t('answerActions.thanksDetails')
-        : t('answerActions.thanks')
-      : result === 'failed'
-        ? t('answerActions.notSent')
-        : '';
+  // Thanks only once the person is done: after «Send», or «Hopp over» on a rating already sent.
+  // While the form is open the rating is sent quietly; a failure is said at once.
+  const message: { text: string; color: 'success' | 'danger' } | undefined =
+    result === 'failed'
+      ? { text: t('answerActions.notSent'), color: 'danger' }
+      : result === 'sent' && !open
+        ? {
+            text: t('answerActions.thanks', {
+              service: serviceName ?? t('answerActions.theService'),
+            }),
+            color: 'success',
+          }
+        : undefined;
 
   // Icons alone, named and with a tooltip, so the row stays one quiet line under the answer.
   const thumb = (value: AnswerRating) => {
@@ -233,9 +241,13 @@ export const useFeedback = ({
           </div>
         ) : null}
         {/* Always drawn, so what it says is announced when it changes. */}
-        <Paragraph role="status" data-size="sm" className="uib-answer-actions-status">
-          {message}
-        </Paragraph>
+        <div role="status" className="uib-answer-actions-status">
+          {message ? (
+            <ValidationMessage data-size="sm" data-color={message.color}>
+              {message.text}
+            </ValidationMessage>
+          ) : null}
+        </div>
       </>
     ),
   };

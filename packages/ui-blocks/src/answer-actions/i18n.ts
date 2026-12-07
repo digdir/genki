@@ -26,9 +26,12 @@ export const nbAnswerActions = defineNamespace({
   counter: '{length} av {max} tegn. Ikke skriv personopplysninger.',
   send: 'Send',
   skip: 'Hopp over',
+  // No longer drawn: kept for one release so a stored override of it still validates.
   thanksDetails: 'Takk! Tilbakemeldingen lagres for tjenesten, ikke for deg som person.',
-  thanks: 'Takk!',
-  notSent: 'Tilbakemeldingen ble ikke sendt. Prøv igjen om litt.',
+  thanks: 'Takk! Tilbakemeldingen din gjør {service} bedre.',
+  // The service the thanks names when the host gives no name.
+  theService: 'tjenesten',
+  notSent: 'Tilbakemeldingen ble ikke sendt. Prøv å sende den på nytt.',
 });
 
 export const enAnswerActions = {
@@ -57,8 +60,9 @@ export const enAnswerActions = {
   send: 'Send',
   skip: 'Skip',
   thanksDetails: 'Thank you! The feedback is stored for the service, not for you as a person.',
-  thanks: 'Thank you!',
-  notSent: 'The feedback was not sent. Please try again in a moment.',
+  thanks: 'Thank you! Your feedback makes {service} better.',
+  theService: 'the service',
+  notSent: 'The feedback was not sent. Please try sending it again.',
 } satisfies Translation<typeof nbAnswerActions>;
 
 /**

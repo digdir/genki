@@ -235,6 +235,23 @@ describe('the project form', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('counts the characters left in the goal only from 500 left, and says how much to cut when over', () => {
+    const { container } = render(
+      <ProjectForm onSubmit={async () => undefined} onCancel={() => {}} />,
+    );
+    const goal = screen.getByLabelText('Hva er målet med prosjektet?');
+    // Designsystemet's <ds-field> writes the text from these templates in the browser.
+    const counter = () => container.querySelector('[data-field="counter"]');
+    fireEvent.change(goal, { target: { value: 'x'.repeat(3499) } });
+    expect(counter()).toBeNull();
+    fireEvent.change(goal, { target: { value: 'x'.repeat(3500) } });
+    expect(counter()?.getAttribute('data-limit')).toBe('4000');
+    expect(counter()?.getAttribute('data-under')).toBe('%d tegn igjen');
+    expect(counter()?.getAttribute('data-over')).toBe(
+      'Målet er for langt. Kort det ned med %d tegn.',
+    );
+  });
+
   it('offers the newest threads in no project and moves the picked ones in', async () => {
     const onSubmit = vi.fn(async () => undefined);
     const threads = Array.from({ length: 7 }, (_, i) => thread(`t${i}`, `Tråd ${i}`, i));

@@ -14,16 +14,4 @@ describe('the projects styles', () => {
     expect(page).toContain('container-type: inline-size');
     expect(page).toContain('inline-size: 100%');
   });
-
-  it('tint the folded panel’s «Prosjekter» where the reader is, as the link in the open panel', () => {
-    const rail = ruleFor(
-      ".uib-projects-rail:is([aria-current='page'], [aria-current='true'])",
-    ).replace(/\s+/g, ' ');
-    expect(rail).toContain(
-      'background: var(--genai-projects-current-background, var(--ds-color-background-tinted))',
-    );
-    expect(rail).toContain(
-      'color: var(--genai-projects-current-color, var(--ds-color-text-default))',
-    );
-  });
 });

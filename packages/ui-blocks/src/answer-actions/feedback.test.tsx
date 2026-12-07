@@ -64,7 +64,8 @@ describe('the feedback on an answer', () => {
 
     redraw('sending');
     redraw('sent');
-    expect(status().textContent).toBe('Takk!');
+    // No thanks while the form is open: the person may still add a comment.
+    expect(status().textContent).toBe('');
     // The comment is optional and comes after.
     expect(within(group()).getByRole('textbox', { name: 'Kommentar (valgfritt)' })).toBeTruthy();
   });
@@ -96,9 +97,7 @@ describe('the feedback on an answer', () => {
 
     redraw('sending');
     redraw('sent');
-    expect(status().textContent).toBe(
-      'Takk! Tilbakemeldingen lagres for tjenesten, ikke for deg som person.',
-    );
+    expect(status().textContent).toBe('Takk! Tilbakemeldingen din gjør tjenesten bedre.');
     expect(within(group()).queryByRole('textbox')).toBeNull();
     // «Send» is gone, so focus goes to the chosen thumb rather than the page.
     expect(document.activeElement).toBe(button('Ikke nyttig'));
@@ -165,7 +164,10 @@ describe('the feedback on an answer', () => {
     fireEvent.click(skip);
     expect(sent).toEqual([{ rating: 'up', reasons: [], comment: '' }]);
     expect(within(group()).queryByRole('textbox')).toBeNull();
-    expect(status().textContent).toBe('Takk!');
+    expect(status().textContent).toBe('Takk! Tilbakemeldingen din gjør tjenesten bedre.');
+    expect(status().querySelector('.ds-validation-message')?.getAttribute('data-color')).toBe(
+      'success',
+    );
     expect(document.activeElement).toBe(button('Nyttig'));
   });
 
@@ -183,7 +185,7 @@ describe('the feedback on an answer', () => {
     fireEvent.click(button('Nyttig'));
     redraw('sending');
     redraw('failed');
-    expect(status().textContent).toBe('Tilbakemeldingen ble ikke sendt. Prøv igjen om litt.');
+    expect(status().textContent).toBe('Tilbakemeldingen ble ikke sendt. Prøv å sende den på nytt.');
     // The same thumb again sends the rating again.
     fireEvent.click(button('Nyttig'));
     expect(sent).toEqual([
@@ -196,7 +198,7 @@ describe('the feedback on an answer', () => {
     fireEvent.click(button('Send'));
     redraw('sending');
     redraw('failed');
-    expect(status().textContent).toBe('Tilbakemeldingen ble ikke sendt. Prøv igjen om litt.');
+    expect(status().textContent).toBe('Tilbakemeldingen ble ikke sendt. Prøv å sende den på nytt.');
     expect((within(group()).getByRole('textbox') as HTMLTextAreaElement).value).toBe('Bra');
     fireEvent.click(button('Send'));
     expect(sent).toHaveLength(4);

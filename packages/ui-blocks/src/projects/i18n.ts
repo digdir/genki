@@ -41,6 +41,9 @@ export const nbProjects = defineNamespace({
     one: 'Målet kan ha høyst {count} tegn.',
     other: 'Målet kan ha høyst {count} tegn.',
   },
+  // Designsystemet's counter puts the number where %d stands.
+  goalLeft: '%d tegn igjen',
+  goalOver: 'Målet er for langt. Kort det ned med %d tegn.',
   existing: 'Tråder du har fra før',
   optional: 'Valgfritt',
   existingHint:
@@ -137,6 +140,8 @@ export const enProjects = {
     one: 'The goal can have at most {count} character.',
     other: 'The goal can have at most {count} characters.',
   },
+  goalLeft: '%d characters left',
+  goalOver: 'The goal is too long. Shorten it by %d characters.',
   existing: 'Threads you already have',
   optional: 'Optional',
   existingHint:

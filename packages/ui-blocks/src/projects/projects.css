@@ -104,12 +104,6 @@
     outline-offset: var(--genai-projects-focus-offset, var(--ds-border-width-focus));
   }
 
-  /* The folded panel's «Prosjekter» (V4), tinted where the reader is, as the link above. */
-  .uib-projects-rail:is([aria-current='page'], [aria-current='true']) {
-    background: var(--genai-projects-current-background, var(--ds-color-background-tinted));
-    color: var(--genai-projects-current-color, var(--ds-color-text-default));
-  }
-
   /* The projects page (V3): its heading and lead beside «Nytt prosjekt», then the cards. */
   .uib-project-list {
     display: flex;

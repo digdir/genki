@@ -1,7 +1,7 @@
 import { Alert, Button, Heading, Paragraph, Search, Skeleton } from '@digdir/designsystemet-react';
 import { intlLocale } from '@genai/i18n';
 import { useFormat } from '@genai/i18n/react';
-import { FunnelIcon, PencilWritingIcon } from '@navikt/aksel-icons';
+import { FunnelIcon, PencilWritingIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
   useEffect,
   useId,
@@ -379,8 +379,9 @@ export const Threads = ({
                 onNewThread();
               }}
             >
+              {/* The design's button leads with a plus, as the folded panel's «Ny tråd». */}
+              {nav ? <PlusIcon aria-hidden="true" /> : null}
               {empty ? t('threads.firstThread') : t('threads.newThread')}
-              {/* The design's button is its words alone. */}
               {nav ? null : <PencilWritingIcon aria-hidden="true" />}
             </a>
           </Button>

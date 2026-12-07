@@ -299,7 +299,7 @@ describe('projects in the hosted assistant', () => {
     ).toBeTruthy();
   });
 
-  it('the folded panel has «Ny tråd» and a «Prosjekter» icon, which opens the projects page', async () => {
+  it('the folded panel has only «Ny tråd», no «Prosjekter» icon', async () => {
     draw();
     await projectsLink();
     fireEvent.click(screen.getByRole('button', { name: /^Skjul tråder/ }));
@@ -310,11 +310,7 @@ describe('projects in the hosted assistant', () => {
         .getAllByRole('link')
         .map((l) => l.getAttribute('aria-label')),
     ).toEqual(['Ny tråd']);
-    fireEvent.click(within(rail).getByRole('button', { name: 'Prosjekter' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Prosjekter' })).toBeTruthy();
-    const icon = within(rail).getByRole('button', { name: 'Prosjekter' });
-    expect(icon.getAttribute('aria-current')).toBe('page');
-    expect(icon.classList.contains('uib-projects-rail')).toBe(true);
+    expect(within(rail).queryByRole('button', { name: 'Prosjekter' })).toBeNull();
   });
 
   it('draws no «Prosjekter» when the layout does not place it', async () => {

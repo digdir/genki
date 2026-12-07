@@ -4686,7 +4686,8 @@ describe('feedback on an answer', () => {
     expect(given).toEqual([
       { answerId: expect.any(String), runId: 'task-1', rating: 'up', reasons: [], comment: '' },
     ]);
-    await within(group).findByText('Takk!');
+    // No thanks yet: the form is still open for a comment.
+    expect(within(group).getByRole('status').textContent).toBe('');
 
     fireEvent.change(within(group).getByRole('textbox', { name: 'Kommentar (valgfritt)' }), {
       target: { value: 'Godt svar' },
@@ -4702,9 +4703,8 @@ describe('feedback on an answer', () => {
       reasons: [],
       comment: 'Godt svar',
     });
-    await within(group).findByText(
-      'Takk! Tilbakemeldingen lagres for tjenesten, ikke for deg som person.',
-    );
+    // The thanks names the service the host draws.
+    await within(group).findByText(/^Takk! Tilbakemeldingen din gjør (?!tjenesten).+ bedre\.$/);
   });
 
   it('hands the host the run id of a stored answer in a thread opened again', async () => {

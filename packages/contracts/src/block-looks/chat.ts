@@ -23,6 +23,8 @@ export const chatLook = {
     '--genai-answer-actions-receipt-font-size': { type: 'fontSize', default: 'font-size.minus-1' },
     '--genai-answer-actions-receipt-scroll-margin-block-end': { type: 'fixed', default: '0' },
     '--genai-answer-actions-row-gap': { type: 'size', default: 'size.2' },
+    // Has no effect: the status is a ValidationMessage in its own colour. Kept for one release
+    // so stored looks still validate, then dropped (expand, then contract).
     '--genai-answer-actions-status-color': {
       type: 'textColor',
       default: 'color.neutral.text-subtle',
@@ -417,7 +419,8 @@ export const chatLook = {
     'answerActions.send': [],
     'answerActions.skip': [],
     'answerActions.thanksDetails': [],
-    'answerActions.thanks': [],
+    'answerActions.thanks': ['service'],
+    'answerActions.theService': [],
     'answerActions.notSent': [],
     'composer.field': ['name'],
     'composer.fieldUnnamed': [],

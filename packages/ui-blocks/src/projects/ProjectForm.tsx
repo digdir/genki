@@ -36,6 +36,9 @@ export interface ProjectFormProps {
   now?: number | undefined;
 }
 
+/** «Tegn igjen» shows only when this few are left: far from the limit it is noise. */
+const goalCounterFrom = 500;
+
 interface Errors {
   name?: string | undefined;
   goal?: string | undefined;
@@ -143,7 +146,15 @@ export const ProjectForm = ({
         value={goal}
         onChange={(event) => setGoal(event.target.value)}
         error={errors.goal}
-        counter={projectLimits.goal}
+        {...(goal.length >= projectLimits.goal - goalCounterFrom
+          ? {
+              counter: {
+                limit: projectLimits.goal,
+                under: t('projects.goalLeft'),
+                over: t('projects.goalOver'),
+              },
+            }
+          : {})}
       />
       {!project && threads.length > 0 ? (
         <Fieldset className="uib-project-form-threads">

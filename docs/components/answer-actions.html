@@ -270,12 +270,14 @@
                 <tr>
                   <td><code>--genai-answer-actions-status-color</code></td>
                   <td><code>--ds-color-neutral-text-subtle</code></td>
-                  <td>«Takk!» and the other feedback statuses</td>
+                  <td>
+                    no effect any more: the status keeps its own colour; dropped in a later release
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-status-font-size</code></td>
                   <td><code>--ds-font-size-2</code></td>
-                  <td>«Takk!» and the other feedback statuses</td>
+                  <td>the feedback statuses, such as «Takk for tilbakemeldingen!»</td>
                 </tr>
               </tbody>
             </table>
@@ -330,13 +332,15 @@
                 status line.
               </li>
               <li>
-                A click on a thumb sends the rating at once and opens the optional form; the status
-                line says «Takk!» when it is saved. «Send» sends the rating again with the reasons
-                and comment, and the form closes when they are saved. «Hopp over» closes it and
-                sends nothing more. The other thumb changes the rating and sends it with the reasons
-                and comment already sent (the reasons only for a no); the chosen thumb again sends
-                nothing, unless the last send failed. While the app sends, «Send» shows that it is
-                busy and nothing more is sent. When a send failed, the form stays for another try.
+                A click on a thumb sends the rating at once and opens the optional form, saying
+                nothing while it stays open. «Send» sends the rating again with the reasons and
+                comment, and the form closes when they are saved. «Hopp over» closes it and sends
+                nothing more. Only then does the status line thank the person, as a success
+                <code>ValidationMessage</code>; a failed send is a danger one, said at once. The
+                other thumb changes the rating and sends it with the reasons and comment already
+                sent (the reasons only for a no); the chosen thumb again sends nothing, unless the
+                last send failed. While the app sends, «Send» shows that it is busy and nothing more
+                is sent. When a send failed, the form stays for another try.
               </li>
               <li>
                 The block never calls the platform; tests check that it copies and sends nothing.

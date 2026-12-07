@@ -235,6 +235,11 @@
     font-size: var(--genai-threads-new-font-size, var(--ds-font-size-3));
   }
 
+  /* Its plus, 20 as the board draws it. */
+  .uib-threads[data-variant='nav'] .uib-threads-new svg {
+    --ds-icon-size: var(--genai-threads-new-icon-size, var(--ds-size-5));
+  }
+
   /* One list, as the board draws it: the space is above each heading, none between the groups. */
   .uib-threads-groups {
     display: flex;

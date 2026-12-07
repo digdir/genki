@@ -85,9 +85,14 @@
   .uib-answer-actions-status:empty {
     margin-block-start: calc(-1 * var(--genai-answer-actions-gap, var(--ds-size-2)));
   }
+  /* Designsystemet's ValidationMessage draws the words in its success or danger colour, with its icon. */
   .uib-answer-actions-status {
     margin: 0;
+    /* Read for one release so stored looks still validate; the message keeps its own colour. */
     color: var(--genai-answer-actions-status-color, var(--ds-color-neutral-text-subtle));
+  }
+  /* ds-ok: keeps the look's existing status font-size knob; data-size="sm" is its default. */
+  .uib-answer-actions-status .ds-validation-message {
     font-size: var(--genai-answer-actions-status-font-size, var(--ds-font-size-2));
   }
 

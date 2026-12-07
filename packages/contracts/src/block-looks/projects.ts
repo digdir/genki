@@ -105,6 +105,8 @@ export const projectsLook = {
     'projects.goalHint': [],
     'projects.nameRequired': [],
     'projects.goalRequired': [],
+    'projects.goalLeft': [],
+    'projects.goalOver': [],
     'projects.existing': [],
     'projects.optional': [],
     'projects.existingHint': [],
