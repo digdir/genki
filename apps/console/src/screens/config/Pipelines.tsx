@@ -205,6 +205,7 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
         template={pipelineTemplate}
         describe={(p) => String((p.spec as { name?: string }).name ?? '')}
         detail={(p) => <PipelineDetail api={api} base={base} id={p.id} />}
+        onChanged={retry}
         fields={({ entry, spec, readOnly, onChange }) => (
           <ChunkingPicker
             api={api}

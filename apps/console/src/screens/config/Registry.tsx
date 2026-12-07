@@ -55,6 +55,8 @@ interface Props {
   detail?: (entry: ConfigEntry) => ReactNode;
   filter?: (entry: ConfigEntry) => boolean;
   fields?: FieldsAbove | undefined;
+  /** After a save or delete, so a screen that reads the list itself can read it again. */
+  onChanged?: (() => void) | undefined;
 }
 
 /** Fields above the JSON editor that read and write the spec in the JSON field, such as the chunking picker. */
@@ -432,6 +434,7 @@ export const Registry = ({
   detail,
   filter,
   fields,
+  onChanged,
   tenant,
 }: Props) => {
   const t = useT();
@@ -484,6 +487,7 @@ export const Registry = ({
             flash.show(message);
             setOpen(undefined);
             setRound((r) => r + 1);
+            onChanged?.();
           }}
         />
       ) : null}
@@ -568,6 +572,7 @@ export const Registry = ({
             flash.show(message);
             setOpen(undefined);
             setRound((r) => r + 1);
+            onChanged?.();
           }}
         />
       ) : null}

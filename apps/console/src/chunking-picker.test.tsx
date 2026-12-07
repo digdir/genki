@@ -252,6 +252,44 @@ describe('the chunking picker in the pipeline form (issue 1276)', () => {
     ).toBe(true);
   });
 
+  it('a pipeline just saved in the form shows its chunking locked when opened, without a reload', async () => {
+    const stored: Record<string, unknown>[] = [];
+    const { api } = platform(
+      base,
+      { data: [], chunking: onKnowledge },
+      {
+        [`GET ${base}`]: () => [
+          200,
+          {
+            data: stored,
+            backend: { name: 'knowledge-jobs', available: true },
+            chunking: {
+              ...onKnowledge,
+              locked: Object.fromEntries(stored.map((p) => [p.id, lockReason])),
+            },
+          },
+        ],
+        [`POST ${base}`]: (call) => {
+          const { id, ...spec } = call.body as Record<string, unknown>;
+          stored.push({ id, version: 1, spec });
+          return [201, stored[0]];
+        },
+        [`GET ${base}/sider/versions`]: () => [200, { data: [] }],
+      },
+    );
+    render(<Pipelines api={api} base={base} />);
+    const picker = await openNew();
+    await waitFor(() => expect(optionLabels(picker)).toHaveLength(6));
+    fireEvent.change(picker, { target: { value: 'page' } });
+    await save('sider');
+    fireEvent.click(await screen.findByRole('button', { name: /Åpne/ }));
+    const reopened = (await screen.findByRole('combobox', {
+      name: 'Oppdeling',
+    })) as HTMLSelectElement;
+    await waitFor(() => expect(reopened.disabled).toBe(true));
+    expect(screen.getByText(`Oppdelingen kan ikke endres: ${lockReason}`)).toBeTruthy();
+  });
+
   it('an edit that leaves the picker untouched sends the stored strategy unchanged', async () => {
     const strategy = { kind: 'parts-section', splitMaxLength: 4000 };
     const saved = {
