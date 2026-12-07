@@ -1,6 +1,6 @@
 # 0082 Numbers tools over synced open data
 
-Status: proposed, 2026-12-03 (built for the state accounts, `state-accounts@1`, and for Stortinget's cases and written questions, `stortinget@1`). Amended 2026-12-05: rule 4's source, period and credit are also the call's source in «Kilder», a lookup the answer cites as a tool source (issue 758, ADR 0084).
+Status: accepted, 2026-12-06 (built for the state accounts, `state-accounts@1`, and for Stortinget's cases and written questions, `stortinget@1`). Proposed 2026-12-03. Amended 2026-12-05: rule 4's source, period and credit are also the call's source in «Kilder», a lookup the answer cites as a tool source (issue 758, ADR 0084).
 
 Left: the net-budgeted agencies' files (`statsregnskapet_SRS_aar_*`) and Doffin, which can follow the pattern later. DFØ's and Stortinget's written answers on the licence (below). The innstillinger as searchable files (issue 1322).
 
@@ -112,3 +112,10 @@ The same pattern, with a store shaped by the source:
 - The net-budgeted agencies' files (`statsregnskapet_SRS_aar_*`) are not read, so their own accounts are not in the sums.
 - The accounts are not broken down by project, contract or supplier: "what did ID-porten cost" is answered only when a chapter or post is named for it; otherwise the tool's description tells the model to say so.
 - The tool is described in `docs/bring-your-own-logic.md`, and ADR 0058's Consequences point here.
+
+## Verified by
+
+- Platform tables without a tenant are listed: `packages/providers-postgres/src/isolation.test.ts` "leaves only kernel tables (ADR 0022) and platform-wide tables without a tenant unforced"
+- The state accounts tool sums the file's own rows: `packages/composition/src/state-accounts-tool.test.ts` "a sum equals the sum of the file's own rows for the same filters"
+- The Stortinget tool filters and totals: `packages/composition/src/stortinget-tool.test.ts` "find filters by session, minister, asker and committee, and gives the total and at most 50 hits, newest first"
+- The Stortinget sync keeps a stored session on a failed read: `packages/composition/src/stortinget-sync.test.ts` "keeps a stored session when its read fails, is cut short or changes layout"

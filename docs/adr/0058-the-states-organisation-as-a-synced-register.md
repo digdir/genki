@@ -1,6 +1,6 @@
 # 0058 The state's organisation as a synced register
 
-Status: proposed, 2026-11-16 (register built; org numbers on KUDOS documents, 2026-11-16; tool built, 2026-11-17; every row of the accounts kept for `state-accounts@1`, ADR 0082, 2026-12-03)
+Status: accepted, 2026-12-06 (register built; org numbers on KUDOS documents, 2026-11-16; tool built, 2026-11-17; every row of the accounts kept for `state-accounts@1`, ADR 0082, 2026-12-03). Proposed 2026-11-16
 
 Left: ownership of state companies and health trusts (issue 622), "tilknyttet", which no authority defines, and an answer to what changed in the organisation over time.
 
@@ -72,3 +72,14 @@ The platform keeps a copy of the state's organisation, read from the authorities
 - Built since (issue 621): the tool `state-organisation@1` and the kept org-number filter. A service uses it by granting it; its instructions should let the model treat the register as a source.
 - The tool cannot tell what changed in the organisation over time; that needs its own action.
 - Built since (issue 1284): the worker keeps every row of the state accounts and the appropriations, and `state-accounts@1` sums them (ADR 0082). Its agency filters take the org numbers this tool's `find` gives.
+
+## Verified by
+
+- The register keeps the state tree and leaves municipal units out: `packages/composition/src/state-register.test.ts` "keeps the state tree from a pull of STAT and ORGL units and leaves municipal units out"
+- A failed pull leaves the register as it was: `packages/composition/src/state-register.test.ts` "leaves the register as it was when a pull fails or returns fewer units than it reported"
+- A changed parent is recorded with the sync night: `packages/composition/src/state-register.test.ts` "records a unit whose parent changed, dated the night the sync saw it"
+- The sync runs nightly in Oslo time under the lease: `packages/composition/src/state-register.test.ts` "schedules the register sync nightly in Europe/Oslo time under the leader lease"
+- Two failed nights are logged as stale: `packages/composition/src/state-register.test.ts` "logs that the register sync is stale after two failed nights in a row"
+- The tool refuses a depth above 3: `packages/composition/src/state-organisation-tool.test.ts` "refuses a depth above 3"
+- An old KUDOS name never matches: `packages/composition/src/state-organisation-tool.test.ts` "does not find a unit by a KUDOS old name"
+- Unit names are marked untrusted: `packages/composition/src/state-organisation-tool.test.ts` "marks unit names as untrusted data before the model sees them"

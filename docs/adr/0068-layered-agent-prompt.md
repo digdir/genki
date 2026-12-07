@@ -1,6 +1,6 @@
 # 0068 The agent prompt layers the owner on a platform base
 
-Status: proposed, 2026-11-20 (built; service facts tool, 2026-11-23)
+Status: accepted, 2026-12-06 (built; service facts tool, 2026-11-23). Proposed 2026-11-20
 
 ## Context
 
@@ -26,3 +26,14 @@ Leading retrieval agents describe themselves and their collection in the prompt 
 - The card adds a facets and count query against the index for a run that misses the cache.
 - The search result format changed; diagnostics count the chunks of the page of documents a search showed as displayed; a later page served from the last search is not counted.
 - Measuring the effect on answer quality needs a run of the golden set, which this change does not include.
+
+## Verified by
+
+- The prompt names the service and its datasets: `packages/strategy-agent-loop/src/service-card.test.ts` "the prompt names the service and its datasets with count and year range"
+- A card is given when the collection facts cannot be read: `packages/strategy-agent-loop/src/service-card.test.ts` "a card is still given when the collection facts cannot be read"
+- Owner instructions are added to the base prompt: `packages/strategy-agent-loop/src/service-card.test.ts` "instructions are added to the base prompt instead of replacing it"
+- An unknown prompt section is refused: `packages/strategy-agent-loop/src/service-card.test.ts` "a section the platform does not have is refused"
+- The generic prompt names no collection fields: `packages/strategy-agent-loop/src/service-card.test.ts` "the generic prompt contains no Kudos field names"
+- Facts reach the model as untrusted data: `packages/strategy-agent-loop/src/service-facts.test.ts` "wraps the facts as untrusted data"
+- The model never sees the internal model id: `packages/strategy-agent-loop/src/service-facts.test.ts` "never gives the model the internal model id"
+- Search results are grouped by document: `packages/strategy-agent-loop/src/search-window.test.ts` "search results are grouped by document"

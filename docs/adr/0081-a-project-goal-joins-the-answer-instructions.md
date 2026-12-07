@@ -1,6 +1,6 @@
 # 0081 A project's goal joins the answer instructions
 
-Status: proposed, 2026-12-01 (built; «Om deg» placed before the goal by ADR 0088, 2026-12-04)
+Status: accepted, 2026-12-06 (built; «Om deg» placed before the goal by ADR 0088, 2026-12-04). Proposed 2026-12-01
 
 Left: the goal in step-flow model steps that do not stream and in live-session, sharing a project, the goal on a resumed run, the goal in a playground run (the portal's preview keeps a visit's projects in memory and says on a project's page that the goal is not used there).
 
@@ -30,3 +30,11 @@ A person who works on one case over several threads gives the same context in ea
 - «Om deg» and learnt memories come between the service's instructions and the goal ([ADR 0088](0088-a-login-s-memory-in-a-service.md)).
 - Retention deletes old threads but not projects: a project stays until its owner deletes it.
 - Tests: "the service's instructions come before the project's goal", "the house style and answer language come after the project's goal", "every strategy that answers with a model gets the goal", "remote-agent does not get the project's goal", "the goal is read from the thread's project, never from the request", "the audit log never holds a project's name or goal", "masks personal data in the goal before the model, as in the question", "a service's input checks read the project's goal with the question", "the user_projects table forces row-level security on the tenant".
+
+## Verified by
+
+- The goal comes from the thread's project: `packages/adapter-openai/src/adapter.test.ts` "the goal is read from the thread’s project, never from the request"
+- Service instructions come before the goal: `packages/guardrails/src/project-goal.test.ts` "the service’s instructions come before the project’s goal"
+- The goal sits inside its own marks: `packages/guardrails/src/project-goal.test.ts` "keeps the goal inside its own marks, so it cannot pose as the house style after it"
+- Personal data in the goal is masked: `packages/guardrails/src/project-goal.test.ts` "masks personal data in the goal before the model, as in the question"
+- Input checks read the goal: `packages/guardrails/src/project-goal.test.ts` "a service’s input checks read the project’s goal with the question"
