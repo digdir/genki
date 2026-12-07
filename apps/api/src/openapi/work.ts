@@ -2947,7 +2947,7 @@ const qualityRoutes: RouteConfig[] = [
     description: described(
       operator,
       audited,
-      'Without a matrix run the reason must have at least 20 characters. A release check can be plugged into the module to refuse on the result; none is on by default.',
+      'The reason needs at least 10 characters, with or without a matrix run. A release check can be plugged into the module to refuse on the result; none is on by default.',
     ),
     request: {
       headers: operatorWriteHeaders,

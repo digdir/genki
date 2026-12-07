@@ -74,7 +74,6 @@ const verdictLabel: Record<Verdict, PlainKey> = {
   Nei: 'qualityMatrix.no',
 };
 
-const minimumReason = 20;
 const runReasonMinimum = 10;
 const pollMs = 2000;
 
@@ -104,77 +103,6 @@ const ApiCall = ({ line, body }: { line: string; body: unknown }) => {
         </div>
       </DetailsContent>
     </Details>
-  );
-};
-
-const ReleaseModel = ({
-  api,
-  model,
-  min,
-  hint,
-  onReleased,
-}: {
-  api: ApiClient;
-  model: string;
-  min: number;
-  hint: string;
-  onReleased: (model: string) => void;
-}) => {
-  const t = useT();
-  const tRef = useRef(t);
-  tRef.current = t;
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | undefined>();
-  const [failed, setFailed] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
-  const release = async () => {
-    const problem = reasonError(t, reason, min);
-    setError(problem);
-    if (problem) return;
-    setBusy(true);
-    setFailed(undefined);
-    try {
-      await api.releaseMatrixColumn('models', model, reason.trim());
-      onReleased(model);
-    } catch (e) {
-      setFailed(problemTitle(e) ?? tRef.current('qualityMatrix.releaseFailed', { model }));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="card stack form-card" aria-labelledby="release-h">
-      <Heading level={2} data-size="xs" id="release-h">
-        {t('qualityMatrix.releaseTitle')}
-      </Heading>
-      <Paragraph data-size="sm">{t('qualityMatrix.releaseText')}</Paragraph>
-      <ReasonField
-        description={hint}
-        value={reason}
-        error={error}
-        onChange={(value) => {
-          setReason(value);
-          setError(undefined);
-        }}
-      />
-      <ApiCall
-        line="POST /operator/quality/matrix/release"
-        body={{ kind: 'models', name: model }}
-      />
-      {failed ? (
-        <Alert data-color="danger" data-size="sm" role="alert">
-          {failed}
-        </Alert>
-      ) : null}
-      <div>
-        <Button
-          aria-disabled={busy || undefined}
-          onClick={() => void (busy ? undefined : release())}
-        >
-          {t('qualityMatrix.releaseTitle')}
-        </Button>
-      </div>
-    </section>
   );
 };
 
@@ -334,6 +262,7 @@ const RunMatrix = ({
   const [runReason, setRunReason] = useState('');
   const [runReasonError, setRunReasonError] = useState<string | undefined>();
   const [released, setReleased] = useState<string | undefined>();
+  const [releasing, setReleasing] = useState(false);
   const runs = [...started, ...(quality.matrixRuns ?? [])];
   const nothingToCompare = candidates.find((c) => c.id === model)?.testSets === 0;
   const activeId = active?.id;
@@ -397,11 +326,22 @@ const RunMatrix = ({
       setBusy(false);
     }
   };
+  const release = async (reason: string) => {
+    try {
+      await api.releaseMatrixColumn('models', model, reason);
+    } catch (e) {
+      throw new DialogError(
+        problemTitle(e) ?? tRef.current('qualityMatrix.allowFailed', { name: model }),
+      );
+    }
+    setReleased(model);
+  };
+  const makeAvailable = t('qualityMatrix.actionMakeAvailable');
   return (
     <div className="stack">
       <section className="card stack form-card" aria-labelledby="matrix-run-h">
         <Heading level={2} data-size="xs" id="matrix-run-h">
-          {t('qualityMatrix.runMatrixTitle')}
+          {t('qualityMatrix.candidatesTitle')}
         </Heading>
         <Paragraph data-size="sm">{t('qualityMatrix.runMatrixText')}</Paragraph>
         {candidates.length === 0 ? (
@@ -426,6 +366,21 @@ const RunMatrix = ({
                 ))}
               </Select>
             </div>
+            <Button
+              aria-disabled={!model || released === model || undefined}
+              aria-label={t('qualityMatrix.actionLabel', { action: makeAvailable, name: model })}
+              onClick={() => (model && released !== model ? setReleasing(true) : undefined)}
+            >
+              {makeAvailable}
+            </Button>
+          </div>
+        )}
+        {candidates.length === 0 ? null : nothingToCompare ? (
+          <Paragraph data-size="sm" className="meta">
+            {t('qualityMatrix.nothingToCompare')}
+          </Paragraph>
+        ) : (
+          <div className="toolbar">
             <div className="field">
               <Label htmlFor="matrix-current">{t('qualityMatrix.compareWith')}</Label>
               <Select
@@ -440,25 +395,15 @@ const RunMatrix = ({
                 ))}
               </Select>
             </div>
-            {nothingToCompare ? null : (
-              <Button
-                variant="secondary"
-                aria-disabled={busy || !model || !current || undefined}
-                onClick={() => void (busy || !model || !current ? undefined : price())}
-              >
-                {t('qualityMatrix.estimateCost')}
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              aria-disabled={busy || !model || !current || undefined}
+              onClick={() => void (busy || !model || !current ? undefined : price())}
+            >
+              {t('qualityMatrix.estimateCost')}
+            </Button>
           </div>
         )}
-        {nothingToCompare && !released ? (
-          <Alert data-color="warning" data-size="sm">
-            <Paragraph data-size="sm">
-              <strong>{t('qualityMatrix.nothingToCompare')}</strong>
-              {t('qualityMatrix.nothingToCompareText', { model, min: minimumReason })}
-            </Paragraph>
-          </Alert>
-        ) : null}
         {estimate ? (
           <div className="stack">
             <Paragraph data-size="sm">
@@ -508,20 +453,6 @@ const RunMatrix = ({
       ) : null}
       {active && active.rows.length > 0 ? <RunProgress run={active} /> : null}
       {active?.status === 'succeeded' ? <RunResult run={active} /> : null}
-      {!released && (nothingToCompare || active?.status === 'succeeded') ? (
-        <ReleaseModel
-          key={model}
-          api={api}
-          model={nothingToCompare ? model : (active?.model ?? model)}
-          min={nothingToCompare ? minimumReason : runReasonMinimum}
-          hint={
-            nothingToCompare
-              ? t('qualityMatrix.reasonHintNoSets', { min: minimumReason })
-              : t('qualityMatrix.reasonHintAudited', { min: runReasonMinimum })
-          }
-          onReleased={setReleased}
-        />
-      ) : null}
       {runs.length > 0 ? (
         <>
           <TableRegion label={t('qualityMatrix.runsLabel')}>
@@ -567,6 +498,19 @@ const RunMatrix = ({
           </div>
         </>
       ) : null}
+      <ReasonDialog
+        open={releasing}
+        title={t('qualityMatrix.actionLabel', { action: makeAvailable, name: model })}
+        text={t('qualityMatrix.releaseText')}
+        confirmLabel={makeAvailable}
+        onClose={() => setReleasing(false)}
+        onConfirm={release}
+      >
+        <ApiCall
+          line="POST /operator/quality/matrix/release"
+          body={{ kind: 'models', name: model }}
+        />
+      </ReasonDialog>
     </div>
   );
 };
