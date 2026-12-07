@@ -505,3 +505,8 @@ button.v3-adv-handle {
 .v3-adv-legacy .chip-fieldset > .meta {
   margin: 0;
 }
+
+.v3-adv-environments {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

@@ -8,6 +8,7 @@ export const v3Advanced = defineNamespace({
   itemVariants: 'Varianter',
   itemLimits: 'Begrensninger',
   itemChannels: 'Nøkler og kanaler',
+  itemEnvironments: 'Utgaver i bruk',
   itemApp: 'App og innlogging',
   itemAccess: 'Risiko og sikkerhet',
   itemConfig: 'Effektiv konfigurasjon',

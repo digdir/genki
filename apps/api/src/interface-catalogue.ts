@@ -1,4 +1,6 @@
 import { isBuiltInBlockId, isRefBlockId } from '@genai/contracts';
+import { isHttpsAddress, isSitePath } from '@genai/contracts/block-template';
+import { isTextSetting, textSettingPrefix } from '@genai/contracts/blocks';
 import {
   parseBlockRef,
   slotFillProblems,
@@ -83,7 +85,15 @@ const settingProblem = (
   key: string,
   value: boolean | string,
   props: BlockDefinition['spec']['props'],
+  texts: BlockDefinition['spec']['texts'],
 ): string | undefined => {
+  if (isTextSetting(key)) {
+    const textKey = key.slice(textSettingPrefix.length);
+    if (!texts?.nb || !Object.hasOwn(texts.nb, textKey)) return `${ref} has no text ${textKey}`;
+    return typeof value === 'string' && value.trim()
+      ? undefined
+      : `setting ${key} of ${ref} must be a text`;
+  }
   const prop = props?.properties[key];
   if (!prop || !Object.hasOwn(props.properties, key)) return `${ref} has no setting ${key}`;
   if (prop.type === 'boolean')
@@ -101,6 +111,8 @@ const settingProblem = (
       return `setting ${key} of ${ref} must be at most ${prop.maximum}`;
     return undefined;
   }
+  if (prop.format === 'uri' && !isHttpsAddress(value) && !isSitePath(value))
+    return `setting ${key} of ${ref} must be an https address or a path on the site`;
   const allowed = Array.isArray(prop.enum) ? prop.enum.map(String) : undefined;
   return allowed && !allowed.includes(value)
     ? `setting ${key} of ${ref} must be one of ${allowed.join(', ')}`
@@ -132,7 +144,13 @@ const editionProblems = (
       message: `${ref} cannot stand in ${zone}; it may stand in ${spec.zones.join(', ')}`,
     });
   for (const [key, value] of Object.entries(settings ?? {})) {
-    const message = settingProblem(ref, key, value, spec.props);
+    const message = settingProblem(
+      ref,
+      key,
+      value,
+      spec.props,
+      spec.tier === 'built-in' ? undefined : spec.texts,
+    );
     if (message) problems.push({ path: `${base}.settings.${key}`, message });
   }
   for (const problem of slotFillProblems(definition, slots ?? {}))

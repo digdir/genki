@@ -1,6 +1,5 @@
 0002-paradigm-neutral-kernel.md
 0003-evaluation-is-part-of-the-platform.md
-0004-service-capability-and-version.md
 0005-definition-store-authority.md
 0006-configuration-layers.md
 0007-paradigm-neutral-service-definition.md
@@ -10,7 +9,6 @@
 0022-tenant-isolation-in-postgres.md
 0024-skills-as-a-definition-kind.md
 0026-builder-assistant-and-proposals.md
-0029-language-instructions.md
 0041-durable-jobs-on-pg-boss.md
 0075-live-co-editing-of-block-drafts.md
 0080-run-toolbox-for-own-engines.md

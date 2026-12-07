@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -105,7 +105,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_REVIEW_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_REVIEW_SUBSCRIPTION_ID }}
       - id: claude
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -119,7 +119,7 @@ jobs:
             --allowedTools "Read,Glob,Grep"
             --disallowedTools "Read(~/.azure/**),Read(~/.config/**),Read(~/.claude/**),Read(//proc/**),Read(//etc/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"
             --json-schema '{"type":"object","required":["checks"],"properties":{"checks":{"type":"array","maxItems":8,"items":{"type":"object","required":["check","why"],"properties":{"why":{"type":"string","maxLength":400},"pullRequest":{"type":"integer"},"check":{"type":"object","required":["action"],"properties":{"action":{"enum":["ask","playground","validate","screen","operator-read"]},"variant":{"type":"string"},"question":{"type":"string","maxLength":300},"stream":{"type":"boolean"},"model":{"type":"string"},"definition":{"type":"string","maxLength":8000},"app":{"enum":["portal","console"]},"path":{"type":"string"},"language":{"enum":["nb","en"]}}}}}}}}'
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - env:
           EXECUTION: ${{ steps.claude.outputs.execution_file }}
         run: mkdir -p model && node scripts/smoke/model-output.ts model/proposals.json
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -200,7 +200,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_REVIEW_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_REVIEW_SUBSCRIPTION_ID }}
       - id: claude
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -214,7 +214,7 @@ jobs:
             --allowedTools "Read,Glob,Grep"
             --disallowedTools "Read(~/.azure/**),Read(~/.config/**),Read(~/.claude/**),Read(//proc/**),Read(//etc/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"
             --json-schema '{"type":"object","required":["findings"],"properties":{"findings":{"type":"array","maxItems":15,"items":{"type":"object","required":["title","severity","evidence","checks","suspectedPrs"],"properties":{"title":{"type":"string","maxLength":200},"severity":{"enum":["high","medium","low"]},"evidence":{"type":"string","maxLength":2000},"checks":{"type":"array","items":{"type":"string"}},"suspectedPrs":{"type":"array","items":{"type":"integer"}}}}}}}'
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - env:
           EXECUTION: ${{ steps.claude.outputs.execution_file }}
         run: mkdir -p model && node scripts/smoke/model-output.ts model/judged.json
@@ -237,7 +237,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm

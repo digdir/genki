@@ -283,4 +283,60 @@ describe('a figure extracted from the sources', () => {
     expect(citation).toBeGreaterThanOrEqual(0);
     expect(kilder[citation as number]).toMatchObject({ chunkId: 'nav-3' });
   });
+
+  it('gives a cell footnote no number the text uses for another source with `numberEachFootnote`', () => {
+    // Text footnotes 1-3 (Nav, Nav, Skatt); the cell keeps Skatt's 3, not 2, and gives SPK 4.
+    const docs = [
+      {
+        index: 1,
+        title: 'Årsrapport Nav 2023',
+        documentId: 'nav',
+        excerpts: [{ chunkId: 'nav-1', text: 'Nav deler mer.' }],
+      },
+      {
+        index: 2,
+        title: 'Årsrapport Skatt 2023',
+        documentId: 'skd',
+        excerpts: [{ chunkId: 'skd-1', text: 'Skatt prøver KI.' }],
+      },
+      {
+        index: 3,
+        title: 'Årsrapport SPK 2023',
+        documentId: 'spk',
+        excerpts: [{ chunkId: 'spk-1', text: 'SPK har en KI-assistent.' }],
+      },
+    ];
+    const table: Figure = {
+      ...extracted,
+      table: {
+        ...extracted.table,
+        rows: [{ document: 'Årsrapport SPK', goal: 'KI-assistent', result: 'Piloter' }],
+        cites: { '0': { goal: ['spk-1'], result: ['skd-1'] } },
+      },
+    };
+    render(
+      <Answer
+        text="Nav deler mer [1]. Nav peker på deling [1]. Skatt prøver KI [2] (figur 1)."
+        sources={docs}
+        markers={[
+          { marker: '1', chunkId: 'nav-1', documentId: 'nav' },
+          { marker: '2', chunkId: 'skd-1', documentId: 'skd' },
+        ]}
+        figures={[table]}
+        numberEachFootnote
+      />,
+    );
+    const titles = new Map<string, Set<string>>();
+    for (const mark of document.querySelectorAll('.uib-answer-mark')) {
+      const [, n, title] =
+        /^Fotnote (\d+): (.+)$/.exec(mark.getAttribute('aria-label') ?? '') ?? [];
+      if (n && title) titles.set(n, new Set([...(titles.get(n) ?? []), title]));
+    }
+    expect(Object.fromEntries([...titles].map(([n, t]) => [n, [...t]]))).toEqual({
+      '1': ['Årsrapport Nav 2023'],
+      '2': ['Årsrapport Nav 2023'],
+      '3': ['Årsrapport Skatt 2023'],
+      '4': ['Årsrapport SPK 2023'],
+    });
+  });
 });

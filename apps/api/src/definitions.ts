@@ -16,6 +16,7 @@ import {
   type PublishedVersion,
   type Validated,
   type ValidationError,
+  newEditionProblems,
 } from '@genai/definitions';
 import { refusedAnyRight, refusedRight, type Access } from './access.js';
 import { definitionReaders } from './rights.js';
@@ -487,6 +488,18 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
     const unmaskedInput = unmasked.length ? { unmaskedInput: unmasked } : {};
     const errors = [
       ...(await admin.check(validated.definition, read.files, acting ?? principal)),
+      ...newEditionProblems(
+        validated.definition,
+        validated.definition.kind === 'Block'
+          ? (
+              await store.get(
+                'Block',
+                validated.definition.metadata.tenant,
+                validated.definition.metadata.id,
+              )
+            )?.definition
+          : undefined,
+      ),
       ...(await publishRefusals(store, validated.definition)),
       ...(validated.definition.kind === 'Service'
         ? await blockRefProblems(store, validated.definition)

@@ -9,6 +9,8 @@ export const templateErrors = {
   templateDrawn: 'a template draws at most {max} elements once its lists repeat',
   templatePath: 'must be a field path such as sources.title',
   templateAlias: 'must be a short name in lower camel case',
+  templatePropPath: 'must be a prop such as props.page',
+  settingKey: 'must be letters, digits and dashes, or text. and the key of a text',
   templatePage: 'must be the id of a page of the service',
   templateLiteral: 'a literal text has 1 to 8 characters and no letters; put words in texts',
   templateArgs: 'at most 8 args',
@@ -72,4 +74,14 @@ export const templateErrors = {
   specOnlyDeclarativeSlots: 'only a declarative block has slots to fill',
   specNotSlotOfBlock: '{name} is not a slot of the block',
   specFillUnread: '{path} is not a field the block reads, so a slot fill cannot show it',
+  specFixedHrefNode:
+    'the {type} {id} has a fixed address in href; bind it to an address prop, such as props.link, so a service can change it',
+  specFixedHref:
+    'a {type} has a fixed address in href; bind it to an address prop, such as props.link, so a service can change it',
+  specFixedPayloadNode:
+    'the {type} {id} sends a fixed {field} in {event}; take it from a prop, such as props.{prop}, so a service can change it',
+  specFixedPayload:
+    'a {type} sends a fixed {field} in {event}; take it from a prop, such as props.{prop}, so a service can change it',
+  specNotTextProp: '{path} is not a text prop',
+  specAddressDefault: 'the default of {key} is not an https address or a path on the site',
 } satisfies Translation<typeof nb>;

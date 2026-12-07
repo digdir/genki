@@ -28,9 +28,11 @@ import { candidateTrialScope, withCandidateTrial } from './model-access.js';
 import {
   createModelMatrixModule,
   matrixRunKind,
+  maxDropCheck,
   modelMatrixModule,
   releaseGate,
   type MatrixRun,
+  type ReleaseCheck,
 } from './model-matrix.js';
 
 const servers: FakeServer[] = [];
@@ -168,6 +170,7 @@ interface Restart {
   evalSlots?: Partial<EvalSlotLimits>;
   hold?: (body: Record<string, unknown>) => Promise<void> | undefined;
   definitions?: { store?: InMemoryDefinitionStore };
+  releaseCheck?: ReleaseCheck;
 }
 
 const boot = async (
@@ -242,6 +245,7 @@ const boot = async (
       createModelMatrixModule({
         onBackground: (w) => background.push(w),
         ...(restart.leases ? { leases: restart.leases } : {}),
+        ...(restart.releaseCheck ? { releaseCheck: restart.releaseCheck } : {}),
       }),
     ],
     ...(restart.store ? { configurables: { store: restart.store } } : {}),
@@ -476,7 +480,17 @@ describe('a new platform model before release', () => {
           { name: candidate, status: 'new' },
         ],
         baseline: [0, 0],
-        rows: [{ testSet: `Svar · ${tenant}`, kind: 'Delt testsett', scores: [100, 50] }],
+        rows: [
+          {
+            testSet: `Svar · ${tenant}`,
+            kind: 'Delt testsett',
+            scores: [100, 50],
+            cases: [
+              { passed: 2, total: 2 },
+              { passed: 1, total: 2 },
+            ],
+          },
+        ],
       },
       blocks: { columns: [], baseline: [], rows: [] },
     });
@@ -507,8 +521,33 @@ describe('the quality matrix in a locked environment', () => {
 });
 
 describe('releasing a model from the quality matrix', () => {
-  it('is refused before a matrix run and when a test set is more than 3 points worse', async () => {
+  it('an operator can make a model available whatever its test-set results', async () => {
+    const { release, visible } = await boot(false);
+
+    const early = await release({
+      'change-reason': 'Prøvd for hånd, matrisen er bare informasjon',
+    });
+
+    expect(early.status).toBe(200);
+    expect(early.body).toMatchObject({ model: candidate, released: true, run: null });
+    expect(await visible()).toContain(candidate);
+  });
+
+  it('a model 50 points worse on a test set is still released when no release check is plugged in', async () => {
     const { runMatrix, release, visible } = await boot(false);
+
+    await runMatrix();
+    const released = await release();
+
+    expect(released.status).toBe(200);
+    expect(released.body).toMatchObject({ model: candidate, released: true });
+    expect(await visible()).toContain(candidate);
+  });
+
+  it('a plugged release check refuses before a matrix run and when a test set is more than 3 points worse', async () => {
+    const { runMatrix, release, visible } = await boot(false, true, false, 0, {
+      releaseCheck: maxDropCheck,
+    });
 
     const early = await release();
     await runMatrix();

@@ -135,7 +135,10 @@
                 from the sources (<code>origin: extracted</code>, ADR 0087) carries the answer's
                 footnote marks in its cells, each opening its excerpt in «Kilder»; a cell the
                 sources do not support reads «Ikke funnet», and the line under it says «Hentet ut av
-                KI fra kildene. Hver celle viser kilden.»
+                KI fra kildene. Hver celle viser kilden.» A cell's footnote has the number the text
+                gives its excerpt, or with <code>numberEachFootnote</code> the number of the text's
+                first footnote for it; an excerpt the text does not cite gets a number after the
+                text's last. When the footnotes cite excerpts, one number never names two sources.
               </li>
               <li>
                 <code>documentFootnotes</code>: until a service cites excerpts, a footnote that
@@ -945,6 +948,11 @@
                 a sentence whose footnote leads to an excerpt that does not state it is taken out,
                 and the answer ends with what is missing. An answer with no supported claim says the
                 sources do not cover the question and has <code>noAnswer</code>, with no sources.
+              </li>
+              <li>
+                A deep research table on 7 December 2026, with <code>numberEachFootnote</code>, gave
+                footnote 14 to SSB in the text and to Statens pensjonskasse in the table: the cells
+                counted on from the number of excerpts the text cites, not from its footnotes.
               </li>
             </ul>
           </div>

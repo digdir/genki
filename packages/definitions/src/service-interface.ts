@@ -202,7 +202,12 @@ const placed = z.strictObject({
   modes: z.array(chatMode).min(1).max(chatModeLimit).optional(),
   settings: z
     .record(
-      z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,63}$/, 'must be letters, digits and dashes'),
+      z
+        .string()
+        .regex(
+          /^(?:[a-zA-Z][a-zA-Z0-9-]{0,63}|text\.[a-zA-Z][a-zA-Z0-9.-]{0,63})$/,
+          'must be letters, digits and dashes, or text. and the key of a text',
+        ),
       z.union([z.boolean(), z.string().max(interfaceLimits.setting)]),
     )
     .refine(

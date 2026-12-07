@@ -567,6 +567,24 @@ export const exampleMatrix: { models: QualityMatrix; blocks: QualityMatrix } = {
         scores: [83, 84, 79, 86, 85],
       },
       {
+        testSet: 'Byggeassistent · Prøvekommunen',
+        kind: 'Delt testsett',
+        scores: [100, 67, null, null, null],
+        cases: [{ passed: 3, total: 3 }, { passed: 2, total: 3 }, null, null, null],
+      },
+      {
+        testSet: 'Forbedringstjeneste · Testetaten',
+        kind: 'Delt testsett',
+        scores: [0, 0, null, null, 0],
+        cases: [
+          { passed: 0, total: 2 },
+          { passed: 0, total: 2 },
+          null,
+          null,
+          { passed: 0, total: 2 },
+        ],
+      },
+      {
         testSet: 'Spør regelverket · Eksempeldirektoratet',
         kind: 'Delt testsett',
         scores: [78, 76, 74, 82, 80],

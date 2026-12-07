@@ -21,6 +21,14 @@ Agencies want answers that read well in each language, with their own terms and 
 
 ## Consequences
 
-- The portal's Instruksjoner section gets a tab per language: the inherited house style read-only with an override, the service's text, and an option to write a full prompt per language instead of the shared one. The playground can force an answer language. The console edits the platform texts in multi-line fields.
+- The portal's Instruksjoner section gets a tab per language in the old builder: the inherited house style read-only with an override, the service's text, and an option to write a full prompt per language instead of the shared one. The new service page has one language switch over `spec.languages` with the same fields, the house style read-only (an override is set in the configuration), and in the I bruk edition every language's texts one after another. The playground can force an answer language. The console edits the platform texts in multi-line fields.
 - Bokmål and English texts are written and tested now. Nynorsk gets today's one-line instruction until its texts are written; the mechanism is the same for any language, including later ones.
 - The optimiser can propose a change to one language's text at a time: a proposal request names the language, the optimiser sees only that language's failing cases, and the change is written to that language's text in the draft. A language without a text of its own is refused.
+
+## Verified by
+
+- The new service page edits every language in `spec.languages`, house style read-only: `apps/portal/src/screens/service-v3/setup.test.tsx` "the new service page edits instructions for every language the service has"
+- The I bruk view shows every language's texts, headed, without controls: `apps/portal/src/screens/service-v3/setup.test.tsx` "the I bruk view shows every language’s instructions one after another, headed, with no textbox and no language switch"
+- The old builder shows the inherited house style per language: `apps/portal/src/screens/services/language-tabs.test.tsx` "shows the shared instructions first and the inherited house style read-only per language"
+- The old builder overrides the house style only on request: `apps/portal/src/screens/services/language-tabs.test.tsx` "overrides the house style for the service only after Overstyr"
+- A full prompt per language only on request: `apps/portal/src/screens/services/language-tabs.test.tsx` "writes a full prompt per language only after Skriv en egen instruksjon per språk, seeded from the shared text"

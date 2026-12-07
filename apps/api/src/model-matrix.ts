@@ -207,6 +207,37 @@ export const regressionsOf = (run: MatrixRun) =>
     return [{ row, drop: before - after }];
   });
 
+export interface ReleaseRefusal {
+  title: string;
+  errors: { path: string; message: string }[];
+}
+
+export type ReleaseCheck = (input: {
+  model: string;
+  run: MatrixRun | undefined;
+  testSets: () => Promise<number>;
+}) => Promise<ReleaseRefusal | undefined>;
+
+export const maxDropCheck: ReleaseCheck = async ({ model, run, testSets }) => {
+  if (!run)
+    return (await testSets()) > 0
+      ? {
+          title: 'Kvalitetsmatrisen er ikke kjørt for modellen',
+          errors: [{ path: 'name', message: `run the quality matrix for ${model} first` }],
+        }
+      : undefined;
+  const worse = regressionsOf(run);
+  return worse.length > 0
+    ? {
+        title: 'Modellen kan ikke tillates: minst ett testsett er mer enn 3 poeng dårligere',
+        errors: worse.map(({ row, drop }) => ({
+          path: `testSets.${row.tenant}/${row.service}/${row.testSet}`,
+          message: `${drop} points worse than ${run.current}`,
+        })),
+      }
+    : undefined;
+};
+
 export const runView = (run: MatrixRun) => ({
   id: run.id,
   model: run.model,
@@ -242,6 +273,7 @@ export const createModelMatrixModule =
       onBackground?: (work: Promise<void>) => void;
       leases?: LeaseOptions;
       resumeEveryMs?: number;
+      releaseCheck?: ReleaseCheck;
     } = {},
   ): PlatformModuleFactory =>
   (deps) => {
@@ -596,19 +628,23 @@ export const createModelMatrixModule =
         for (const row of run.rows) if (!keys.has(keyOf(row))) keys.set(keyOf(row), row);
       const rows = [...keys.entries()].map(([key, row]) => {
         const find = (run: MatrixRun) => run.rows.find((x) => keyOf(x) === key);
+        const results = [
+          ...currents.map(
+            (current) =>
+              chosen
+                .filter((r) => r.current === current)
+                .map((r) => find(r)?.current)
+                .find((s) => points(s) !== null) ?? null,
+          ),
+          ...chosen.map((r) => find(r)?.candidate ?? null),
+        ];
         return {
           testSet: `${row.name} · ${names.get(row.tenant) ?? row.tenant}`,
           kind: 'Delt testsett',
-          scores: [
-            ...currents.map(
-              (current) =>
-                chosen
-                  .filter((r) => r.current === current)
-                  .map((r) => points(find(r)?.current))
-                  .find((p) => p !== null) ?? null,
-            ),
-            ...chosen.map((r) => points(find(r)?.candidate)),
-          ],
+          scores: results.map(points),
+          cases: results.map((s) =>
+            s && points(s) !== null ? { passed: s.passed, total: s.total } : null,
+          ),
         };
       });
       return {
@@ -851,10 +887,13 @@ export const createModelMatrixModule =
               { path: 'name', message: `${model} is released` },
             ]);
           const run = await latestSucceeded(model);
-          if (!run && (await affectedTestSets(model)) > 0)
-            return problem(c, 409, 'Kvalitetsmatrisen er ikke kjørt for modellen', [
-              { path: 'name', message: `run the quality matrix for ${model} first` },
-            ]);
+          const refused = await options.releaseCheck?.({
+            model,
+            run,
+            testSets: () => affectedTestSets(model),
+          });
+          if (refused)
+            return problem(c, 409, refused.title, refused.errors, run ? { run: run.id } : {});
           if (!run && reason.length < minimumReasonWithoutMatrix)
             return problem(c, 400, 'Begrunnelsen er for kort', [
               {
@@ -862,18 +901,6 @@ export const createModelMatrixModule =
                 message: `Begrunnelsen må ha minst ${minimumReasonWithoutMatrix} tegn.`,
               },
             ]);
-          const worse = run ? regressionsOf(run) : [];
-          if (worse.length > 0)
-            return problem(
-              c,
-              409,
-              'Modellen kan ikke tillates: minst ett testsett er mer enn 3 poeng dårligere',
-              worse.map(({ row, drop }) => ({
-                path: `testSets.${row.tenant}/${row.service}/${row.testSet}`,
-                message: `${drop} points worse than ${run?.current ?? ''}`,
-              })),
-              { run: run?.id },
-            );
           const result = await mountDeps.admin.perform(
             guard.principal,
             'platform.catalog.publish',

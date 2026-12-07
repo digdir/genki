@@ -522,11 +522,20 @@ export const Answer = ({
     if (!figures?.some((f) => f.origin === 'extracted')) return undefined;
     const documentOfChunk = (chunkId: string) =>
       sources?.find((s) => s.excerpts.some((e) => e.chunkId === chunkId));
-    const used = Math.max(0, ...pairing.numbers.values(), ...byDocument.values());
+    // Each footnote numbered: a cell reuses the excerpt's first footnote, or goes after the last.
+    const each = byExcerpt && numberEachFootnote;
+    const firstUse = (id: string) => {
+      const at = pairing.uses.get(id)?.[0];
+      return at === undefined ? undefined : at + 1;
+    };
+    const used = each
+      ? read.citations.length
+      : Math.max(0, ...pairing.numbers.values(), ...byDocument.values());
     const cited = withFigureCitations(read.citations, figures, sources);
     const numbers = cellNumbers(
       figures,
-      (id) => (byExcerpt ? pairing.numbers.get(id) : documentOfChunk(id)?.index),
+      (id) =>
+        each ? firstUse(id) : byExcerpt ? pairing.numbers.get(id) : documentOfChunk(id)?.index,
       used,
     );
     return {

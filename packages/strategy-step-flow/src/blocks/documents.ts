@@ -430,15 +430,20 @@ export const readDocumentBlock: Block<z.infer<typeof readInput>, z.infer<typeof 
     let chunks = await retrieval.readDocument(input.document, params.maxChunks, signal);
     if (chunks.length === 0) throw new Error(`the document ${input.document} has no text`);
     if (input.query?.trim() && params.topK !== undefined) {
+      let failed = false;
       try {
-        chunks = await retrieval.rerank(input.query, chunks, signal);
+        chunks = await retrieval.rerank(input.query, chunks, signal, () => {
+          failed = true;
+        });
       } catch (error) {
         if (signal.aborted) throw error;
+        failed = true;
+      }
+      if (failed)
         yield {
           type: 'kernel.notice',
           data: { kind: 'step', step: ctx.step, stage: 'rerank-failed' },
         };
-      }
       chunks = chunks.slice(0, params.topK);
     }
     chunks = inReadingOrder(chunks);
