@@ -340,6 +340,14 @@ describe('the knowledge reconciler', () => {
     ]);
   });
 
+  it("cuts a source refusal's message at 500 characters without splitting one", async () => {
+    const quoted = `${'x'.repeat(499)}😀 and more`;
+    const { errors } = await listingErrorOf({ message: quoted, sourceRefusal: true });
+    expect(errors).toEqual([
+      `the source refused the listing, and sending the run back gets the same answer: ${'x'.repeat(499)}😀`,
+    ]);
+  });
+
   it('keeps only the general message for a listing error that is not a source refusal', async () => {
     // A database source's error can name a tenant's connection: the organisation sees the run's error.
     for (const stored of [

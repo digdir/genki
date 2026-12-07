@@ -10,6 +10,7 @@ import {
   knowledgeServerQueues,
   type JobQueue,
   type QueueDefinition,
+  type RunJobs,
 } from '@genai/jobs';
 import {
   installJobQueue,
@@ -35,11 +36,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   admissionRanOutMessage,
   admittedWork,
+  conversionRunJobs,
   expiredQueuedRunMessage,
   knowledgeReaderRole,
   knowledgeWriterRole,
   notAdmittedMessage,
   openWorkerJobs,
+  type ConversionWaits,
   type WorkerJobs,
 } from './knowledge-jobs.js';
 import {
@@ -962,6 +965,30 @@ describe('the worker and the knowledge queues', () => {
     });
     expect(sent.ok).toBe(false);
     expect(await run(id)).toMatchObject({ status: 'failed' });
+  });
+});
+
+describe('the conversion run jobs', () => {
+  it("passes on the stored error of a run's dead letter", async () => {
+    const stored = { name: 'CellarQueryRefused', message: 'CELLAR refused', sourceRefusal: true };
+    const inner: RunJobs = {
+      open: async () => 0,
+      deadLetters: async () => ({}),
+      deadLetterError: async (r, queue) =>
+        r === 'r-1' && queue === 'knowledge.ingest' ? stored : undefined,
+      cancel: async () => 0,
+      redrive: async () => 0,
+      runs: async () => [],
+    };
+    const waits: ConversionWaits = {
+      waitKeys: async () => [],
+      waitsSince: async () => [],
+      release: async () => {},
+      waitedKeys: async () => [],
+    };
+    const wrapped = conversionRunJobs(inner, waits);
+    expect(await wrapped.deadLetterError?.('r-1', 'knowledge.ingest')).toEqual(stored);
+    expect(await wrapped.deadLetterError?.('r-2', 'knowledge.ingest')).toBeUndefined();
   });
 });
 

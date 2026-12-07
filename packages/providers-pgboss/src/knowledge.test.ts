@@ -252,4 +252,32 @@ describe('the knowledge job queues', () => {
     expect(await jobs.deadLetterError(refused, 'knowledge.index')).toBeUndefined();
     await writer.stop();
   }, 60_000);
+
+  it('gives the newest stored error when a run has several dead letters in a queue', async () => {
+    const listing = defineQueue({
+      name: 'test.run-newest-error',
+      policy: 'standard',
+      payload: z.strictObject({ run: z.string(), tenant: z.string(), try: z.number() }),
+      expireInSeconds: 60,
+      heartbeatSeconds: 10,
+      retryLimit: 0,
+      deadLetter: true,
+    });
+    await installJobQueue(knowledge(), [...knowledgeQueues, listing], knowledgeRoles);
+    const writer = await start(knowledge(WRITER), true);
+    const jobs = new PgBossRunJobs(knowledge(WRITER), writer, [...knowledgeQueues, listing]);
+    const twice = run();
+    const stop = await writer.work(listing, async (job) => {
+      throw new Error(`try ${job.data.try}`);
+    });
+    for (const attempt of [1, 2]) {
+      await writer.send(listing, { run: twice, tenant: ORG, try: attempt });
+      await expect
+        .poll(() => jobs.deadLetters(twice), { timeout: 30_000 })
+        .toEqual({ 'test.run-newest-error': attempt });
+    }
+    await stop();
+    expect(await jobs.deadLetterError(twice, listing.name)).toMatchObject({ message: 'try 2' });
+    await writer.stop();
+  }, 60_000);
 });

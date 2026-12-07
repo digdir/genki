@@ -18,7 +18,7 @@ export const refusalChars = 500;
 
 /** A failed run's error when the source refused its listing, with the source's message (issue 1408). */
 export const sourceRefusedMessage = (message: string) =>
-  `the source refused the listing, and sending the run back gets the same answer: ${message.slice(0, refusalChars)}`;
+  `the source refused the listing, and sending the run back gets the same answer: ${Array.from(message).slice(0, refusalChars).join('')}`;
 
 export interface ReconcilerRecords {
   open(): Promise<IngestionExecution[]>;

@@ -333,6 +333,7 @@ export const conversionRunJobs = (
   redrive: (run) => jobs.redrive(run),
   runs: () => jobs.runs(),
   ...(jobs.openKeys ? { openKeys: jobs.openKeys.bind(jobs) } : {}),
+  ...(jobs.deadLetterError ? { deadLetterError: jobs.deadLetterError.bind(jobs) } : {}),
 });
 
 /**
