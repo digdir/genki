@@ -164,7 +164,7 @@ describe('kvalitetsmatrise for nye modeller', () => {
     ).toBeTruthy();
   });
 
-  it('refuses to release a model when a test set drops more than three points', async () => {
+  it('lets the operator release a model even when a test set drops more than three points', async () => {
     const { fetch } = serve((path) =>
       path.startsWith('/api/operator/quality/matrix/runs/')
         ? json(
@@ -180,11 +180,11 @@ describe('kvalitetsmatrise for nye modeller', () => {
 
     const result = await screen.findByRole('region', { name: 'Resultat' });
     expect(within(result).getByText('+1,2')).toBeTruthy();
-    expect(within(result).getByText('−4,2').getAttribute('data-color')).toBe('danger');
-    expect(screen.getByRole('heading', { name: 'Modellen kan ikke slippes' })).toBeTruthy();
-    expect(screen.getByText(/Testsettet «Nynorsk» falt 4,2 poeng/)).toBeTruthy();
+    expect(within(result).getByText('−4,2').getAttribute('data-color')).toBe('warning');
+    expect(within(result).getAllByText('30 av 40').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('heading', { name: /kan ikke slippes/ })).toBeNull();
     expect(screen.getByText('Ferdig. Kostnad: 4,31 kr, anslaget var 4,20 kr.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Slipp modellen' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Slipp modellen' })).toBeTruthy();
   });
 
   it('lets the operator release the model with a reason when no test set got worse', async () => {

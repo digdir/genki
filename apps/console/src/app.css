@@ -1255,7 +1255,6 @@ body {
   color: var(--ds-color-neutral-text-subtle);
 }
 
-.cell-bad,
 tr.regression th,
 tr.regression td,
 tr.conflict td,
@@ -1274,11 +1273,6 @@ tr.digdir-row td {
 
 .delta {
   font-size: 13px;
-}
-
-.delta.bad {
-  color: var(--ds-color-danger-text-default);
-  font-weight: 600;
 }
 
 .delta.warn {

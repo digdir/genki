@@ -2374,6 +2374,10 @@ const matrixTable = z.object({
       testSet: z.string(),
       kind: z.string(),
       scores: z.array(z.number().int().nullable()),
+      cases: z
+        .array(z.object({ passed: z.number().int(), total: z.number().int() }).nullable())
+        .optional()
+        .describe('Cases passed of the cases run, per column'),
     }),
   ),
 });
@@ -2939,11 +2943,11 @@ const qualityRoutes: RouteConfig[] = [
   createRoute({
     method: 'post',
     path: '/operator/quality/matrix/release',
-    summary: 'Release a candidate model; refused when a test set is more than 3 points worse',
+    summary: 'Release a candidate model; the matrix result is information, not a gate',
     description: described(
       operator,
       audited,
-      'Without a matrix run the reason must have at least 20 characters.',
+      'Without a matrix run the reason must have at least 20 characters. A release check can be plugged into the module to refuse on the result; none is on by default.',
     ),
     request: {
       headers: operatorWriteHeaders,
@@ -2963,7 +2967,7 @@ const qualityRoutes: RouteConfig[] = [
       400: problem('Invalid request or too short reason'),
       404: problem('No such candidate model'),
       409: {
-        description: 'Already released, matrix not run, or a test set got worse',
+        description: 'Already released, or refused by a plugged release check',
         content: {
           'application/problem+json': { schema: Problem.extend({ run: z.string().optional() }) },
         },
