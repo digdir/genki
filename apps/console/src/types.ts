@@ -442,7 +442,13 @@ export type MatrixColumnStatus = 'in_use' | 'new' | 'allowed' | 'review';
 export interface QualityMatrix {
   columns: { name: string; status: MatrixColumnStatus }[];
   baseline: number[];
-  rows: { testSet: string; kind: string; scores: (number | null)[]; advisoryJudge?: string }[];
+  rows: {
+    testSet: string;
+    kind: string;
+    scores: (number | null)[];
+    cases?: ({ passed: number; total: number } | null)[];
+    advisoryJudge?: string;
+  }[];
 }
 
 export interface MatrixRun {

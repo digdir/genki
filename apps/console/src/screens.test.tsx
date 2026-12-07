@@ -375,21 +375,16 @@ describe('kvalitet', () => {
 });
 
 describe('kvalitetsmatrise og dommere', () => {
-  it('blocks a version that is more than 3 points worse and explains why', async () => {
+  it('an owner can make a model available whatever its test-set results', async () => {
     const { calls, fetch } = recording();
     await open('#/quality-matrix', fetch);
 
     const matrix = await screen.findByRole('region', { name: 'Kvalitetsmatrise' });
-    expect(within(matrix).getAllByText(/tilbakegang/).length).toBeGreaterThan(0);
-    const blocked = within(matrix).getByRole('button', {
-      name: 'Tillat modellen: NorLlama-70B 0.9',
-    });
-    expect(blocked.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(blocked);
-    expect(
-      await screen.findByText(/kan ikke tillates: minst ett testsett er mer enn 3 poeng dårligere/),
-    ).toBeTruthy();
-    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+    expect(within(matrix).queryByText('Vurdering')).toBeNull();
+    expect(within(matrix).queryByText(/tillates/)).toBeNull();
+    expect(within(matrix).getByText('−33')).toBeTruthy();
+    for (const name of ['Tillat modellen: NorLlama-70B 0.9', 'Gjør tilgjengelig: Borealis-27B 2.2'])
+      expect(within(matrix).getByRole('button', { name }).getAttribute('aria-disabled')).toBeNull();
 
     fireEvent.click(
       within(matrix).getByRole('button', { name: 'Gjør tilgjengelig: Borealis-27B 2.2' }),
@@ -404,6 +399,18 @@ describe('kvalitetsmatrise og dommere', () => {
     fireEvent.click(within(box).getByRole('button', { name: 'Gjør tilgjengelig' }));
     expect(await screen.findByText(/Ingen tjenester bytter av seg selv/)).toBeTruthy();
     expect(calls.find((c) => c.method === 'POST')?.reason).toBe('Testsettene er grønne');
+  });
+
+  it('shows how many cases each score rests on, and a test set where every model scores 0 as measuring nothing', async () => {
+    await open('#/quality-matrix');
+
+    const matrix = await screen.findByRole('region', { name: 'Kvalitetsmatrise' });
+    const bygg = within(matrix).getByRole('row', { name: /Byggeassistent/ });
+    expect(within(bygg).getByText('3 av 3')).toBeTruthy();
+    expect(within(bygg).getByText('2 av 3')).toBeTruthy();
+    const nothing = within(matrix).getByRole('row', { name: /Forbedringstjeneste/ });
+    expect(within(nothing).getByText('Måler ingenting')).toBeTruthy();
+    expect(within(nothing).queryByText('0')).toBeNull();
   });
 
   it('shows the estimated cost and starts the quality matrix only after it is confirmed', async () => {
