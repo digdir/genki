@@ -67,7 +67,7 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
         asVerifier(ctx),
         verifierRequest(input.query ?? input.text, batch, evidence, params.temperature),
       );
-      verdicts.push(parseVerdict(reply.content, evidence));
+      verdicts.push({ lines: batch, verdict: parseVerdict(reply.content, evidence) });
     }
     const verdict = mergeVerdicts(verdicts);
     const checked = verifiedAnswer(input.text, verdict, {

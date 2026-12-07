@@ -1652,7 +1652,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         );
         verification = verifiedAnswer(
           answer,
-          mergeVerdicts(settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []))),
+          mergeVerdicts(
+            batches.flatMap((lines, i) => {
+              const s = settled[i];
+              return s?.status === 'fulfilled' ? [{ lines, verdict: s.value }] : [];
+            }),
+          ),
           rules,
           unchecked,
         );

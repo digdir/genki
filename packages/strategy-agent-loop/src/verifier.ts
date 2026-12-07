@@ -267,9 +267,12 @@ export const verdictBatches = (
   return batches.filter((b) => b.length > 0);
 };
 
-export const mergeVerdicts = (verdicts: Verdict[]): Verdict => ({
-  segments: verdicts.flatMap((v) => v.segments),
-  gaps: verdicts.flatMap((v) => v.gaps),
+export const mergeVerdicts = (checks: { lines: AnswerLine[]; verdict: Verdict }[]): Verdict => ({
+  segments: checks.flatMap(({ lines, verdict }) => {
+    const sent = new Set(lines.flatMap((l) => l.segments.map((s) => s.id)));
+    return verdict.segments.filter((s) => sent.has(s.id));
+  }),
+  gaps: checks.flatMap(({ verdict }) => verdict.gaps),
 });
 
 export interface SupportRules {

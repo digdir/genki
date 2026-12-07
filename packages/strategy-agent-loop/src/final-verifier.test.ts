@@ -245,6 +245,37 @@ describe('final verification', () => {
     });
   });
 
+  it('never shows an unsupported claim as supported: a batch cannot overrule a segment it was not sent', async () => {
+    const answer = Array.from(
+      { length: 100 },
+      (_, i) => `Funn ${i + 1} står i rapporten [1].`,
+    ).join(' ');
+    const out = await runFinal({
+      answer,
+      verify: (request) => {
+        const ids = segmentIds(request);
+        const reply = JSON.parse(judge(allBackedBy('c1', 100))(request)) as {
+          supported: { id: number; sources: string[] }[];
+          unsupported: number[];
+        };
+        if (ids.includes(1))
+          return JSON.stringify({
+            ...reply,
+            supported: reply.supported.filter((s) => s.id !== 1),
+            unsupported: [1],
+          });
+        return JSON.stringify({
+          ...reply,
+          supported: [...reply.supported, { id: 1, sources: ['c1'] }],
+        });
+      },
+    });
+
+    expect(out.seen.filter((s) => s.kind === 'verifier')).toHaveLength(2);
+    expect(out.text).not.toContain('Funn 1 står');
+    expect(verifierNotice(out.notices)).toMatchObject({ claims: 100, checked: 100, removed: 1 });
+  });
+
   it('a cut check reports how many claims it covered', async () => {
     const answer = Array.from(
       { length: 100 },
