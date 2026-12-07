@@ -53,7 +53,13 @@ export interface FlowRetrieval {
     options: { userIntent?: string; filters?: Record<string, unknown> },
     signal: AbortSignal,
   ): Promise<{ chunks: FlowChunk[]; attribution?: unknown }>;
-  rerank(query: string, chunks: FlowChunk[], signal: AbortSignal): Promise<FlowChunk[]>;
+  /** `onDegraded` hears the reranker's message when it failed and the search order was kept. */
+  rerank(
+    query: string,
+    chunks: FlowChunk[],
+    signal: AbortSignal,
+    onDegraded?: (message: string) => void,
+  ): Promise<FlowChunk[]>;
   documents?(query: FlowDocumentQuery, signal: AbortSignal): Promise<FlowDocument[]>;
   facets?(
     fields: string[],
