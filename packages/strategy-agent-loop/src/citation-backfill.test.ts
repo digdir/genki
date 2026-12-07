@@ -11,7 +11,7 @@ import {
   systemMessages,
 } from './harness.test-utils.js';
 import { buildCitationIndex } from './citations.js';
-import { settleCitations, soundsLikeRefusal } from './citation-backfill.js';
+import { keepsTheDraft, settleCitations, soundsLikeRefusal } from './citation-backfill.js';
 import { exhaustionNudge, readBeforeAnswerNudge } from './prompts.js';
 import { Workspace, type ShadowDecision } from './workspace.js';
 
@@ -1136,6 +1136,21 @@ describe('an answer that mentions a gap after its first paragraph (#1257)', () =
 
     expect(draftIn(out)).toContain('Vedtak [2024] gjelder');
     expect(draftIn(out)).toContain('[1](https://example.no/b)');
+  });
+
+  it("does not count a Markdown link's number as a footnote", async () => {
+    const answer = 'Vedtaket gjelder fra mars, se [1](https://example.no/b).';
+    const out = await answered(answer, answer);
+
+    expect(out.notices).toContainEqual(
+      expect.objectContaining({ stage: 'citations', action: 'backfill', adopted: false }),
+    );
+    expect(out.meta?.citations ?? []).toEqual([]);
+  });
+
+  it('refuses a cited text that drops a bracketed year from the draft', () => {
+    expect(keepsTheDraft('Vedtak gjelder [1].', 'Vedtak [2024] gjelder.')).toBe(false);
+    expect(keepsTheDraft('Vedtak [2024] gjelder [1].', 'Vedtak [2024] gjelder.')).toBe(true);
   });
 
   it('keeps a decline under a heading as a decline, without footnotes, after the evidence was judged insufficient', () => {

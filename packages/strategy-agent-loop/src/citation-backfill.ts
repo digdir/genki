@@ -186,14 +186,12 @@ const settle = (answer: string, workspace: Workspace, refusal: boolean): Settlem
     : { action: 'keep', reason: 'nothing-retrieved' };
 };
 
-const withoutMarkers = (text: string) =>
-  text
-    .replace(/ ?\[\d+\]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
 // Footnote-sized numbers only, so «[2024]» and a link such as «[1](https://…)» stay as written.
-const markersOff = (text: string) => text.replace(/ ?\[\d{1,3}\](?!\()/g, '');
+const draftMarker = / ?\[\d{1,3}\](?!\()/g;
+
+const withoutMarkers = (text: string) => text.replace(draftMarker, '').replace(/\s+/g, ' ').trim();
+
+const markersOff = (text: string) => text.replace(draftMarker, '');
 
 export const keepsTheDraft = (cited: string, draft: string) =>
   withoutMarkers(cited) === withoutMarkers(draft);
