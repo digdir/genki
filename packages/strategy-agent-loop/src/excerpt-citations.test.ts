@@ -9,7 +9,12 @@ import {
   retrieval,
   run,
 } from './harness.test-utils.js';
-import { buildCitationIndex, dropUnknownMarkers, numberByExcerpt } from './citations.js';
+import {
+  buildCitationIndex,
+  dropUnknownMarkers,
+  numberByExcerpt,
+  numberByPublished,
+} from './citations.js';
 import type { AgentLoopRuntimeConfig } from './index.js';
 
 const store = new Map([
@@ -141,6 +146,21 @@ describe('citing excerpts, not documents', () => {
 
     expect(dropUnknownMarkers('Tall for [2023] [1], [3] og [2].', index)).toBe(
       'Tall for [2023] [1], og [2].',
+    );
+  });
+
+  it('keeps a Markdown link whole when it drops and renumbers markers', () => {
+    const text =
+      'Vedtaket gjelder fra mars [2], se [1](https://example.no/b) og [3](https://example.no/c).';
+    const published = [chunk(2)];
+
+    expect(dropUnknownMarkers(text, buildCitationIndex(['c1', 'c2']))).toBe(text);
+    expect(
+      numberByPublished(text, [{ index: 2, chunkId: 'c2' }], published, (id) =>
+        published.find((c) => c.chunkId === id),
+      ).text,
+    ).toBe(
+      'Vedtaket gjelder fra mars [1], se [1](https://example.no/b) og [3](https://example.no/c).',
     );
   });
 

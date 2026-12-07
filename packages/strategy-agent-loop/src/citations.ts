@@ -303,7 +303,7 @@ export const locateSentences = (
   });
 };
 
-const unknownMarker = / ?\[(\d{1,3})\]/g;
+const unknownMarker = / ?\[(\d{1,3})\](?!\()/g;
 
 export const dropUnknownMarkers = (text: string, index: CitationIndex) =>
   text.replace(unknownMarker, (whole, n: string) => (index.has(Number(n)) ? whole : ''));
