@@ -27,6 +27,8 @@ Agencies want answers that read well in each language, with their own terms and 
 
 ## Verified by
 
-- The new service page edits the service's text for every language in `spec.languages`, with no house style override: `apps/portal/src/screens/service-v3/setup.test.tsx`, «the new service page edits instructions for every language the service has».
-- The old builder shows the inherited house style per language and overrides it only on request: `apps/portal/src/screens/services/language-tabs.test.tsx`, «shows the shared instructions first and the inherited house style read-only per language» and «overrides the house style for the service only after Overstyr».
-- A full prompt per language is written only on request: `apps/portal/src/screens/services/language-tabs.test.tsx`, «writes a full prompt per language only after Skriv en egen instruksjon per språk, seeded from the shared text».
+- The new service page edits every language in `spec.languages`, house style read-only: `apps/portal/src/screens/service-v3/setup.test.tsx` "the new service page edits instructions for every language the service has"
+- The I bruk view shows every language's texts, headed, without controls: `apps/portal/src/screens/service-v3/setup.test.tsx` "the I bruk view shows every language’s instructions one after another, headed, with no textbox and no language switch"
+- The old builder shows the inherited house style per language: `apps/portal/src/screens/services/language-tabs.test.tsx` "shows the shared instructions first and the inherited house style read-only per language"
+- The old builder overrides the house style only on request: `apps/portal/src/screens/services/language-tabs.test.tsx` "overrides the house style for the service only after Overstyr"
+- A full prompt per language only on request: `apps/portal/src/screens/services/language-tabs.test.tsx` "writes a full prompt per language only after Skriv en egen instruksjon per språk, seeded from the shared text"

@@ -93,6 +93,8 @@ const tools: readonly Tool[] = [
   },
 ];
 
+export const developerToolIds = tools.map((tool) => tool.id);
+
 const movedToCatalogue = new Set(['systems', 'triggers', 'step-flows', 'hooks', 'guardrails']);
 
 export type Attention = Partial<Record<'systems' | 'triggers', number>>;

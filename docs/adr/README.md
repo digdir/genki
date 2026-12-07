@@ -2,6 +2,27 @@
 
 Each record says whether it is built, and names what is missing if not. Numbers that are not listed (0009, 0012 to 0014, 0016, 0018 and 0019) were withdrawn or merged into other records before the repository was published.
 
+A record's `Status:` line starts with `proposed`, `accepted`, `superseded` or `withdrawn`.
+
+## Verified by
+
+A record names the tests that prove its claims in a `## Verified by` section at the end, one line per claim:
+
+```markdown
+## Verified by
+
+- Strangers are refused: `apps/api/src/rights.test.ts` "refuses a caller from another tenant"
+```
+
+The claim in a few words, a colon, the test file in backticks, then the exact title of an `it`, `test` or `describe` in that file in double quotes. `npm run adr:check` runs in CI and in `npm run verify` and fails when:
+
+- a named file does not exist, or has no test with that title that CI always runs: a test that is `.skip` or `.todo`, conditional (`.skipIf`, `.runIf`), or inside such a `describe` does not count,
+- two records share a number (gaps are fine),
+- a link points at a record that does not exist, or a `Status:` line has another value,
+- an accepted record added or changed in the pull request has no `## Verified by`.
+
+Accepted records from before the rule are listed in [verified-by-baseline.txt](verified-by-baseline.txt). The list may only shrink: a record that gets the section, or is changed, leaves it. The check reads titles that are string literals, template strings (a `${...}` matches any text) and `it.each` tables (`%s` and `$name` match any text). A title built only from a variable or a function call cannot be matched; name another test, or give that one a literal title.
+
 | ADR                                                              | Title                                                                 | Status                                                                                                                                                                                                                                                                                                          |
 | ---------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [0001](0001-foundations.md)                                      | Foundations                                                           | Accepted, partly built                                                                                                                                                                                                                                                                                          |
@@ -85,4 +106,4 @@ Each record says whether it is built, and names what is missing if not. Numbers 
 | [0088](0088-a-login-s-memory-in-a-service.md)                    | A login's memory in a service                                         | Proposed, built; left: shared services run from another organisation, resumed runs, subjects steering retrieval, and a DPIA before any service with real users turns it on                                                                                                                                      |
 | [0089](0089-plan-turns-and-refine.md)                            | Plan turns and refine: the user steers a long run before and after it | Proposed, built in the `sparring` technique, `/v1` and the hosted assistant; left: scope as filters, A2A, MCP and REST, and the scorecard round for the `fast` preset                                                                                                                                           |
 | [0090](0090-suggested-follow-up-questions.md)                    | Suggested follow-up questions after an answer                         | Proposed, built in the platform, `/v1` and the hosted assistant; left: A2A, MCP and REST, and a read of KA's suggestions on genki-test                                                                                                                                                                          |
-| [0091](0091-deep-research-per-question.md)                       | Deep research per question                                            | Proposed, built in `/v1`, the client and the hosted assistant; left: A2A, MCP and REST, a field in Utforming, eval of the research turn, one run at a time per login                                                                                                                                            |
+| [0091](0091-deep-research-per-question.md)                       | Chat modes per question, deep research first                          | Proposed, built in `/v1`, MCP, A2A, the client and the hosted assistant; left: REST, a field in Utforming, the agent suggesting a mode, eval of the mode turn, one run at a time per login                                                                                                                      |

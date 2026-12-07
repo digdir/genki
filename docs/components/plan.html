@@ -78,9 +78,10 @@
               <li>
                 Scope, when the plan carries <code>research</code> from <code>scope@1</code>: the
                 brief, what it includes and leaves out, the filters as removable chips («Alle
-                virksomheter» when no body is named), the sub-questions, «Svaret blir» (Kort svar og
-                tabell, Rapport), the time and kroner estimate, «Endre» and «Start». When a term has
-                two meanings the card asks which one first, and «Start» waits for the pick. «Endre»
+                virksomheter» when no body is named), the sub-questions, «Svaret blir» (Tabell,
+                Rapport, Kort svar; the planner picks one from the question, and the pick here
+                wins), the time and kroner estimate, «Endre» and «Start». When a term has two
+                meanings the card asks which one first, and «Start» waits for the pick. «Endre»
                 opens the brief, the rules and the sub-questions as fields, and the term too unless
                 the card asks which meaning.
               </li>
@@ -199,8 +200,9 @@
                 question the input checks read, and recomputes the estimate.
               </li>
               <li>
-                A card answered to a «Dyp research» question starts as deep research: the app sends
-                <code>genai_research</code> with the plan, though the chip has turned itself off.
+                A card answered to a question asked in a mode, such as «Dyp research», starts in the
+                same mode: the app sends <code>genai_mode</code> with the plan, though the chip has
+                turned itself off.
               </li>
             </ul>
           </div>

@@ -33,7 +33,60 @@ export interface PlacedBlock {
   ref?: string | undefined;
   slots?: Readonly<Record<string, readonly unknown[]>> | undefined;
   research?: { technique: string; preset: string; monthlyKr: number } | undefined;
+  modes?: readonly ChatModeSetting[] | undefined;
 }
+
+export interface ChatModeSetting {
+  id: string;
+  label: { nb: string; en: string };
+  technique: string;
+  preset?: string | undefined;
+  monthlyKr: number;
+  agentMaySuggest?: boolean | undefined;
+}
+
+export interface ChatModeChoice {
+  id: string;
+  label: { nb: string; en: string };
+  technique?: string | undefined;
+}
+
+const isModeChoice = (mode: unknown): mode is ChatModeChoice => {
+  const { id, label } = (mode ?? {}) as { id?: unknown; label?: { nb?: unknown; en?: unknown } };
+  return (
+    typeof id === 'string' &&
+    id.length > 0 &&
+    typeof label?.nb === 'string' &&
+    typeof label.en === 'string'
+  );
+};
+
+export const chatModeChoices = (layout: AssistantLayout): ChatModeChoice[] => {
+  for (const zone of Object.values(layout.zones))
+    for (const placed of zone)
+      if (placed.block === 'chat' && (placed.research || placed.modes)) {
+        const listed = [
+          ...(placed.research
+            ? [
+                {
+                  id: 'research',
+                  label: { nb: 'Dyp research', en: 'Deep research' },
+                  technique: placed.research.technique,
+                },
+              ]
+            : []),
+          ...(Array.isArray(placed.modes) ? placed.modes.filter(isModeChoice) : []),
+        ];
+        return listed
+          .filter((mode, i) => listed.findIndex((other) => other.id === mode.id) === i)
+          .map(({ id, label, technique }) => ({
+            id,
+            label: { nb: label.nb, en: label.en },
+            ...(typeof technique === 'string' ? { technique } : {}),
+          }));
+      }
+  return [];
+};
 
 /** What the builder edits, and what could be stored as a frontend definition (V2-0006). */
 export interface AssistantLayout {

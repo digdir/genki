@@ -131,13 +131,14 @@ export interface AnswerPlan {
 }
 
 export interface AnswerScope {
+  question?: string;
   brief: string;
   term?: string;
   include: string[];
   exclude: string[];
   subQuestions: string[];
   filters: { types?: string[]; years?: { from?: number; to?: number }; orgs?: string[] };
-  format: 'answer-table' | 'report';
+  format: 'answer-table' | 'report' | 'answer';
   estimate: { kr: number; seconds: number };
   ambiguity?: { question: string; options: string[] };
 }
@@ -186,6 +187,7 @@ export interface AskRequest {
   refine?: RefineRequest;
   followUps?: boolean;
   research?: boolean;
+  mode?: string;
   keep?: string[];
 }
 

@@ -26,6 +26,7 @@ const withinContext = (port: KnowledgePort, ctx: PortContext): KnowledgePort => 
           ),
         }
       : {}),
+    ...(port.conversionState ? { conversionState: within(port.conversionState.bind(port)) } : {}),
     ...(port.export ? { export: port.export } : {}),
   };
 };

@@ -5,7 +5,7 @@ import { fromTemplate, type ModelRow } from '@genai/ui-blocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AskParams, AssistantApi } from './api.js';
 import { Assistant } from './Assistant.js';
-import { droppedOf } from './screened.js';
+import { droppedOf, filtersFound } from './screened.js';
 
 const rows: ModelRow[] = [
   {
@@ -116,6 +116,20 @@ describe('«Valgt bort» in the hosted assistant', () => {
     expect(asked[0]?.keep).toBeUndefined();
     expect(asked[1]?.keep).toEqual(['d7']);
     expect(asked[2]?.keep).toBeUndefined();
+  });
+
+  it('reads the filters a documents frame found by only for the fields the filter shows', () => {
+    const fields = [{ id: 'type', label: 'Dokumenttyper', options: [] }];
+    expect(
+      filtersFound(
+        { stage: 'documents', filters: { type: ['Evaluering', 3], orgs_short: ['NAV'] } },
+        fields,
+      ),
+    ).toEqual({ type: ['Evaluering'] });
+    expect(filtersFound({ stage: 'documents', filters: { orgs_short: ['NAV'] } }, fields)).toBe(
+      undefined,
+    );
+    expect(filtersFound({ stage: 'screen', filters: { type: ['x'] } }, fields)).toBeUndefined();
   });
 
   it('reads only http and https links from a screening frame', () => {

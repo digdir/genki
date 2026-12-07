@@ -32,7 +32,7 @@ import {
   loadLayout,
   type ShownInterface,
   loadPage,
-  lockedLanguage,
+  languageOf,
   showIcon,
   showTheme,
   textIn,
@@ -403,7 +403,7 @@ export const App = ({
   navigate = goTo,
 }: AppProps) => {
   const t = useT();
-  const { locale } = useLocale();
+  const { locale: outerLocale, preference, setPreference } = useLocale();
   const bff = useMemo(() => givenBff ?? bffSignIn(fetcher), [givenBff, fetcher]);
   const host = useLoaded<HostView>(async () => {
     const answer = await loadHost(fetcher, hostname);
@@ -506,6 +506,7 @@ export const App = ({
       </main>
     );
   const view = host.value;
+  const locale = languageOf(view, preference, outerLocale);
   const pageId = at.split('?')[0]?.replace(/^\/+|\/+$/g, '') ?? '';
   const onPage = view.pages.some((p) => p.id === pageId);
   const bffState = hostSession.kind === 'ok' ? hostSession.value.kind : 'off';
@@ -526,7 +527,6 @@ export const App = ({
     setSession(undefined);
     void login?.signOut();
   };
-  const locked = lockedLanguage(view, locale);
   const shown = onPage ? (
     <PageView fetcher={fetcher} host={view} id={pageId} />
   ) : session ? (
@@ -554,5 +554,9 @@ export const App = ({
       </main>
     </div>
   );
-  return locked ? <LocaleProvider preference={locked}>{shown}</LocaleProvider> : shown;
+  return (
+    <LocaleProvider preference={locale} onPreferenceChange={setPreference}>
+      {shown}
+    </LocaleProvider>
+  );
 };

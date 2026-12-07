@@ -24,7 +24,7 @@ const descriptor = (id: string): CapabilityDescriptor => ({
   oversight: { interrupts: false, riskClass: 'limited', aiDisclosure: 'KI' },
 });
 
-const setup = (research?: OpenAiAdapterOptions['research']) => {
+const setup = (mode?: OpenAiAdapterOptions['mode']) => {
   const ran: string[] = [];
   const strategy: Strategy = {
     id: 'echo',
@@ -37,7 +37,7 @@ const setup = (research?: OpenAiAdapterOptions['research']) => {
   };
   const kernel = createKernel({
     strategies: [strategy],
-    capabilities: ['svc', 'svc.research@1', 'other'].map((id) => ({
+    capabilities: ['svc', 'svc.research@1', 'svc.mode.summary@1', 'other'].map((id) => ({
       descriptor: descriptor(id),
       strategy: { id: 'echo', version: '1' },
       config: {},
@@ -55,7 +55,7 @@ const setup = (research?: OpenAiAdapterOptions['research']) => {
     resolver,
     auth: { authenticate: async () => kari },
     newId: () => 'fixed',
-    ...(research ? { research } : {}),
+    ...(mode ? { mode } : {}),
   });
   const ask = (body: Record<string, unknown>) =>
     app.request('/v1/chat/completions', {
@@ -85,8 +85,8 @@ describe('/v1 deep research for one question', () => {
 
   it('takes no technique, preset or capability from the caller', async () => {
     const asked: unknown[] = [];
-    const { ask, ran } = setup(async (_principal, entry) => {
-      asked.push(entry.capability);
+    const { ask, ran } = setup(async (_principal, entry, mode) => {
+      asked.push(entry.capability, mode);
       return { capability: 'svc.research@1' };
     });
     await ask({
@@ -95,7 +95,7 @@ describe('/v1 deep research for one question', () => {
       technique: 'other@1',
       preset: 'bred',
     });
-    expect(asked).toEqual(['svc']);
+    expect(asked).toEqual(['svc', 'research']);
     expect(ran).toEqual(['svc.research@1']);
   });
 
@@ -116,8 +116,8 @@ describe('/v1 deep research for one question', () => {
 
   it("refuses with research_limit_reached and a clear message once the login's monthly cap is spent", async () => {
     const { ask, ran } = setup(async () => ({
-      refused: 'research_limit_reached',
-      message: "This month's deep research allowance for this service is used up.",
+      refused: 'mode_limit_reached',
+      message: "This month's allowance for this mode of the service is used up.",
     }));
     const response = await ask({ genai_research: true });
     const body = JSON.stringify(await response.json());
@@ -125,5 +125,66 @@ describe('/v1 deep research for one question', () => {
     expect(body).toContain('research_limit_reached');
     expect(body).toContain('allowance');
     expect(ran).toEqual([]);
+  });
+});
+
+describe('/v1 modes for one question', () => {
+  const byMode = async (_principal: Principal, _entry: unknown, mode: string) =>
+    mode === 'summary' || mode === 'research'
+      ? { capability: `svc.${mode === 'research' ? 'research' : 'mode.summary'}@1` }
+      : { refused: 'mode_off', message: 'This service has no such mode.' };
+
+  it("genai_mode runs that mode's technique instead of the service's own", async () => {
+    const { ask, ran } = setup(byMode);
+    expect((await ask({ genai_mode: 'summary' })).status).toBe(200);
+    expect(ran).toEqual(['svc.mode.summary@1']);
+  });
+
+  it('genai_research true still runs research', async () => {
+    const { ask, ran } = setup(byMode);
+    expect((await ask({ genai_research: true })).status).toBe(200);
+    expect(ran).toEqual(['svc.research@1']);
+  });
+
+  it('takes genai_research and genai_mode together only when they name the same mode', async () => {
+    const { ask, ran } = setup(byMode);
+    expect((await ask({ genai_research: true, genai_mode: 'research' })).status).toBe(200);
+    const clash = await ask({ genai_research: true, genai_mode: 'summary' });
+    expect(clash.status).toBe(400);
+    expect(JSON.stringify(await clash.json())).toContain('invalid_mode');
+    expect((await ask({ genai_research: false, genai_mode: 'research' })).status).toBe(400);
+    expect(ran).toEqual(['svc.research@1']);
+  });
+
+  it('keeps the research refusal codes whenever genai_research is sent, with or without genai_mode', async () => {
+    const { ask } = setup();
+    for (const body of [{ genai_research: true }, { genai_research: true, genai_mode: 'research' }])
+      expect(JSON.stringify(await (await ask(body)).json())).toContain('research_off');
+  });
+
+  it('a mode the service does not offer is refused with mode_off', async () => {
+    const { ask, ran } = setup(byMode);
+    const response = await ask({ genai_mode: 'translate' });
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(await response.json())).toContain('mode_off');
+    expect(ran).toEqual([]);
+  });
+
+  it('refuses a genai_mode that is not a mode id', async () => {
+    const { ask, ran } = setup(byMode);
+    const response = await ask({ genai_mode: 'Not A Mode' });
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(await response.json())).toContain('invalid_mode');
+    expect(ran).toEqual([]);
+  });
+
+  it('refuses with 429 mode_limit_reached once the cap of the mode is spent', async () => {
+    const { ask } = setup(async () => ({
+      refused: 'mode_limit_reached',
+      message: "This month's allowance for this mode of the service is used up.",
+    }));
+    const response = await ask({ genai_mode: 'summary' });
+    expect(response.status).toBe(429);
+    expect(JSON.stringify(await response.json())).toContain('mode_limit_reached');
   });
 });

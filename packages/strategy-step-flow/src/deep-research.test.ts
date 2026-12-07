@@ -448,6 +448,7 @@ describe('deep-research', () => {
   const kudosRetrieval = () => {
     const base = retrievalOver(kudosCorpus);
     const searched: Record<string, unknown>[] = [];
+    const queries: string[][] = [];
     const backend = base.factory();
     backend.facets = async (fields) =>
       Object.fromEntries(
@@ -459,15 +460,16 @@ describe('deep-research', () => {
           })),
         ]),
       );
-    backend.retrieve = async (_queries, options) => {
+    backend.retrieve = async (asked, options) => {
       searched.push(options.filters ?? {});
+      queries.push(asked);
       return {
         chunks: kudosCorpus
           .filter((d) => matches(d, options.filters ?? {}))
           .map((d) => chunk(`${d.id}-hit`, { document: d.id })),
       };
     };
-    return { ...base, searched };
+    return { ...base, searched, queries };
   };
 
   const evaluationsQuestion =
@@ -525,6 +527,100 @@ describe('deep-research', () => {
 
     expect(retrieval.searched.every((f) => !('type' in f))).toBe(true);
     expect(retrieval.searched[0]).toEqual({ concerned_years: [2022, 2023, 2024] });
+  });
+
+  const approved = (format: ResearchScope['format']) => ({
+    plan: scopePlan(
+      {
+        ...confirmed,
+        question: evaluationsQuestion,
+        subQuestions: ['Hvilke tiltak er evaluert?', 'Hvilke anbefalinger gis?'],
+        filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
+        format,
+      },
+      'thorough',
+    ) as ResearchPlan,
+  });
+
+  const afterStart =
+    '- Hvilke tiltak er evaluert?\n- Hvilke anbefalinger gis?\nEvaluering\n2022-2024';
+
+  it("searches with the approved plan's question first and its years and document type after Start", async () => {
+    const retrieval = kudosRetrieval();
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: approved('answer-table'),
+        models,
+        retrieval,
+      },
+      ask(afterStart),
+    );
+
+    expect(retrieval.searched).toEqual(retrieval.searched.map(() => onlyEvaluations));
+    expect(notices(out.events).find((n) => n.kind === 'documents')?.selection).toEqual({
+      type: ['Evaluering'],
+      concerned_years: ['2022', '2023', '2024'],
+    });
+    expect(retrieval.queries.map((q) => q[0])).toEqual([
+      evaluationsQuestion,
+      'Hvilke tiltak er evaluert?',
+      'Hvilke anbefalinger gis?',
+    ]);
+    const proposed = models.seen.find((s) => s.request.jsonSchema?.name === 'columns');
+    expect(lastPrompt(proposed?.request as ChatRequest)).toContain(evaluationsQuestion);
+  });
+
+  it('writes a report when the plan asks for one', async () => {
+    const retrieval = kudosRetrieval();
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: approved('report'),
+        models,
+        retrieval,
+      },
+      ask(afterStart),
+    );
+
+    const parts = out.result as Part[];
+    expect(figuresOf(parts)).toEqual([]);
+    expect(models.seen.some((s) => s.request.jsonSchema?.name === 'row')).toBe(false);
+    const written = models.seen.find((s) => !s.request.jsonSchema);
+    const prompt = lastPrompt(written?.request as ChatRequest);
+    expect(prompt).toContain('Write a report');
+    expect(prompt).toContain('Målet til eval22');
+    expect(prompt).toContain('Resultatet til eval24');
+    expect(textOf(parts)).toContain('Rapportene peker mot mer deling');
+  });
+
+  it('gives a short answer from the best excerpts when the plan asks for one', async () => {
+    const retrieval = kudosRetrieval();
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: approved('answer'),
+        models,
+        retrieval,
+      },
+      ask(afterStart),
+    );
+
+    expect(figuresOf(out.result as Part[])).toEqual([]);
+    expect(models.seen.filter((s) => !s.request.jsonSchema)).toHaveLength(1);
+    expect(models.seen.some((s) => s.request.jsonSchema?.name === 'row')).toBe(false);
+    expect(lastPrompt(models.seen[0]?.request as ChatRequest)).toContain(
+      'Answer briefly: at most three sentences.',
+    );
   });
 
   it('runs row extraction and cell checks on the preset verifier model and the summary on the service model', async () => {

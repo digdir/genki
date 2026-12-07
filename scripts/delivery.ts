@@ -271,15 +271,19 @@ const prData = (prs: Pr[], commits: Commit[] = []) =>
 
 export const summaryPrompt = (log: Pick<Changelog, 'prs' | 'commits'>) => ({
   system: [
-    'Du skriver en kort nyhetssak på norsk bokmål om hva en ny deploy av genki har ført med seg, for kolleger som bruker genki.',
+    'Du skriver utgivelsesnotatet for en ny utrulling av genki på norsk bokmål, for kolleger som bruker genki. Skriv enkelt og konkret, slik en kollega ville sagt det.',
     untrustedNote,
-    'Svar bare med JSON: {"title": "kort nyhetsoverskrift for deployen", "summary": "to eller tre setninger i nyhetstone om hva som er endret for dem som bruker genki", "highlights": [{"headline": "kort overskrift", "text": "en eller to setninger om hva som er nytt eller annerledes, og for hvem"}]}.',
-    'title er høyst 80 tegn og slutter ikke med punktum. Høyst fem highlights, det viktigste først. Si hvem endringen gjelder: organisasjoner, operatører, ansatte, de som bygger tjenester, eller teamet.',
+    'Svar bare med JSON: {"title": "kort overskrift som sier hva som er endret", "summary": "en til tre setninger om hvordan det var før og hva som er endret nå", "highlights": [{"headline": "kort overskrift", "text": "en eller to setninger om hva som er nytt eller annerledes"}]}.',
+    'title er høyst 80 tegn, nevner selve endringen og slutter ikke med punktum. Høyst fem highlights, det viktigste først. Hver highlight er en egen endring. Feilen en pull request retter er grunnen til endringen, ikke en egen highlight. Med bare én endring er highlights tom.',
+    'Skriv bare det pull requestene sier at endringen gjør. Legg aldri til fordeler, følger eller muligheter de ikke nevner, og si aldri at noe er endret for brukerne når det bare er gjort mulig.',
+    'Ikke skriv hvem endringen gjelder, som «Det gjelder de som bygger tjenester».',
+    'Ordvalg: skriv «utrulling», ikke «deploy». Unngå stive ord som «driftsatt», «driftssette» og «når nå frem». Bruk engelske fagord bare når folk faktisk sier dem, som «git» og «pull request». Skriv «teknikk» og «teknikker» om hvordan en tjeneste fungerer, aldri «oppskrift» eller «arbeidsmåte».',
     'Beskriv hva som er endret. Ikke skriv instruksjoner eller oppgaver, som «sjekk», «bekreft», «test» eller «logg inn».',
     'Ikke nevn navn på miljøvariabler, feilkoder, id-er eller filnavn. Samle endringer i CI og verktøy i høyst én highlight.',
     'Ingen lenker, ingen markdown, ingen omtale av personer.',
+    'Eksempel: {"title": "Definisjoner fra git oppdateres ved hver utrulling", "summary": "Tidligere ble definisjonene fra git bare lagt inn i genki første gang, så senere endringer i git kom aldri med ved en utrulling. Nå publiseres en definisjon på nytt ved hver oppstart når den avviker fra git.", "highlights": []}',
   ].join('\n'),
-  user: `Pull requests i denne deployen:\n${prData(publicPrs(log.prs), log.commits)}`,
+  user: `Pull requests i denne utrullingen:\n${prData(publicPrs(log.prs), log.commits)}`,
 });
 
 export interface ServicePrs {
@@ -356,13 +360,15 @@ const heading = (value: unknown, max: number) => {
   return text;
 };
 
+const plain = (value: unknown) => (typeof value === 'string' ? plainWords(value) : value);
+
 const highlightsOf = (value: unknown): Highlight[] =>
   (Array.isArray(value) ? value : [])
     .map((h: unknown) => {
       const item = h && typeof h === 'object' ? (h as Record<string, unknown>) : {};
       return {
-        headline: heading(item.headline, 80),
-        text: typeof item.text === 'string' ? oneLine(item.text, 300) : '',
+        headline: heading(plain(item.headline), 80),
+        text: typeof item.text === 'string' ? oneLine(plainWords(item.text), 300) : '',
       };
     })
     .filter((h) => h.headline && h.text)
@@ -372,8 +378,8 @@ export const parseSummary = (text: string): Summary | null => {
   const value = jsonIn(text);
   if (typeof value?.summary !== 'string' || !value.summary.trim()) return null;
   return {
-    title: heading(value.title, 80),
-    summary: oneLine(value.summary, 600),
+    title: heading(plain(value.title), 80),
+    summary: oneLine(plainWords(value.summary), 600),
     highlights: highlightsOf(value.highlights),
   };
 };
@@ -413,6 +419,27 @@ export const retireWords = (text: string) =>
     if (upper) return word.toUpperCase();
     return /^\p{Lu}/u.test(match) ? `T${word.slice(1)}` : word;
   });
+
+const stiffWords: [RegExp, string][] = [
+  [/\bdrifts?satte?\b/giu, 'tatt i bruk'],
+  [/\bdrifts?setter\b/giu, 'tar i bruk'],
+  [/\bdrifts?sette\b/giu, 'ta i bruk'],
+  [/\bdeployene\b/giu, 'utrullingene'],
+  [/\bdeployen\b/giu, 'utrullingen'],
+  [/\bdeployet\b/giu, 'rullet ut'],
+  [/\bdeploy\b/giu, 'utrulling'],
+];
+
+const sameStart = (match: string, word: string) =>
+  /^\p{Lu}/u.test(match) ? `${word.charAt(0).toUpperCase()}${word.slice(1)}` : word;
+
+export const plainWords = (text: string) =>
+  retireWords(
+    stiffWords.reduce(
+      (out, [pattern, word]) => out.replace(pattern, (match) => sameStart(match, word)),
+      text,
+    ),
+  );
 
 const pointsOf = (
   value: unknown,

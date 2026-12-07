@@ -72,9 +72,10 @@ export const showTheme = (
 
 export const choosesLanguage = (view: HostView) => (view.languages ?? []).length !== 1;
 
-export const lockedLanguage = (view: HostView, locale: Locale): Locale | undefined => {
+export const languageOf = (view: HostView, preference: Locale | null, locale: Locale): Locale => {
   const languages = view.languages ?? [];
-  return languages.length === 0 || languages.includes(locale) ? undefined : languages[0];
+  if (preference && (languages.length === 0 || languages.includes(preference))) return preference;
+  return languages[0] ?? locale;
 };
 
 export const textIn = (text: Text, locale: Locale) =>

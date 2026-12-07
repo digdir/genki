@@ -1221,4 +1221,34 @@ describe('testutgave and languages on the new service page', { timeout: 30_000 }
       { timeout: 10_000 },
     );
   });
+  it('the I bruk view shows every language’s instructions one after another, headed, with no textbox and no language switch', async () => {
+    await renderLive('#/services/rapportassistenten/setup?edition=in-use', v3On);
+    const found = await section('Instruksjoner');
+    const languages = found.querySelector('.v3-setup-languages') as HTMLElement;
+    expect(
+      within(languages)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(['Bokmål', 'English']);
+    expect(within(languages).getByTestId('language-panel-nb')).toBeTruthy();
+    expect(within(languages).getByTestId('language-panel-en')).toBeTruthy();
+    expect(within(found).queryAllByRole('textbox')).toHaveLength(0);
+    expect(within(found).queryByRole('group', { name: 'Instruksjoner per språk' })).toBeNull();
+    expect(within(found).queryAllByRole('radio')).toHaveLength(0);
+  });
+
+  it('with a full prompt per language, the shared instruction field shows that it is not used instead of an editable field', async () => {
+    await renderLive('#/services/rapportassistenten/setup', v3On);
+    const found = await section('Instruksjoner');
+    expect(within(found).getByRole('textbox', { name: 'Instruksjoner' })).toBeTruthy();
+    fireEvent.click(
+      within(found).getByRole('button', { name: 'Skriv en egen instruksjon per språk' }),
+    );
+    expect(
+      await within(found).findByText(
+        'Tjenesten har en hel instruksjon per språk. Denne felles teksten brukes ikke før du velger felles instruksjoner igjen.',
+      ),
+    ).toBeTruthy();
+    expect(within(found).queryByRole('textbox', { name: 'Instruksjoner' })).toBeNull();
+  });
 });

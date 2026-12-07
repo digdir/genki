@@ -16,12 +16,13 @@ const PlanTurnCard = ({
   <PlanCard
     className="uia-plan"
     disabled={a.working || lastAnswerId(a) !== turn.id}
-    onStart={(edited) =>
+    onStart={(edited) => {
+      const mode = a.modeOfTurn(turn.id);
       a.send(edited.questions.map((q) => `- ${q}`).join('\n'), {
         plan: edited,
-        ...(a.startsResearch(turn.id) ? { research: true } : {}),
-      })
-    }
+        ...(mode ? { mode } : {}),
+      });
+    }}
     plan={plan}
   />
 );

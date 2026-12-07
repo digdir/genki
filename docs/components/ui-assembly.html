@@ -629,9 +629,11 @@
                 stored it yet. The thread genki has stored never takes the place of an answer on its
                 way. A question sent while the thread is read waits until it is read, and one sent
                 while its answer comes waits for it. «Avbryt genereringen» stops the answer on
-                screen. The live region speaks only of the thread on screen. A question still
-                waiting to go when the reader opens another thread, or signs out, is not sent; one
-                typed in the field stays there.
+                screen at once and cancels its run at <code>/v1/tasks/{task}/cancel</code> as soon
+                as genki has named the run, so it stops using tokens. A turn genki stored as stopped
+                shows as stopped when the thread is opened again. The live region speaks only of the
+                thread on screen. A question still waiting to go when the reader opens another
+                thread, or signs out, is not sent; one typed in the field stays there.
               </li>
               <li>
                 A page reloaded while an answer comes no longer follows it, but genki goes on and

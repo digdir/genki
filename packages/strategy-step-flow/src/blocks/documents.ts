@@ -223,6 +223,14 @@ const scopeCounts = (
     : {}),
 });
 
+const byField = (scoped: ScopeFilters, params: z.infer<typeof documentsParams>) => ({
+  ...(scoped.types.length > 0 && params.typeField ? { [params.typeField]: scoped.types } : {}),
+  ...(scoped.years.length > 0 && params.yearField
+    ? { [params.yearField]: scoped.years.map(String) }
+    : {}),
+  ...Object.fromEntries(scoped.organisationFields.map((field) => [field, scoped.orgs])),
+});
+
 const listScoped = async (
   retrieval: FlowRetrieval & Required<Pick<FlowRetrieval, 'documents'>>,
   scoped: ScopeFilters,
@@ -314,6 +322,7 @@ export const documentsBlock: Block<
           count: documents.length,
           documents: listed(documents),
           scope,
+          selection: byField(scoped, params),
         },
       };
       return { documents, scope, note };

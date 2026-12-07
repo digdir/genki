@@ -764,13 +764,16 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     (await deps.definitions.capabilities()).filter((c) => c.service.tenant === tenant);
 
   const serviceOf = (caps: CompiledCapability[], capabilityId: string) => {
-    const unpinned = capabilityId.replace(/@\d+$/, '').replace(/\.research$/, '');
+    const unpinned = capabilityId
+      .replace(/@\d+$/, '')
+      .replace(/\.(?:research|mode\.[a-z][a-z0-9-]*)$/, '');
     return caps.find((c) => c.capability.descriptor.id === unpinned)?.service.id ?? capabilityId;
   };
 
   const environmentOf = (t: Task) =>
     t.service.environment ??
-    (/@\d+$/.test(t.service.capability.id) && !/\.research@\d+$/.test(t.service.capability.id)
+    (/@\d+$/.test(t.service.capability.id) &&
+    !/\.(?:research|mode\.[a-z][a-z0-9-]*)@\d+$/.test(t.service.capability.id)
       ? null
       : 'prod');
 

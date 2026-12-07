@@ -67,8 +67,10 @@ import {
   InMemoryJobQueue,
   keptDeleteQueue,
   keptDeleteWork,
+  knowledgeIngestQueue,
   schedule,
   workQueues,
+  type QueueWork,
   type RunJobs,
 } from '@genai/jobs';
 import {
@@ -140,6 +142,7 @@ import {
   PostgresJobRunRecords,
   PostgresLeases,
   postgresSourceFromEnv,
+  listingPagesKeptMs,
   workerRole,
 } from '@genai/providers-postgres';
 import { parse as parseYaml } from 'yaml';
@@ -168,6 +171,8 @@ import {
   type HeavyDeps,
 } from './heavy-work.js';
 import { dropWork } from './knowledge-drop.js';
+import { handingBack, queueOnceOpen } from './ingest-hand-back.js';
+import { listingProgressFor } from './listing-progress.js';
 import { knownDatasets } from './knowledge-orphans.js';
 import { fieldsWork } from './knowledge-fields.js';
 import {
@@ -396,6 +401,8 @@ const late: {
   runtime?: Awaited<ReturnType<typeof createRuntime>>;
   jobs?: Awaited<ReturnType<typeof openWorkerJobs>>;
 } = {};
+// Aborted first when the worker is told to stop: a running ingest job hands itself back (issue 1416).
+const shutdown = new AbortController();
 const runtimeFor = (what: string) => {
   if (!late.runtime) throw new Error(`the worker is still starting, so it cannot ${what} yet`);
   return late.runtime;
@@ -536,6 +543,8 @@ const knowledgeRunRecords = db
       ingestSender({
         send: (queue, data, options) => openedJobs().platform.send(queue, data, options),
       }),
+      // A run that ends forgets the listing pages it kept (issue 1416).
+      { ended: (run) => db.listingPages.endRun(run) },
     )
   : undefined;
 const knowledgeProgress = runProgress(log);
@@ -634,10 +643,12 @@ const knowledgeHandlers =
                 ),
             }
           : {}),
-        listingOf: (spec, scope, signal, converter) =>
+        listingProgress: (run) => listingProgressFor(db.listingPages, run, log),
+        listingOf: (spec, scope, signal, converter, listingProgress) =>
           knowledgeListingOf(
             spec,
             {
+              ...(listingProgress ? { listingProgress } : {}),
               uploads: uploadBlobs,
               parquet: parquetSourcesOf(parquetAccess, uploadBlobs),
               converter: converter ?? createLocalConverter(),
@@ -778,6 +789,8 @@ const keptWork =
         }),
       ]
     : [];
+// The hand-back sends on the platform queue as soon as it opens, before late.jobs is set (issue 1416).
+const platformQueue = queueOnceOpen();
 const workerJobs = db
   ? await openWorkerJobs({
       platform: { owner: db.pool, worker: db.runtimePool },
@@ -790,7 +803,19 @@ const workerJobs = db
       work: [
         ...work,
         ...keptWork,
-        ...(knowledgeHandlers?.platform ?? []),
+        // A worker told to stop hands its ingest job back, and one still starting gives way (issue 1416).
+        ...(knowledgeHandlers?.platform ?? []).map((entry) =>
+          entry.queue.name === knowledgeIngestQueue.name && knowledgeRunRecords
+            ? (handingBack(entry as Parameters<typeof handingBack>[0], {
+                shutdown: shutdown.signal,
+                starting: () => !late.runtime,
+                queue: platformQueue.queue,
+                records: knowledgeRunRecords,
+                handBacks: db.listingPages,
+                log,
+              }) as QueueWork)
+            : entry,
+        ),
         ...(knowledgeServer?.pools.owner
           ? [
               dropWork({
@@ -799,6 +824,7 @@ const workerJobs = db
                 catalog: async (scope, id) =>
                   (await db.configEntries.history('dataset', scope, id)).at(-1),
                 drops: db.datasetDrops,
+                listingPages: db.listingPages,
                 bound: () => knowledgeBinding.knowledgeBound(),
                 log,
               }),
@@ -830,6 +856,7 @@ const workerJobs = db
               conversionRunJobs(jobs, knowledgeConversionsOf(knowledgeWriter)),
           }
         : {}),
+      platformOpened: platformQueue.open,
       onError: jobError,
       log,
     })
@@ -1183,28 +1210,35 @@ const retention = db
       },
       // After every purge, also one that failed, for up to three hours a night.
       afterPurge: () =>
-        deleteSinkTraces({
-          deliveries: db.traceDeliveries,
-          sinkFor: async (tenant, sink) => {
-            const access = await sinkAccess(tenant, sink);
-            return access && langfuseTraceSink(access);
-          },
-          budgetMs: 3 * 60 * 60_000,
-        })
-          .then((deleted) => {
-            log('trace sink deletes', { deleted: deleted.deleted, failed: deleted.failed });
-            if (deleted.failing.length > 0)
-              log('trace sink deletes keep failing', {
-                failing: deleted.failing.map((d) => ({
-                  tenant: d.tenant,
-                  sink: d.sink,
-                  trace: d.trace,
-                  attempts: d.attempts,
-                  error: d.lastError,
-                })),
-              });
+        Promise.all([
+          // A run's kept listing pages are gone two days on at the latest (issue 1416).
+          db.listingPages
+            .sweep(new Date(Date.now() - listingPagesKeptMs))
+            .then((deleted) => log('listing pages swept', { deleted }))
+            .catch((error: unknown) => log('listing page sweep failed', { error: String(error) })),
+          deleteSinkTraces({
+            deliveries: db.traceDeliveries,
+            sinkFor: async (tenant, sink) => {
+              const access = await sinkAccess(tenant, sink);
+              return access && langfuseTraceSink(access);
+            },
+            budgetMs: 3 * 60 * 60_000,
           })
-          .catch((error: unknown) => log('trace sink deletes failed', { error: String(error) })),
+            .then((deleted) => {
+              log('trace sink deletes', { deleted: deleted.deleted, failed: deleted.failed });
+              if (deleted.failing.length > 0)
+                log('trace sink deletes keep failing', {
+                  failing: deleted.failing.map((d) => ({
+                    tenant: d.tenant,
+                    sink: d.sink,
+                    trace: d.trace,
+                    attempts: d.attempts,
+                    error: d.lastError,
+                  })),
+                });
+            })
+            .catch((error: unknown) => log('trace sink deletes failed', { error: String(error) })),
+        ]).then(() => undefined),
       onError: (error) => log('retention purge failed', { error: String(error) }),
     })
   : undefined;
@@ -1432,6 +1466,7 @@ const knowledgeReconciler = knowledgeRunRecords
   : undefined;
 
 const stop = () => {
+  shutdown.abort();
   queueStats?.stop();
   knowledgeProgress.stop();
   retention?.stop();

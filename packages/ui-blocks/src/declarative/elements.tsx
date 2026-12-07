@@ -165,7 +165,9 @@ const eventOf = (
   switch (action.name) {
     case 'ask': {
       const question = text(action.question).trim();
-      return question ? { name: 'ask', question } : undefined;
+      return question
+        ? { name: 'ask', question, ...(action.mode ? { mode: action.mode } : {}) }
+        : undefined;
     }
     case 'notify':
       return { name: 'notify', text: text(action.text) };

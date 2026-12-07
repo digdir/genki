@@ -76,7 +76,7 @@ What this does not hide, honestly:
 
 ## Verified by
 
-- The new service page promotes and rolls back an environment under Avansert › Utgaver i bruk: `apps/portal/src/screens/service-v3/advanced.test.tsx`, «an owner can promote and roll back from the new service page».
-- An old environments address lands on Avansert › Utgaver i bruk: `apps/portal/src/screens/service-v3/advanced.test.tsx`, «sends the old Miljøer address to Avansert › Utgaver i bruk».
-- A published service with no draft starts its testutgave from the new service page with the first change: `apps/portal/src/screens/service-v3/setup.test.tsx`, «a service without a testutgave can create one from the new service page».
-- The portal adds no environment: `apps/portal/src/screens/service/environments.test.tsx`, «offers no second testutgave: a service with only the edition in use says changes wait in the testutgave, and adds no environment».
+- Promote and roll back on the new service page: `apps/portal/src/screens/service-v3/advanced.test.tsx` "an owner can promote and roll back from the new service page"
+- The old environments address lands under Avansert: `apps/portal/src/screens/service-v3/advanced.test.tsx` "sends the old Miljøer address to Avansert › Utgaver i bruk"
+- The first change starts the testutgave on the new service page: `apps/portal/src/screens/service-v3/setup.test.tsx` "a service without a testutgave can create one from the new service page"
+- The portal adds no environment: `apps/portal/src/screens/service/environments.test.tsx` "offers no second testutgave: a service with only the edition in use says changes wait in the testutgave, and adds no environment"

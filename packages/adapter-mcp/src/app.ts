@@ -11,6 +11,8 @@ import {
 } from '@genai/contracts';
 import {
   KernelError,
+  readModeId,
+  type ModeLookup,
   quotaExhaustedProblem,
   type Kernel,
   type Run,
@@ -120,6 +122,7 @@ export interface McpAppOptions {
   heartbeatMs?: number;
   overridePolicy?: OverridePolicy;
   modelsOf?: (task: string) => Promise<string[]>;
+  mode?: ModeLookup;
 }
 
 type Response = JsonRpcResult | JsonRpcError;
@@ -359,6 +362,21 @@ export const createMcpApp = (options: McpAppOptions) => {
       });
       if (allowed && !allowed.ok)
         return outcomeOf(invalidParams(id, allowed.message, { code: 'invalid_overrides' }));
+      const askedMode = readModeId(args.genai_mode);
+      if ('error' in askedMode)
+        return outcomeOf(invalidParams(id, askedMode.error, { code: 'invalid_mode' }));
+      let capability = entry.capability;
+      if (askedMode.mode) {
+        const granted = options.mode
+          ? await options.mode(principal, entry, askedMode.mode)
+          : { refused: 'mode_off', message: 'This service has no such mode.' };
+        if ('refused' in granted)
+          return outcomeOf(result(id, toolError(granted.message, granted.refused)));
+        capability = granted.capability;
+      }
+      const asked = Object.fromEntries(
+        Object.entries(args).filter(([key]) => key !== 'genai_mode'),
+      );
 
       const requested = nonEmpty(args.conversation_id);
       let conversationId: string;
@@ -396,14 +414,15 @@ export const createMcpApp = (options: McpAppOptions) => {
       try {
         run = await kernel.invoke(
           principal,
-          entry.capability,
+          capability,
           markForm(
-            mapInput(entry, { ...args, ...values }, query, history),
+            mapInput(entry, { ...asked, ...values }, query, history),
             !!entry.inputFields?.length,
           ),
           {
             thread: conversationId,
             entryPoint: 'mcp',
+            ...(askedMode.mode ? { steering: { mode: askedMode.mode } } : {}),
             ...(userInstructions ? { userInstructions } : {}),
             ...(userContext ? { userContext } : {}),
             ...(entry.environment ? { environment: entry.environment } : {}),

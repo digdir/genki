@@ -24,7 +24,7 @@ import {
   type ValidationError,
   type Variant,
   variantModelOf,
-  chatResearchOf,
+  chatModesOf,
 } from '@genai/definitions';
 import type { Context } from 'hono';
 import { z } from 'zod';
@@ -173,12 +173,11 @@ const bindingsOf = (spec: ServiceDefinition['spec']) => {
         variants: [v],
       });
   });
-  const research = chatResearchOf(spec.interface?.layout);
-  if (research)
+  for (const mode of chatModesOf(spec.interface?.layout))
     out.push({
-      flow: research.technique,
-      config: { flow: research.technique, preset: research.preset },
-      path: research.path,
+      flow: mode.technique,
+      config: { flow: mode.technique, ...(mode.preset ? { preset: mode.preset } : {}) },
+      path: mode.path,
       variants: [],
     });
   return out;
