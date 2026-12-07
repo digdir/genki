@@ -965,6 +965,8 @@ export class RunMapper {
     if (kind === 'technique') return this.techniqueStep(e, ts, data);
     if (kind === 'step') return this.flowStep(e, ts, data);
     if (kind === 'row') return this.rowChecked(e, ts, data);
+    if (kind === 'coverage') return this.coverage(e, ts, data);
+    if (kind === 'screened') return this.screened(e, ts, data);
     if (stage === 'read-signal') return this.readSignal(e, ts, prev, data);
     if (stage === 'gate') return this.gate(e, ts, prev, data);
     if (stage === 'citations') return this.citations(e, ts, prev, data);
@@ -1038,6 +1040,58 @@ export class RunMapper {
       summary: [str(data.document), place].filter(Boolean).join(' · '),
       at: this.offset(ts),
       blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
+  private coverage(e: Event, ts: number, data: Data) {
+    const coverage = (Array.isArray(data.coverage) ? data.coverage : []).map(record);
+    const rows = coverage.flatMap((c): [string, string][] => {
+      const question = str(c.question);
+      if (!question) return [];
+      const documents = counted('steps.documents', num(c.documents) ?? 0);
+      const status =
+        c.status === 'covered'
+          ? t('steps.coverageCovered', { documents })
+          : c.status === 'thin'
+            ? t('steps.coverageThin', { documents })
+            : t('steps.coverageMissing');
+      return [[question, status]];
+    });
+    const count = (status: string) => coverage.filter((c) => c.status === status).length;
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t((num(data.round) ?? 1) > 1 ? 'steps.coverageAgainTitle' : 'steps.coverageTitle'),
+      summary: t('steps.coverageSummary', {
+        covered: count('covered'),
+        thin: count('thin'),
+        missing: count('missing'),
+      }),
+      at: this.offset(ts),
+      ...(count('missing') > 0 ? { warning: true as const } : {}),
+      blocks: rows.length ? [{ kind: 'kv', rows }] : [],
+      ...this.rawOf(data),
+    });
+  }
+
+  private screened(e: Event, ts: number, data: Data) {
+    const dropped = (Array.isArray(data.dropped) ? data.dropped : [])
+      .map(record)
+      .flatMap((d): [string, string][] => {
+        const title = str(d.title) ?? str(d.id);
+        return title ? [[title, str(d.reason) ?? '']] : [];
+      });
+    const count = num(data.count) ?? 0;
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.screenedTitle'),
+      summary: t('steps.screenedSummary', { kept: num(data.kept) ?? count, count }),
+      at: this.offset(ts),
+      blocks: dropped.length
+        ? [{ kind: 'list', label: t('steps.screenedDropped'), items: dropped }]
+        : [],
       ...this.rawOf(data),
     });
   }

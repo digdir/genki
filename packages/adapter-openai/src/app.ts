@@ -1913,6 +1913,7 @@ const flowWords: Record<
     found: (n: number) => string;
     rows: (k: number, n: number) => string;
     dropped: (k: number, n: number) => string;
+    coverage: (covered: number, thin: number, missing: number) => string;
   }
 > = {
   nb: {
@@ -1929,6 +1930,7 @@ const flowWords: Record<
     found: (n) => `Fant ${n} ${n === 1 ? 'dokument' : 'dokumenter'}`,
     rows: (k, n) => `Sjekket ${k} av ${n} rader mot kildene`,
     dropped: (k, n) => `Valgte bort ${k} av ${n} dokumenter`,
+    coverage: (c, t, m) => `Delspørsmål: ${c} dekket, ${t} tynt, ${m} mangler`,
   },
   en: {
     search: 'Searching the sources',
@@ -1944,6 +1946,7 @@ const flowWords: Record<
     found: (n) => `Found ${n} ${n === 1 ? 'document' : 'documents'}`,
     rows: (k, n) => `Checked ${k} of ${n} rows against the sources`,
     dropped: (k, n) => `Set aside ${k} of ${n} documents`,
+    coverage: (c, t, m) => `Sub-questions: ${c} covered, ${t} thin, ${m} missing`,
   },
 };
 
@@ -1962,6 +1965,21 @@ const droppedOf = (raw: unknown) =>
           title: typeof raw.title === 'string' && raw.title ? raw.title : raw.id,
           ...openable(raw.url),
           reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 200) : '',
+        },
+      ]
+    : [];
+
+export const maxCoverageListed = 12;
+
+const coverageOf = (raw: unknown) =>
+  isRecord(raw) &&
+  typeof raw.question === 'string' &&
+  (raw.status === 'covered' || raw.status === 'thin' || raw.status === 'missing')
+    ? [
+        {
+          question: raw.question.slice(0, 300),
+          status: raw.status,
+          documents: typeof raw.documents === 'number' ? raw.documents : 0,
         },
       ]
     : [];
@@ -2008,6 +2026,15 @@ export class FlowProgress {
       const count = typeof data.count === 'number' ? data.count : dropped.length;
       const set = typeof data.kept === 'number' ? count - data.kept : dropped.length;
       return { stage: 'screen', label: words.dropped(set, count), count, dropped };
+    }
+    if (data.kind === 'coverage' && Array.isArray(data.coverage)) {
+      const coverage = data.coverage.flatMap(coverageOf).slice(0, maxCoverageListed);
+      const count = (status: string) => coverage.filter((c) => c.status === status).length;
+      return {
+        stage: 'coverage',
+        label: words.coverage(count('covered'), count('thin'), count('missing')),
+        coverage,
+      };
     }
     if (data.kind === 'row' && Array.isArray(data.values)) {
       this.rows += 1;

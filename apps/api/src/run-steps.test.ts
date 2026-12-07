@@ -122,6 +122,69 @@ describe('the run mapper', () => {
     expect(starter?.reads?.[0]?.request).toBeUndefined();
   });
 
+  it('shows each sub-question of a deep research run as covered, thin or missing', () => {
+    seq = 0;
+    const steps = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(700, {
+        kind: 'coverage',
+        step: 'deeper',
+        round: 1,
+        coverage: [
+          { question: 'Hvilke tiltak er evaluert?', status: 'covered', documents: 3 },
+          { question: 'Hva var effekten?', status: 'thin', documents: 1 },
+          { question: 'Hvilke anbefalinger gis?', status: 'missing', documents: 0 },
+        ],
+      }),
+      notice(900, {
+        kind: 'coverage',
+        step: 'deeper',
+        round: 2,
+        coverage: [{ question: 'Hvilke anbefalinger gis?', status: 'thin', documents: 1 }],
+      }),
+    ]).steps;
+
+    const [first, again] = steps.filter((s) => s.title.startsWith('Dekning'));
+    expect(first).toMatchObject({
+      title: 'Dekning av delspørsmålene',
+      summary: '1 dekket, 1 tynt, 1 mangler',
+      warning: true,
+      blocks: [
+        {
+          kind: 'kv',
+          rows: [
+            ['Hvilke tiltak er evaluert?', 'Dekket · 3 dokumenter'],
+            ['Hva var effekten?', 'Tynt · 1 dokument'],
+            ['Hvilke anbefalinger gis?', 'Mangler kilde'],
+          ],
+        },
+      ],
+    });
+    expect(again?.title).toBe('Dekning etter nytt søk');
+    expect(again?.warning).toBeUndefined();
+  });
+
+  it('says how many documents the screening kept and names the ones it set aside', () => {
+    seq = 0;
+    const steps = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(700, {
+        kind: 'screened',
+        step: 'screened',
+        count: 20,
+        kept: 15,
+        dropped: [{ id: 'bio', title: 'Bioteknologiloven', reason: 'Annet tema.' }],
+      }),
+    ]).steps;
+
+    expect(steps.find((s) => s.title === 'Silte dokumentene')).toMatchObject({
+      summary: 'Beholdt 15 av 20',
+      blocks: [
+        { kind: 'list', label: 'Valgt bort', items: [['Bioteknologiloven', 'Annet tema.']] },
+      ],
+    });
+  });
+
   it('shows what a search detected in the query and how it was used', () => {
     seq = 0;
     const steps = mapRun([

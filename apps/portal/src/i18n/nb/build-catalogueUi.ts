@@ -223,6 +223,7 @@ export const catalogueUi = {
     depth: 'Hvor grundig planen kjøres.',
     maxQuestions: 'Hvor mange delspørsmål planen kan ha.',
     secondsPerQuestion: 'Tiden planen anslår for hvert delspørsmål.',
+    sources: 'Bare kildene svaret viser til, eller alt som ble lest.',
     floor: 'Dokumenter under denne relevansen velges bort før de leses.',
     batch: 'Hvor mange dokumenter modellen vurderer i ett kall.',
     card: 'Når steget viser planen før kjøringen.',

@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const scopeSchema = z
   .looseObject({
     brief: z.string().nullish(),
+    term: z.string().nullish(),
     subQuestions: z.array(z.string()).nullish(),
     filters: z
       .looseObject({
@@ -176,6 +177,22 @@ export const scopeLookups = (
         ...scoped.filters,
         [field]: scoped.orgs,
       }));
+
+const yearSpan =
+  /(?:(?<![\p{L}\p{N}])(?:fra|from|i|in|mellom|between)\s+)?(?<![\p{L}\p{N}])(?:19|20)\d{2}(?:\s*(?:-|\u2013|til|to|og|and)\s*(?:19|20)\d{2})?(?![\p{L}\p{N}])/giu;
+
+export const scopedQuery = (query: string, scope: Scope, scoped: ScopeFilters | undefined) => {
+  const plain = scoped?.years.length
+    ? query
+        .replace(yearSpan, ' ')
+        .replace(/\s+([?.!,])/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim()
+    : query;
+  const term = scope?.term?.trim();
+  const named = term && !fold(plain).includes(fold(term)) ? `${plain} ${term}`.trim() : plain;
+  return named || query;
+};
 
 export const scopeQueries = (scope: Scope, query: string) => {
   const asked = clean(scope?.subQuestions);
