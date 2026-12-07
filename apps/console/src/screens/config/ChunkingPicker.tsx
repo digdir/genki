@@ -40,12 +40,7 @@ export const withStrategy = (spec: Spec, strategy: Strategy | undefined): Spec =
 
 const isParts = (kind: string) => kind.startsWith('parts-');
 
-/**
- * The chunking of a pipeline, picked from the kinds the API serves as ChunkStrategy@v1, with what
- * the API says of this dataset: its standard, whether parts can be used, and whether a saved
- * pipeline's chunking is locked (issue 1276). It edits the strategy in the spec only; the JSON
- * field holds the rest, and a strategy the picker never touches is sent as it was stored.
- */
+/** Picks a pipeline's chunking.strategy from ChunkStrategy@v1, with the API's facts on the dataset (issue 1276). */
 export const ChunkingPicker = ({
   api,
   facts,

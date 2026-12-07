@@ -159,10 +159,7 @@ const filterChoices: [FilterKind | '', PlainKey][] = [
 
 const filterSample = 50;
 
-/**
- * The stored chunking of a dataset's pipeline, read only, named as the API's ChunkStrategy@v1
- * names it (issue 1276). It is picked in the console; nothing shows while the name is unknown.
- */
+/** The pipeline's stored chunking, read only, named from ChunkStrategy@v1 (issue 1276). */
 const ChunkingFact = ({ api, spec }: { api: ApiClient; spec: Record<string, unknown> }) => {
   const { locale } = useLocale();
   const loaded = useSchema(api.getJson, 'ChunkStrategy');

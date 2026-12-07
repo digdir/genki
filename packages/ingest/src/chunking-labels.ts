@@ -1,11 +1,7 @@
 import type { LabelText, SchemaLabels, UiText } from '@genai/contracts';
 import { pipelineSpec, type PipelineSpec } from './pipeline-sources.js';
 
-/**
- * A pipeline's chunking strategy, `chunking.strategy` of the pipeline schema without its default:
- * the one schema the pipeline form draws its picker from (issue 1276), so a kind the schema
- * accepts is a kind the form offers.
- */
+/** `chunking.strategy` of the pipeline schema, which the pipeline form's picker is drawn from (issue 1276). */
 export const chunkStrategySpec = pipelineSpec.shape.chunking.unwrap().shape.strategy.unwrap();
 
 export type ChunkStrategyKind = PipelineSpec['chunking']['strategy']['kind'];

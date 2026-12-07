@@ -57,11 +57,7 @@ interface Props {
   fields?: FieldsAbove | undefined;
 }
 
-/**
- * Fields shown above the JSON editor that edit part of the spec, such as a pipeline's chunking
- * picker (issue 1276). They read the spec in the JSON field and write it back there, so the field
- * stays the one source of what is saved; spec is undefined while the field holds no JSON object.
- */
+/** Fields above the JSON editor that read and write the spec in the JSON field, such as the chunking picker. */
 export type FieldsAbove = (props: {
   entry: ConfigEntry | undefined;
   spec: Record<string, unknown> | undefined;

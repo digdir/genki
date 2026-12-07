@@ -607,11 +607,7 @@ export class IngestionService {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
-  /**
-   * What the pipeline form shows of a dataset's chunking (issue 1276): the strategy a pipeline that
-   * names none is saved with, whether a parts strategy can be used here or why not, and the saved
-   * pipelines whose chunking is locked, each with the reason. The rules are the ones save applies.
-   */
+  /** A dataset's default strategy, parts use and locked pipelines, for the pipeline form (issue 1276). */
   async chunking(scope: string, dataset: string, pipelines: Pick<Pipeline, 'id'>[]) {
     const onKnowledge = this.options.jobs?.runsAsJobs(dataset) ?? false;
     const refused = partsChunkingRefusal(

@@ -118,10 +118,7 @@ const strategyLabels: Record<string, SchemaLabels> = {
 
 const text = (nb: string, en: string): UiText => ({ nb, en });
 
-/**
- * A pipeline's chunking strategy (issue 1276), each kind with its name and what it does, so the
- * pipeline form's picker shows them as the API words them.
- */
+/** A pipeline's chunking strategies, each kind with its name and what it does (issue 1276). */
 const chunkStrategySchema = (): Json => {
   const schema = jsonSchemaOf(chunkStrategySpec) as Json;
   const variants = (schema.oneOf ?? []) as Json[];
