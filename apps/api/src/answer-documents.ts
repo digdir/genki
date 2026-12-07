@@ -1,6 +1,5 @@
 import { docxType, pdfType } from '@genai/adapter-openai';
 import {
-  fail,
   HttpError,
   ownerOf,
   type ConversationAuthenticator,
@@ -20,6 +19,8 @@ import {
 import { answerDocx } from './answer-docx.js';
 import { answerPdf } from './answer-pdf.js';
 import { t } from './i18n/index.js';
+
+export const answerDocumentType = 'urn:genai:problem:answer-document';
 
 export const answerWords = (): AnswerWords => ({
   sources: t('answerDocuments.sources'),
@@ -56,35 +57,30 @@ export const answerDocumentRoutes = ({
 }) => {
   const app = new Hono();
   app.get('/api/conversations/:id/answers/:task/document', async (c) => {
+    const problem = (
+      status: 400 | 401 | 403 | 404 | 413 | 500 | 503,
+      title: string,
+      extra: { code?: string } = {},
+    ) =>
+      c.json({ type: answerDocumentType, title, status, ...extra }, status, {
+        'content-type': 'application/problem+json',
+      });
     try {
       const found = await auth.authenticate(c.req.raw);
-      if (!found) throw new HttpError(401, 'Unauthorized');
+      if (!found) return problem(401, 'Unauthorized');
       const { owner } = ownerOf(found, c.req.raw);
       const format = c.req.query('format') ?? 'docx';
       if (!isFormat(format))
-        throw new HttpError(400, t('problems.answerFormat'), undefined, 'invalid_format');
+        return problem(400, t('problems.answerFormat'), { code: 'invalid_format' });
       const title = c.req.query('title');
       if (title !== undefined && title.length > answerTitleMax)
-        throw new HttpError(
-          400,
-          t('problems.answerTitleTooLong', { max: answerTitleMax }),
-          undefined,
-          'invalid_request',
-        );
+        return problem(400, t('problems.answerTitleTooLong', { max: answerTitleMax }), {
+          code: 'invalid_request',
+        });
       const answer = await answerIn(conversations, owner, c.req.param('id'), c.req.param('task'));
-      if (!answer)
-        throw new HttpError(404, t('problems.answerNotFound'), undefined, 'answer_not_found');
+      if (!answer) return problem(404, t('problems.answerNotFound'), { code: 'answer_not_found' });
       if (format !== 'md' && answer.message.text.length > answerRenderMax)
-        return c.json(
-          {
-            type: 'about:blank',
-            title: t('problems.answerTooLong'),
-            status: 413,
-            code: 'answer_too_long',
-          },
-          413,
-          { 'content-type': 'application/problem+json' },
-        );
+        return problem(413, t('problems.answerTooLong'), { code: 'answer_too_long' });
       const words = answerWords();
       const document = answerDocumentOf(answer, words, title);
       const { mediaType, render } = answerFormats[format];
@@ -98,7 +94,9 @@ export const answerDocumentRoutes = ({
         'cache-control': 'private, no-store',
       });
     } catch (error) {
-      return fail(c, error, t('problems.answerDocumentFailed'));
+      if (error instanceof HttpError)
+        return problem(error.status, error.message, { code: error.code ?? 'forbidden' });
+      return problem(500, t('problems.answerDocumentFailed'), { code: 'internal_error' });
     }
   });
   return app;

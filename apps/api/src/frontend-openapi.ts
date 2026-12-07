@@ -895,7 +895,7 @@ export const frontendRoutes: RouteConfig[] = [
     path: '/api/conversations/{id}/answers/{task}/document',
     summary: 'Download one answer of a conversation as Word, PDF or Markdown, with its sources',
     description:
-      "The answer is the finished one the run `task` gave in the caller's own conversation. The title is `title` when given, else the answer's first heading, else the thread's name or the question. Footnotes stay as written, and the sources follow as a list with page and year.",
+      "The answer is the finished one the run `task` gave in the caller's own conversation. The title is `title` when given, else the answer's first heading, else the thread's name or the question. Footnotes stay as written, and the sources follow as a list with page and year. Every error is a problem of type `urn:genai:problem:answer-document`, and its `code` says which.",
     request: {
       params: z.object({ id: z.string(), task: z.string() }),
       query: z.object({

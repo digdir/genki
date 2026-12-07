@@ -19,6 +19,7 @@ import {
 } from './answer-document.js';
 import { answerDocx } from './answer-docx.js';
 import { answerPdf, winAnsiBytes } from './answer-pdf.js';
+import { answerDocumentType } from './answer-documents.js';
 import { createPlatform } from './composition.js';
 import { keptDocumentsModule } from './kept-documents.js';
 
@@ -476,6 +477,30 @@ describe('downloading an answer', () => {
     expect(refused.status).toBe(413);
     expect(((await refused.json()) as { code: string }).code).toBe('answer_too_long');
     expect((await b.call(`${path}?format=md`, 'kari')).status).toBe(200);
+  });
+
+  it('answers every refusal as a problem of its own urn type with a code', async () => {
+    const b = await boot();
+    const conversation = await b.threadOf('kari');
+    const long = await b.threadOf('kari', 'a '.repeat(answerRenderMax / 2 + 1));
+    const path = (id: string, query = '') =>
+      `/api/conversations/${id}/answers/run-1/document${query}`;
+    for (const [url, as, status, code] of [
+      [path(conversation, '?format=html'), 'kari', 400, 'invalid_format'],
+      [path(conversation, `?title=${'a'.repeat(201)}`), 'kari', 400, 'invalid_request'],
+      [path(conversation), 'nobody', 401, undefined],
+      [path(conversation), 'ingrid', 404, 'answer_not_found'],
+      [path(long, '?format=pdf'), 'kari', 413, 'answer_too_long'],
+    ] as const) {
+      const res = await b.call(url, as);
+      expect(res.status, url).toBe(status);
+      expect(res.headers.get('content-type')).toBe('application/problem+json');
+      expect(await res.json(), url).toMatchObject({
+        type: answerDocumentType,
+        status,
+        ...(code ? { code } : {}),
+      });
+    }
   });
 
   it('asks for a login', async () => {
