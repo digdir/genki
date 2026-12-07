@@ -70,11 +70,16 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
       verdicts.push({ lines: batch, verdict: parseVerdict(reply.content, evidence) });
     }
     const verdict = mergeVerdicts(verdicts);
-    const checked = verifiedAnswer(input.text, verdict, {
-      evidence: new Set(evidence.map((e) => e.id)),
-      keyOf: (id) => id,
-      markerKeys: (text) => parseCitations(text, index).map((c) => c.chunkId),
-    });
+    const checked = verifiedAnswer(
+      input.text,
+      verdict,
+      {
+        evidence: new Set(evidence.map((e) => e.id)),
+        keyOf: (id) => id,
+        markerKeys: (text) => parseCitations(text, index).map((c) => c.chunkId),
+      },
+      input.query ?? '',
+    );
     const outcome =
       checked.outcome === 'partial' && params.abstain === 'not-covered'
         ? 'not-covered'

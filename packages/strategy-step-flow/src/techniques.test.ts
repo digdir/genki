@@ -413,4 +413,40 @@ describe('techniques in the step-flow runtime', () => {
       claims: { checked: 2, supported: 1 },
     });
   });
+
+  it('source-check keeps a gap the question asks about, even when its claim was removed', async () => {
+    const models = fakeModels({
+      primary: [
+        () =>
+          JSON.stringify({
+            supported: [{ id: 1, sources: ['c2'] }],
+            unsupported: [2],
+            notClaims: [],
+            gaps: ['månen er grønn'],
+          }),
+      ],
+    });
+    const flow = steps('check', [
+      {
+        id: 'check',
+        block: 'source-check@1',
+        input: {
+          text: 'Fristen er i mars. Månen er grønn.',
+          chunks: '{{input.chunks}}',
+          query: '{{input.query}}',
+        },
+      },
+    ]);
+    const { result } = await run(
+      { flows: [flow], entry: 'check@1', models },
+      {
+        data: {
+          query: 'Når er fristen, og er månen grønn?',
+          chunks: [chunk('c1'), chunk('c2')],
+        },
+      },
+    );
+    const output = (result as Part[])[0]?.body as { json: Record<string, unknown> };
+    expect(output.json).toMatchObject({ gaps: ['månen er grønn'] });
+  });
 });
