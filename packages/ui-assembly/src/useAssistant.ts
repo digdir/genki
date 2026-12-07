@@ -1654,7 +1654,11 @@ export const useAssistant = ({
           frames += 1;
           const frame = event.step as StepFrame;
           // The run has started: its files are read (#1316).
-          update((a) => (a.reading ? { ...a, reading: undefined } : a));
+          update((a) =>
+            a.reading || (a.text && !a.checking)
+              ? { ...a, reading: undefined, ...(a.text ? { checking: true } : {}) }
+              : a,
+          );
           // A frame genki sends again under its id, retitled, takes the old one's place (#758).
           const replaces = (f: StepFrame) => frame.id !== undefined && f.id === frame.id;
           change((t) =>
@@ -1692,8 +1696,13 @@ export const useAssistant = ({
             if (figure) update((a) => ({ ...a, figures: [figure] }));
           }
         } else if (event.type === 'text')
-          update((a) => ({ ...a, reading: undefined, text: a.text + event.text }));
-        else if (event.type === 'retract') update((a) => ({ ...a, text: '' }));
+          update((a) => ({
+            ...a,
+            reading: undefined,
+            checking: undefined,
+            text: a.text + event.text,
+          }));
+        else if (event.type === 'retract') update((a) => ({ ...a, checking: undefined, text: '' }));
         else if (event.type === 'searched') update((a) => ({ ...a, searched: event.documents }));
         else if (event.type === 'follow-ups') update((a) => ({ ...a, followUps: event.questions }));
         else if (event.type === 'sources') {
@@ -1707,6 +1716,7 @@ export const useAssistant = ({
                 ...a,
                 figures: undefined,
                 reading: undefined,
+                checking: undefined,
                 text: event.answer.text || a.text,
                 sources: event.answer.sources.map(fromWire),
                 noAnswer: event.answer.noAnswer,
@@ -1852,6 +1862,7 @@ export const useAssistant = ({
                         },
                       }
                     : {}),
+                  ...(answer.checking && answer.status === 'streaming' ? { checking: true } : {}),
                   ...scopeOf(),
                   ...(answer.status === 'complete' ? { createdAt: answer.created } : {}),
                 },

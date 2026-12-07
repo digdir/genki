@@ -57,6 +57,7 @@ export interface AnswerData {
   dropped?: readonly DroppedDocument[] | undefined;
   /** The files sent with the question that genki reads before the run starts, since when (#1316). */
   reading?: AnswerReading | undefined;
+  checking?: boolean | undefined;
 }
 
 export interface Turn {

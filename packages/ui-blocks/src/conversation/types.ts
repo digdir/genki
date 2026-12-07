@@ -42,6 +42,7 @@ export interface ConversationAnswer {
   /** The files genki reads before the run starts, while the answer waits on them (#1316). */
   reading?: AnswerReading | undefined;
   estimate?: AnswerEstimate | undefined;
+  checking?: boolean | undefined;
 }
 
 export interface AnswerEstimate {
