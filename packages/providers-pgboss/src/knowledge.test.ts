@@ -214,4 +214,42 @@ describe('the knowledge job queues', () => {
     expect(await jobs.open(broken)).toBe(1);
     await writer.stop();
   }, 60_000);
+
+  it("gives the stored error of a run's ingest dead letter", async () => {
+    const listing = defineQueue({
+      name: 'test.run-errors',
+      policy: 'standard',
+      payload: z.strictObject({ run: z.string(), tenant: z.string() }),
+      expireInSeconds: 60,
+      heartbeatSeconds: 10,
+      retryLimit: 0,
+      deadLetter: true,
+    });
+    await installJobQueue(knowledge(), [...knowledgeQueues, listing], knowledgeRoles);
+    const writer = await start(knowledge(WRITER), true);
+    const jobs = new PgBossRunJobs(knowledge(WRITER), writer, [...knowledgeQueues, listing]);
+    const refused = run();
+    const other = run();
+    await writer.send(listing, { run: refused, tenant: ORG });
+    const stop = await writer.work(listing, async () => {
+      throw Object.assign(new Error('CELLAR refused the query cellar:works:REG'), {
+        name: 'CellarQueryRefused',
+        sourceRefusal: true,
+        code: 'SR353',
+      });
+    });
+    await expect
+      .poll(() => jobs.deadLetters(refused), { timeout: 30_000 })
+      .toEqual({ 'test.run-errors': 1 });
+    await stop();
+    expect(await jobs.deadLetterError(refused, listing.name)).toMatchObject({
+      name: 'CellarQueryRefused',
+      message: 'CELLAR refused the query cellar:works:REG',
+      sourceRefusal: true,
+      code: 'SR353',
+    });
+    expect(await jobs.deadLetterError(other, listing.name)).toBeUndefined();
+    expect(await jobs.deadLetterError(refused, 'knowledge.index')).toBeUndefined();
+    await writer.stop();
+  }, 60_000);
 });

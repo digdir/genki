@@ -2,7 +2,11 @@ import type { RunJobs } from '@genai/jobs';
 import type { IngestionExecution } from '@genai/providers-postgres';
 import { describe, expect, it } from 'vitest';
 import { finishRun, nothingSearchableMessage, type HeavyDeps } from './heavy-work.js';
-import { reconcileKnowledgeRuns, type ReconcilerRecords } from './reconciler.js';
+import {
+  listingFailedMessage,
+  reconcileKnowledgeRuns,
+  type ReconcilerRecords,
+} from './reconciler.js';
 
 const run: IngestionExecution = {
   id: 'r-1',
@@ -289,5 +293,66 @@ describe('the knowledge reconciler', () => {
     const { outcomes, vacuums } = await endOf(cancelled, 0);
     expect(outcomes).toEqual([{ status: 'cancelled' }]);
     expect(vacuums).toEqual(['g-20261130-3f4a5b']);
+  });
+
+  /** The error a run ends with when its ingest job is a dead letter that failed with `stored`. */
+  const listingErrorOf = async (stored: Record<string, unknown>) => {
+    const errors: (string | undefined)[] = [];
+    const asked: string[] = [];
+    const platform: RunJobs = {
+      ...server(async () => 0),
+      deadLetters: async () => ({ 'knowledge.ingest': 1 }),
+      deadLetterError: async (r, queue) => {
+        asked.push(`${r} ${queue}`);
+        return queue === 'knowledge.ingest' ? stored : undefined;
+      },
+    };
+    // The knowledge server keeps no ingest jobs, and an older one has no deadLetterError.
+    const knowledge = server(async () => 0);
+    await reconcileKnowledgeRuns({
+      records: {
+        ...records([]),
+        end: async (r, outcome) => {
+          errors.push(
+            outcome.status === 'failed' ? outcome.error : `not failed: ${outcome.status}`,
+          );
+          return { ended: r };
+        },
+      },
+      servers: [platform, knowledge],
+      lockdown: false,
+    });
+    return { errors, asked };
+  };
+
+  it("stores a source refusal's message on the failed run after the refusal's own lead, cut at 500 characters", async () => {
+    const quoted = `CELLAR refused the query cellar:subjects:REG at offset 10000, HTTP 500: Virtuoso 22023 Error SR353: Sorted TOP clause ${'x'.repeat(600)}`;
+    const { errors, asked } = await listingErrorOf({
+      name: 'CellarQueryRefused',
+      message: quoted,
+      stack: 'CellarQueryRefused: at cellar.ts:661',
+      sourceRefusal: true,
+      code: 'SR353',
+    });
+    expect(asked).toEqual([`${run.id} knowledge.ingest`]);
+    expect(errors).toEqual([
+      `the source refused the listing, and sending the run back gets the same answer: ${quoted.slice(0, 500)}`,
+    ]);
+  });
+
+  it('keeps only the general message for a listing error that is not a source refusal', async () => {
+    // A database source's error can name a tenant's connection: the organisation sees the run's error.
+    for (const stored of [
+      {
+        name: 'error',
+        message: 'password authentication failed for user "kunde_ro" at db.kunde.no',
+      },
+      { name: 'CellarUnavailable', message: "CELLAR's SPARQL endpoint answered HTTP 503" },
+      { name: 'SourceRefused', message: 'not marked by its own field', sourceRefusal: 'true' },
+      { name: 'SourceRefused', sourceRefusal: true },
+    ]) {
+      const { errors } = await listingErrorOf(stored);
+      expect(errors, JSON.stringify(stored)).toEqual([listingFailedMessage]);
+    }
   });
 });
