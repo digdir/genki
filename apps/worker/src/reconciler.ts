@@ -72,12 +72,7 @@ const documentFailures = (dead: Record<string, number>) =>
       .map(([, count]) => count),
   );
 
-/**
- * The message a source refusal left on the run's ingest dead letter, or undefined for any other
- * error: only a refusal marked by its own `sourceRefusal` field is shown, since a `database` source's
- * error can name a tenant's connection and the run's error is shown to the organisation (issue 1408).
- * The error itself is never logged.
- */
+/** A marked source refusal's message from the ingest dead letter; other errors stay hidden (issue 1408). */
 const refusalOf = async (servers: RunJobs[], run: string) => {
   for (const server of servers) {
     const stored = await server.deadLetterError?.(run, 'knowledge.ingest');
