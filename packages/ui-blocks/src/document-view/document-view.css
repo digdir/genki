@@ -38,6 +38,7 @@
     --_passage-padding: var(--ds-size-3);
     --dsc-card-border-width: 0;
     --dsc-card-block-border-width: 0;
+    --dsc-card-border-radius: var(--genai-document-view-border-radius, var(--ds-border-radius-xl));
     background: transparent;
   }
   .uib-document-view-head {
@@ -276,6 +277,19 @@
   }
   .uib-document-view-ask-field {
     flex: 1 1 var(--genai-document-view-ask-field-min-size, 12rem);
+  }
+  /* The back button, «Spør» and the question's field in the document's corner. */
+  .uib-document-view .ds-button {
+    --dsc-button-border-radius: var(
+      --genai-document-view-button-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  .uib-document-view .ds-input {
+    --dsc-input-border-radius: var(--genai-document-view-field-radius, var(--ds-border-radius-xl));
+  }
+  .uib-document-view .ds-field-affixes {
+    border-radius: var(--genai-document-view-field-radius, var(--ds-border-radius-xl));
   }
 
   @container uib-document-view (inline-size >= 410px) {
