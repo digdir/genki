@@ -130,7 +130,10 @@
                 <code>slowAfter</code> (30 seconds): an answer on its way with no progress that long
                 gets the line «Dette tar lengre tid enn vanlig.», said once. After
                 <code>stalledAfter</code> (5 minutes), <code>onStalled</code> lets the app stop it.
-                Progress is a new turn object.
+                Progress is a new turn object. An answer with an <code>estimate</code>, such as a
+                run started from a plan card, shows the time waited against it («40 s av ca. 2 min»)
+                and says «Dette tar lengre tid enn anslått.» only past the estimate plus half of it,
+                at least <code>slowAfter</code>.
               </li>
               <li><code>loading</code>: the thread is being read.</li>
               <li>

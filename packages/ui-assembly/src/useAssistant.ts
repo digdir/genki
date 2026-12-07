@@ -1844,6 +1844,14 @@ export const useAssistant = ({
                   noAnswer: answer.noAnswer,
                   failure: answer.failure,
                   ...(answer.reading ? { reading: answer.reading } : {}),
+                  ...(answer.status === 'streaming' && turn.steering?.plan?.estimateSeconds
+                    ? {
+                        estimate: {
+                          seconds: turn.steering.plan.estimateSeconds,
+                          since: turn.askedAt,
+                        },
+                      }
+                    : {}),
                   ...scopeOf(),
                   ...(answer.status === 'complete' ? { createdAt: answer.created } : {}),
                 },
