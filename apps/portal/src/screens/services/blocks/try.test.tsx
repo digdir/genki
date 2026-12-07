@@ -97,7 +97,7 @@ describe('the try view', () => {
     await ask('Trenger jeg søknad for en garasje?');
     await screen.findByText(answer);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Nyttig' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Svaret var nyttig' }));
     });
     expect(await screen.findByText(/Ikke sendt i forhåndsvisningen/)).toBeTruthy();
     expect(requests).toHaveLength(1);

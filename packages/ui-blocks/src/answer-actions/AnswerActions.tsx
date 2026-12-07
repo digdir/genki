@@ -132,7 +132,11 @@ export const AnswerActions = ({
   );
 
   return (
-    <div className={classes('uib-answer-actions', className)} data-color={color}>
+    <div
+      className={classes('uib-answer-actions', className)}
+      data-color={color}
+      data-feedback-form={feedbackForm === 'dialog' ? 'dialog' : undefined}
+    >
       <div className="uib-answer-actions-row">
         {asks ? rating.thumbs : null}
         {copies ? (

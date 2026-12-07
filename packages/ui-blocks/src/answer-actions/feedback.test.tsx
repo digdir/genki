@@ -282,10 +282,20 @@ describe('the feedback in a dialog', () => {
     return within(shown);
   };
 
-  it('sends the rating on the click and opens «Tilbakemelding» with «Fortell oss mer», and no reasons', () => {
+  it('sends the rating on the click and opens «Tilbakemelding» with focus in «Fortell oss mer», no reasons and no scrolling', () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
     const { sent } = drawDialog();
     expect(dialog()).toBeNull();
-    fireEvent.click(thumb('Svaret var ikke nyttig'));
+    try {
+      fireEvent.click(thumb('Svaret var ikke nyttig'));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+    expect(scrolled).toEqual([]);
     expect(sent).toEqual([{ rating: 'down', reasons: [], comment: '' }]);
     const field = open().getByRole('textbox', { name: /^Fortell oss mer/ });
     expect(open().getByText('Valgfritt').closest('label')).not.toBeNull();
@@ -299,7 +309,7 @@ describe('the feedback in a dialog', () => {
     expect(document.querySelector('.uib-answer-actions-form')).toBeNull();
   });
 
-  it('sends the comment with the rating, closes, and thanks the person beside the thumbs', () => {
+  it('sends the comment with the rating, closes, thanks the person beside the thumbs and gives focus back to the thumb', () => {
     const { sent, redraw } = drawDialog();
     fireEvent.click(thumb('Svaret var nyttig'));
     expect(open().getByRole('textbox').getAttribute('placeholder')).toBe('Svaret var nyttig');
@@ -325,6 +335,58 @@ describe('the feedback in a dialog', () => {
     expect(sent).toHaveLength(1);
     expect(within(thumbs()).getByRole('status').textContent).toBe('Takk for tilbakemeldingen!');
     expect(document.activeElement).toBe(thumb('Svaret var nyttig'));
+  });
+
+  it('keeps the thanks beside the thumbs empty while the dialog is open, which speaks for itself', () => {
+    const { redraw } = drawDialog();
+    fireEvent.click(thumb('Svaret var nyttig'));
+    redraw('sending');
+    redraw('sent');
+    expect(dialog()).not.toBeNull();
+    expect(within(thumbs()).getByRole('status').textContent).toBe('');
+  });
+
+  it('closes on its close button or Escape without sending more', () => {
+    const { sent, redraw } = drawDialog();
+    fireEvent.click(thumb('Svaret var nyttig'));
+    redraw('sent');
+    const shown = dialog() as HTMLDialogElement;
+    shown.removeAttribute('open');
+    fireEvent(shown, new Event('close'));
+    expect(dialog()).toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(document.activeElement).toBe(thumb('Svaret var nyttig'));
+  });
+
+  it('shows «Send» busy while the rating is still being sent, and sends nothing then', () => {
+    const { sent, redraw } = drawDialog();
+    fireEvent.click(thumb('Svaret var nyttig'));
+    redraw('sending');
+    const send = open().getByRole('button', { name: 'Send' });
+    expect(send.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(send);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('says in the dialog when the rating could not be sent', () => {
+    const { redraw } = drawDialog();
+    fireEvent.click(thumb('Svaret var nyttig'));
+    redraw('sending');
+    redraw('failed');
+    expect(open().getByRole('status').textContent).toBe(
+      'Tilbakemeldingen ble ikke sendt. Prøv igjen om litt.',
+    );
+  });
+
+  it('marks the block for the dev board’s row, the thumbs together and a size-1 to «Kopier»', () => {
+    drawDialog();
+    const root = document.querySelector('.uib-answer-actions') as HTMLElement;
+    expect(root.getAttribute('data-feedback-form')).toBe('dialog');
+    cleanup();
+    draw();
+    expect(document.querySelector('.uib-answer-actions')?.hasAttribute('data-feedback-form')).toBe(
+      false,
+    );
   });
 
   it('stays open with the comment when the app could not send it, and says so in the dialog', () => {

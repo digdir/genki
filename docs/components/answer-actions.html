@@ -193,7 +193,8 @@
               and reads every token through its own variable, with the token as the fallback. Set
               one on any ancestor to change that detail only. Eight are pinned to neutral on
               purpose, as kunnskapsassistenten and the hosted assistant draw them: the helper text,
-              the rule above the feedback, and the form's ground and field.
+              the rule above the feedback, and the form's ground and field. The dialog's «Send» and
+              «Avbryt» are accent, as the dev board draws them, whatever colour the row has.
             </p>
             <table>
               <thead>
@@ -207,7 +208,7 @@
                 <tr>
                   <td><code>--genai-answer-actions-comment-background</code></td>
                   <td><code>--ds-color-neutral-background-default</code></td>
-                  <td>the comment field's ground</td>
+                  <td>the comment field's ground under the row</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-counter-color</code></td>
@@ -237,7 +238,7 @@
                 <tr>
                   <td><code>--genai-answer-actions-form-actions-gap</code></td>
                   <td><code>--ds-size-2</code></td>
-                  <td>space between «Send» and «Hopp over»</td>
+                  <td>space between «Send» and «Hopp over», or «Send» and «Avbryt»</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-form-background</code></td>
@@ -304,23 +305,23 @@
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-row-gap</code></td>
-                  <td><code>--ds-size-2</code></td>
+                  <td><code>--ds-size-2</code>, <code>--ds-size-1</code> with the dialog</td>
                   <td>space between the thumbs, «Kopier» and the app's actions</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-thumbs-gap</code></td>
-                  <td><code>--ds-size-1</code></td>
+                  <td><code>--ds-size-1</code>, <code>0px</code> with the dialog</td>
                   <td>space between the thumb up and the thumb down</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-thanks-gap</code></td>
                   <td><code>--ds-size-1</code></td>
-                  <td>space before «Takk for tilbakemeldingen!» beside the thumbs</td>
+                  <td>space before the status beside the thumbs, after the thumbs' own gap</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-thanks-font-size</code></td>
                   <td><code>--ds-font-size-1</code></td>
-                  <td>«Takk for tilbakemeldingen!» beside the thumbs</td>
+                  <td>«Takk for tilbakemeldingen!» or the failure beside the thumbs</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-dialog-gap</code></td>
@@ -330,12 +331,15 @@
                 <tr>
                   <td><code>--genai-answer-actions-status-color</code></td>
                   <td><code>--ds-color-neutral-text-subtle</code></td>
-                  <td>«Takk!», «Takk for tilbakemeldingen!» and the other feedback statuses</td>
+                  <td>
+                    «Takk!» and the other feedback statuses under the row, and the status beside the
+                    thumbs
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-status-font-size</code></td>
                   <td><code>--ds-font-size-2</code></td>
-                  <td>«Takk!» and the other feedback statuses</td>
+                  <td>«Takk!» and the other feedback statuses under the row</td>
                 </tr>
               </tbody>
             </table>
@@ -361,8 +365,9 @@
                 little as it must, and a focus ring a keyboard user sees stays in view too.
               </li>
               <li>
-                Feedback is stored for the service, not for the person, and the form says so after
-                «Send». The comment is at most 300 characters and asks for no personal data.
+                Feedback is stored for the service, not for the person. Under the row, the form says
+                so after «Send»; the dialog only thanks the person, as the dev board draws it. The
+                comment is at most 300 characters and asks for no personal data.
               </li>
               <li>
                 When the form closes, after «Send» or «Hopp over», focus goes to the chosen thumb,
@@ -406,7 +411,9 @@
                 <code>Button</code>s with Aksel's paper plane and cross. The rating is sent on the
                 click, as under the row. «Send» closes the dialog once the comment is saved;
                 «Avbryt» and the close button close it and send nothing more. A failed send keeps it
-                open and says so in it. The thanks beside the thumbs stay empty while it is open.
+                open and says so in it, and «Send» shows that it is busy while the rating is still
+                being sent. The thanks beside the thumbs stay empty while it is open. The block's
+                row then has the board's spacing: the thumbs together and a size-1 to «Kopier».
               </li>
               <li>
                 The refine chips are Designsystemet's <code>Chip.Button</code> in a labelled group.

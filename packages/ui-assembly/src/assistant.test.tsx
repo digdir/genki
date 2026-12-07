@@ -4971,6 +4971,7 @@ describe('feedback on an answer', () => {
     );
     await ask();
     const group = await rate('Svaret var ikke nyttig');
+    expect(group.getAttribute('data-feedback-form')).toBe('dialog');
     expect(group.querySelector('.uib-answer-actions-form')).toBeNull();
     const dialog = within(screen.getByRole('dialog', { name: 'Tilbakemelding' }));
     fireEvent.change(dialog.getByRole('textbox', { name: /^Fortell oss mer/ }), {

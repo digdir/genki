@@ -54,7 +54,14 @@
     font-size: var(--genai-answer-actions-thanks-font-size, var(--ds-font-size-1));
   }
   .uib-answer-actions-thanks:empty {
-    margin-inline-start: calc(-1 * var(--genai-answer-actions-thumbs-gap, var(--ds-size-1)));
+    margin-inline-start: calc(-1 * var(--genai-answer-actions-thumbs-gap, 0px));
+  }
+  /* The dialog's row as the dev board draws it: the thumbs together, a size-1 to «Kopier». */
+  .uib-answer-actions[data-feedback-form='dialog'] .uib-answer-actions-row {
+    gap: var(--genai-answer-actions-row-gap, var(--ds-size-1));
+  }
+  .uib-answer-actions[data-feedback-form='dialog'] .uib-answer-actions-thumbs {
+    gap: var(--genai-answer-actions-thumbs-gap, 0px);
   }
   /* «Tilbakemelding»: the comment, then «Send» and «Avbryt». */
   .uib-answer-actions-dialog {

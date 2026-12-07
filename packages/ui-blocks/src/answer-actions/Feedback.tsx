@@ -241,7 +241,7 @@ export const useFeedback = ({
               </span>
             </Field>
             <div className="uib-answer-actions-form-actions">
-              <Button loading={busy && withDetails} onClick={submit}>
+              <Button loading={busy} onClick={submit}>
                 <PaperplaneIcon aria-hidden />
                 {t('answerActions.send')}
               </Button>
@@ -250,7 +250,7 @@ export const useFeedback = ({
                 {t('answerActions.cancel')}
               </Button>
               <Paragraph role="status" data-size="sm">
-                {withDetails && result === 'failed' ? t('answerActions.notSent') : ''}
+                {result === 'failed' ? t('answerActions.notSent') : ''}
               </Paragraph>
             </div>
           </Dialog.Block>

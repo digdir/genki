@@ -78,6 +78,19 @@ describe('the answer actions’ styles', () => {
     expect(names.filter((name) => !page.includes(`<code>${name}</code>`))).toEqual([]);
   });
 
+  it('draw the dialog form’s row as the dev board: the thumbs together, a size-1 to «Kopier»', () => {
+    const rule = (selector: string) => {
+      const at = css.slice(css.indexOf(` ${selector} {`));
+      return at.slice(0, at.indexOf('}'));
+    };
+    expect(
+      rule(".uib-answer-actions[data-feedback-form='dialog'] .uib-answer-actions-row"),
+    ).toContain('gap: var(--genai-answer-actions-row-gap, var(--ds-size-1));');
+    expect(
+      rule(".uib-answer-actions[data-feedback-form='dialog'] .uib-answer-actions-thumbs"),
+    ).toContain('gap: var(--genai-answer-actions-thumbs-gap, 0px);');
+  });
+
   it('stretch the rows across the column, so the time stands at its far end', () => {
     const root = css.slice(css.indexOf(' .uib-answer-actions {'));
     expect(root.slice(0, root.indexOf('}'))).toContain('align-items: stretch;');
