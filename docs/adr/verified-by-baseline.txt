@@ -20,7 +20,6 @@
 0027-platform-rights.md
 0028-custom-logic-from-outside.md
 0029-language-instructions.md
-0030-frontends-from-schemas.md
 0031-services-variants-and-ways-of-working.md
 0032-the-portal-is-one-client.md
 0033-locked-test-environment.md

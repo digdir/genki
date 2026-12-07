@@ -45,3 +45,11 @@ The platform's promise is configuration and API first (ADR 0023): a new service,
 - Labels and help texts for configuration move from the portal and console catalogues to the schema metadata, in one catalogue per package next to the schemas. The apps keep catalogues only for their own chrome.
 - A new strategy, block or plug-in kind shows up in the portal when its schema has metadata, without a UI change. The console's Katalog lists tools and the design elements and work instructions waiting for review.
 - Schema versions follow the definition versions (`genai/v1`). A breaking change to a schema is a new version, and both are served while clients move.
+
+## Verified by
+
+- Every served property is labelled in both languages: `apps/api/src/schemas.test.ts` "every property in every served schema has an x-label in bokmål and English"
+- A served schema matches the zod schema behind it: `apps/api/src/schemas.test.ts` "a served schema accepts and rejects the same examples as the zod schema behind it"
+- Labels follow Accept-Language: `apps/api/src/schemas.test.ts` "resolves x-label to the language Accept-Language names, and gives both without it"
+- The chunking strategies are served as a schema: `apps/api/src/schemas.test.ts` "/schemas serves ChunkStrategy with every kind the pipeline schema accepts, labelled in bokmål and English"
+- The console draws the chunking picker from it: `apps/console/src/chunking-picker.test.tsx` "the pipeline form lists the strategy kinds the API serves, with their labels in bokmål and English"
