@@ -278,7 +278,7 @@
   .uib-document-view-ask-field {
     flex: 1 1 var(--genai-document-view-ask-field-min-size, 12rem);
   }
-  /* «Tilbake til kildene», «Spør» and the question's field in the document's corner. */
+  /* The back button, «Spør» and the question's field in the document's corner. */
   .uib-document-view .ds-button {
     --dsc-button-border-radius: var(
       --genai-document-view-button-radius,

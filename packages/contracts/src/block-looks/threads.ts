@@ -3,12 +3,15 @@ import type { BuiltInLookManifest } from '../block-looks.js';
 export const threadsLook = {
   variables: {
     '--genai-threads-actions-gap': { type: 'size', default: 'size.2' },
+    '--genai-threads-button-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-threads-current-background': {
       type: 'surfaceColor',
       default: 'color.background-tinted',
     },
     '--genai-threads-current-color': { type: 'textColor', default: 'color.text-default' },
     '--genai-threads-current-font-weight': { type: 'fontWeight', default: 'font-weight.semibold' },
+    '--genai-threads-dialog-radius': { type: 'radius', default: 'radius.xl' },
+    '--genai-threads-field-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-threads-focus-color': { type: 'fixed', default: 'var(--ds-color-focus-outer)' },
     '--genai-threads-focus-width': { type: 'borderWidth', default: 'border-width.focus' },
     '--genai-threads-font-family': { type: 'fixed', default: 'var(--ds-font-family)' },
@@ -33,6 +36,7 @@ export const threadsLook = {
       default: 'color.surface-hover',
     },
     '--genai-threads-menu-inset': { type: 'size', default: 'size.0' },
+    '--genai-threads-menu-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-threads-menu-size': { type: 'size', default: 'size.8' },
     '--genai-threads-meta-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-threads-meta-font-size': { type: 'fontSize', default: 'font-size.1' },

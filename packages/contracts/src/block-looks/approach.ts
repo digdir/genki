@@ -2,11 +2,23 @@ import type { BuiltInLookManifest } from '../block-looks.js';
 
 export const approachLook = {
   variables: {
+    '--genai-approach-bar-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.surface-tinted',
+    },
+    '--genai-approach-bar-border-color': {
+      type: 'borderColor',
+      default: 'color.neutral.border-subtle',
+    },
     '--genai-approach-bar-font-size': { type: 'fontSize', default: 'font-size.2' },
     '--genai-approach-bar-gap': { type: 'size', default: 'size.2' },
     '--genai-approach-bar-ground': {
       type: 'surfaceColor',
       default: 'color.neutral.background-tinted',
+    },
+    '--genai-approach-bar-hover-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.surface-hover',
     },
     '--genai-approach-bar-icon-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-approach-bar-icon-size': { type: 'fontSize', default: 'font-size.3' },
@@ -48,6 +60,10 @@ export const approachLook = {
     },
     '--genai-approach-mark-color': { type: 'textColor', default: 'color.success.text-subtle' },
     '--genai-approach-mark-icon-size': { type: 'fontSize', default: 'font-size.3' },
+    '--genai-approach-mark-pending-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.surface-tinted',
+    },
     '--genai-approach-mark-pending-color': {
       type: 'textColor',
       default: 'color.neutral.text-subtle',

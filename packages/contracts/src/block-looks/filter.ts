@@ -53,6 +53,10 @@ export const filterLook = {
     '--genai-documents-scope-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-documents-scope-search-height': { type: 'size', default: 'size.10' },
     '--genai-documents-scope-small-font-size': { type: 'fontSize', default: 'font-size.2' },
+    '--genai-documents-scope-summary-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.background-tinted',
+    },
     '--genai-documents-scope-summary-padding-block': { type: 'size', default: 'size.2' },
     '--genai-documents-scope-summary-padding-inline': { type: 'size', default: 'size.3' },
     '--genai-documents-scope-summary-radius': { type: 'radius', default: 'radius.xl' },
@@ -77,6 +81,10 @@ export const filterLook = {
     '--genai-documents-scope-type-padding-inline': { type: 'size', default: 'size.2' },
     '--genai-documents-scope-type-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-documents-zone-icon-size': { type: 'size', default: 'size.6' },
+    '--genai-documents-zone-off-background': {
+      type: 'surfaceColor',
+      default: 'color.surface-tinted',
+    },
     '--genai-filter-actions-gap': { type: 'size', default: 'size.1' },
     '--genai-filter-basis-column-gap': { type: 'size', default: 'size.6' },
     '--genai-filter-basis-font-size': { type: 'fontSize', default: 'font-size.2' },

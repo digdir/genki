@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// Designsystemet's xl, the corner «Ny tråd» has, on every surface and control (kunnskapsassistenten#266).
+// Designsystemet's xl, the corner «Ny tråd» has, on every corner the blocks set (kunnskapsassistenten#266).
 const sheets = readdirSync(import.meta.dirname, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .flatMap((dir) =>
@@ -73,7 +73,7 @@ const small = [
 const xl = (name: string) => `var(${name}, var(--ds-border-radius-xl))`;
 
 describe('the corners of the blocks', () => {
-  it('are xl on every surface and control, round only where round is meant, and sm only for marks and bars', () => {
+  it('are xl wherever the blocks set one, round only where round is meant, and sm only for marks and bars', () => {
     expect(corners.length).toBeGreaterThan(0);
     const others = corners
       .filter(({ token }) => !['xl', 'full', 'inherit'].includes(token ?? ''))
