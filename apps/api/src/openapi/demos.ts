@@ -690,7 +690,7 @@ export const demoRoutes: RouteConfig[] = [
         'urn:genai:problem:demo-writer-budget: the demo writer has used its tokens today',
       ),
       502: problem(
-        'urn:genai:problem:demo-draft-invalid: the model answered something that is not a valid demo, and again when sent the errors once to correct it; refused whole, with the errors of the last answer (a path steps.N is scene N+1). urn:genai:problem:demo-writer-failed: the model did not answer',
+        'urn:genai:problem:demo-draft-invalid: the model answered something that is not a valid demo, and again when sent the errors once to correct it while the writer tokens of the day last (otherwise after the first answer); refused whole, with the errors of the last answer (a path steps.N is scene N+1). urn:genai:problem:demo-writer-failed: the model did not answer',
       ),
     },
   }),
