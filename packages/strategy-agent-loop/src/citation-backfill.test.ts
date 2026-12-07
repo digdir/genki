@@ -1127,6 +1127,31 @@ describe('an answer that mentions a gap after its first paragraph (#1257)', () =
     expect(out.text).toBe('Kostnaden var 40 millioner kroner i 2023 [1].');
   });
 
+  it('keeps a bracketed year and a Markdown link in the draft it asks to cite', async () => {
+    const answer =
+      'Vedtak [2024] gjelder, se [vedtaket](https://example.no/a) og [1](https://example.no/b).';
+    const cited =
+      'Vedtak [2024] gjelder [1], se [vedtaket](https://example.no/a) og [1](https://example.no/b).';
+    const out = await answered(answer, cited);
+
+    expect(draftIn(out)).toContain('Vedtak [2024] gjelder');
+    expect(draftIn(out)).toContain('[1](https://example.no/b)');
+  });
+
+  it('keeps a decline under a heading as a decline, without footnotes, after the evidence was judged insufficient', () => {
+    const answer = '## Svar\n\nJeg finner ingen informasjon om billettprisene for 2026 i kildene.';
+    const w = workspaceWith((w) => {
+      readInto(w, 1, 2);
+      judged(w, 'insufficient');
+    });
+
+    expect(settleCitations(answer, w)).toEqual({
+      action: 'keep',
+      reason: 'declined-after-insufficient',
+      refusal: true,
+    });
+  });
+
   it('records refusal on the citations notice when the check ran, and leaves it out for a cited answer', async () => {
     const decline = await answered('Jeg finner ingen kilder om KI-arbeidet i 2019.', 'Ubrukt.');
     const cited = await run({

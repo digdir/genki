@@ -71,10 +71,20 @@ const paragraphsOf = (text: string) =>
     .map((p) => p.trim())
     .filter(Boolean);
 
+const headingOnly = (paragraph: string) => /^#{1,6}\s/.test(paragraph) && !paragraph.includes('\n');
+
+// The paragraphs up to the first that is not a heading on its own, so «## Svar» is not the opening.
+const openingOf = (paragraphs: string[]) => {
+  const body = paragraphs.findIndex((p) => !headingOnly(p));
+  return paragraphs.slice(0, body === -1 ? paragraphs.length : body + 1);
+};
+
 /** A decline's first paragraph and its closing offer, without what the model added between them. */
 export const declineOnly = (text: string): string => {
-  const [first = '', ...rest] = paragraphsOf(text);
-  const last = rest.at(-1);
+  const paragraphs = paragraphsOf(text);
+  const opening = openingOf(paragraphs);
+  const first = opening.join('\n\n');
+  const last = paragraphs.slice(opening.length).at(-1);
   return last && offerOpening.test(last.toLowerCase()) ? `${first}\n\n${last}` : first;
 };
 
@@ -82,7 +92,7 @@ const shortDeclineChars = 300;
 
 // A short first paragraph that declines, not one that leads into a list («… for 2025:»).
 const opensWithDecline = (answer: string) => {
-  const first = paragraphsOf(answer)[0] ?? '';
+  const first = openingOf(paragraphsOf(answer)).at(-1) ?? '';
   return first.length <= shortDeclineChars && !first.endsWith(':') && soundsLikeRefusal(first);
 };
 
@@ -182,7 +192,8 @@ const withoutMarkers = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const markersOff = (text: string) => text.replace(/ ?\[\d+\]/g, '');
+// Footnote-sized numbers only, so «[2024]» and a link such as «[1](https://…)» stay as written.
+const markersOff = (text: string) => text.replace(/ ?\[\d{1,3}\](?!\()/g, '');
 
 export const keepsTheDraft = (cited: string, draft: string) =>
   withoutMarkers(cited) === withoutMarkers(draft);
