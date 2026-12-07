@@ -1,5 +1,4 @@
 0002-paradigm-neutral-kernel.md
-0003-evaluation-is-part-of-the-platform.md
 0005-definition-store-authority.md
 0006-configuration-layers.md
 0007-paradigm-neutral-service-definition.md

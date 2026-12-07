@@ -5,7 +5,7 @@ import { compilePattern } from './pattern.js';
 import type { Gate, ResearchDocument, ResearchExpectation, Score, TestCase } from './schema.js';
 
 export const researchChecksId = 'research';
-export const researchChecksVersion = '1';
+export const researchChecksVersion = '2';
 
 export const researchMetrics = {
   documentPrecision: 'research.document-precision',
@@ -13,7 +13,11 @@ export const researchMetrics = {
   scopeAdherence: 'research.scope-adherence',
   keyFactRecall: 'research.key-fact-recall',
   delivered: 'research.delivered',
+  subQuestionCoverage: 'research.sub-question-coverage',
+  searchedAgain: 'research.searched-again',
 } as const;
+
+export const thinSearchBelow = 3;
 
 const recordOf = (value: unknown) =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : undefined;
@@ -56,6 +60,38 @@ export const documentsRead = (events: Event[]): string[] => {
   }
   return [...(read.size > 0 ? read : listed)].filter((id) => !dropped.has(id));
 };
+
+const stringsOf = (value: unknown) =>
+  listOf(value).filter((v): v is string => typeof v === 'string');
+
+export const searchRounds = (events: Event[]) =>
+  events.flatMap((event) => {
+    const notice = noticeOf(event);
+    if (notice?.kind !== 'retrieval' || !Array.isArray(notice.queries)) return [];
+    const documents = new Set(
+      listOf(notice.hits).flatMap((hit) => {
+        const id = recordOf(hit)?.document;
+        return typeof id === 'string' ? [id] : [];
+      }),
+    );
+    return [{ queries: stringsOf(notice.queries), documents }];
+  });
+
+export const runCoverage = (events: Event[]) => {
+  let last: { questions: number; uncovered: string[] } | undefined;
+  for (const event of events) {
+    const data = event.type === 'kernel.notice' ? recordOf(event.data) : undefined;
+    if (
+      data?.stage === 'plan-coverage' &&
+      typeof data.questions === 'number' &&
+      Array.isArray(data.uncovered)
+    )
+      last = { questions: data.questions, uncovered: stringsOf(data.uncovered) };
+  }
+  return last;
+};
+
+const sameQuery = (query: string) => query.trim().toLocaleLowerCase('nb');
 
 const idsOf = (doc: ResearchDocument) => [doc.document, ...(doc.copies ?? [])];
 
@@ -174,6 +210,8 @@ export const researchChecks = (): Evaluator => {
           score(researchMetrics.scopeAdherence, null, reason),
           score(researchMetrics.keyFactRecall, null, reason),
           delivered,
+          score(researchMetrics.subQuestionCoverage, null, reason),
+          score(researchMetrics.searchedAgain, null, reason),
         ];
       }
       const read = documentsRead(events);
@@ -194,6 +232,29 @@ export const researchChecks = (): Evaluator => {
         (f) => !texts.some((t) => compilePattern(f.pattern).test(t)),
       );
       const noReads = 'the run reports no documents read';
+      const coverage = runCoverage(events);
+      const subQuestions = research.subQuestions ?? [];
+      const uncited = subQuestions.filter(
+        (q) => !texts.some((t) => compilePattern(q.pattern).test(t)),
+      );
+      const rounds = searchRounds(events);
+      const first = rounds[0];
+      const goldIds = new Set(research.gold.flatMap(idsOf));
+      const thin = first
+        ? [
+            ...(research.firstSearchThin ? ['the case marks the first search thin'] : []),
+            ...(first.documents.size < thinSearchBelow
+              ? [`the first search found ${first.documents.size} documents`]
+              : []),
+            ...([...first.documents].some((id) => goldIds.has(id))
+              ? []
+              : ['the first search found no gold document']),
+          ]
+        : [];
+      const firstQueries = new Set(first?.queries.map(sameQuery) ?? []);
+      const again = rounds
+        .slice(1)
+        .filter((r) => r.queries.some((q) => !firstQueries.has(sameQuery(q))));
       return [
         read.length === 0
           ? score(researchMetrics.documentPrecision, null, noReads)
@@ -250,6 +311,49 @@ export const researchChecks = (): Evaluator => {
           { facts: research.keyFacts.length, found: research.keyFacts.length - missing.length },
         ),
         delivered,
+        coverage && coverage.questions > 0
+          ? score(
+              researchMetrics.subQuestionCoverage,
+              Math.max(0, coverage.questions - coverage.uncovered.length) / coverage.questions,
+              coverage.uncovered.length > 0
+                ? `the run found no source for: ${coverage.uncovered.join(' | ')}`
+                : undefined,
+              { from: 'run', questions: coverage.questions, uncovered: coverage.uncovered.length },
+            )
+          : subQuestions.length > 0
+            ? score(
+                researchMetrics.subQuestionCoverage,
+                (subQuestions.length - uncited.length) / subQuestions.length,
+                uncited.length > 0
+                  ? `no cited text answers: ${uncited.map((q) => q.question).join(' | ')}`
+                  : undefined,
+                {
+                  from: 'citations',
+                  questions: subQuestions.length,
+                  uncovered: uncited.length,
+                },
+              )
+            : score(
+                researchMetrics.subQuestionCoverage,
+                null,
+                'neither the case nor the run names sub-questions',
+              ),
+        !first
+          ? score(researchMetrics.searchedAgain, null, 'the run reports no searches')
+          : thin.length === 0
+            ? score(researchMetrics.searchedAgain, null, 'the first search was not thin')
+            : score(
+                researchMetrics.searchedAgain,
+                again.length > 0 ? 1 : 0,
+                again.length > 0
+                  ? undefined
+                  : `no new search after a thin first one: ${thin.join(', ')}`,
+                {
+                  rounds: rounds.length,
+                  firstDocuments: first.documents.size,
+                  newRounds: again.length,
+                },
+              ),
       ];
     },
   };
@@ -280,4 +384,10 @@ export const researchGates: [string, Gate][] = [
   researchGate('research-cell-support', 'judge.cell-support', 'threshold', 0.9),
   researchGate('research-key-fact-recall', researchMetrics.keyFactRecall, 'no-decrease'),
   researchGate('research-delivered', researchMetrics.delivered, 'threshold', 1),
+  researchGate(
+    'research-sub-question-coverage',
+    researchMetrics.subQuestionCoverage,
+    'no-decrease',
+  ),
+  researchGate('research-searched-again', researchMetrics.searchedAgain, 'threshold', 1),
 ];

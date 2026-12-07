@@ -7693,6 +7693,20 @@
                                               additionalProperties: false,
                                             },
                                           },
+                                          subQuestions: {
+                                            maxItems: 6,
+                                            type: 'array',
+                                            items: {
+                                              type: 'object',
+                                              properties: {
+                                                question: { type: 'string', minLength: 1 },
+                                                pattern: { type: 'string' },
+                                              },
+                                              required: ['question', 'pattern'],
+                                              additionalProperties: false,
+                                            },
+                                          },
+                                          firstSearchThin: { type: 'boolean' },
                                         },
                                         required: ['scope', 'gold', 'keyFacts'],
                                         additionalProperties: false,

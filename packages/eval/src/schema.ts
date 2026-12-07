@@ -77,6 +77,11 @@ export const researchExpectation = z.strictObject({
     .array(z.strictObject({ fact: z.string().min(1), pattern }))
     .min(1)
     .max(6),
+  subQuestions: z
+    .array(z.strictObject({ question: z.string().min(1), pattern }))
+    .max(6)
+    .optional(),
+  firstSearchThin: z.boolean().optional(),
 });
 export type ResearchExpectation = z.infer<typeof researchExpectation>;
 
