@@ -264,7 +264,7 @@ describe('the invariants', () => {
     const named = [...invariants.matchAll(/`([^`]+\.test\.ts)`, "([^"]+)"/g)];
     expect(named.length).toBeGreaterThan(0);
     for (const [, file = '', name = ''] of named) {
-      const quoted = `'${name}'`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const quoted = `(['"])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`;
       expect(read(file)).toMatch(new RegExp(`\\bit(?:\\.each\\([\\w.]*\\))?\\(\\s*${quoted}`));
     }
   });

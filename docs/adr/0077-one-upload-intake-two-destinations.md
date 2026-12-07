@@ -177,7 +177,7 @@ How twelve products and public-sector assistants handle uploads, with their sour
 ## Verified by
 
 - Another user's kept document answers 404: `apps/api/src/kept-documents.test.ts` "answers 404 for another user's kept document in the same organisation"
-- A key naming a user gets no kept documents: `apps/api/src/kept-documents.test.ts` "gives an API key that names a user in x-user-id no kept documents"
+- An API key naming a user in x-user-id is refused on the kept documents (401 or 403): `apps/api/src/kept-documents.test.ts` "gives an API key that names a user in x-user-id no kept documents"
 - A kept document is deleted chunks, files, then row: `packages/jobs/src/kept-documents.test.ts` "deletes a kept document's chunks before its files, and its row last"
 - The private space refuses a scope its connection did not set: `packages/providers-pgvector/src/private-space.test.ts` "the private read function refuses a scope its connection did not set"
 - A project's documents stay with its owner: `apps/api/src/kept-documents.test.ts` "another user in the same organisation gets 404 on a project document and finds none of the project's documents in a search"
