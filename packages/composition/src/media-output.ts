@@ -7,7 +7,7 @@ import {
   type MediaOutput,
   type MediaOutputConfig,
 } from '@genai/kernel';
-import type { BlobStore } from '@genai/port-blob';
+import { pathIn, sha256, type BlobStore } from '@genai/port-blob';
 
 export const defaultMediaOutputTypes = 'image/*,audio/*,video/*,application/pdf,text/csv';
 
@@ -34,10 +34,33 @@ export const blobMediaOutput = (config: MediaOutputConfig, blobs: BlobStore): Me
     return { tenant: info.tenant, path: info.path, sha256: info.sha256 };
   });
 
-/** Reads media a run kept, so a later step may send it once the gate admits it; only the run's own tenant. */
+/** Folders that hold one person's or one project's own documents; a media reference never reads them (ADR 0077). */
+const personalFolders = ['users', 'projects'];
+
+/**
+ * The stored file of a media reference in `tenant`, or undefined: a clean path outside the personal folders,
+ * whose bytes have the reference's sha256. It never throws, so a refusal never carries the path.
+ */
+const readMediaRef = async (
+  blobs: BlobStore,
+  tenant: string,
+  ref: { tenant: string; path: string; sha256: string },
+) => {
+  const top = ref.path.split('/')[0] ?? '';
+  if (ref.tenant !== tenant || personalFolders.includes(top) || !pathIn(ref.path, top))
+    return undefined;
+  const found = await blobs.get({ tenant, path: ref.path }).catch(() => undefined);
+  return found && sha256(found.body) === ref.sha256 ? found : undefined;
+};
+
+/** Reads media a run kept or was given, so a later step may send it once the gate admits it. */
 export const blobMediaInput = (blobs: BlobStore): MediaInputSource => ({
-  read: async (ctx, ref) =>
-    ref.tenant === ctx.tenant
-      ? (await blobs.get({ tenant: ref.tenant, path: ref.path }))?.body
-      : undefined,
+  read: async (ctx, ref) => (await readMediaRef(blobs, ctx.tenant, ref))?.body,
 });
+
+/** Reads a media reference for the media download route, with the same check as the run's reader. */
+export const blobMediaReader =
+  (blobs: BlobStore) => async (ref: { tenant: string; path: string; sha256: string }) => {
+    const found = await readMediaRef(blobs, ref.tenant, ref);
+    return found && { body: found.body, contentType: found.info.contentType };
+  };

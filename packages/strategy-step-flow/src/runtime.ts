@@ -30,6 +30,7 @@ import {
   type StepFlowDefinition,
 } from '@genai/definitions';
 import {
+  isMediaRef,
   mediaAttachments,
   mediaIdOf,
   mediaPart,
@@ -282,11 +283,25 @@ const fileRefs = (input: Input): MediaRef[] =>
     ];
   });
 
+/** A caller's data without any value shaped as a media reference, at any depth: only the platform makes those (ADR 0077). */
+const withoutMediaRefs = (value: unknown, depth = 0): unknown => {
+  if (typeof value !== 'object' || value === null || depth > 32) return value;
+  if (Array.isArray(value))
+    return value.filter((v) => !isMediaRef(v)).map((v) => withoutMediaRefs(v, depth + 1));
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, v]) => !isMediaRef(v))
+      .map(([k, v]) => [k, withoutMediaRefs(v, depth + 1)]),
+  );
+};
+
 const inputScope = (input: Input): Record<string, unknown> => {
-  const data =
+  const given =
     typeof input.data === 'object' && input.data !== null && !Array.isArray(input.data)
-      ? (input.data as Record<string, unknown>)
+      ? (withoutMediaRefs(input.data) as Record<string, unknown>)
       : {};
+  // input.files comes only from the run's own file parts, never from the caller's data.
+  const data = Object.fromEntries(Object.entries(given).filter(([key]) => key !== 'files'));
   const text = (input.parts ?? [])
     .flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []))
     .join('\n')
@@ -667,7 +682,12 @@ class Runner {
             step: step.id,
             input: frame.input,
             ...(resuming
-              ? { resumed: { response: this.resumed?.data, parts: this.resumed?.parts ?? [] } }
+              ? {
+                  resumed: {
+                    response: withoutMediaRefs(this.resumed?.data),
+                    parts: this.resumed?.parts ?? [],
+                  },
+                }
               : {}),
           },
           input,

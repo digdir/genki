@@ -304,7 +304,12 @@ export const generatedHeaders = (
 });
 
 export interface MediaReader {
-  get(tenant: string, path: string): Promise<{ body: Uint8Array; contentType: string } | undefined>;
+  /** The bytes of a run's media, only when they still have the sha256 the run recorded. */
+  get(
+    tenant: string,
+    path: string,
+    sha256: string,
+  ): Promise<{ body: Uint8Array; contentType: string } | undefined>;
 }
 
 export const mediaRoute = (task: string, id: string) =>
@@ -877,7 +882,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     const attachment = mediaAttachments(task.result ?? []).find(
       (a) => a.id === c.req.param('id') && a.tenant === task.tenant,
     );
-    const blob = attachment && (await options.media?.get(attachment.tenant, attachment.path));
+    const blob =
+      attachment &&
+      (await options.media?.get(attachment.tenant, attachment.path, attachment.sha256));
     if (!attachment || !blob) return notFound();
     return new Response(blob.body as Uint8Array<ArrayBuffer>, {
       status: 200,
