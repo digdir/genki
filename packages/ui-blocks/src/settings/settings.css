@@ -348,4 +348,17 @@
   .uib-settings-page-notice {
     --dsc-alert-border-radius: var(--genai-settings-notice-radius, var(--ds-border-radius-xl));
   }
+
+  /* The pages' buttons and fields, «Om deg» and what the assistant remembers, in the same corner. */
+  .uib-settings-page .ds-button {
+    --dsc-button-border-radius: var(--genai-settings-button-radius, var(--ds-border-radius-xl));
+  }
+
+  .uib-settings-page .ds-input {
+    --dsc-input-border-radius: var(--genai-settings-field-radius, var(--ds-border-radius-xl));
+  }
+
+  .uib-settings-page .ds-field-affixes {
+    border-radius: var(--genai-settings-field-radius, var(--ds-border-radius-xl));
+  }
 }

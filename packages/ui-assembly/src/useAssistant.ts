@@ -1822,7 +1822,8 @@ export const useAssistant = ({
                 {
                   kind: 'question' as const,
                   id: `${turn.id}-q`,
-                  text: turn.question,
+                  // A started plan sends its sub-questions, which its card shows; the person pressed «Start».
+                  text: turn.steering?.plan ? t('assembly.planStarted') : turn.question,
                   ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
                 },
               ]
@@ -1859,7 +1860,7 @@ export const useAssistant = ({
         ];
       }),
     // `corpusLabel` reads `corpora` and the profile.
-    [namedTurns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach],
+    [namedTurns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach, t],
   );
 
   const firstQuestion = turns.find((t) => t.question)?.question ?? '';
