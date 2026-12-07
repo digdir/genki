@@ -54,7 +54,31 @@ interface Props {
   describe?: (entry: ConfigEntry) => string;
   detail?: (entry: ConfigEntry) => ReactNode;
   filter?: (entry: ConfigEntry) => boolean;
+  fields?: FieldsAbove | undefined;
 }
+
+/**
+ * Fields shown above the JSON editor that edit part of the spec, such as a pipeline's chunking
+ * picker (issue 1276). They read the spec in the JSON field and write it back there, so the field
+ * stays the one source of what is saved; spec is undefined while the field holds no JSON object.
+ */
+export type FieldsAbove = (props: {
+  entry: ConfigEntry | undefined;
+  spec: Record<string, unknown> | undefined;
+  readOnly: boolean;
+  onChange: (spec: Record<string, unknown>) => void;
+}) => ReactNode;
+
+const specIn = (text: string): Record<string, unknown> | undefined => {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 const who = (actor: string | undefined, t: T) => (actor ? personOf(actor, t) : '–');
 
@@ -202,6 +226,7 @@ export const Editor = ({
   template,
   mandatory,
   detail,
+  fields,
   tenant,
   history = true,
   onSaved,
@@ -214,6 +239,7 @@ export const Editor = ({
   template: Record<string, unknown>;
   mandatory: boolean;
   detail?: ((entry: ConfigEntry) => ReactNode) | undefined;
+  fields?: FieldsAbove | undefined;
   tenant: TenantView | undefined;
   history?: boolean;
   onSaved: (message: string) => void;
@@ -317,6 +343,14 @@ export const Editor = ({
           error={errors.id}
         />
       )}
+      {fields
+        ? fields({
+            entry,
+            spec: specIn(text),
+            readOnly,
+            onChange: (spec) => setText(JSON.stringify(spec, null, 2)),
+          })
+        : null}
       <Textfield
         label={t('config.contentLabel')}
         multiline
@@ -401,6 +435,7 @@ export const Registry = ({
   describe,
   detail,
   filter,
+  fields,
   tenant,
 }: Props) => {
   const t = useT();
@@ -447,6 +482,7 @@ export const Registry = ({
           template={template}
           mandatory={mandatory}
           tenant={tenant}
+          fields={fields}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);
@@ -530,6 +566,7 @@ export const Registry = ({
           mandatory={mandatory}
           tenant={tenant}
           detail={detail}
+          fields={fields}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);

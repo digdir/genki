@@ -16,7 +16,8 @@ import {
   Textarea,
   Textfield,
 } from '@digdir/designsystemet-react';
-import { useFormat } from '@genai/i18n/react';
+import { useFormat, useLocale } from '@genai/i18n/react';
+import { resolveText, useSchema, variantsOf } from '@genai/schema-forms';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../api';
 import type { Residency } from '../../types';
@@ -157,6 +158,28 @@ const filterChoices: [FilterKind | '', PlainKey][] = [
 ];
 
 const filterSample = 50;
+
+/**
+ * The stored chunking of a dataset's pipeline, read only, named as the API's ChunkStrategy@v1
+ * names it (issue 1276). It is picked in the console; nothing shows while the name is unknown.
+ */
+const ChunkingFact = ({ api, spec }: { api: ApiClient; spec: Record<string, unknown> }) => {
+  const { locale } = useLocale();
+  const loaded = useSchema(api.getJson, 'ChunkStrategy');
+  const chunking = spec.chunking as { strategy?: { kind?: unknown } } | undefined;
+  const kind = chunking?.strategy?.kind;
+  if (loaded.status !== 'ready' || typeof kind !== 'string') return null;
+  const variant = variantsOf(loaded.data)?.options.find((o) => o.value === kind);
+  const label = resolveText(loaded.data['x-label'], locale);
+  const name = variant && resolveText(variant.schema['x-label'], locale);
+  if (!label || !name) return null;
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{name}</dd>
+    </div>
+  );
+};
 
 export const SourceSettings = ({
   api,
@@ -306,6 +329,7 @@ export const SourceSettings = ({
             <dt>{t('datasets.factSource')}</dt>
             <dd>{t(sourceText[view.source])}</dd>
           </div>
+          {pipeline ? <ChunkingFact api={api} spec={pipeline.spec} /> : null}
         </dl>
         {ownEndpoint ? (
           <Field className="year-field">

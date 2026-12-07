@@ -796,6 +796,13 @@ export interface IngestionBackend {
   reason?: string;
 }
 
+/** What the pipelines list says of a dataset's chunking (issue 1276). */
+export interface PipelineChunking {
+  default: { kind: string } & Record<string, unknown>;
+  parts: { available: boolean; reason?: string };
+  locked: Record<string, string>;
+}
+
 export interface JsonSchema {
   type?: string;
   title?: string;

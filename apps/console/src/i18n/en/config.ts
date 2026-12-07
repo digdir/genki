@@ -57,6 +57,13 @@ export const config = {
   show: 'View ',
   writeKeyNotice: 'Requires a separate write key and a decision',
   ingestion: 'Ingestion',
+  chunkingStandard: 'Standard: {label}',
+  chunkingStandardHelp:
+    "The dataset's standard, chosen by the platform when the setup is saved. {help}",
+  chunkingPartsUnavailable: 'Chunking from the conversion cannot be used here: {reason}',
+  chunkingLocked: 'The chunking cannot be changed: {reason}',
+  chunkingNeedsJson: 'Correct the content to valid JSON to pick a chunking.',
+  chunkingLoadFailed: 'Could not load the chunkings. The chunking can be set in the content.',
   ingestionReasonLabel: 'Reason for the ingestion',
   ingestionDefaultReason: 'Ingestion from the console',
   run: 'Run',

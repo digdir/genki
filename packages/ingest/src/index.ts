@@ -4,6 +4,7 @@ export * from './document-pieces.js';
 export * from './document-name.js';
 export * from './parts-unit.js';
 export * from './chunking.js';
+export * from './chunking-labels.js';
 export * from './converter.js';
 export * from './copy-listing.js';
 export * from './database.js';

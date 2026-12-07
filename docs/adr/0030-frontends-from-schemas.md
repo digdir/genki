@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-10-12 (a: partly built; b: built, proven by two contract-only builds)
 
-Not built yet (a): portal screens for settings, guardrails, service input fields, tool-connection registration, datasets, triggers and the catalogues still use handwritten forms. Built: the server, the shared renderer, the console schema browser, portal step-flow block params and portal service strategy settings.
+Not built yet (a): portal screens for settings, guardrails, service input fields, tool-connection registration, datasets, triggers and the catalogues still use handwritten forms. Built: the server, the shared renderer, the console schema browser, portal step-flow block params, portal service strategy settings and the console's chunking picker for a pipeline (`ChunkStrategy@v1`, issue 1276).
 
 The decision has two parts that can succeed or fail separately: (a) schemas and the shared renderer for the platform's own screens, and (b) schemas and the published contract for external and LLM-generated frontends.
 

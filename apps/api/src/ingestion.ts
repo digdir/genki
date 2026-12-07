@@ -360,6 +360,10 @@ export type PipelineResult =
   | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean };
 
 const kind = 'ingestion-pipeline';
+
+/** Why a saved pipeline on the knowledge database keeps its chunking (issue 139). */
+export const chunkingLockMessage =
+  "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with";
 const scheduleKind = 'ingestion-schedule';
 const deleteHoldKind = 'dataset-delete';
 const scheduleActor = 'platform:ingestion-schedule';
@@ -603,6 +607,26 @@ export class IngestionService {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
+  /**
+   * What the pipeline form shows of a dataset's chunking (issue 1276): the strategy a pipeline that
+   * names none is saved with, whether a parts strategy can be used here or why not, and the saved
+   * pipelines whose chunking is locked, each with the reason. The rules are the ones save applies.
+   */
+  async chunking(scope: string, dataset: string, pipelines: Pick<Pipeline, 'id'>[]) {
+    const onKnowledge = this.options.jobs?.runsAsJobs(dataset) ?? false;
+    const refused = partsChunkingRefusal(
+      { chunking: pipelineSpec.shape.chunking.parse({ strategy: defaultStrategy(true) }) },
+      onKnowledge,
+    );
+    return {
+      default: defaultStrategy(onKnowledge),
+      parts: refused ? { available: false, reason: refused.message } : { available: true },
+      locked: Object.fromEntries(
+        onKnowledge ? pipelines.map((p) => [p.id, chunkingLockMessage]) : [],
+      ) as Record<string, string>,
+    };
+  }
+
   async pipelineIdsEver(scope: string, dataset: string): Promise<string[]> {
     return (await this.options.store.latest({ kind, scope }))
       .filter((e) => e.id.startsWith(`${dataset}#`))
@@ -766,8 +790,7 @@ export class IngestionService {
     if (before?.success && JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking))
       return {
         path: 'spec.chunking',
-        message:
-          "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with",
+        message: chunkingLockMessage,
       };
     return undefined;
   }
