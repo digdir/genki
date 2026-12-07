@@ -159,7 +159,12 @@
     outline-width: var(--genai-threads-focus-width, var(--ds-border-width-focus));
     outline-offset: calc(-1 * var(--genai-threads-focus-width, var(--ds-border-width-focus)));
   }
+  /* A long title ends in «…» after a few lines, so the box stays a few rows tall over the list. */
   .uib-threads-overlay-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--genai-threads-overlay-title-lines, 4);
+    overflow: hidden;
     overflow-wrap: anywhere;
   }
 
