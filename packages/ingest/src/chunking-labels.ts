@@ -11,8 +11,8 @@ export const chunkStrategyKinds: Record<ChunkStrategyKind, { label: UiText; help
   'header-based': {
     label: { nb: 'Etter overskrifter', en: 'By headings' },
     help: {
-      nb: 'Deler ved overskriftene i dokumentet, og deler en lang bit videre ved avsnitt.',
-      en: 'Splits at the headings of the document, and splits a long piece further at paragraphs.',
+      nb: 'Deler ved overskriftene i dokumentet. Med en lengste bit satt deles en lengre bit videre ved avsnitt.',
+      en: 'Splits at the headings of the document. With a longest piece set, a longer piece is split further at paragraphs.',
     },
   },
   'fixed-width': {

@@ -382,14 +382,18 @@ const PipelineChunking = z
       .unwrap()
       .describe('The strategy a new pipeline that names none is saved with'),
     parts: z
-      .object({ available: z.boolean(), reason: z.string().optional() })
+      .object({
+        available: z.boolean(),
+        reason: z.string().optional(),
+        kinds: z.array(z.string()).describe('The strategy kinds that chunk from conversion parts'),
+      })
       .describe(
-        'Whether a parts strategy (parts-unit, parts-section) can be used on this dataset, and why not, in the language Accept-Language names',
+        'Whether a parts strategy can be used on this dataset, and why not, in the language Accept-Language names',
       ),
     locked: z
       .record(z.string(), z.string())
       .describe(
-        'The saved pipelines whose chunking cannot change, each with the reason, in the language Accept-Language names: a pipeline on the knowledge database keeps the chunking its generation was filled with',
+        'The pipelines whose chunking cannot change, each with the reason, in the language Accept-Language names: a pipeline on the knowledge database keeps the chunking its generation was filled with, and a deleted one keeps it for a save under its id',
       ),
   })
   .openapi('IngestionPipelineChunking');

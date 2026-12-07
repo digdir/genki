@@ -78,7 +78,7 @@ const upload = { name: 'Filer', source: { kind: 'upload' } };
 interface Listed {
   chunking: {
     default: { kind: string };
-    parts: { available: boolean; reason?: string };
+    parts: { available: boolean; reason?: string; kinds: string[] };
     locked: Record<string, string>;
   };
 }
@@ -89,10 +89,14 @@ describe("a pipeline's chunking on the pipelines list (issue 1276)", () => {
     const knowledge = (await (await call(pipelines('kunnskap'))).json()) as Listed;
     const other = (await (await call(pipelines('annet'))).json()) as Listed;
     expect(knowledge.chunking.default).toEqual({ kind: 'parts-section', splitMaxLength: 4000 });
-    expect(knowledge.chunking.parts).toEqual({ available: true });
+    expect(knowledge.chunking.parts).toEqual({
+      available: true,
+      kinds: ['parts-unit', 'parts-section'],
+    });
     expect(other.chunking.default).toEqual({ kind: 'header-based' });
     expect(other.chunking.parts).toEqual({
       available: false,
+      kinds: ['parts-unit', 'parts-section'],
       reason:
         'a parts chunking needs a dataset on the knowledge database, where conversion parts are stored',
     });
@@ -111,6 +115,23 @@ describe("a pipeline's chunking on the pipelines list (issue 1276)", () => {
         "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with",
     });
     expect(other.chunking.locked).toEqual({});
+  });
+
+  it("the pipelines list marks a deleted knowledge pipeline's chunking as locked, as a save under its id keeps it", async () => {
+    const { call, pipelines } = await boot();
+    const page = { ...upload, chunking: { strategy: { kind: 'page' } } };
+    expect((await call(pipelines('kunnskap'), { body: { id: 'filer', ...page } })).status).toBe(
+      201,
+    );
+    expect((await call(`${pipelines('kunnskap')}/filer`, { method: 'DELETE' })).status).toBe(200);
+    const listed = (await (await call(pipelines('kunnskap'))).json()) as Listed;
+    expect(Object.keys(listed.chunking.locked)).toEqual(['filer']);
+    const again = await call(pipelines('kunnskap'), { body: { id: 'filer', ...upload } });
+    expect(again.status).toBe(201);
+    expect(
+      ((await again.json()) as { spec: { chunking: { strategy: { kind: string } } } }).spec.chunking
+        .strategy.kind,
+    ).toBe('page');
   });
 
   it('the parts refusal and the chunking lock are answered in bokmål to a bokmål request', async () => {

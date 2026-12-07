@@ -3,6 +3,8 @@ import {
   defaultStrategy,
   cellarNarrowing,
   cellarOnKnowledgeOnly,
+  chunkStrategyKinds,
+  isPartsStrategy,
   knowledgeSourceRefusal,
   kudosNarrowing,
   partsChunkingRefusal,
@@ -607,18 +609,26 @@ export class IngestionService {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
-  /** A dataset's default strategy, parts use and locked pipelines, for the pipeline form (issue 1276). */
-  async chunking(scope: string, dataset: string, pipelines: Pick<Pipeline, 'id'>[]) {
+  /**
+   * A dataset's default strategy, parts use and locked pipelines, for the pipeline form (issue 1276).
+   * A deleted pipeline is locked too: a save under its id keeps the chunking it was saved with.
+   */
+  async chunking(scope: string, dataset: string) {
     const onKnowledge = this.options.jobs?.runsAsJobs(dataset) ?? false;
     const refused = partsChunkingRefusal(
       { chunking: pipelineSpec.shape.chunking.parse({ strategy: defaultStrategy(true) }) },
       onKnowledge,
     );
+    const kinds = Object.keys(chunkStrategyKinds).filter((k) => isPartsStrategy({ kind: k }));
     return {
       default: defaultStrategy(onKnowledge),
-      parts: refused ? { available: false, reason: refused.message } : { available: true },
+      parts: refused
+        ? { available: false, reason: refused.message, kinds }
+        : { available: true, kinds },
       locked: Object.fromEntries(
-        onKnowledge ? pipelines.map((p) => [p.id, chunkingLockMessage]) : [],
+        onKnowledge
+          ? (await this.pipelineIdsEver(scope, dataset)).map((id) => [id, chunkingLockMessage])
+          : [],
       ) as Record<string, string>,
     };
   }

@@ -1338,7 +1338,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       // Reasons in the language the request names, as an error's would be.
       const locale = negotiate(c.req.header('accept-language'));
       const say = (text: string) => (locale ? translateMessage(text, locale) : text);
-      const chunking = await deps.ingestion.chunking(guard.scope, item.id, pipelines);
+      const chunking = await deps.ingestion.chunking(guard.scope, item.id);
       return c.json({
         data: await Promise.all(pipelines.map((p) => withNextRun(guard.scope, p))),
         backend: deps.ingestion.availability(ingestionTarget(item)),
