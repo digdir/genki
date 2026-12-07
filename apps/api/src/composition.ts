@@ -2752,11 +2752,13 @@ export const createPlatform = async (input: PlatformInput) => {
     // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
     if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
     if (blobStore) {
-      // Known service folders too: one may hold only unlisted leftovers (#1323).
-      const known = (await compiled.get().catch(() => []))
-        .map((c) => c.capability.descriptor.id)
-        .filter((service) => service.startsWith(`${owner.tenant}/`))
-        .map(runDocumentFolder);
+      // Known service folders too, shared and pinned: one may hold only unlisted leftovers (#1323).
+      const known = new Set(
+        [
+          ...(await compiled.get().catch(() => [])).map((c) => c.capability.descriptor.id),
+          ...registry.all().map((c) => c.descriptor.id),
+        ].map(runDocumentFolder),
+      );
       await deleteConversationDocuments(blobStore, owner.tenant, id, known);
     }
   };
