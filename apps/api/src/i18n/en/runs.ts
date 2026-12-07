@@ -47,6 +47,8 @@ export const runs = {
   evidenceTitle: 'Evidence for "{step}"',
   evidenceSummary: 'Read {read}, cited {cited}',
   evidenceClaims: 'Read {read}, cited {cited}, {supported} of {checked} claims supported',
+  evidenceClaimsPartly:
+    'Read {read}, cited {cited}, {checked} of {total} claims checked, {supported} supported',
   guaranteeTitle: 'Guarantee {guarantee}',
   guaranteeEnforced: 'The answer was corrected so the guarantee holds',
   guaranteeRefused: 'The answer was held back because it does not cite its sources',

@@ -115,12 +115,14 @@ describe('an answer cut at the output cap', () => {
           loop: [],
           verify: (request) =>
             JSON.stringify({
-              segments: [...String(request.messages[1]?.content).matchAll(/⟨(\d+)⟩/g)].map((m) => ({
-                id: Number(m[1]),
-                claim: true,
-                supported: true,
-                excerpts: ['c1'],
-              })),
+              supported: [...String(request.messages[1]?.content).matchAll(/⟨(\d+)⟩/g)].map(
+                (m) => ({
+                  id: Number(m[1]),
+                  sources: ['c1'],
+                }),
+              ),
+              unsupported: [],
+              notClaims: [],
               gaps: ['Hvor mange som er usikre'],
             }),
         },
