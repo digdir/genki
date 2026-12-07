@@ -150,8 +150,6 @@ const withModel = (definition: Record<string, unknown>, current: string, model: 
   return copy;
 };
 
-export const minimumReasonWithoutMatrix = 20;
-
 const matrixSubject = 'quality-matrix';
 
 export const matrixPrincipal = (tenant: string): Principal => ({
@@ -894,13 +892,6 @@ export const createModelMatrixModule =
           });
           if (refused)
             return problem(c, 409, refused.title, refused.errors, run ? { run: run.id } : {});
-          if (!run && reason.length < minimumReasonWithoutMatrix)
-            return problem(c, 400, 'Begrunnelsen er for kort', [
-              {
-                path: 'reason',
-                message: `Begrunnelsen må ha minst ${minimumReasonWithoutMatrix} tegn.`,
-              },
-            ]);
           const result = await mountDeps.admin.perform(
             guard.principal,
             'platform.catalog.publish',

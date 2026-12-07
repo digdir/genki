@@ -184,7 +184,9 @@ describe('kvalitetsmatrise for nye modeller', () => {
     expect(within(result).getAllByText('30 av 40').length).toBeGreaterThan(0);
     expect(screen.queryByRole('heading', { name: /kan ikke slippes/ })).toBeNull();
     expect(screen.getByText('Ferdig. Kostnad: 4,31 kr, anslaget var 4,20 kr.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Slipp modellen' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Gjør tilgjengelig: NorLlama-70B 0.9' }),
+    ).toBeTruthy();
   });
 
   it('lets the operator release the model with a reason when no test set got worse', async () => {
@@ -196,18 +198,15 @@ describe('kvalitetsmatrise for nye modeller', () => {
     await open('#/quality-matrix', fetch);
     await startRun();
 
-    const release = await screen.findByRole('button', { name: 'Slipp modellen' });
-    fireEvent.click(release);
-    expect(
-      await screen.findByText('Skriv en begrunnelse på minst 10 tegn. Nå er det 0.'),
-    ).toBeTruthy();
-    const section = screen.getByRole('region', { name: 'Slipp modellen' });
-    fireEvent.change(within(section).getByRole('textbox', { name: /Begrunnelse/ }), {
+    await screen.findByRole('region', { name: 'Resultat' });
+    fireEvent.click(screen.getByRole('button', { name: 'Gjør tilgjengelig: NorLlama-70B 0.9' }));
+    const box = await screen.findByRole('dialog', { name: 'Gjør tilgjengelig: NorLlama-70B 0.9' });
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Begrunnelse' }), {
       target: { value: 'Like god eller bedre i alle testsett' },
     });
-    fireEvent.click(release);
+    fireEvent.click(within(box).getByRole('button', { name: 'Gjør tilgjengelig' }));
 
-    expect(await screen.findByText(/NorLlama-70B 0\.9 er sluppet/)).toBeTruthy();
+    expect(await screen.findByText(/NorLlama-70B 0\.9 er tilgjengelig/)).toBeTruthy();
     expect(calls.find((c) => c.path === '/api/operator/quality/matrix/release')).toMatchObject({
       body: { kind: 'models', name: 'NorLlama-70B 0.9' },
       reason: 'Like god eller bedre i alle testsett',

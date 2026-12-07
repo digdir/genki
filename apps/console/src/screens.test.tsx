@@ -439,30 +439,43 @@ describe('kvalitetsmatrise og dommere', () => {
     });
   });
 
-  it('releases a model with no test sets to compare against only with a long enough reason', async () => {
+  it('an operator can make a candidate model available without running the quality matrix', async () => {
     const { calls, fetch } = recording();
     await open('#/quality-matrix', fetch);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Gjør tilgjengelig: NorLlama-70B 0.9' }),
+    );
+    const box = await screen.findByRole('dialog', { name: 'Gjør tilgjengelig: NorLlama-70B 0.9' });
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Begrunnelse' }), {
+      target: { value: 'Prøvd selv' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: 'Gjør tilgjengelig' }));
+
+    expect(await screen.findByText(/NorLlama-70B 0.9 er tilgjengelig/)).toBeTruthy();
+    expect(calls.some((c) => c.path.startsWith('/api/operator/quality/matrix/runs'))).toBe(false);
+    expect(calls.find((c) => c.path === '/api/operator/quality/matrix/release')).toMatchObject({
+      body: { kind: 'models', name: 'NorLlama-70B 0.9' },
+      reason: 'Prøvd selv',
+    });
+  });
+
+  it('the reason rule is the same with or without a matrix run', async () => {
+    await open('#/quality-matrix');
 
     fireEvent.change(await screen.findByLabelText('Ny modell'), {
       target: { value: 'Fjord-8B 1.0' },
     });
     expect(screen.getByText('Ingen testsett å sammenligne mot.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Beregn kostnad' })).toBeNull();
-    const reason = screen.getByRole('textbox', { name: /Begrunnelse/ });
-    const release = screen.getByRole('button', { name: 'Slipp modellen' });
-    fireEvent.change(reason, { target: { value: 'For kort' } });
-    fireEvent.click(release);
-    expect(
-      await screen.findByText('Skriv en begrunnelse på minst 20 tegn. Nå er det 8.'),
-    ).toBeTruthy();
-    fireEvent.change(reason, { target: { value: 'Ingen tjenester bruker modellen ennå' } });
-    fireEvent.click(release);
-
-    expect(await screen.findByText(/Fjord-8B 1.0 er sluppet/)).toBeTruthy();
-    expect(calls.find((c) => c.path === '/api/operator/quality/matrix/release')).toMatchObject({
-      body: { kind: 'models', name: 'Fjord-8B 1.0' },
-      reason: 'Ingen tjenester bruker modellen ennå',
+    fireEvent.click(screen.getByRole('button', { name: 'Gjør tilgjengelig: Fjord-8B 1.0' }));
+    const box = await screen.findByRole('dialog', { name: 'Gjør tilgjengelig: Fjord-8B 1.0' });
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Begrunnelse' }), {
+      target: { value: 'For kort.' },
     });
+    fireEvent.click(within(box).getByRole('button', { name: 'Gjør tilgjengelig' }));
+
+    expect(await within(box).findByText(/minst 10 tegn/)).toBeTruthy();
   });
 
   it('shows why the platform refused to release a model', async () => {
