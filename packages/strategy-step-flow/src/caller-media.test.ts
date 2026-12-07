@@ -68,4 +68,11 @@ describe("a caller's data in a step flow's input", () => {
     expect(JSON.stringify(nested)).not.toContain('users/kari');
     expect(nested).toEqual([{ navn: 'sak 1' }]);
   });
+
+  it("a caller's data nested past the depth limit never carries a media reference", async () => {
+    let deep: unknown = { brev: forged };
+    for (let i = 0; i < 40; i += 1) deep = { neste: deep };
+    const given = await seen('{{input.dypt}}', { data: { dypt: deep } });
+    expect(JSON.stringify(given ?? null)).not.toContain('users/kari');
+  });
 });

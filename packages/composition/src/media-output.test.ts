@@ -9,7 +9,7 @@ import {
   type MediaRef,
   type PortContext,
 } from '@genai/kernel';
-import { InMemoryBlobStore } from '@genai/port-blob';
+import { InMemoryBlobStore, type BlobKey, type BlobStore } from '@genai/port-blob';
 import { blobMediaInput, blobMediaReader, mediaFolder } from './media-output.js';
 
 const tenant = '999888777';
@@ -41,6 +41,24 @@ const stored = async (path: string) => {
   return { blobs, ref };
 };
 
+/** A store that finds a path the way an SMB share does: any letter case, trailing dots dropped. */
+const smbShare = (blobs: BlobStore): BlobStore => {
+  const fold = (key: BlobKey) => ({
+    ...key,
+    path: key.path
+      .split('/')
+      .map((s) => s.toLowerCase().replace(/\.+$/, ''))
+      .join('/'),
+  });
+  return {
+    put: (key, body, type) => blobs.put(key, body, type),
+    get: (key) => blobs.get(fold(key)),
+    head: (key) => blobs.head(fold(key)),
+    list: (t, prefix) => blobs.list(t, prefix),
+    delete: (key) => blobs.delete(fold(key)),
+  };
+};
+
 const kept = [
   'users/kari/dokumenter/brev.txt',
   'projects/p-1/dokumenter/brev.txt',
@@ -63,6 +81,28 @@ describe("a run's media reader", () => {
     const { blobs, ref } = await stored('runs/t1/brev.txt');
     expect(
       await blobMediaInput(blobs).read(ctxOf(), { ...ref, path: kept[2] ?? '' }),
+    ).toBeUndefined();
+  });
+
+  it('never reads a personal folder through another letter case or a trailing dot', async () => {
+    // Azure Files over SMB, where the deployed blobs live, finds `Users.` and `users` alike.
+    const { blobs, ref } = await stored('users/kari/dokumenter/brev.txt');
+    const share = smbShare(blobs);
+    for (const path of [
+      'Users/kari/dokumenter/brev.txt',
+      'USERS/kari/dokumenter/brev.txt',
+      'users./kari/dokumenter/brev.txt',
+    ]) {
+      expect(await share.get({ tenant, path })).toBeDefined();
+      expect(await blobMediaInput(share).read(ctxOf(), { ...ref, path })).toBeUndefined();
+      expect(await blobMediaReader(share)({ ...ref, path })).toBeUndefined();
+    }
+    const project = await stored('projects/p-1/dokumenter/brev.txt');
+    expect(
+      await blobMediaInput(smbShare(project.blobs)).read(ctxOf(), {
+        ...project.ref,
+        path: 'PROJECTS/p-1/dokumenter/brev.txt',
+      }),
     ).toBeUndefined();
   });
 

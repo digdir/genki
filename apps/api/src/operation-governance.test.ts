@@ -950,6 +950,20 @@ describe('processor records', () => {
       expect(response.status).toBe(200);
       expect(booted.server.seen).toEqual([]);
       const answered = JSON.stringify(await response.json());
+      const task = (JSON.parse(answered) as { result: { task: { id: string } } }).result.task.id;
+      const events = await auditOf(booted, task);
+      // The run reached the step, whose operation got no document: the forged reference was dropped.
+      expect(events.find((e) => e.type === 'kernel.notice')?.data).toMatchObject({
+        step: 'sorter',
+        status: 'started',
+      });
+      expect(events.find((e) => e.type === 'kernel.gate.call')?.data).toMatchObject({
+        outcome: 'refused',
+        refusal: 'shape',
+      });
+      expect(events.some((e) => JSON.stringify(e.data).includes('document: is required'))).toBe(
+        true,
+      );
       expect(answered).not.toContain(letter);
       expect(answered).not.toContain(Buffer.from(letter, 'utf8').toString('base64'));
     });

@@ -283,9 +283,10 @@ const fileRefs = (input: Input): MediaRef[] =>
     ];
   });
 
-/** A caller's data without any value shaped as a media reference: only the platform makes those (ADR 0077). */
+/** A caller's data without media references, which only the platform makes (ADR 0077), and nothing past 32 levels. */
 const withoutMediaRefs = (value: unknown, depth = 0): unknown => {
-  if (typeof value !== 'object' || value === null || depth > 32) return value;
+  if (typeof value !== 'object' || value === null) return value;
+  if (depth > 32) return undefined;
   if (Array.isArray(value))
     return value.filter((v) => !isMediaRef(v)).map((v) => withoutMediaRefs(v, depth + 1));
   return Object.fromEntries(

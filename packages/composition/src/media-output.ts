@@ -37,6 +37,9 @@ export const blobMediaOutput = (config: MediaOutputConfig, blobs: BlobStore): Me
 /** Folders that hold one person's or one project's own documents; a media reference never reads them (ADR 0077). */
 const personalFolders = ['users', 'projects'];
 
+/** The folder name as a case-blind store finds it: SMB shares ignore letter case and trailing dots. */
+const storedName = (segment: string) => segment.toLowerCase().replace(/\.+$/, '');
+
 /** A media ref's stored file: clean path, not a personal folder, same sha256; never throws, so no path leaks. */
 const readMediaRef = async (
   blobs: BlobStore,
@@ -44,7 +47,7 @@ const readMediaRef = async (
   ref: { tenant: string; path: string; sha256: string },
 ) => {
   const top = ref.path.split('/')[0] ?? '';
-  if (ref.tenant !== tenant || personalFolders.includes(top) || !pathIn(ref.path, top))
+  if (ref.tenant !== tenant || personalFolders.includes(storedName(top)) || !pathIn(ref.path, top))
     return undefined;
   const found = await blobs.get({ tenant, path: ref.path }).catch(() => undefined);
   return found && sha256(found.body) === ref.sha256 ? found : undefined;
