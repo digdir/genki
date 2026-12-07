@@ -3,6 +3,7 @@ import {
   chmodSync,
   closeSync,
   fstatSync,
+  mkdirSync,
   mkdtempSync,
   openSync,
   readFileSync,
@@ -10,20 +11,23 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   agentHooksOff,
   bashDecision,
   type HookInput,
   isPushCommand,
+  messagesHash,
   parsePushedRefs,
   prePushDecision,
   stopDecision,
   stopFromInput,
+  touchesMessages,
   verifyRun,
 } from './agent-hook.ts';
 import { hooksPathArgs, hooksPathWanted, repoRoot } from './setup.ts';
+import { workingTree } from './verify.ts';
 
 const stale = { ownChanges: true, fresh: false };
 const fresh = { ownChanges: true, fresh: true };
@@ -151,6 +155,73 @@ describe('the Bash hook', () => {
   it('allows a push when the stamp is fresh or there is nothing to push', () => {
     expect(bashDecision('git push', fresh).code).toBe(0);
     expect(bashDecision('git push', noDiff).code).toBe(0);
+  });
+
+  it('blocks a push of a change to screens or their text until the message check has run on it', () => {
+    const screens = { ...fresh, messages: 'diff1' };
+    expect(bashDecision('git push', screens).stderr).toMatch(/message-check/);
+    expect(bashDecision('gh pr create', { ...screens, messagesChecked: 'diff0' }).code).toBe(2);
+    expect(bashDecision('git push', { ...screens, messagesChecked: 'diff1' }).code).toBe(0);
+  });
+
+  it('asks for verify before the message check when both are missing', () => {
+    expect(bashDecision('git push', { ...stale, messages: 'diff1' }).stderr).toMatch(
+      /run npm run verify/,
+    );
+  });
+
+  it('runs the message check only on screens, their styles and user-facing text', () => {
+    for (const path of [
+      'packages/ui-blocks/src/answer-actions/Feedback.tsx',
+      'packages/ui-blocks/src/answer-actions/answer-actions.css',
+      'packages/ui-blocks/src/answer-actions/i18n.ts',
+      'packages/ui-assembly/src/i18n.ts',
+      'packages/ui-blocks/src/declarative/text.ts',
+      'packages/strategy-agent-loop/src/verifier-text.ts',
+      'packages/identity/src/mock-ansattporten-text.ts',
+      'apps/portal/src/i18n/nb/service-v3/sources.ts',
+      'apps/console/src/pages/Login.tsx',
+    ])
+      expect(touchesMessages(path), path).toBe(true);
+    for (const path of [
+      'packages/ui-blocks/src/answer-actions/feedback.test.tsx',
+      'apps/api/src/i18n/i18n.test.ts',
+      'apps/api/src/routes/runs.ts',
+      'packages/ui-blocks/src/answer-actions/types.ts',
+      'packages/ui-blocks/src/context.ts',
+      'docs/components/chat.html',
+      'scripts/agent-hook.ts',
+    ])
+      expect(touchesMessages(path), path).toBe(false);
+  });
+
+  it('asks for the message check again after an edit to screens or their text, not after edits elsewhere', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-message-check-'));
+    try {
+      const git = (...args: string[]) =>
+        spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout.trim();
+      const write = (path: string, text: string) => {
+        mkdirSync(join(dir, dirname(path)), { recursive: true });
+        writeFileSync(join(dir, path), text);
+      };
+      git('init', '-q', '-b', 'main');
+      git('config', 'user.email', 'test@example.invalid');
+      git('config', 'user.name', 'test');
+      write('README.md', 'genki\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'first');
+      const base = git('rev-parse', 'HEAD');
+      expect(messagesHash(dir, base, workingTree(dir))).toBeUndefined();
+      write('packages/ui-blocks/src/a/i18n.ts', "export const thanks = 'Takk!';\n");
+      const checked = messagesHash(dir, base, workingTree(dir));
+      expect(checked).toBeDefined();
+      write('scripts/other.ts', 'export const other = 1;\n');
+      expect(messagesHash(dir, base, workingTree(dir))).toBe(checked);
+      write('packages/ui-blocks/src/a/i18n.ts', "export const thanks = 'Takk! Sendt.';\n");
+      expect(messagesHash(dir, base, workingTree(dir))).not.toBe(checked);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('allows every other command, even with a stale stamp', () => {

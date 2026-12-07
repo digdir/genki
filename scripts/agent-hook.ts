@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, ftruncateSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  closeSync,
+  existsSync,
+  ftruncateSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -38,6 +47,10 @@ export interface Decision {
 export interface TreeState {
   ownChanges: boolean;
   fresh: boolean;
+  /** The hash of the change to screens and their text, when there is one. */
+  messages?: string;
+  /** The hash the message check last ran on. */
+  messagesChecked?: string;
 }
 
 const allow: Decision = { code: 0 };
@@ -96,10 +109,23 @@ const pushesOrOpensPr = (segment: string) => {
 
 export const isPushCommand = (command: string) => command.split(/[;&|(\n]/).some(pushesOrOpensPr);
 
-export const bashDecision = (command: string, state: TreeState): Decision =>
-  isPushCommand(command) && state.ownChanges && !state.fresh
-    ? { code: 2, stderr: `${staleMessage}, so git push and gh pr create are blocked` }
-    : allow;
+// Screens, their styles and the text users read: what the message check looks at.
+const messagePath =
+  /^(apps|packages)\/[^/]+\/src\/(?!.*\.(test|stories)\.)(.+\.(tsx|css)|(.+\/)?i18n(\.ts|\/.+\.(ts|json))|(.+\/)?([^/]+-)?text\.ts)$/;
+
+export const touchesMessages = (path: string) => messagePath.test(path);
+
+export const messageCheckMessage =
+  'the change touches screens or their text and the message check has not run on it: follow .claude/skills/message-check/SKILL.md, then run node scripts/agent-hook.ts message-check-done';
+
+export const bashDecision = (command: string, state: TreeState): Decision => {
+  if (!isPushCommand(command) || !state.ownChanges) return allow;
+  if (!state.fresh)
+    return { code: 2, stderr: `${staleMessage}, so git push and gh pr create are blocked` };
+  if (state.messages && state.messages !== state.messagesChecked)
+    return { code: 2, stderr: `${messageCheckMessage}, so git push and gh pr create are blocked` };
+  return allow;
+};
 
 export interface PushedRef {
   localRef: string;
@@ -126,11 +152,50 @@ export const prePushDecision = (
   return distinct.size === 1 && distinct.has(tree) ? 'verify' : 'dirty';
 };
 
-const treeState = (root: string): TreeState => {
+const messageStampPath = (root: string) =>
+  resolve(root, git(root, ['rev-parse', '--git-dir']), 'genki-message-check-ok');
+
+/** A hash of the change to screens and their text since base, or undefined when there is none. */
+export const messagesHash = (root: string, base: string, tree: string): string | undefined => {
+  const paths = git(root, ['diff', '--name-only', '-z', base, tree])
+    .split('\0')
+    .filter(touchesMessages);
+  if (paths.length === 0) return undefined;
+  const diff = git(root, ['diff', base, tree, '--', ...paths]);
+  return createHash('sha256').update(diff).digest('hex');
+};
+
+const readMessageStamp = (root: string) => {
+  const path = messageStampPath(root);
+  return existsSync(path) ? readFileSync(path, 'utf8').trim() : undefined;
+};
+
+const treeState = (root: string, withMessages = false): TreeState => {
   const base = mergeBase(root);
   if (!base) return { ownChanges: false, fresh: true };
   const tree = workingTree(root);
-  return { ownChanges: hasOwnChanges(root, base, tree), fresh: stampFresh(readStamp(root), tree) };
+  const state = {
+    ownChanges: hasOwnChanges(root, base, tree),
+    fresh: stampFresh(readStamp(root), tree),
+  };
+  if (!withMessages || !state.ownChanges) return state;
+  return {
+    ...state,
+    messages: messagesHash(root, base, tree),
+    messagesChecked: readMessageStamp(root),
+  };
+};
+
+const messageCheckDone = (root: string): number => {
+  const base = mergeBase(root);
+  const hash = base ? messagesHash(root, base, workingTree(root)) : undefined;
+  if (!hash) {
+    console.log('message check: the change touches no screens or their text');
+    return 0;
+  }
+  writeFileSync(messageStampPath(root), `${hash}\n`);
+  console.log('message check: recorded for the current change to screens and their text');
+  return 0;
 };
 
 const repoOf = (dir: string): string | undefined => {
@@ -220,6 +285,8 @@ const emit = (decision: Decision) => {
 
 const main = async () => {
   const mode = process.argv[2];
+  if (mode === 'message-check-done')
+    process.exit(messageCheckDone(repoOf(process.cwd()) ?? process.cwd()));
   const stdin = readStdin();
   if (mode === 'pre-push') process.exit(prePush(repoOf(process.cwd()) ?? process.cwd(), stdin));
   const input = JSON.parse(stdin || '{}') as HookInput;
@@ -233,7 +300,7 @@ const main = async () => {
   if (mode === 'stop') return emit(stopFromInput(treeState(root), input));
   if (mode === 'bash') {
     const command = input.tool_input?.command ?? '';
-    return emit(isPushCommand(command) ? bashDecision(command, treeState(root)) : allow);
+    return emit(isPushCommand(command) ? bashDecision(command, treeState(root, true)) : allow);
   }
   emit(allow);
 };
