@@ -654,7 +654,7 @@ describe('an answer that takes long', () => {
     }
   });
 
-  it('a deep research turn warns only after its estimate has passed', () => {
+  it('a deep research turn warns only after its estimate plus half of it has passed', () => {
     vi.useFakeTimers();
     try {
       const planned = { ...streaming, estimate: { seconds: 120, since: Date.now() } };
