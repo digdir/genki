@@ -96,6 +96,14 @@ describe('the Threads styles', () => {
     expect(wrapped).toContain('white-space: normal');
   });
 
+  it('cut the hover box’s title after --genai-threads-overlay-title-lines, four by default, so a long title cannot cover the list (kunnskapsassistenten #289)', () => {
+    const title = ruleFor('.uib-threads-overlay-title');
+    expect(title).toContain('display: -webkit-box');
+    expect(title).toContain('-webkit-box-orient: vertical');
+    expect(title).toContain('-webkit-line-clamp: var(--genai-threads-overlay-title-lines, 4)');
+    expect(title).toContain('overflow: hidden');
+  });
+
   it('stop a row reached by keyboard below the design’s «Ny tråd», not under it (WCAG 2.4.11)', () => {
     const below = ruleFor(
       ".uib-threads[data-variant='nav'] :is(a, button, input, [tabindex]):not(.uib-threads-new)",

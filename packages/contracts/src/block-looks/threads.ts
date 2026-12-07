@@ -50,6 +50,7 @@ export const threadsLook = {
     '--genai-threads-overlay-padding-block': { type: 'size', default: 'size.1' },
     '--genai-threads-overlay-padding-inline': { type: 'size', default: 'size.2' },
     '--genai-threads-overlay-shadow': { type: 'shadow', default: 'shadow.md' },
+    '--genai-threads-overlay-title-lines': { type: 'fixed', default: '4' },
     '--genai-threads-rename-gap': { type: 'size', default: 'size.2' },
     '--genai-threads-row-gap': { type: 'size', default: 'size.1' },
     '--genai-threads-shortcuts-border-color': {

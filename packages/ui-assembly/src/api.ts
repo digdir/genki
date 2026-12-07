@@ -632,6 +632,16 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
   return stored;
 };
 
+const maxThreadTitle = 60;
+
+/** A new thread's name, as genki's `titleOf` makes it: the first line, at most 60 characters. */
+const threadTitle = (question: string) => {
+  const line = [...(question.trim().split('\n')[0] ?? '').replace(/\s+/g, ' ').trim()];
+  if (line.length <= maxThreadTitle) return line.join('');
+  const cut = line.slice(0, maxThreadTitle - 1).join('');
+  return `${cut.trimEnd()}…`;
+};
+
 /**
  * The latest attempt per question, as kunnskapsassistenten's `withoutRetriedAttempts`: genki stores
  * a retry as a new turn, so a reload would show a retried question two or three times.
@@ -1111,7 +1121,7 @@ export const createGenkiApi = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({
-            title: params.question.trim().replace(/\s+/g, ' '),
+            title: threadTitle(params.question),
             'agent-id': params.model.split('__')[0],
             tags: params.dataset ? [`corpus:${params.dataset.key}`] : [],
           }),

@@ -117,8 +117,10 @@
               <li>
                 One line per title, cut with «…» where the row ends, not after the last whole word;
                 in <code>nav</code> a host's <code>--genai-threads-title-lines</code> of 2 or more
-                wraps it to that many lines instead. A cut title shows the whole row in a box on
-                hover or focus (WCAG 1.4.13). The link's name is the title alone.
+                wraps it to that many lines instead. A cut title shows the row in a box on hover or
+                focus (WCAG 1.4.13), its title cut with «…» after
+                <code>--genai-threads-overlay-title-lines</code>, four by default, so a long title
+                cannot cover the list. The link's name is the title alone.
               </li>
               <li>
                 A thread with <code>done</code> set shows a small «Ferdig» tag beside its date, if
@@ -405,6 +407,11 @@
                   <td>the box's shadow</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-threads-overlay-title-lines</code></td>
+                  <td>4</td>
+                  <td>the lines the box's title takes before «…»</td>
+                </tr>
+                <tr>
                   <td><code>--genai-threads-rename-gap</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>gap in the rename field</td>
@@ -528,6 +535,11 @@
               <li>
                 Don't put «Kilder» and «Tråder» side by side, for example in a tab selector. The
                 filter belongs to one thread and shows the documents for it.
+              </li>
+              <li>
+                A title is the question's first line, at most 60 characters, as genki names a
+                thread. Whole questions as titles made the hover box tens of lines tall, over the
+                rows the reader was moving to (kunnskapsassistenten #289).
               </li>
               <li>No counter for the number of threads.</li>
               <li>
