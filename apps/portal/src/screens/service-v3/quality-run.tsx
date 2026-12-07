@@ -1,4 +1,4 @@
-import { Button } from '@digdir/designsystemet-react';
+import { Alert, Button, Checkbox, Paragraph } from '@digdir/designsystemet-react';
 import type { ServiceTestSet } from '../../api/quality';
 import { usePortalFormat } from '../../format';
 import type { QualityStore } from './compare-store';
@@ -36,10 +36,40 @@ export const RunButton = ({
     <Button
       variant={variant}
       data-size="sm"
-      aria-disabled={store.starting || undefined}
-      onClick={() => !store.starting && void store.start(set)}
+      aria-disabled={store.starting || store.refused !== undefined || undefined}
+      onClick={() => !store.starting && !store.refused && void store.start(set)}
     >
       {estimate === undefined ? t('v3Quality.run') : t('v3Quality.runCost', { cost: kr(estimate) })}
     </Button>
+  );
+};
+
+export const SendToSink = ({ store }: { store: QualityStore }) => {
+  const { t } = usePortalFormat();
+  const { readOnly } = useServiceV3();
+  if (readOnly || !store.sink || !store.testSet || store.running) return null;
+  return (
+    <div className="v3-quality-send">
+      <Checkbox
+        data-size="sm"
+        label={t('quality.sendToTrace', { connection: store.sink.id })}
+        checked={store.trace}
+        {...(store.sendingJudges
+          ? { description: t('quality.judgesOnlyWhenSent', { judges: store.sendingJudges }) }
+          : {})}
+        onChange={(e) => store.setTrace(e.target.checked)}
+      />
+    </div>
+  );
+};
+
+export const SendingRefused = ({ store }: { store: QualityStore }) => {
+  const { t } = usePortalFormat();
+  if (!store.refused) return null;
+  return (
+    <Alert data-color="danger" data-size="sm">
+      <Paragraph data-size="sm">{store.refused}</Paragraph>
+      <Paragraph data-size="sm">{t('quality.untickToRun')}</Paragraph>
+    </Alert>
   );
 };

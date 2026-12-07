@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nb as sharedNb } from '../i18n.js';
 import { en, nb } from './i18n.js';
 import { pairCitations, type SourceCitation } from './pairing.js';
-import { Sources, type SourcesProps } from './Sources.js';
+import { distinctNames, Sources, type SourcesProps } from './Sources.js';
 import type { SourceDocument } from './types.js';
 
 document.getAnimations ??= () => [];
@@ -57,6 +57,26 @@ const toggleOf = (name: RegExp | string) =>
   within(rowOf(name)).getByRole('button', { name: /^(Åpne|Lukk|Open|Close) / });
 
 describe('the sources block', () => {
+  it('a tool result is headed by its tool, says it came from a tool and that it is not a document, in bokmål and English', () => {
+    const tool: SourceDocument = {
+      index: 1,
+      title: 'Statens organisering',
+      documentId: 'tool:1',
+      excerpts: [{ chunkId: 'tool:1', text: 'Digdir ligger under Digitaliseringsdepartementet.' }],
+    };
+    draw({ sources: [tool], citations: cite('tool:1') });
+    expect(screen.getByText('Svar fra et verktøy')).toBeTruthy();
+    expect(screen.getByText('Dette er det verktøyet svarte, ikke et dokument.')).toBeTruthy();
+    cleanup();
+    render(
+      <InLocale locale="en">
+        <Sources sources={[tool]} citations={cite('tool:1')} />
+      </InLocale>,
+    );
+    expect(screen.getByText('Result from a tool')).toBeTruthy();
+    expect(screen.getByText('This is what the tool returned, not a document.')).toBeTruthy();
+  });
+
   it('heads its documents with «Kilder» one level up, as kunnskapsassistenten’s outline does', () => {
     draw({ citations: cite('kudos::2021-1') });
     expect(screen.getByRole('heading', { level: 2, name: 'Kilder' })).toBeTruthy();
@@ -1078,5 +1098,179 @@ describe('the words a footnote rests on', () => {
     const html = document.querySelector('.uib-sources-quote')?.innerHTML ?? '';
     expect(html.indexOf('uib-sources-cited')).toBeGreaterThan(html.indexOf('Annet.'));
     expect(marks()).toBe('• Det gjelder lønn.');
+  });
+});
+
+describe('a source from a tool with its own data (#758)', () => {
+  const sum: SourceDocument = {
+    index: 1,
+    title: 'Statsregnskapet (DFØ), 2022: sum',
+    url: 'https://statsregnskapet.dfo.no/',
+    documentId: 'tool:ab12cd34:1',
+    kind: 'lookup',
+    excerpts: [
+      {
+        chunkId: 'tool:ab12cd34:1',
+        text: '| Måned | Utgifter |\n| --- | --- |\n| 2022-12 | 245 913,00 kr |\n\nKilde: Statsregnskapet (DFØ), 2022.',
+      },
+    ],
+  };
+
+  it('tells two tool entries with the same title apart by their order, never by their id', () => {
+    const uncited = { ...sum, index: undefined };
+    const again: SourceDocument = {
+      ...uncited,
+      documentId: 'tool:ab12cd34:2',
+      excerpts: [{ chunkId: 'tool:ab12cd34:2', text: 'Utgifter: 1 kr' }],
+    };
+    render(<Sources sources={[uncited, again]} corpus="Kudos" />);
+
+    expect(screen.getByRole('heading', { level: 3, name: `${sum.title} (1)` })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 3, name: `${sum.title} (2)` })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('tool:');
+  });
+
+  it('draws a tool entry as «Oppslag n» with its Markdown table', () => {
+    render(
+      <Sources
+        sources={[sum, { ...nkom, index: 2 }]}
+        corpus="Kudos"
+        citations={cite('tool:ab12cd34:1', 'kudos::2021-1')}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { level: 4, name: /^Oppslag 1/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 4, name: /^Utdrag 2/ })).toBeTruthy();
+    fireEvent.click(toggleOf(/^Oppslag 1/));
+    expect(within(rowOf(/^Oppslag 1/)).getByRole('table')).toBeTruthy();
+    expect(within(rowOf(/^Oppslag 1/)).getByRole('cell', { name: '245 913,00 kr' })).toBeTruthy();
+  });
+
+  it("puts a tool entry's table in a named box that scrolls sideways, so its amounts do not break", () => {
+    render(<Sources sources={[sum]} corpus="Kudos" citations={cite('tool:ab12cd34:1')} />);
+    fireEvent.click(toggleOf(/^Oppslag 1/));
+
+    const box = within(rowOf(/^Oppslag 1/)).getByRole('group', {
+      name: 'Tabell fra Statsregnskapet (DFØ), 2022: sum',
+    });
+    expect(box.classList.contains('uib-markdown-table-scroll')).toBe(true);
+    expect(within(box).getByRole('table')).toBeTruthy();
+  });
+
+  it("keeps a closed tool entry's table out of the tab order, in no named box", () => {
+    render(<Sources sources={[sum]} corpus="Kudos" citations={cite('tool:ab12cd34:1')} />);
+
+    expect(within(rowOf(/^Oppslag 1/)).queryByRole('group')).toBeNull();
+  });
+
+  it('names a lone tool entry by its title alone when a document has the same title', () => {
+    const uncited = { ...sum, index: undefined };
+    render(<Sources sources={[{ ...nkom, title: sum.title }, uncited]} corpus="Kudos" />);
+
+    expect(screen.getAllByRole('heading', { level: 3, name: sum.title })).toHaveLength(1);
+    expect(screen.queryByRole('heading', { level: 3, name: `${sum.title} (1)` })).toBeNull();
+  });
+
+  it("names two same-titled tool entries' tables by their own names", () => {
+    const again: SourceDocument = {
+      ...sum,
+      index: 2,
+      documentId: 'tool:ab12cd34:2',
+      excerpts: [{ chunkId: 'tool:ab12cd34:2', text: sum.excerpts[0]?.text ?? '' }],
+    };
+    render(
+      <Sources
+        sources={[sum, again]}
+        corpus="Kudos"
+        citations={cite('tool:ab12cd34:1', 'tool:ab12cd34:2')}
+      />,
+    );
+    fireEvent.click(toggleOf(/^Oppslag 1/));
+    fireEvent.click(toggleOf(/^Oppslag 2/));
+
+    expect(
+      within(rowOf(/^Oppslag 1/)).getByRole('group', { name: `Tabell fra ${sum.title} (1)` }),
+    ).toBeTruthy();
+    expect(
+      within(rowOf(/^Oppslag 2/)).getByRole('group', { name: `Tabell fra ${sum.title} (2)` }),
+    ).toBeTruthy();
+  });
+
+  it('says quotes or data in the footer when a tool entry is listed', () => {
+    const footer = () => document.querySelector('.uib-sources-disclaimer')?.textContent;
+
+    render(<Sources sources={[nkom, sum]} corpus="Kudos" />);
+    expect(footer()).toBe(
+      'All tekst er sitater fra dokumentene fra Kudos eller hentet uendret fra dataene. Ikke generert av kunstig intelligens.',
+    );
+    cleanup();
+    render(<Sources sources={[nkom]} corpus="Kudos" />);
+    expect(footer()).toBe(
+      'All tekst er sitater fra dokumentene fra Kudos. Ikke generert av kunstig intelligens.',
+    );
+    cleanup();
+    render(
+      <InLocale locale="en">
+        <Sources sources={[sum]} />
+      </InLocale>,
+    );
+    expect(footer()).toBe(
+      'All text is quoted from the documents or taken unchanged from the data. Not generated by artificial intelligence.',
+    );
+  });
+
+  it('names a tool entry the answer does not cite «Oppslag», and its link the data, not a document or a tool result', () => {
+    render(<Sources sources={[sum, { ...nkom, index: undefined }]} corpus="Kudos" />);
+    const card = screen
+      .getByRole('heading', { level: 3, name: sum.title })
+      .closest('.uib-sources-document') as HTMLElement;
+
+    expect(within(card).getByRole('link', { name: /^Åpne dataene hos kilden, / })).toBeTruthy();
+    expect(within(card).queryByText(/Les dokumentet/)).toBeNull();
+    expect(within(card).queryByText(/Utdrag/)).toBeNull();
+    expect(within(card).getByText('Oppslag')).toBeTruthy();
+    expect(within(card).queryByText(/Svar fra verktøyet|ikke et dokument/)).toBeNull();
+  });
+
+  it('offers no excerpt actions, such as «Vis i dokumentet», on a tool entry, which is no document', () => {
+    render(
+      <Sources
+        sources={[sum, { ...nkom, index: 2 }]}
+        corpus="Kudos"
+        citations={cite('tool:ab12cd34:1', 'kudos::2021-1')}
+        excerptActions={() => <button>Vis i dokumentet</button>}
+      />,
+    );
+    fireEvent.click(toggleOf(/^Oppslag 1/));
+    fireEvent.click(toggleOf(/^Utdrag 2/));
+
+    expect(
+      within(rowOf(/^Oppslag 1/)).queryByRole('button', { name: 'Vis i dokumentet' }),
+    ).toBeNull();
+    expect(
+      within(rowOf(/^Utdrag 2/)).getByRole('button', { name: 'Vis i dokumentet' }),
+    ).toBeTruthy();
+  });
+});
+
+describe("the person's own documents (#1377)", () => {
+  const kept = (id: string): SourceDocument => ({
+    title: 'Eget dokument',
+    documentId: id,
+    own: 'kept',
+    excerpts: [{ chunkId: `${id}#0`, text: 'Tekst.' }],
+  });
+
+  it('two kept documents with the same title are still told apart by their id', () => {
+    expect(distinctNames([kept('k1'), kept('k2')], (title, id) => `${title} (${id})`)).toEqual([
+      'Eget dokument (k1)',
+      'Eget dokument (k2)',
+    ]);
+  });
+
+  it("a kept document's card says it is the person's own", () => {
+    render(<Sources sources={[kept('k1')]} corpus="Kudos" />);
+
+    expect(screen.getAllByText('Ditt dokument').length).toBeGreaterThan(0);
   });
 });

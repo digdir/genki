@@ -711,11 +711,62 @@ export const mockFetch = (
         },
         409,
       );
+    // The mock starts no runs (its execute refuses), so a pipeline has none to show or act on.
+    if (method === 'GET' && /\/pipelines\/[^/]+\/executions$/.test(path))
+      return json({
+        data: [],
+        backend: { name: 'elasticsearch', available: false, reason: 'no write key configured' },
+        nextRunAt: null,
+      });
+    if (method === 'POST' && /\/executions\/[^/]+\/(cancel|redrive|readmit)$/.test(path))
+      return json(
+        {
+          title: 'No such run',
+          status: 409,
+          errors: [{ path: 'execution', message: 'the mock has no runs' }],
+        },
+        409,
+      );
     if (method === 'GET' && /\/pipelines$/.test(path))
       return json({
         data: configs.get(path) ?? [],
         backend: { name: 'elasticsearch', available: false, reason: 'no write key configured' },
       });
+    const statusOf = (
+      e: Record<string, unknown>,
+      owner: { tenant: string; name: string | null },
+    ) => ({
+      id: e.id,
+      fullId: e.id,
+      owner,
+      engine: 'elasticsearch',
+      engineTitle: 'Elasticsearch',
+      documents: null,
+      lastExecution: null,
+      nextRunAt: null,
+    });
+    const platformOwner = { tenant: '991825827', name: 'Digitaliseringsdirektoratet' };
+    if (method === 'GET' && path === '/operator/datasets')
+      return json({
+        data: (configs.get('/operator/catalog/entries?kind=dataset') ?? []).map((e) =>
+          statusOf(e, platformOwner),
+        ),
+      });
+    // A tenant's list: the platform datasets it sees and its own, as the tenant catalogue lists them.
+    const tenantStatus = /^\/tenants\/(\d{9})\/datasets$/.exec(path);
+    if (method === 'GET' && tenantStatus) {
+      const tenant = tenantStatus[1] as string;
+      return json({
+        data: [
+          ...(configs.get('/operator/catalog/entries?kind=dataset') ?? []).map((e) =>
+            statusOf(e, platformOwner),
+          ),
+          ...(tenantConfigs.get(`${tenant}:catalog:dataset`) ?? []).map((e) =>
+            statusOf(e, { tenant, name: null }),
+          ),
+        ],
+      });
+    }
     const engineOf = /^\/operator\/datasets\/([^/]+)\/engine$/.exec(path);
     if (method === 'GET' && engineOf) {
       const id = decodeURIComponent(engineOf[1] as string);

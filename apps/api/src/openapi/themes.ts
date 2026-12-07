@@ -53,6 +53,13 @@ const shellOf = (bounded: boolean) =>
       "The assistant shell's sizes in CSS pixels: the side panels' widths and the main column's floor and reading width, which move where the shell folds its panels",
     );
 
+const Decorations = z
+  .object({
+    christmas: z.boolean().describe('Christmas decorations, shown from 1 December to 6 January'),
+    until: z.iso.date().optional().describe('The last day they are shown'),
+  })
+  .describe("Seasonal decorations on the assistant's built-in blocks; a service's own layer only");
+
 const ThemeLayer = z
   .object({
     colors: z
@@ -67,6 +74,10 @@ const ThemeLayer = z
     "One theme layer, the theme of Designsystemet's configuration narrowed by ADR 0063; what it leaves out comes from the layer below",
   );
 
+const ServiceThemeLayer = ThemeLayer.extend({ decorations: Decorations.optional() }).describe(
+  "A service's own theme layer, which alone may turn on seasonal decorations",
+);
+
 const EffectiveTheme = z
   .object({
     colors: z.object(Object.fromEntries(themeColorNames.map((n) => [n, hex]))),
@@ -74,6 +85,7 @@ const EffectiveTheme = z
     typography: z.object({ fontFamily: z.enum(themeFonts) }),
     colorScheme: z.enum(themeColorSchemes),
     shell: shellOf(false),
+    decorations: Decorations.optional().describe('Only when a layer turns them on'),
   })
   .describe('The theme after Digdir default, organisation and service layers');
 
@@ -116,7 +128,7 @@ const EffectiveLayer = z.object({
     .boolean()
     .optional()
     .describe("The organisation's Testutgave differs from the version I bruk"),
-  own: ThemeLayer.nullable(),
+  own: ServiceThemeLayer.nullable(),
   theme: EffectiveTheme,
   css,
 });
@@ -288,7 +300,7 @@ const themeRoutes: RouteConfig[] = [
       params: z.object({ tenant }),
       body: body(
         z.object({
-          theme: ThemeLayer.optional(),
+          theme: ServiceThemeLayer.optional(),
           config: PastedConfig.optional(),
           layer: z
             .enum(['organisation', 'service'])
@@ -302,7 +314,9 @@ const themeRoutes: RouteConfig[] = [
         z.object({
           valid: z.boolean(),
           errors: z.array(z.object({ path: z.string(), message: z.string() })),
-          layer: ThemeLayer.describe('The layer as given, or as read from the pasted config'),
+          layer: ServiceThemeLayer.describe(
+            'The layer as given, or as read from the pasted config',
+          ),
           theme: EffectiveTheme,
           pairs: z.array(ContrastPair),
         }),

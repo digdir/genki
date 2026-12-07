@@ -186,6 +186,7 @@ export const resultOf = (result: PlaygroundResult, ttft: number | undefined): Re
         })),
       }
     : {}),
+  ...(result.figures?.length && !result.noAnswer ? { figures: result.figures } : {}),
   metrics: {
     ...(ttft === undefined ? {} : { ttft }),
     total: result.timeMs / 1000,

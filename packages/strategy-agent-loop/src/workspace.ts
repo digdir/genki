@@ -45,6 +45,8 @@ export interface ChunkSummary {
   searchTypes?: string[];
   matchedQuestions?: string[];
   snippet?: string;
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 export interface Chunk extends ChunkSummary {
@@ -106,7 +108,11 @@ export const maxAroundChars = 20_000;
 /** The body parts around a hit in reading order, with the labels of the units they cover. */
 export interface PartsAround {
   parts: { seq: number; text: string; regions: { unit: number }[] }[];
-  units: { unit: number; label: string | null }[];
+  /**
+   * `kind` is the unit's kind (ADR 0055): only a `page` unit, or one whose kind is not given, names a
+   * page a citation can show. A section, a Word file's or a web page's, is cited by its heading.
+   */
+  units: { unit: number; label: string | null; kind?: string }[];
   cut: boolean;
 }
 

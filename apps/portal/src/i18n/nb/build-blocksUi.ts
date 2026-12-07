@@ -4,16 +4,16 @@ import { defineNamespace } from '@genai/i18n';
 export const blocksUi = {
   builderBlocks: defineNamespace({
     residencyWhy:
-      'Tjenesten tillater bare behandling i {where}. Det endres i Avansert, Tilgang og risiko.',
+      'Tjenesten tillater bare behandling i {where}. Det endres i Avansert, Risiko og sikkerhet.',
     residencyAllow: 'Tillat {where}',
     residencyAllowAnywhere: 'Tillat hvor som helst',
     residencyNorwayModel: 'Bytt til en modell i Norge ({name})',
     sectionLabel: 'Utforming',
     tabChat: 'Samtale',
     tabBlocks: 'Designelementer',
-    tabTemplates: 'Maler',
+    tabTemplates: 'Struktur',
     tabTexts: 'Tekster',
-    leftLabel: 'Designelementer og maler',
+    leftLabel: 'Designelementer og struktur',
     paneBlocks: 'Designelementer',
     panePreview: 'Forhåndsvisning',
     intro:
@@ -30,10 +30,23 @@ export const blocksUi = {
     panelMainShort: 'Midten',
     panelRightShort: 'Høyre',
     plannedNote: '{block} kommer senere.',
-    noFileSearch: '{option}: fremgangsmåten tjenesten bruker, kan ikke søke i filer.',
+    filesWhole:
+      'Personen kan laste opp dokumenter med spørsmålet. Teknikken søker ikke i filer, så et dokument som er for langt til å leses helt, blir avvist.',
+    filesRemote: 'Ikke mulig: tjenesten svarer fra et annet system, som ikke får filene.',
+    keptOwn: 'Brukernes egne dokumenter',
+    keptOwnHelp:
+      'Hver innlogget person kan lagre egne dokumenter under «Dine dokumenter». Tjenesten søker i dem bare når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dokumentene, og de er de samme i alle tjenester i organisasjonen som har dette på.',
+    keptProjects: 'Dokumenter i prosjekter',
+    keptProjectsHelp:
+      'Hver innlogget person kan lagre dokumenter i sine egne prosjekter, der Prosjekter er plassert. Tjenesten søker i dem bare i det prosjektets samtaler, når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dem, og prosjektene er de samme i alle tjenester i organisasjonen som har Prosjekter.',
+    keptNotSearched:
+      'Brukernes egne dokumenter og Dokumenter i prosjekter: Av. Teknikken søker ikke, så den kan ikke søke i dokumenter personen har lagret.',
+    projectsNeedDocuments:
+      'Prosjektene får «Egne dokumenter» når «Dokumenter i prosjekter» er på under Valg for Samtale.',
+    keptNoSearch: 'Ikke mulig: teknikken søker ikke.',
     optionsFor: 'Valg for {block}',
     templatesIntro:
-      'Malene er vanlige sammensetninger av designelementene. Malen fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte mal erstatter oppsettet du har nå.',
+      'En struktur er en vanlig sammensetning av designelementene. Den fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte struktur erstatter oppsettet du har nå.',
     templateUse: 'Bruk {name}',
     templateNone: 'Ingen',
     previewTitle: 'Forhåndsvisning av tjenesten',
@@ -61,7 +74,7 @@ export const blocksUi = {
     frameRight: 'Høyre',
     keptTitle: 'Et oppsett i denne nettleseren er ikke lagret',
     keptText:
-      'Før oppsettet ble lagret i utkastet, husket portalen det bare i nettleseren. Lagre det for å beholde det, eller forkast det og start fra malen.',
+      'Før oppsettet ble lagret i utkastet, husket portalen det bare i nettleseren. Lagre det for å beholde det, eller forkast det og start fra strukturen.',
     keptSave: 'Lagre',
     keptDiscard: 'Forkast',
     foreignTitle: 'Byggeren kan ikke endre dette oppsettet',

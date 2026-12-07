@@ -21,7 +21,7 @@ import { blockCode } from './block-code.js';
 import { blockLook } from './block-look.js';
 import { blockTemplate, extensible } from './block-template.js';
 import { flowSettingsSchema } from './flow-settings.js';
-import { serviceInterface } from './service-interface.js';
+import { chatModesOf, serviceInterface } from './service-interface.js';
 
 export const orgNumber = z.string().regex(/^\d{9}$/, 'must be a nine-digit organisation number');
 const slug = z
@@ -230,15 +230,26 @@ export const serviceSpec = z.strictObject({
   // Where a person's uploads go (ADR 0077). `conversation`: the service takes files sent with a
   // question, kept for that conversation; one too big for the prompt is searched there (#1170). It
   // means what `knowledge.runtimeDocuments` means, which is read the same way until a later release
-  // drops it; the types stay in `input.accepts` until #36. `kept`: the service searches each
-  // person's own kept documents («Dine dokumenter») beside its datasets. `keptTurns`: whether
-  // colleagues with Administrere tjenester see the question and answer of a turn that read one;
-  // operators and trace sinks never do.
+  // drops it; it takes every type genki reads, whatever `input.accepts` says (#1312). `kept`: the service searches each
+  // person's own kept documents («Dine dokumenter») beside its datasets. `projectDocuments`: the
+  // documents a person keeps in their projects are searched in that project's threads (#1374); left
+  // out, it follows `kept`, as before it existed. `keptTurns`: whether colleagues with Administrere
+  // tjenester see the question and answer of a turn that read one; operators and trace sinks never do.
   uploads: z
     .strictObject({
       conversation: z.boolean().default(false),
       kept: z.boolean().default(false),
+      projectDocuments: z.boolean().optional(),
       keptTurns: z.enum(['hidden', 'visible']).default('hidden'),
+    })
+    .optional(),
+  // Memory across conversations (ADR 0088); absent means off.
+  memory: z
+    .strictObject({
+      about: z.boolean().default(true),
+      learn: z.boolean().default(true),
+      retentionDays: z.number().int().min(1).max(365).default(180),
+      model: z.string().min(1).optional(),
     })
     .optional(),
   tools: z.array(tool).default([]),
@@ -252,6 +263,7 @@ export const serviceSpec = z.strictObject({
         planner: z.string().min(1).optional(),
         judge: z.string().min(1).optional(),
         verifier: z.string().min(1).optional(),
+        followUps: z.string().min(1).optional(),
       })
       .optional(),
     operations: z
@@ -317,6 +329,18 @@ export const serviceDefinition = z.strictObject({
 
 const onError = z.enum(['stop', 'skip', 'use-default']);
 
+export interface CoveredUntil {
+  covered: string;
+  sources: string;
+}
+
+export type RepeatUntil = string | CoveredUntil;
+
+export const isCoveredUntil = (until: RepeatUntil): until is CoveredUntil =>
+  typeof until === 'object';
+
+export const maxPresetRounds = 10;
+
 export interface FlowStep {
   id: string;
   name?: string | undefined;
@@ -325,7 +349,7 @@ export interface FlowStep {
   params?: Record<string, unknown> | undefined;
   onError?: 'stop' | 'skip' | 'use-default' | undefined;
   default?: unknown;
-  repeat?: { until: string; max: number; steps: FlowStep[] } | undefined;
+  repeat?: { until: RepeatUntil; max: number; steps: FlowStep[] } | undefined;
   forEach?: { in: string; as: string; steps: FlowStep[] } | undefined;
   switchOn?: string | undefined;
   cases?: { when: unknown; steps: FlowStep[] }[] | undefined;
@@ -364,7 +388,10 @@ export const flowStep: z.ZodType<FlowStep> = z.lazy(() =>
       default: z.unknown().optional(),
       repeat: z
         .strictObject({
-          until: z.string().min(1),
+          until: z.union([
+            z.string().min(1),
+            z.strictObject({ covered: z.string().min(1), sources: z.string().min(1) }),
+          ]),
           max: z.number().int().min(1).max(100),
           steps: z.array(flowStep).min(1),
         })
@@ -430,6 +457,8 @@ export const techniquePreset = z.strictObject({
   off: z.array(slug).optional(),
   settings: z.record(z.string().min(1), z.unknown()).optional(),
   models: z.partialRecord(z.enum(presetModelRoles), z.string().min(1)).optional(),
+  fills: slotFills.optional(),
+  rounds: z.number().int().min(1).max(maxPresetRounds).optional(),
   budget: z
     .strictObject({
       seconds: z.number().int().min(10).max(600).optional(),
@@ -441,6 +470,23 @@ export const techniquePreset = z.strictObject({
 });
 export type TechniquePreset = z.output<typeof techniquePreset>;
 
+export const citeByModes = ['document', 'excerpt'] as const;
+
+const answerBudget = z.strictObject({
+  searches: z.number().int().positive().optional(),
+  reads: z.number().int().positive().optional(),
+  readChars: z.number().int().positive().optional(),
+  seconds: z.number().int().min(10).max(600).optional(),
+});
+
+export const techniqueLimits = z.strictObject({
+  maxTokens: z.number().int().positive().max(64_000).optional(),
+  citeBy: z.array(z.enum(citeByModes)).min(1).optional(),
+  sayWhenCut: z.boolean().optional(),
+  budget: answerBudget.optional(),
+});
+export type TechniqueLimits = z.output<typeof techniqueLimits>;
+
 export const techniqueSpec = z
   .strictObject({
     origin: versionedRef.optional(),
@@ -449,6 +495,7 @@ export const techniqueSpec = z
     output: z.string().min(1).optional(),
     slots: z.array(slotId).default([]),
     presets: z.array(techniquePreset).min(1),
+    limits: techniqueLimits.optional(),
     testSets: z.array(z.string().min(1)).default([]),
     ownOrganisationOnly: z.literal(true).optional(),
     guarantees: fixedGuarantees,
@@ -464,12 +511,32 @@ export const techniqueSpec = z
   });
 export type TechniqueSpec = z.output<typeof techniqueSpec>;
 
+export const bindingModelRoles = ['synthesis', 'planner', 'judge', 'verifier'] as const;
+
+export const maxBindingInstructionChars = 64 * 1024;
+
+export const bindingAnswer = z.strictObject({
+  maxTokens: z.number().int().positive().optional(),
+  citeBy: z.enum(citeByModes).optional(),
+  sayWhenCut: z.boolean().optional(),
+  budget: answerBudget.optional(),
+});
+export type BindingAnswer = z.output<typeof bindingAnswer>;
+
 export const techniqueBindingShape = {
   preset: slug.optional(),
   fills: slotFills.optional(),
+  serviceInstructions: z.string().trim().min(1).max(maxBindingInstructionChars).optional(),
+  answer: bindingAnswer.optional(),
+  models: z.partialRecord(z.enum(bindingModelRoles), z.string().min(1)).optional(),
 };
 export const techniqueBinding = z.strictObject(techniqueBindingShape);
 export type TechniqueBinding = z.output<typeof techniqueBinding>;
+
+const stepFlowListing = z.strictObject({
+  title: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
+  summary: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
+});
 
 export const stepFlowDefinition = z.strictObject({
   apiVersion: z.literal('genai/v1'),
@@ -478,12 +545,8 @@ export const stepFlowDefinition = z.strictObject({
   spec: z.strictObject({
     purpose: z.string().min(1),
     input: z.record(z.string(), z.unknown()).default({}),
-    recipe: z
-      .strictObject({
-        title: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
-        summary: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
-      })
-      .optional(),
+    listing: stepFlowListing.optional(),
+    recipe: stepFlowListing.optional(),
     settings: flowSettingsSchema.optional(),
     technique: techniqueSpec.optional(),
     steps: z.array(flowStep).min(1),
@@ -636,6 +699,9 @@ export const definitionKinds = ['Service', 'StepFlow', 'Skill', 'Block'] as cons
 
 export type ServiceDefinition = z.output<typeof serviceDefinition>;
 export type StepFlowDefinition = z.output<typeof stepFlowDefinition>;
+
+export const listingOf = (flow: Pick<StepFlowDefinition, 'spec'>) =>
+  flow.spec.listing ?? flow.spec.recipe;
 export type SkillDefinition = z.output<typeof skillDefinition>;
 export type BlockDefinition = z.output<typeof blockDefinition>;
 export type Definition = ServiceDefinition | StepFlowDefinition | SkillDefinition | BlockDefinition;
@@ -652,6 +718,38 @@ export const variantChatOf = (v: Variant) => (typeof v === 'string' ? true : v.c
 export const variantStrategyOf = (spec: ServiceDefinition['spec'], v: Variant) =>
   (typeof v === 'string' ? undefined : v.strategy) ?? spec.strategy;
 
+export const externalAgentStrategy = 'remote-agent';
+
+export const serviceModelsOf = (spec: ServiceDefinition['spec']) =>
+  new Set(
+    [
+      spec.model.primary,
+      spec.model.fallback,
+      ...Object.values(spec.model.roles ?? {}),
+      ...(spec.variants ?? [])
+        .filter((v) => variantStrategyOf(spec, v).id !== externalAgentStrategy)
+        .map(variantModelOf),
+    ].filter((m): m is string => typeof m === 'string' && m.length > 0),
+  );
+
+export const bindingModelsOf = (
+  spec: ServiceDefinition['spec'],
+  v: Variant,
+): Record<string, string> => {
+  if (variantStrategyOf(spec, v).id !== 'step-flow') return {};
+  const config = {
+    ...(variantStrategyOf(spec, v).config as Record<string, unknown> | undefined),
+    ...(typeof v === 'string' ? {} : v.overrides),
+  };
+  const models = config.models;
+  if (!models || typeof models !== 'object' || Array.isArray(models)) return {};
+  return Object.fromEntries(
+    Object.entries(models as Record<string, unknown>).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0,
+    ),
+  );
+};
+
 export interface FlowUse {
   flow: string;
   path: string;
@@ -666,11 +764,16 @@ const flowOf = (strategy: { id: string; config?: unknown }) => {
 export const flowUsesOf = (
   spec: Pick<ServiceDefinition['spec'], 'strategy'> & {
     variants?: ServiceDefinition['spec']['variants'];
+    interface?: ServiceDefinition['spec']['interface'];
   },
 ): FlowUse[] => {
   const service = flowOf(spec.strategy);
   return [
     ...(service ? [{ flow: service, path: 'spec.strategy.config.flow' }] : []),
+    ...chatModesOf(spec.interface?.layout).map((mode) => ({
+      flow: mode.technique,
+      path: `${mode.path}.technique`,
+    })),
     ...(spec.variants ?? []).flatMap((v, i): FlowUse[] => {
       if (typeof v === 'string') return [];
       const own = v.strategy && flowOf(v.strategy);

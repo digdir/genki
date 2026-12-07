@@ -7,7 +7,7 @@ const nb = {
   },
   'promptSections.role': { label: 'Rolle' },
   'promptSections.reasoning': { label: 'Før verktøykall' },
-  'promptSections.workflow': { label: 'Arbeidsmåte' },
+  'promptSections.workflow': { label: 'Fremgangsmåte' },
   'promptSections.gate': { label: 'Kontroll' },
   generationPrompt: { label: 'Ledetekst for svaret', help: 'Tomt bruker den innebygde.' },
   budget: { label: 'Budsjett per oppgave' },
@@ -49,12 +49,12 @@ const nb = {
   },
   sources: {
     label: 'Kilder som følger svaret',
-    help: 'Uten fotnoter i svaret følger alt som ble lest.',
-    values: { cited: 'Bare de svaret viser til', read: 'Alt som ble lest' },
+    help: 'Uten fotnoter i svaret følger alt som ble lest. Et oppslag i et verktøys egne data følger med.',
+    values: { cited: 'De svaret viser til, og oppslag', read: 'Alt som ble lest' },
   },
   strictAnswers: {
     label: 'Strenge kildekrav til svaret',
-    help: 'Et svar uten fotnoter får ingen kilder, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.',
+    help: 'Et svar uten fotnoter får ingen kilder utenom oppslag i et verktøys egne data, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.',
   },
   search: { label: 'Søk' },
   'search.titleOverlapWeight': { label: 'Vekt på treff i tittelen' },
@@ -85,6 +85,10 @@ const nb = {
       gaps: 'Vises med det som mangler',
       'not-covered': 'Blir at kildene ikke dekker spørsmålet',
     },
+  },
+  stopRule: {
+    label: 'Stopperegel',
+    values: { 'model-answers': 'Når modellen svarer', 'plan-covered': 'Når planen har kilder' },
   },
 } satisfies Record<string, LabelText>;
 
@@ -137,12 +141,12 @@ const en: Record<keyof typeof nb, LabelText> = {
   },
   sources: {
     label: 'Sources returned with the answer',
-    help: 'An answer without footnotes returns everything read.',
-    values: { cited: 'Only those the answer cites', read: 'Everything read' },
+    help: "An answer without footnotes returns everything read. A lookup in a tool's own data comes with it.",
+    values: { cited: 'Those the answer cites, and lookups', read: 'Everything read' },
   },
   strictAnswers: {
     label: 'Strict source rules for the answer',
-    help: 'An answer without footnotes gets no sources, a cut answer says so, and superscript footnote marks after punctuation or a word are removed.',
+    help: "An answer without footnotes gets no sources but lookups in a tool's own data, a cut answer says so, and superscript footnote marks after punctuation or a word are removed.",
   },
   search: { label: 'Search' },
   'search.titleOverlapWeight': { label: 'Weight of matches in the title' },
@@ -174,6 +178,13 @@ const en: Record<keyof typeof nb, LabelText> = {
       'not-covered': 'Becomes that the sources do not cover the question',
     },
   },
+  stopRule: {
+    label: 'Stop rule',
+    values: {
+      'model-answers': 'When the model answers',
+      'plan-covered': 'When the plan has sources',
+    },
+  },
 };
 
 export const agentLoopSchemaLabels: SchemaLabels = {
@@ -191,6 +202,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     sources: { 'x-advanced': true },
     verification: { 'x-advanced': true },
     abstain: { 'x-advanced': true },
+    stopRule: { 'x-advanced': true },
     strictAnswers: { 'x-advanced': true },
   },
   titles: { 'agent-loop': { nb: 'Agent (søker selv)', en: 'Agent (searches by itself)' } },

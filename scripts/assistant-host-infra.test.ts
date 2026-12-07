@@ -92,6 +92,33 @@ describe.skipIf(!hasAz && !process.env.CI)('the assistant host in the template',
     expect(module('assistant-host').properties.parameters).not.toHaveProperty('minReplicas');
   });
 
+  const runDeadlineSeconds = 300;
+  const gracePeriod = (within: Resource[], name: string) => {
+    const app = within.find((r) => r.type === 'Microsoft.App/containerApps' && r.name === name);
+    if (!app) throw new Error(`no container app ${name}`);
+    return (app.properties.template as unknown as { terminationGracePeriodSeconds?: number })
+      .terminationGracePeriodSeconds;
+  };
+
+  it('keeps a scaled-in replica up until the longest run has streamed its answer', () => {
+    expect(
+      gracePeriod(host(), "[format('{0}-assistant', parameters('name'))]"),
+    ).toBeGreaterThanOrEqual(runDeadlineSeconds);
+  });
+
+  it('keeps a stopping API or portal replica up until the longest run has streamed its answer', () => {
+    const apps = module('containerapps').properties.template?.resources ?? [];
+    expect(gracePeriod(apps, "[format('{0}-api', parameters('name'))]")).toBeGreaterThanOrEqual(
+      runDeadlineSeconds,
+    );
+    expect(
+      gracePeriod(
+        apps,
+        "[format('{0}-{1}', parameters('name'), variables('webApps')[copyIndex()].app)]",
+      ),
+    ).toBeGreaterThanOrEqual(runDeadlineSeconds);
+  });
+
   it('the host identity has no role on genki’s Key Vault or Postgres: only AcrPull, and Secrets User on its own vault', () => {
     const own = roles(host());
     expect(own).toHaveLength(1);

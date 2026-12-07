@@ -5,7 +5,7 @@ import { evalRunStates, metricSummary } from '@genai/eval';
 import { caseChanges } from '../eval-compare.js';
 import { serviceIntents, skillIntents, unavailableReasons } from '@genai/strategy-builder';
 import { turnBody } from '../assistant.js';
-import { InputField } from '../frontend-openapi.js';
+import { AnswerFigure, InputField, ResearchPlan } from '../frontend-openapi.js';
 import { changeReason, problemContent } from '../http.js';
 import { ServiceAddressOutcome } from './access.js';
 import { blockDraftRoutes } from './block-drafts.js';
@@ -58,6 +58,11 @@ const optionalReason = (fallback: string) =>
       }),
   });
 
+const withOldRecipePath = (route: RouteConfig, old: string): RouteConfig[] => [
+  route,
+  { ...route, path: old, deprecated: true, summary: `Old path of ${route.path}` },
+];
+
 const signedIn = { 401: problem('Not signed in') };
 const tenantErrors = {
   ...signedIn,
@@ -69,6 +74,13 @@ const operatorErrors = { ...signedIn, 403: problem('Not an operator') };
 const record = z.record(z.string(), z.unknown());
 const files = z.record(z.string(), z.string());
 const fieldError = z.object({ path: z.string(), message: z.string() });
+const ServiceCostCap = z
+  .object({
+    krPerMonth: z.number().nullable(),
+    spentKr: z.number().optional().describe('Only for a member who may see usage (view-usage)'),
+    since: z.string(),
+  })
+  .openapi('ServiceCostCap');
 const residency = z.enum(['norway', 'eu', 'global']);
 const scalar = z.union([z.string(), z.number()]);
 const filterValue = z.union([
@@ -145,7 +157,7 @@ const FileLimit = z.object({
 const FileInput = z
   .object({
     documents: FileLimit.nullable().describe(
-      'Text documents read into the run (uploads.conversation, or the older knowledge.runtimeDocuments, with readable types in input.accepts); null when the definition takes none',
+      'Document types read into the run: every type genki reads, PDF and Word where a worker reads them, when the definition takes conversation files (uploads.conversation, or the older knowledge.runtimeDocuments); null when it takes none',
     ),
     media: FileLimit.nullable().describe(
       'Audio and image parts (audio/ and image/ types in input.accepts); null when the definition takes none. File parts a step flow takes have the same limits',
@@ -234,7 +246,25 @@ const StrategyPhase = z
   })
   .openapi('StrategyPhase', {
     description:
-      'One phase of a way of working, with the settings, instructions, model and tools that belong to it',
+      'One phase of a strategy, with the settings, instructions, model and tools that belong to it',
+  });
+
+const PlatformToolEntry = z
+  .object({
+    ref: z
+      .string()
+      .openapi({ description: 'The ref a service puts in spec.tools', example: 'source-facts@1' }),
+    name: UiText,
+    description: UiText.openapi({ description: 'One line on what the tool answers' }),
+    strategies: z.array(z.string()).openapi({
+      description: 'The strategy ids that can use the tool; the builder offers it on no other',
+    }),
+    needs: z.array(z.enum(['dataset'])).openapi({
+      description: 'What a service must have before the tool can answer, such as a dataset',
+    }),
+  })
+  .openapi('PlatformTool', {
+    description: 'A tool the platform itself runs, which a service adds by its ref',
   });
 
 const StrategyCatalogueEntry = z
@@ -242,10 +272,10 @@ const StrategyCatalogueEntry = z
     id: z.string(),
     version: z.number().int(),
     how: z.enum(['single', 'agent', 'flow']).openapi({
-      description: 'The way of working the strategy belongs to: one step, an agent, or a step flow',
+      description: 'The kind of strategy: one step, an agent, or a step flow',
     }),
     default: z.boolean().openapi({
-      description: 'The strategy to pick when a person chooses only the way of working',
+      description: 'The strategy to pick when a person chooses only the kind',
     }),
     title: UiText,
     description: UiText,
@@ -1425,6 +1455,14 @@ const PlaygroundResult = z
         publisher: z.string().optional(),
         documentType: z.string().optional(),
         score: z.number().optional(),
+        kind: z
+          .literal('lookup')
+          .optional()
+          .describe("`lookup` for a source from a tool's own data, as in `/v1`'s `Source`."),
+        credit: z
+          .object({ text: z.string(), licence: z.string().optional(), url: z.string().optional() })
+          .optional()
+          .describe('On a `lookup`: whom the data is credited to and under which licence.'),
       }),
     ),
     citations: z.array(z.object({ index: z.number().int(), chunkId: z.string() })).optional(),
@@ -1449,6 +1487,16 @@ const PlaygroundResult = z
       .describe(
         'The excerpt each `[N]` in the answer cites, in marker order, as `/v1` gives them. Left out when the answer cites documents, where `[N]` names the N-th document, or cites no excerpt among the sources.',
       ),
+    figures: z
+      .array(AnswerFigure)
+      .max(5)
+      .optional()
+      .describe(
+        "The figures drawn from the tools' data, as `/v1` gives them; the answer refers to figure N as «(figur N)». Left out when there are none (ADR 0085).",
+      ),
+    plan: ResearchPlan.optional().describe(
+      'The plan the run answered with instead of an answer, as `/v1` gives it (ADR 0089).',
+    ),
     clarification: z.object({ question: z.string(), options: z.array(z.string()) }).optional(),
     byModel: z.array(
       z.object({
@@ -1554,7 +1602,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/draft',
     summary:
-      "The service's saved draft, or null when it has none. With rebase=clean a draft built on an older published version is rebased on read when that has no conflicts (audited, needs manage-services); otherwise the conflicts are returned for the person to choose. Any member",
+      "The service's saved draft, or null when it has none. With rebase=clean a draft built on an older published version is rebased on read when that has no conflicts (audited, needs manage-services); otherwise the conflicts are returned for the person to choose. Needs manage-services, else 403",
     request: {
       params: z.object({ tenant, id: service }),
       query: z.object({
@@ -1610,7 +1658,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/draft/checks',
     summary:
-      "Run the checks a publish runs on the service's saved draft, without publishing it (any member; not audited)",
+      "Run the checks a publish runs on the service's saved draft, without publishing it (manage-services, else 403; not audited)",
     description:
       'The same checks as publishing the draft: the definition schema, an archived service, the platform modules (building block policy, risk confirmation, models and the rest), step flows, datasets and the evaluation gates against test runs already recorded. on_publish hooks are not run, so `ready` cannot promise they let the publish through. No model is called and nothing is stored.',
     request: { params: z.object({ tenant, id: service }) },
@@ -1688,7 +1736,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/test-sets',
-    summary: "The service's test sets with case counts per split. Any member",
+    summary: "The service's test sets with case counts per split. Needs manage-services",
     request: { params: z.object({ tenant, id: service }) },
     responses: {
       200: json(z.object({ data: z.array(TestSetSummary) }), 'Test sets'),
@@ -1744,7 +1792,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/eval-runs/sending',
     summary:
-      'Where a run would be sent and which Langfuse judges would score it, before it starts. Any member',
+      'Where a run would be sent and which Langfuse judges would score it, before it starts. Needs manage-services',
     request: {
       params: z.object({ tenant, id: service }),
       query: z.object({
@@ -1766,7 +1814,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/eval-runs',
-    summary: "The service's evaluation runs without case results. Any member",
+    summary: "The service's evaluation runs without case results. Needs manage-services",
     request: { params: z.object({ tenant, id: service }) },
     responses: { 200: json(z.object({ data: z.array(EvalRunSummary) }), 'Runs'), ...tenantErrors },
   }),
@@ -1800,7 +1848,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/eval-runs/compare',
     summary:
-      'Two test runs of the service on the same test set, case by case: each verdict and whether the candidate did better or worse. Any member',
+      'Two test runs of the service on the same test set, case by case: each verdict and whether the candidate did better or worse. Needs manage-services',
     request: {
       params: z.object({ tenant, id: service }),
       query: z.object({
@@ -1857,7 +1905,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/improvements',
-    summary: 'Improvement proposals for the service. Any member',
+    summary: 'Improvement proposals for the service. Needs manage-services',
     request: { params: z.object({ tenant, id: service }) },
     responses: {
       200: json(z.object({ data: z.array(Improvement) }), 'Proposals'),
@@ -2143,6 +2191,44 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     },
   }),
   createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/services/{id}/cost-cap',
+    summary:
+      "The service's cost cap in kroner per calendar month (UTC), or null, and what it has spent since the month began, priced like the usage page, for a member who may see usage. Needs use-services",
+    request: { params: z.object({ tenant, id: service }) },
+    responses: {
+      200: json(ServiceCostCap, 'The cap and the spend'),
+      ...tenantErrors,
+      404: problem('No such service'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/services/{id}/cost-cap',
+    summary:
+      'Set or remove the cost cap of a service. Once its spend this month reaches the cap, a new run of the published service answers 429 urn:genai:problem:service-cost-cap-reached and is audited as platform.service.cost-cap.refused, and a batch run stops; a run already going is not stopped, and quality runs, drafts and the playground are not capped. Needs manage-services and a change reason; audited as platform.service.cost-cap',
+    request: {
+      params: z.object({ tenant, id: service }),
+      headers: changeReason,
+      body: body(
+        z.object({
+          krPerMonth: z
+            .number()
+            .positive()
+            .max(1_000_000)
+            .nullable()
+            .describe('Kroner per month, rounded to øre; null removes the cap'),
+        }),
+      ),
+    },
+    responses: {
+      200: audited(ServiceCostCap, 'Set'),
+      400: problem('Missing reason, or a cap that is not a positive number up to 1000000'),
+      ...tenantErrors,
+      404: problem('No such service'),
+    },
+  }),
+  createRoute({
     method: 'post',
     path: '/tenants/{tenant}/services/{id}/environments/{environment}/rollback',
     summary:
@@ -2337,14 +2423,14 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/batch-runs',
-    summary: 'Runs over documents for the service, with totals. Any member',
+    summary: 'Runs over documents for the service, with totals. Needs manage-services, else 403',
     request: { params: z.object({ tenant, id: service }) },
     responses: { 200: json(z.object({ data: z.array(BatchRun) }), 'Runs'), ...tenantErrors },
   }),
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/batch-runs/{runId}',
-    summary: 'One run with every item. Any member',
+    summary: 'One run with every item. Needs manage-services, else 403',
     request: { params: z.object({ tenant, id: service, runId }) },
     responses: {
       200: json(BatchRun.extend({ items: z.array(BatchItem) }), 'Run'),
@@ -2355,7 +2441,8 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/batch-runs/{runId}/export',
-    summary: 'Download the results as JSON or as semicolon-separated CSV with a BOM. Any member',
+    summary:
+      'Download the results as JSON or as semicolon-separated CSV with a BOM. Needs manage-services, else 403',
     request: {
       params: z.object({ tenant, id: service, runId }),
       query: z.object({ format: z.enum(['json', 'csv']).optional() }),
@@ -2442,10 +2529,21 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/definitions/strategies',
     summary:
-      'The ways of working a service can use: way, default, texts in bokmål and English, steps, starting config and schema. Any member',
+      'The strategies a service can use: way, default, texts in bokmål and English, steps, starting config and schema. Any member',
     request: { params: z.object({ tenant }) },
     responses: {
       200: json(z.object({ data: z.array(StrategyCatalogueEntry) }), 'Strategies'),
+      ...tenantErrors,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/definitions/tools',
+    summary:
+      'The tools the platform itself runs, from the same list the definition check accepts: ref, name and one line in bokmål and English, the strategies that can use each and what it needs. No connection tool. Any member',
+    request: { params: z.object({ tenant }) },
+    responses: {
+      200: json(z.object({ data: z.array(PlatformToolEntry) }), 'Platform tools'),
       ...tenantErrors,
     },
   }),
@@ -2599,63 +2697,65 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       404: problem('The tenant is not reachable for the caller'),
     },
   }),
-  createRoute({
-    method: 'get',
-    path: '/tenants/{tenant}/step-flows/recipes',
-    summary:
-      "The tenant's own recipes, then the recipes Digdir shares, with plain settings as JSON Schema with x- metadata; with builtin=true also the built-in ways of working as Digdir recipes. Any member",
-    request: {
-      params: z.object({ tenant }),
-      query: z.object({
-        builtin: z
-          .enum(['true', 'false'])
-          .optional()
-          .openapi({ description: 'true adds the built-in ways of working, read-only' }),
-      }),
-    },
-    responses: {
-      200: json(
-        z.object({
-          recipes: z.array(
-            z.object({
-              ref: z.string(),
-              id: z.string(),
-              version: z.number(),
-              name: z.string().optional(),
-              title: z.object({ nb: z.string(), en: z.string() }),
-              summary: z.object({ nb: z.string(), en: z.string() }),
-              origin: z.enum(['own', 'shared']),
-              shared: z.boolean().optional(),
-              from: z.literal('digdir').optional(),
-              readOnly: z.literal(true).optional(),
-              builtin: z
-                .object({ strategy: z.string(), version: z.number(), config: record })
-                .optional()
-                .openapi({
-                  description:
-                    'A built-in way of working: a service uses it as its strategy with this config',
-                }),
-              purpose: z.string(),
-              settings: record,
-              steps: z.array(record),
-              phases: z.array(StrategyPhase).openapi({
-                description:
-                  'One phase per step; for a built-in way of working, the strategy phases',
-              }),
-            }),
-          ),
+  ...withOldRecipePath(
+    createRoute({
+      method: 'get',
+      path: '/tenants/{tenant}/step-flows/techniques',
+      summary:
+        "The tenant's own step flows offered as techniques, then those Digdir shares, with plain settings as JSON Schema with x- metadata; with builtin=true also the built-in strategies as Digdir techniques. The list is under recipes, its old name. Any member",
+      request: {
+        params: z.object({ tenant }),
+        query: z.object({
+          builtin: z
+            .enum(['true', 'false'])
+            .optional()
+            .openapi({ description: 'true adds the built-in strategies, read-only' }),
         }),
-        'Recipes',
-      ),
-      ...signedIn,
-      404: problem('Not a member of this tenant'),
-    },
-  }),
+      },
+      responses: {
+        200: json(
+          z.object({
+            recipes: z.array(
+              z.object({
+                ref: z.string(),
+                id: z.string(),
+                version: z.number(),
+                name: z.string().optional(),
+                title: z.object({ nb: z.string(), en: z.string() }),
+                summary: z.object({ nb: z.string(), en: z.string() }),
+                origin: z.enum(['own', 'shared']),
+                shared: z.boolean().optional(),
+                from: z.literal('digdir').optional(),
+                readOnly: z.literal(true).optional(),
+                builtin: z
+                  .object({ strategy: z.string(), version: z.number(), config: record })
+                  .optional()
+                  .openapi({
+                    description:
+                      'A built-in strategy: a service uses it as its strategy with this config',
+                  }),
+                purpose: z.string(),
+                settings: record,
+                steps: z.array(record),
+                phases: z.array(StrategyPhase).openapi({
+                  description: 'One phase per step; for a built-in strategy, the strategy phases',
+                }),
+              }),
+            ),
+          }),
+          'Recipes',
+        ),
+        ...signedIn,
+        404: problem('Not a member of this tenant'),
+      },
+    }),
+    '/tenants/{tenant}/step-flows/recipes',
+  ),
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/recipe-source',
     summary:
-      "A published service's way of working as recipe steps, to save as the organisation's own recipe with POST /definitions: an agent-loop service becomes one agent step with its agent settings, a step-flow service its flow's steps and settings. Needs manage-services",
+      "A published service's strategy as recipe steps, to save as the organisation's own recipe with POST /definitions: an agent-loop service becomes one agent step with its agent settings, a step-flow service its flow's steps and settings. Needs manage-services",
     request: {
       params: z.object({ tenant, id: z.string() }),
       query: z.object({
@@ -2676,7 +2776,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       ...signedIn,
       403: problem('Needs manage-services'),
       404: problem('No such service, version or variant in the tenant'),
-      422: problem('The way of working cannot be saved as a recipe'),
+      422: problem('The strategy cannot be saved as a recipe'),
     },
   }),
   createRoute({
@@ -2846,6 +2946,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     },
     responses: {
       201: audited(SkillDetail, 'Created'),
+      400: problem('An attachment outside skills/<id>/, named by spec.attachments.<i>.blob'),
       ...signedIn,
       404: problem('The tenant is not reachable for the caller'),
       403: problem('Missing right'),
@@ -2895,7 +2996,9 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     },
     responses: {
       200: audited(SkillDetail, 'Saved'),
-      400: problem('Missing definition'),
+      400: problem(
+        'Missing definition, or an attachment outside skills/<id>/, named by spec.attachments.<i>.blob',
+      ),
       ...signedIn,
       403: problem('Missing right'),
       404: problem('No such own skill, or the tenant is not reachable for the caller'),
@@ -3133,6 +3236,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     },
     responses: {
       201: audited(SkillDetail, 'Copied'),
+      400: problem('The version names an attachment outside skills/<id>/'),
       ...signedIn,
       403: problem('Missing right'),
       404: problem('No such skill or version, or the tenant is not reachable for the caller'),
@@ -3257,73 +3361,88 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       409: problem('Refused'),
     },
   }),
-  createRoute({
-    method: 'get',
-    path: '/tenants/{tenant}/step-flows/recipes/{id}/versions/{version}',
-    summary:
-      'One version of a recipe the tenant owns or that is or was shared with it, for a variant pinned to that version. Any member',
-    request: {
-      params: z.object({ tenant, id: pathParam('id'), version: pathParam('version', '1') }),
-    },
-    responses: {
-      200: json(
-        z.object({
-          recipe: z.object({
-            ref: z.string(),
-            id: z.string(),
-            version: z.number(),
-            origin: z.enum(['own', 'shared']),
-            title: record,
-            summary: record,
-            purpose: z.string(),
-            settings: record,
-            steps: z.array(record),
-            phases: z.array(StrategyPhase).openapi({
-              description: 'One phase per step; for a built-in way of working, the strategy phases',
-            }),
-          }),
-        }),
-        'Recipe',
-      ),
-      ...signedIn,
-      404: problem('No such recipe version for this tenant'),
-    },
-  }),
-  createRoute({
-    method: 'get',
-    path: '/operator/recipes/shares',
-    summary: "Digdir's recipes and whether each is shared with every organisation. Operators only",
-    responses: {
-      200: json(
-        z.object({
-          data: z.array(
-            z.object({ flow: z.string(), version: z.number(), title: record, shared: z.boolean() }),
-          ),
-        }),
-        'Recipes',
-      ),
-      ...operatorErrors,
-    },
-  }),
-  ...(['put', 'delete'] as const).map((method) =>
+  ...withOldRecipePath(
     createRoute({
-      method,
-      path: '/operator/recipes/shares/{flow}',
+      method: 'get',
+      path: '/tenants/{tenant}/step-flows/techniques/{id}/versions/{version}',
       summary:
-        method === 'put'
-          ? "Share one of Digdir's recipes with every organisation. Operators only; audited"
-          : 'Stop sharing a recipe; services already published keep their pinned version. Operators only; audited',
+        'One version of a technique the tenant owns or that is or was shared with it, for a variant pinned to that version, under recipe, its old name. Any member',
       request: {
-        params: z.object({ flow: pathParam('flow', 'ordered-sources-answer') }),
-        headers: changeReason,
+        params: z.object({ tenant, id: pathParam('id'), version: pathParam('version', '1') }),
       },
       responses: {
-        200: audited(z.object({ flow: z.string(), shared: z.boolean() }), 'Changed'),
-        400: problem('Missing or short change reason'),
-        ...operatorErrors,
-        404: problem('No published recipe with this id'),
+        200: json(
+          z.object({
+            recipe: z.object({
+              ref: z.string(),
+              id: z.string(),
+              version: z.number(),
+              origin: z.enum(['own', 'shared']),
+              title: record,
+              summary: record,
+              purpose: z.string(),
+              settings: record,
+              steps: z.array(record),
+              phases: z.array(StrategyPhase).openapi({
+                description: 'One phase per step; for a built-in strategy, the strategy phases',
+              }),
+            }),
+          }),
+          'Recipe',
+        ),
+        ...signedIn,
+        404: problem('No such technique version for this tenant'),
       },
     }),
+    '/tenants/{tenant}/step-flows/recipes/{id}/versions/{version}',
+  ),
+  ...withOldRecipePath(
+    createRoute({
+      method: 'get',
+      path: '/operator/techniques/shares',
+      summary:
+        "Digdir's techniques and whether each is shared with every organisation. Operators only",
+      responses: {
+        200: json(
+          z.object({
+            data: z.array(
+              z.object({
+                flow: z.string(),
+                version: z.number(),
+                title: record,
+                shared: z.boolean(),
+              }),
+            ),
+          }),
+          'Recipes',
+        ),
+        ...operatorErrors,
+      },
+    }),
+    '/operator/recipes/shares',
+  ),
+  ...(['put', 'delete'] as const).flatMap((method) =>
+    withOldRecipePath(
+      createRoute({
+        method,
+        path: '/operator/techniques/shares/{flow}',
+        summary:
+          method === 'put'
+            ? "Share one of Digdir's techniques with every organisation. Operators only; audited"
+            : 'Stop sharing a technique; services already published keep their pinned version. Operators only; audited',
+        request: {
+          params: z.object({ flow: pathParam('flow', 'ordered-sources-answer') }),
+          headers: changeReason,
+        },
+        responses: {
+          200: audited(z.object({ flow: z.string(), shared: z.boolean() }), 'Changed'),
+          400: problem('Missing or short change reason'),
+          ...operatorErrors,
+          404: problem('No published technique with this id'),
+        },
+      }),
+      '/operator/recipes/shares/{flow}',
+    ),
   ),
   createRoute({
     method: 'get',

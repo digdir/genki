@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { discoverWithRetry } from './discovery-retry.js';
+import { withFollowUps } from './follow-ups.js';
 import { withGuarantees } from './guarantees.js';
 import {
   unitPricesFor,
@@ -49,6 +50,7 @@ import {
   type EventLog,
   type GateOptions,
   type Kernel,
+  type KernelOptions,
   type MediaOutputConfig,
   type ProviderObjectStore,
   type PolicyDecisionPoint,
@@ -104,7 +106,14 @@ import {
   type ModelClassification,
 } from '@genai/port-model';
 import { parseRerankCatalog, type RerankAdapter, RerankRouter } from '@genai/port-rerank';
-import { parseToolRef, textOf, ToolRegistry } from '@genai/port-tools';
+import {
+  parseToolRef,
+  refusingToolSource,
+  sharedToolSource,
+  textOf,
+  ToolRegistry,
+  type ToolSource,
+} from '@genai/port-tools';
 import { A2aToolSource } from '@genai/providers-a2a-client';
 import { anthropicMessages } from '@genai/providers-anthropic';
 import {
@@ -129,12 +138,7 @@ import {
   retrievalConfig,
   sourceFacts,
 } from '@genai/retrieval';
-import {
-  agentLoopConfig,
-  createAgentLoop,
-  serviceFactsToolRef,
-  sourceFactsToolRef,
-} from '@genai/strategy-agent-loop';
+import { agentLoopConfig, createAgentLoop } from '@genai/strategy-agent-loop';
 import { createRagSingleShot, ragConfig } from '@genai/strategy-rag';
 import {
   createRemoteAgent,
@@ -201,9 +205,12 @@ import {
 import type { KeptSearchDeps } from './kept-search.js';
 import { embedOnRun, type ConversationFileDeps } from './conversation-files.js';
 import { serviceFactsLookup, type ServiceFactsDeps } from './service-facts.js';
-import { stateOrganisationTool, stateOrganisationToolRef } from './state-organisation-tool.js';
+import { stateOrganisationTool } from './state-organisation-tool.js';
 import { MemoryStateAccounts, type StateAccountsStore } from './state-accounts-store.js';
-import { stateAccountsTool, stateAccountsToolRef } from './state-accounts-tool.js';
+import { stateAccountsTool } from './state-accounts-tool.js';
+import { MemoryStortinget, type StortingetStore } from './stortinget-store.js';
+import { stortingetTool } from './stortinget-tool.js';
+import { platformTools } from './platform-tools.js';
 import { createGuardrailRuleRegistry, resolveRules } from './scoped-registry.js';
 import {
   agentStepSettings,
@@ -337,6 +344,7 @@ export interface RuntimeInput {
   policy: PolicyDecisionPoint | ((parts: PolicyParts) => PolicyDecisionPoint);
   admitsModelUse?: (principal: Principal) => boolean;
   modelQuota?: GateOptions['quota'];
+  modelQuotaReturned?: KernelOptions['quotaReturned'];
   environmentTier?: EnvironmentTier;
   descriptors?: DescriptorRegistry;
   published?: (capabilityId: string) => boolean;
@@ -355,11 +363,16 @@ export interface RuntimeInput {
   modelDiscovery?: ModelDiscoverySettings;
   knowledgeServer?: KnowledgePools;
   /** Each person's own kept documents, searched in their own chat turns (ADR 0077). */
-  keptDocuments?: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn' | 'conversationFiles'>;
+  keptDocuments?: Pick<
+    KeptDocumentStore,
+    'userOf' | 'touch' | 'markTurn' | 'conversationFiles' | 'deleting'
+  >;
   /** Sends `kept.read` for a conversation file its run embedded, so the worker writes it (#1170). */
   sendKeptRead?: (job: KeptJob) => Promise<unknown>;
   /** The stored copy of DFØ's state accounts that state-accounts@1 sums (ADR 0082); in memory when left out. */
   stateAccounts?: StateAccountsStore;
+  /** The stored copy of Stortinget's cases and written questions that stortinget@1 reads (ADR 0082); in memory when left out. */
+  stortinget?: StortingetStore;
   knowledgeGuard?: () => void;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -384,6 +397,10 @@ export interface RuntimeInput {
   logFailureMessages?: boolean;
   derivedCatalog?: (entries: ConfigEntry<unknown>[]) => ConfigEntry<unknown>[];
   sharedTools?: (connection: string) => string | undefined;
+  toolCallRefusal?: (
+    ctx: PortContext,
+    connection: { tenant: string; id: string },
+  ) => Promise<string | undefined>;
   lastImport?: (dataset: string) => Promise<string | undefined>;
   /** The owner organisation's name for the service-facts@1 tool (ADR 0068). */
   organisationName?: ServiceFactsDeps['organisationName'];
@@ -465,6 +482,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     kernel?: Kernel;
     store?: DefinitionStore;
     mcp?: ConnectionToolSources;
+    connectionTools?: ToolSource;
     registry?: CapabilityRegistry;
   } = {};
   const ruleHooks: CustomRuleHooks = {
@@ -480,10 +498,11 @@ export const createRuntime = async (input: RuntimeInput) => {
         tenant: owner,
         principal: ctx.principal,
         task: ctx.task,
+        capability: ctx.capability.id,
         signal: ctx.signal,
         meter: async () => undefined,
       };
-      const tool = late.mcp?.resolve(name, version, portContext, owner);
+      const tool = late.connectionTools?.resolve(name, version, portContext, owner);
       if (!tool) throw new Error(`no tool ${rule.tool} for ${owner}`);
       const result = await tool.call({ text });
       if (result.isError) throw new Error('the check failed');
@@ -682,6 +701,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     models: modelSeed,
     adapters: rerankAdapters,
     secrets: catalogSecrets,
+    priceOf: (id) => unitPricesFor(unitPrices[id], 'rerank'),
     ...(input.tokenProviders ? { tokenProviders: input.tokenProviders } : {}),
     ...(input.federatedTokens ? { federatedTokens: input.federatedTokens } : {}),
     ...(input.onWarning ? { onWarning: input.onWarning } : {}),
@@ -742,6 +762,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     }),
   );
   tools.register(stateAccountsTool({ store: input.stateAccounts ?? new MemoryStateAccounts() }));
+  tools.register(stortingetTool({ store: input.stortinget ?? new MemoryStortinget() }));
   const connections = input.connections ?? new InMemoryConnections();
   const toolSourceOptions = {
     registry: connections,
@@ -754,15 +775,18 @@ export const createRuntime = async (input: RuntimeInput) => {
     new OpenApiToolSource(toolSourceOptions),
   ]);
   late.mcp = mcp;
-  tools.addSource(mcp);
+  const connectionTools: ToolSource = input.toolCallRefusal
+    ? refusingToolSource(mcp, input.toolCallRefusal)
+    : mcp;
+  late.connectionTools = connectionTools;
+  tools.addSource(connectionTools);
   const sharedTools = input.sharedTools;
   if (sharedTools)
-    tools.addSource({
-      resolve: (name, version, ctx, owner) => {
-        const owning = sharedTools(name.slice(0, Math.max(name.indexOf('.'), 0)));
-        return owning && owning !== owner ? mcp.resolve(name, version, ctx, owning) : undefined;
-      },
-    });
+    tools.addSource(
+      sharedToolSource(connectionTools, (name) =>
+        sharedTools(name.slice(0, Math.max(name.indexOf('.'), 0))),
+      ),
+    );
   const blob = new BlobPortProvider(blobStore);
 
   const factSources = (ports: Record<string, KnowledgePort>) =>
@@ -924,7 +948,7 @@ export const createRuntime = async (input: RuntimeInput) => {
           withSourcesSetting(
             settings,
             withGuarantees(
-              guardStrategy(withSettings(settings, strategy), {
+              guardStrategy(withFollowUps(withSettings(settings, strategy)), {
                 decisions: true,
                 rules: ruleHooks,
                 answerLanguage: async (ctx, request, config, question) =>
@@ -968,12 +992,9 @@ export const createRuntime = async (input: RuntimeInput) => {
       ],
       ...(input.extraStrategyConfigs ?? []),
     ]),
-    tools: new Map<string, z.ZodType>([
-      [sourceFactsToolRef, zod.strictObject({})],
-      [serviceFactsToolRef, zod.strictObject({})],
-      [stateOrganisationToolRef, zod.strictObject({})],
-      [stateAccountsToolRef, zod.strictObject({})],
-    ]),
+    tools: new Map<string, z.ZodType>(
+      platformTools.map((tool) => [tool.ref, zod.strictObject({})]),
+    ),
     guardrails: guardrailSchemas,
     blocks: new Set(blocks.refs()),
     models: models.models(),
@@ -1055,7 +1076,11 @@ export const createRuntime = async (input: RuntimeInput) => {
   const released: { catalog?: CatalogRegistry } = {};
   const grantNames = new Map<string, string[]>();
   const namesOf = (ref: Ref) =>
-    grantNames.get(ref.id.replace(/\.batch$/, '').replace(pinnedSuffix, '')) ?? [ref.id];
+    grantNames.get(
+      ref.id
+        .replace(pinnedSuffix, '')
+        .replace(/\.(?:batch|research|mode\.[a-z][a-z0-9-]{0,31})$/, ''),
+    ) ?? [ref.id];
   const policy =
     typeof input.policy === 'function'
       ? input.policy({ namesOf, catalog: () => released.catalog })
@@ -1066,6 +1091,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     ports,
     policy: operationTryPolicy(policy),
     ...(input.modelQuota ? { quota: input.modelQuota } : {}),
+    ...(input.modelQuotaReturned ? { quotaReturned: input.modelQuotaReturned } : {}),
     log,
     tasks: taskStore,
     ...(input.state ? { state: input.state } : {}),

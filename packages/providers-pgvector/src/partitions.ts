@@ -74,6 +74,8 @@ const recordMigrations: string[] = [
   // The first nightly recall@10 of a generation, reset by a REINDEX (ADR 0042, "Heavy work").
   `alter table kn_generations add column if not exists recall_baseline double precision`,
   `alter table src_documents add column if not exists gone_run text`,
+  // An HTML page's sha256 at its first index fetch, with the record's change then (issue 1306).
+  `alter table src_documents add column if not exists first_fetch jsonb`,
   `alter table kn_applied add column if not exists applied_at timestamptz not null default now()`,
   // Stored conversions (ADR 0042, "What is stored"): per-page markdown, shared by every dataset.
   `create table if not exists src_conversions (

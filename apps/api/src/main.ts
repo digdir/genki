@@ -1,11 +1,21 @@
 import {
   actingClient,
+  redeemingInvite,
   createBff,
   InMemoryBffSessions,
   organisationsOf,
   platformAppActing,
+  recorderSessionActing,
+  recorderSessionPrincipal,
   signedInName,
 } from './bff/index.js';
+import { guestDirectory, InMemoryAppGuests, ownHostsFrom } from './app-guests.js';
+import {
+  recorderSessionLive,
+  recorderSignsInToApps,
+  type RecorderSignIn,
+} from './demo-service-apps.js';
+import type { RecorderSession } from './bff/recorder.js';
 import { failureFields, memberNameLogins, memberNames, memberNamesOn } from './member-names.js';
 import { remoteFileOriginsFrom } from '@genai/adapter-rest';
 import { platformLoginFrom } from './platform-login.js';
@@ -37,6 +47,7 @@ import {
   InMemoryClients,
   InMemoryIdentities,
   serviceAccessPolicy,
+  guestPolicy,
   type IdentityTestDataInput,
 } from '@genai/identity';
 import {
@@ -118,7 +129,7 @@ import {
   envFlagsIn,
 } from '@genai/composition';
 import { buildTimeOf, createApp } from './app.js';
-import type { OrganisationNameSources } from './organisation-names.js';
+import { organisationNames, type OrganisationNameSources } from './organisation-names.js';
 import { defaultSlowRequestMs } from './request-timing.js';
 import { sharedLimiter } from './rate-limit.js';
 import { designConnectorModule } from './design-connector/consent.js';
@@ -313,9 +324,17 @@ const designConnector =
   });
 if (designConnectorSettings)
   log('design connector for Claude', { resource: designConnectorSettings.resource });
+const appGuests = db?.appGuests ?? new InMemoryAppGuests();
 const registeredClients = clientRegistry(
   clients,
   platformLogin && { ...platformLogin, current: actingClient },
+  guestDirectory({
+    store: appGuests,
+    redeeming: redeemingInvite,
+    signedInName,
+    erase: (guest) => platform.eraseGuest(guest),
+    ...(db ? { audit: (entry: AuditEntry) => db.adminRecords.appendAudit(entry) } : {}),
+  }),
 );
 
 const trustedEntra = trustedEntraFrom(process.env, platformTenant, resource);
@@ -444,6 +463,10 @@ const identities = db?.identities ?? memoryIdentities;
 const authenticator = createAuthenticator({
   verifier,
   apiKeys: db?.apiKeys ?? memoryKeys,
+  ambient: () => {
+    const session = recorderSessionActing();
+    return session && recorderSessionPrincipal(session, resource);
+  },
   onVerified: async (verified) => {
     if (db && verified.personId)
       await db.identities.remember(
@@ -629,10 +652,12 @@ const startRecorderJob =
       log('demo recorder job did not start', { recording, error: String(error) });
       throw error;
     }));
+const signsInToApps = recorderSignsInToApps(process.env, recorderTrust);
 log('demo recorder', {
   mode: process.env.GENAI_DEMO_RECORDER ?? null,
   job: recorderJob !== undefined,
   identity: recorderTrust !== undefined,
+  serviceApps: signsInToApps,
 });
 log('hostname claims', {
   zone: hostnames.zone ?? null,
@@ -662,6 +687,11 @@ const platform = await createPlatform({
     : {}),
   ...(recorderTrust ? { demoRecorderTrust: recorderTrust } : {}),
   ...(startRecorderJob ? { demoRecorderJob: startRecorderJob } : {}),
+  ...(signsInToApps
+    ? {
+        demoRecorderSignIn: (request: RecorderSignIn) => bff.recorderSignIn(request),
+      }
+    : {}),
   tracing: {
     ...(process.env.LANGFUSE_BASE_URL ? { instance: process.env.LANGFUSE_BASE_URL } : {}),
     instanceReceivesContent: process.env.LANGFUSE_INSTANCE_RECEIVES_CONTENT === 'true',
@@ -692,7 +722,7 @@ const platform = await createPlatform({
     ? { platformLogin: { clientId: platformLogin.clientId, audience: platformLogin.audience } }
     : {}),
   ...(db ? { datasetDrops: db.datasetDrops, knowledgeOrphans: db.knowledgeOrphans } : {}),
-  ...(db ? { stateAccounts: db.stateAccounts } : {}),
+  ...(db ? { stateAccounts: db.stateAccounts, stortinget: db.stortinget } : {}),
   ...(db ? { webhookDeliveries: db.webhookDeliveries } : {}),
   ...(db ? { traceDeliveries: db.traceDeliveries } : {}),
   ...(db ? { triggerRuns: db.triggerRuns } : {}),
@@ -793,6 +823,7 @@ const platform = await createPlatform({
   egress: {
     platformHosts: ['localhost', '127.0.0.1', `localhost:${port}`, ...databaseHosts(process.env)],
   },
+  ownHosts: ownHostsFrom(process.env, reservedDomainsFrom(process.env)),
   catalogSkips: skipped,
   ...(db
     ? {
@@ -806,8 +837,10 @@ const platform = await createPlatform({
     ? {
         conversations: db.conversations,
         userProjects: db.userProjects,
+        userMemory: db.userMemory,
         audit: (entry: AuditEntry) => db.adminRecords.appendAudit(entry),
         threadErasure: db.threadErasure,
+        taskErasure: db.taskErasure,
         modelClassifications: db.modelClassifications,
         discoveredModels: new PostgresDiscoveredModels<DiscoveryListing>(db.runtimePool),
         providerObjects: db.providerObjects,
@@ -818,19 +851,23 @@ const platform = await createPlatform({
         sinkLabels: db.sinkLabels,
       }
     : {}),
+  appGuests,
+  ...(db?.researchSpend ? { researchSpend: db.researchSpend } : {}),
   policy: allowWorker(
-    serviceAccessPolicy(
-      altinnPolicy({
-        altinn: altinnPdp.authorization,
-        identities,
-        requirementFor: () => serviceRequirement(resource),
-      }),
-      {
-        selectedFor: selectedPeople(configEntries),
-        identities,
-        key: accessPeople.key,
-        draftServiceOf: draftServices.of,
-      },
+    guestPolicy(
+      serviceAccessPolicy(
+        altinnPolicy({
+          altinn: altinnPdp.authorization,
+          identities,
+          requirementFor: () => serviceRequirement(resource),
+        }),
+        {
+          selectedFor: selectedPeople(configEntries),
+          identities,
+          key: accessPeople.key,
+          draftServiceOf: draftServices.of,
+        },
+      ),
     ),
   ),
   authenticate: platformCaller(authenticator, {
@@ -913,6 +950,17 @@ const relist = scheduleModelRelist({
   everyMs: platform.modelDiscovery.relistMs,
   onError: (error) => log('scheduled model listing failed', { error: String(error) }),
 });
+const sweepEnded = () =>
+  platform
+    .sweepGuests()
+    .then((swept) => {
+      if (swept.erased > 0 || swept.failed > 0 || swept.invites > 0)
+        log('ended guests and invites deleted', swept);
+    })
+    .catch((error: unknown) => log('guest sweep failed', { error: String(error) }));
+const guestSweep = setInterval(() => void sweepEnded(), 3_600_000);
+guestSweep.unref();
+void sweepEnded();
 const builtAt = buildTimeOf(process.env.APP_BUILT_AT);
 const organisationNameSources = {
   tenantDirectory: () => platform.directory.list(),
@@ -1009,9 +1057,13 @@ if (
 )
   log('platform tenant registered', { tenant: platformTenant });
 
-for (const outcome of await seedDefinitions(admin, platform.definitions, seeded.definitions))
-  if (outcome.state === 'published') log('definition published', outcome);
-  else if (outcome.state === 'skipped') log('definition skipped', outcome);
+for (const outcome of await seedDefinitions(
+  admin,
+  platform.definitions,
+  seeded.definitions,
+  platform.plugins,
+))
+  if (outcome.state !== 'present') log(`definition ${outcome.state}`, outcome);
 
 const pipelineSeeds = readPipelineSeeds(join(configDir, 'pipelines'));
 for (const unreadable of pipelineSeeds.unreadable) log('pipeline seed unreadable', unreadable);
@@ -1108,6 +1160,13 @@ if (proxyKey !== undefined && proxyKey.length < 32)
 const ansattportenIssuer = trusted.find((t) => t.kind === 'ansattporten')?.issuer;
 const bff = createBff({
   proxyKey: proxyKey && proxyKey.length >= 32 ? proxyKey : undefined,
+  ...(signsInToApps
+    ? {
+        recorder: {
+          live: (session: RecorderSession) => recorderSessionLive(platform.configEntries, session),
+        },
+      }
+    : {}),
   sessions: db?.bffSessions ?? new InMemoryBffSessions(),
   clients,
   rules: hosting,
@@ -1139,6 +1198,12 @@ const bff = createBff({
   organisations: async (accessToken) => {
     const verified = await verifier.verify(accessToken);
     return organisationsOf(verified.principal, organisationNameSources);
+  },
+  guestOf: async (accessToken) => {
+    const { principal } = await verifier.verify(accessToken);
+    if (principal.kind !== 'guest' || !principal.tenant) return undefined;
+    const [owner] = await organisationNames([principal.tenant], undefined, organisationNameSources);
+    return owner ? { owner } : {};
   },
   log,
 });
@@ -1192,6 +1257,7 @@ const stop = (signal: string) => {
   if (stopping) process.exit(1);
   stopping = true;
   relist.stop();
+  clearInterval(guestSweep);
   log('api stopping', {
     signal,
     casesInFlight: platform.evalSlots.inFlight(),

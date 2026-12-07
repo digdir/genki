@@ -1,6 +1,8 @@
 export interface StepRecord {
   status: 'done' | 'skipped' | 'defaulted';
   output: unknown;
+  part?: 'figure' | 'plan';
+  gaps?: string[];
 }
 
 export interface Scope {
@@ -16,7 +18,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const walk = (value: unknown, path: string[]): unknown => {
   let current = value;
-  for (const key of path) {
+  for (const [at, key] of path.entries()) {
+    if (key === '*')
+      return Array.isArray(current)
+        ? current.flatMap((item) => walk(item, path.slice(at + 1)) ?? [])
+        : undefined;
     if (Array.isArray(current) && /^\d+$/.test(key)) current = current[Number(key)];
     else if (Array.isArray(current) && key === 'length') current = current.length;
     else if (isRecord(current)) current = current[key];

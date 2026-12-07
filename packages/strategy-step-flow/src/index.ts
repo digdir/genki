@@ -16,6 +16,8 @@ export {
   modelBlock,
   StepFailure,
 } from './blocks/model.js';
+export { planLead } from './blocks/plan.js';
+export { screenBlock, type Dropped } from './blocks/screen.js';
 export { toolBlock } from './blocks/tools.js';
 export { callOperationBlock, callOperationModel, callOperationRef } from './blocks/operation.js';
 export {

@@ -7,6 +7,7 @@ export const runs = defineNamespace({
   failStrategy: 'Tjenesten feilet underveis.',
   originBuilder: 'Byggeren (utkast)',
   originTrial: 'Prøvekjøring i byggeren (utkast)',
+  originMemory: 'Minne for en bruker',
   originPlayground: 'Prøveområdet (utkast)',
   originSkillTest: 'Test av arbeidsinstruks (utkast)',
   originAssistant: 'Byggeassistenten',
@@ -56,6 +57,8 @@ export const runs = defineNamespace({
   stepFailed: 'Steget «{step}» feilet',
   flowContinued: 'Flyten fortsatte etter feilen.',
   stepTitle: 'Steg «{step}»{block}',
+  techniqueTitle: 'Teknikk: {name} ({ref})',
+  techniqueFromChat: 'Startet som «{research}» fra chatten',
   doneWithSkipped: {
     one: 'Ferdig, {count} element hoppet over',
     other: 'Ferdig, {count} elementer hoppet over',

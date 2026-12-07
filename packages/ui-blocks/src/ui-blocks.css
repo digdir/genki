@@ -18,6 +18,10 @@
 @import './documents/documents.css';
 @import './settings/settings.css';
 @import './answer-actions/answer-actions.css';
+@import './memory/memory.css';
+@import './plan/plan.css';
+@import './screened/screened.css';
+@import './seasonal/seasonal.css';
 
 .uib-visually-hidden {
   position: absolute;

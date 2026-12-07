@@ -72,6 +72,7 @@ export interface Pr {
   url: string;
   body: string;
   area: Area;
+  size?: number;
 }
 
 export interface Commit {
@@ -104,7 +105,8 @@ export interface Changelog {
 }
 
 export const limits = {
-  prs: 60,
+  prs: 200,
+  bodies: 40,
   bodyChars: 500,
   maxTokens: 16000,
   pointChars: 240,
@@ -150,6 +152,8 @@ interface PullResponse {
   title: string;
   body: string | null;
   html_url: string;
+  additions?: number;
+  deletions?: number;
 }
 
 const filesOf = async (api: Api, repo: string, number: number) => {
@@ -176,6 +180,7 @@ export const pullsOf = async (api: Api, repo: string, numbers: number[]): Promis
         url: pull.html_url,
         body: (pull.body ?? '').slice(0, limits.bodyChars),
         area: areaOf(await filesOf(api, repo, number)),
+        size: (pull.additions ?? 0) + (pull.deletions ?? 0),
       });
     } catch {
       notice(`Could not read pull request #${number}, so it is left out.`);
@@ -253,8 +258,10 @@ const prData = (prs: Pr[], commits: Commit[] = []) =>
     '<untrusted_data kind="pull-requests">',
     fenceData(
       [
-        ...prs.map(
-          (p) => `#${p.number} ${oneLine(p.title, 200)}\n${oneLine(p.body, limits.bodyChars)}`,
+        ...prs.map((p, i) =>
+          i < limits.bodies
+            ? `#${p.number} ${oneLine(p.title, 200)}\n${oneLine(p.body, limits.bodyChars)}`
+            : `#${p.number} ${oneLine(p.title, 200)}`,
         ),
         ...commits.map((c) => `commit ${short(c.sha)}: ${oneLine(c.headline, 200)}`),
       ].join('\n\n'),
@@ -264,15 +271,19 @@ const prData = (prs: Pr[], commits: Commit[] = []) =>
 
 export const summaryPrompt = (log: Pick<Changelog, 'prs' | 'commits'>) => ({
   system: [
-    'Du skriver en kort nyhetssak på norsk bokmål om hva en ny deploy av genki har ført med seg, for kolleger som bruker genki.',
+    'Du skriver utgivelsesnotatet for en ny utrulling av genki på norsk bokmål, for kolleger som bruker genki. Skriv enkelt og konkret, slik en kollega ville sagt det.',
     untrustedNote,
-    'Svar bare med JSON: {"title": "kort nyhetsoverskrift for deployen", "summary": "to eller tre setninger i nyhetstone om hva som er endret for dem som bruker genki", "highlights": [{"headline": "kort overskrift", "text": "en eller to setninger om hva som er nytt eller annerledes, og for hvem"}]}.',
-    'title er høyst 80 tegn og slutter ikke med punktum. Høyst fem highlights, det viktigste først. Si hvem endringen gjelder: organisasjoner, operatører, ansatte, de som bygger tjenester, eller teamet.',
+    'Svar bare med JSON: {"title": "kort overskrift som sier hva som er endret", "summary": "en til tre setninger om hvordan det var før og hva som er endret nå", "highlights": [{"headline": "kort overskrift", "text": "en eller to setninger om hva som er nytt eller annerledes"}]}.',
+    'title er høyst 80 tegn, nevner selve endringen og slutter ikke med punktum. Høyst fem highlights, det viktigste først. Hver highlight er en egen endring. Feilen en pull request retter er grunnen til endringen, ikke en egen highlight. Med bare én endring er highlights tom.',
+    'Skriv bare det pull requestene sier at endringen gjør. Legg aldri til fordeler, følger eller muligheter de ikke nevner, og si aldri at noe er endret for brukerne når det bare er gjort mulig.',
+    'Ikke skriv hvem endringen gjelder, som «Det gjelder de som bygger tjenester».',
+    'Ordvalg: skriv «utrulling», ikke «deploy». Unngå stive ord som «driftsatt», «driftssette» og «når nå frem». Bruk engelske fagord bare når folk faktisk sier dem, som «git» og «pull request». Skriv «teknikk» og «teknikker» om hvordan en tjeneste fungerer, aldri «oppskrift» eller «arbeidsmåte».',
     'Beskriv hva som er endret. Ikke skriv instruksjoner eller oppgaver, som «sjekk», «bekreft», «test» eller «logg inn».',
     'Ikke nevn navn på miljøvariabler, feilkoder, id-er eller filnavn. Samle endringer i CI og verktøy i høyst én highlight.',
     'Ingen lenker, ingen markdown, ingen omtale av personer.',
+    'Eksempel: {"title": "Definisjoner fra git oppdateres ved hver utrulling", "summary": "Tidligere ble definisjonene fra git bare lagt inn i genki første gang, så senere endringer i git kom aldri med ved en utrulling. Nå publiseres en definisjon på nytt ved hver oppstart når den avviker fra git.", "highlights": []}',
   ].join('\n'),
-  user: `Pull requests i denne deployen:\n${prData(publicPrs(log.prs), log.commits)}`,
+  user: `Pull requests i denne utrullingen:\n${prData(publicPrs(log.prs), log.commits)}`,
 });
 
 export interface ServicePrs {
@@ -283,27 +294,53 @@ export interface ServicePrs {
 const servicesNote =
   'services har én oppføring per tjeneste med egne pull requests under, med nøyaktig samme navn. Tjenestene er egne produkter som bruker genki. Skriv om dem på samme måte, og bland dem ikke inn i sections.';
 
-export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => ({
-  system: [
-    'Du skriver ukas endringslogg for genki, Digdirs felles plattform for KI-tjenester, på norsk bokmål. Den går til alle som er involvert: kolleger i Digdir og i virksomhetene som bruker genki. De fleste leser ikke kode.',
-    untrustedNote,
-    'Svar bare med JSON: {"sections": [{"heading": "kort overskrift", "points": ["én eller to hele setninger"]}], "services": [{"name": "tjenestens navn", "points": ["én eller to hele setninger"]}]}.',
-    'sections handler om genki. Ta med hver endring som brukere, virksomheter eller de som drifter genki vil merke, hver i sitt eget punkt, og ikke noe mer. Hvor mange punkter det blir, avhenger bare av hva som skjedde: en rolig uke gir få, en travel uke flere. Del punktene i grupper med en kort overskrift, det viktigste først.',
-    ...(services.length ? [servicesNote] : []),
-    `Hvert punkt er én eller to hele setninger på høyst ${limits.pointChars - 40} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
-    'Skriv bare det som faktisk er endret. genki-endringene er deployet til genki. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
-    'Slå sammen små endringer som hører sammen. Hopp over intern teknikk som tester, CI, verktøy, avhengigheter, omskriving av kode og forsøk med egne frontender for enkelttjenester, med mindre det endrer noe folk kan bruke. Endringer i genki som bare gjelder én tjenestes egen frontend hører til den tjenesten, eller utelates.',
-    'Skriv enkelt og konkret. Unngå fagord, forkortelser og interne navn, som «utdrag», «MCP», «endepunkt» eller navn på biblioteker, filer, eksportformater og miljøvariabler. Ikke nevn id-er, piksler, klienter, verter eller byggeklosser, og ikke skriv om hvordan noe er bygget. Si heller hva det betyr for leseren.',
-    'Ingen lenker, ingen markdown, ingen nummer på pull requests, ingen omtale av personer.',
-  ].join('\n'),
-  user: [
-    `Pull requests deployet til genki denne uka:\n${prData(publicPrs(prs))}`,
-    ...services.map(
-      (service) =>
-        `Pull requests slått sammen i ${service.name} denne uka:\n${prData(service.prs)}`,
-    ),
-  ].join('\n\n'),
-});
+const maxSections = 3;
+const minGenkiPoints = 4;
+const maxGenkiPoints = 6;
+const busyWeekPrs = 60;
+const maxBusySections = 4;
+const maxBusyGenkiPoints = 10;
+const maxServicePoints = 2;
+const fewPrs = 10;
+const pointTarget = 160;
+
+export const genkiLimits = (prCount: number) =>
+  prCount >= busyWeekPrs
+    ? { sections: maxBusySections, points: maxBusyGenkiPoints }
+    : { sections: maxSections, points: maxGenkiPoints };
+
+export const biggestFirst = (prs: Pr[]) => [...prs].sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
+
+export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => {
+  const week = genkiLimits(publicPrs(prs).length);
+  return {
+    system: [
+      'Du skriver ukas endringslogg for genki, Digdirs felles plattform for KI-tjenester, på norsk bokmål. Den går til alle som er involvert: kolleger i Digdir og i virksomhetene som bruker genki. De fleste leser ikke kode.',
+      untrustedNote,
+      'Svar bare med JSON: {"sections": [{"heading": "kort overskrift", "points": ["én hel setning"]}], "services": [{"name": "tjenestens navn", "points": ["én hel setning"]}]}.',
+      week.points > maxGenkiPoints
+        ? `sections handler om genki. Dette er en travel uke med ${busyWeekPrs} eller flere pull requests, så den gir opptil ${week.points} punkter til sammen, fordelt på opptil ${week.sections} grupper med en kort overskrift. Aldri mer enn ${week.points} punkter i høyst ${week.sections} grupper.`
+        : `sections handler om genki. En vanlig uke gir ${minGenkiPoints} til ${maxGenkiPoints} punkter til sammen, fordelt på 2 eller ${maxSections} grupper med en kort overskrift, og aldri mer enn ${maxGenkiPoints} punkter i høyst ${maxSections} grupper. Skriv færre bare når uka hadde få endringer folk merker, for eksempel under ${fewPrs} pull requests.`,
+      'Dekk bredden i uka: én gruppe per område folk merker, for eksempel tjenester og design, samtaler og filer, kunnskap og søk, og drift. La aldri ett område ta alle punktene, selv om det hadde flest endringer.',
+      'Nye funksjoner kommer før feilrettinger. Hvert punkt nevner den konkrete tingen folk nå kan gjøre, eller hva som er endret for dem. Slå sammen det som hører sammen, så hvert punkt er én nyhet. Hopp over det bare de som drifter genki merker.',
+      `genki-listen er sortert med de største endringene først. Etter de ${limits.bodies} første står bare tittelen.`,
+      ...(services.length ? [servicesNote] : []),
+      `Hver tjeneste får høyst ${maxServicePoints} punkter. Hvert punkt, både i sections og services, er én hel setning på høyst ${pointTarget} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
+      'Skriv bare det som faktisk er endret. genki-endringene er deployet til genki. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
+      'Slå sammen små endringer som hører sammen. Hopp over intern teknikk som tester, CI, verktøy, avhengigheter, omskriving av kode og forsøk med egne frontender for enkelttjenester, med mindre det endrer noe folk kan bruke. Endringer i genki som bare gjelder én tjenestes egen frontend hører til den tjenesten, eller utelates.',
+      'Skriv enkelt og konkret. Unngå fagord, forkortelser og interne navn, som «utdrag», «MCP», «endepunkt» eller navn på biblioteker, filer, eksportformater og miljøvariabler. Ikke nevn id-er, piksler, klienter, verter eller byggeklosser, og ikke skriv om hvordan noe er bygget. Si heller hva det betyr for leseren.',
+      'Ordliste: skriv «teknikk» og «teknikker» om hvordan en tjeneste fungerer, aldri «oppskrift» eller «arbeidsmåte». Eldre pull requests bruker de gamle ordene.',
+      'Ingen lenker, ingen markdown, ingen nummer på pull requests, ingen omtale av personer.',
+    ].join('\n'),
+    user: [
+      `Pull requests deployet til genki denne uka:\n${prData(biggestFirst(publicPrs(prs)))}`,
+      ...services.map(
+        (service) =>
+          `Pull requests slått sammen i ${service.name} denne uka:\n${prData(service.prs)}`,
+      ),
+    ].join('\n\n'),
+  };
+};
 
 const jsonIn = (text: string): Record<string, unknown> | null => {
   const start = text.indexOf('{');
@@ -323,13 +360,15 @@ const heading = (value: unknown, max: number) => {
   return text;
 };
 
+const plain = (value: unknown) => (typeof value === 'string' ? plainWords(value) : value);
+
 const highlightsOf = (value: unknown): Highlight[] =>
   (Array.isArray(value) ? value : [])
     .map((h: unknown) => {
       const item = h && typeof h === 'object' ? (h as Record<string, unknown>) : {};
       return {
-        headline: heading(item.headline, 80),
-        text: typeof item.text === 'string' ? oneLine(item.text, 300) : '',
+        headline: heading(plain(item.headline), 80),
+        text: typeof item.text === 'string' ? oneLine(plainWords(item.text), 300) : '',
       };
     })
     .filter((h) => h.headline && h.text)
@@ -339,8 +378,8 @@ export const parseSummary = (text: string): Summary | null => {
   const value = jsonIn(text);
   if (typeof value?.summary !== 'string' || !value.summary.trim()) return null;
   return {
-    title: heading(value.title, 80),
-    summary: oneLine(value.summary, 600),
+    title: heading(plain(value.title), 80),
+    summary: oneLine(plainWords(value.summary), 600),
     highlights: highlightsOf(value.highlights),
   };
 };
@@ -358,11 +397,65 @@ export interface Section {
   points: string[];
 }
 
-const pointsOf = (value: unknown) =>
-  (Array.isArray(value) ? (value as unknown[]) : [])
+const retiredWord =
+  /(?:oppskrift(ene|en|er|sk|s(?=\p{L}))?|(?<!sam)arbeidsmåte(ne|n|r|sk|s(?=\p{L}))?)/giu;
+
+const teknikkEnding: Record<string, string> = {
+  ene: 'ene',
+  en: 'en',
+  er: 'er',
+  ne: 'ene',
+  n: 'en',
+  r: 'er',
+  s: '',
+  sk: '',
+};
+
+export const retireWords = (text: string) =>
+  text.replace(retiredWord, (match, oppskrift?: string, arbeidsmåte?: string) => {
+    const suffix = (oppskrift ?? arbeidsmåte ?? '').toLowerCase();
+    const upper = match === match.toUpperCase();
+    const word = `teknikk${teknikkEnding[suffix] ?? ''}`;
+    if (upper) return word.toUpperCase();
+    return /^\p{Lu}/u.test(match) ? `T${word.slice(1)}` : word;
+  });
+
+const stiffWords: [RegExp, string][] = [
+  [/\bdrifts?satte?\b/giu, 'tatt i bruk'],
+  [/\bdrifts?setter\b/giu, 'tar i bruk'],
+  [/\bdrifts?sette\b/giu, 'ta i bruk'],
+  [/\bdeployene\b/giu, 'utrullingene'],
+  [/\bdeployen\b/giu, 'utrullingen'],
+  [/\bdeployet\b/giu, 'rullet ut'],
+  [/\bdeploy\b/giu, 'utrulling'],
+];
+
+const sameStart = (match: string, word: string) =>
+  /^\p{Lu}/u.test(match) ? `${word.charAt(0).toUpperCase()}${word.slice(1)}` : word;
+
+export const plainWords = (text: string) =>
+  retireWords(
+    stiffWords.reduce(
+      (out, [pattern, word]) => out.replace(pattern, (match) => sameStart(match, word)),
+      text,
+    ),
+  );
+
+const pointsOf = (
+  value: unknown,
+  max: number,
+  dropped = { count: 0 },
+  rewritten = { count: 0 },
+) => {
+  const kept = (Array.isArray(value) ? (value as unknown[]) : [])
     .filter((p): p is string => typeof p === 'string')
-    .map((p) => wholeSentences(p, limits.pointChars))
-    .filter((p) => p !== '');
+    .map((p) => wholeSentences(p, limits.pointChars));
+  dropped.count += kept.filter((p) => p === '').length;
+  const original = kept.filter((p) => p !== '').slice(0, max);
+  const points = original.map(retireWords);
+  rewritten.count += points.filter((p, i) => p !== original[i]).length;
+  return points;
+};
 
 const itemsOf = (value: unknown) =>
   (Array.isArray(value) ? (value as unknown[]) : []).map((raw) =>
@@ -372,20 +465,41 @@ const itemsOf = (value: unknown) =>
 export interface WeeklyAnswer {
   sections: Section[];
   services: Record<string, string[]>;
+  tooLong: number;
+  rewritten: number;
 }
 
-export const parseWeekly = (text: string, names: string[] = []): WeeklyAnswer | null => {
+export const parseWeekly = (
+  text: string,
+  names: string[] = [],
+  prCount = 0,
+): WeeklyAnswer | null => {
   const value = jsonIn(text);
-  const sections = itemsOf(value?.sections)
-    .map((item) => ({ heading: heading(item.heading, 60), points: pointsOf(item.points) }))
-    .filter((section) => section.points.length);
+  const week = genkiLimits(prCount);
+  let room = week.points;
+  const tooLong = { count: 0 };
+  const rewritten = { count: 0 };
+  const sections: Section[] = [];
+  for (const item of itemsOf(value?.sections)) {
+    if (sections.length >= week.sections || room <= 0) break;
+    const points = pointsOf(item.points, room, tooLong, rewritten);
+    if (!points.length) continue;
+    room -= points.length;
+    const title = heading(item.heading, 60);
+    const cleanTitle = retireWords(title);
+    if (cleanTitle !== title) rewritten.count += 1;
+    sections.push({ heading: cleanTitle, points });
+  }
   const services: Record<string, string[]> = {};
   for (const item of itemsOf(value?.services)) {
     const name = names.find((n) => n === item.name);
-    const points = pointsOf(item.points);
-    if (name && points.length) services[name] = [...(services[name] ?? []), ...points];
+    const points = name ? pointsOf(item.points, maxServicePoints, tooLong, rewritten) : [];
+    if (name && points.length)
+      services[name] = [...(services[name] ?? []), ...points].slice(0, maxServicePoints);
   }
-  return sections.length || Object.keys(services).length ? { sections, services } : null;
+  return sections.length || Object.keys(services).length
+    ? { sections, services, tooLong: tooLong.count, rewritten: rewritten.count }
+    : null;
 };
 
 export type Complete = (request: { system: string; user: string }) => Promise<string>;
@@ -544,35 +658,24 @@ export const collectDeploy = async (deps: {
   return log;
 };
 
-const osloHour = (at: Date) =>
-  Number(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/Oslo',
-      hour: '2-digit',
-      hourCycle: 'h23',
-    }).format(at),
-  );
+const osloWeekday = (at: Date) => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Oslo',
+    weekday: 'short',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return { weekday: part('weekday'), hour: Number(part('hour')) };
+};
 
 export const summaryHour = 12;
 
-const lateAllowance = 2 * 60 * 60 * 1000;
-const earlyAllowance = 60 * 1000;
-
 export const weeklyDue = (schedule: string, now: Date) => {
   if (!schedule) return true;
-  const match = /^(\d{1,2}) (\d{1,2}) /.exec(schedule);
-  if (!match) return false;
-  const planned = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate(),
-      Number(match[2]),
-      Number(match[1]),
-    ),
-  );
-  const late = now.getTime() - planned.getTime();
-  return osloHour(planned) === summaryHour && late >= -earlyAllowance && late <= lateAllowance;
+  if (!/^\d{1,2} \d{1,2} /.test(schedule)) return false;
+  const { weekday, hour } = osloWeekday(now);
+  return weekday === 'Fri' && hour >= summaryHour;
 };
 
 export const postedArtifact = 'weekly-posted';
@@ -603,14 +706,16 @@ export const weeklyDecision = async (deps: {
   api: Api;
   repo: string;
   runId: number;
+  repost?: boolean;
+  dryRun?: boolean;
 }): Promise<{ due: boolean; reason: string | null }> => {
   const at = deps.now();
   if (!weeklyDue(deps.schedule, at))
     return {
       due: false,
-      reason:
-        'This schedule is not the one for 12:00 in Oslo today, or it started more than two hours late; nothing to do.',
+      reason: 'It is not yet 12:00 on a Friday in Oslo, or the Friday is over; nothing to do.',
     };
+  if ((deps.repost || deps.dryRun) && !deps.schedule) return { due: true, reason: null };
   try {
     if (await weeklyPostedThisWeek(deps.api, deps.repo, deps.runId, at))
       return {
@@ -743,9 +848,18 @@ export const collectWeek = async (deps: {
           parseWeekly(
             text,
             services.map((s) => s.name),
+            publicPrs(prs).length,
           ),
         )
       : null;
+  if (answer?.tooLong)
+    notice(
+      `${answer.tooLong} points from the model had no full sentence within ${limits.pointChars} characters and were left out.`,
+    );
+  if (answer?.rewritten)
+    notice(
+      `${answer.rewritten} points or headings from the model used a retired word and were rewritten to «teknikk».`,
+    );
   for (const service of services) service.points = answer?.services[service.name] ?? null;
   return {
     repo: deps.repo,
@@ -853,7 +967,7 @@ export type Post = (
   url: string,
   body: Record<string, unknown>,
   token?: string,
-) => Promise<{ ok: boolean }>;
+) => Promise<{ ok: boolean; channel?: string; ts?: string }>;
 
 export const slackPayload = (text: string, channel?: string) => ({
   ...(channel ? { channel } : {}),
@@ -863,7 +977,8 @@ export const slackPayload = (text: string, channel?: string) => ({
 });
 
 export type Posted =
-  | { via: 'bot' | 'webhook' }
+  | { via: 'bot'; channel?: string; ts?: string }
+  | { via: 'webhook' }
   | { via: 'skipped'; reason: string }
   | { via: 'failed'; reason: string };
 
@@ -879,7 +994,12 @@ export const postToSlack = async (
         slackPayload(text, config.channel),
         config.token,
       );
-      return res.ok ? { via: 'bot' } : { via: 'failed', reason: 'Slack refused the message' };
+      if (!res.ok) return { via: 'failed', reason: 'Slack refused the message' };
+      return {
+        via: 'bot',
+        ...(res.channel ? { channel: res.channel } : {}),
+        ...(res.ts ? { ts: res.ts } : {}),
+      };
     }
     if (config.webhook) {
       const res = await post(config.webhook, slackPayload(text));
@@ -906,7 +1026,37 @@ export const slackPost: Post = async (url, body, token) => {
   });
   const text = await res.text();
   if (!token) return { ok: res.ok };
-  return { ok: res.ok && (JSON.parse(text) as { ok?: boolean }).ok === true };
+  const answer = JSON.parse(text) as {
+    ok?: boolean;
+    channel?: unknown;
+    ts?: unknown;
+    error?: unknown;
+  };
+  return {
+    ok: res.ok && answer.ok === true,
+    ...(typeof answer.channel === 'string' && slackChannel.test(answer.channel)
+      ? { channel: answer.channel }
+      : {}),
+    ...(typeof answer.ts === 'string' && slackTs.test(answer.ts) ? { ts: answer.ts } : {}),
+  };
+};
+
+const slackChannel = /^[CG][A-Z0-9]{6,20}$/;
+const slackTs = /^\d{10}\.\d{6}$/;
+export const previewOf = (text: string) => {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return `### Weekly summary, dry run\n\n${fence}text\n${text}\n${fence}\n`;
+};
+
+export const publishWeek = async (
+  week: Week,
+  deps: { dryRun: boolean; config: SlackConfig; post: Post },
+): Promise<{ preview: string } | { posted: Posted } | null> => {
+  const text = weeklyText(week);
+  if (!text) return null;
+  if (deps.dryRun) return { preview: previewOf(text) };
+  return { posted: await postToSlack(deps.config, text, deps.post) };
 };
 
 const readJson = (path: string): unknown => {
@@ -984,6 +1134,8 @@ const commands: Record<string, () => Promise<void>> = {
     const { due, reason } = await weeklyDecision({
       ...required(),
       schedule: process.env.SCHEDULE ?? '',
+      repost: process.env.REPOST === 'true',
+      dryRun: process.env.DRY_RUN === 'true',
       now: () => new Date(),
     });
     if (reason) notice(reason);
@@ -1002,12 +1154,28 @@ const commands: Record<string, () => Promise<void>> = {
   'weekly-post': async () => {
     const week = readJson(join(outDir(), 'week.json')) as Week | undefined;
     if (!week) return notice('No weekly summary was collected, so nothing is posted.');
-    const text = weeklyText(week);
-    if (!text) return notice('Nothing was deployed this week, so nothing is posted.');
-    const posted = await postToSlack(slackConfig(), text, slackPost);
+    const result = await publishWeek(week, {
+      dryRun: process.env.DRY_RUN === 'true' && !process.env.SCHEDULE,
+      config: slackConfig(),
+      post: slackPost,
+    });
+    if (!result) return notice('Nothing was deployed this week, so nothing is posted.');
+    if ('preview' in result) {
+      writeFileSync(join(outDir(), 'preview.md'), result.preview);
+      if (process.env.GITHUB_STEP_SUMMARY)
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, result.preview);
+      return notice('Dry run: the weekly summary was written to the job summary, not posted.');
+    }
+    const { posted } = result;
     reportPost(posted, 'the weekly summary');
     if (!('reason' in posted))
-      writeFileSync(join(outDir(), 'posted.json'), JSON.stringify({ postedAt: new Date() }));
+      writeFileSync(
+        join(outDir(), 'posted.json'),
+        JSON.stringify({
+          postedAt: new Date(),
+          ...('ts' in posted ? { channel: posted.channel, ts: posted.ts } : {}),
+        }),
+      );
   },
 };
 

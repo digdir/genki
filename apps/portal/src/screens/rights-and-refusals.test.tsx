@@ -172,10 +172,10 @@ describe('rights in the UI', () => {
     cleanup();
 
     await renderAs('#/services/rapportassistenten', mockFetch(), useOnly);
-    await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
-    const publish = screen.getByRole('button', { name: 'Publiser' });
-    expect(publish.getAttribute('aria-disabled')).toBe('true');
-    expect(publish.getAttribute('title')).toBe('Bare eiere kan publisere');
+    expect(
+      await screen.findByText('Du trenger rettigheten «Administrere tjenester».'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Publiser' })).toBeNull();
   });
 });
 
@@ -477,8 +477,8 @@ describe('the step flow picker', () => {
     await renderAs('#/services/new', fetch);
     await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
     window.location.hash = window.location.hash.replace(/\/setup$/, '/advanced/how');
-    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Bytt arbeidsmåte' }));
+    await screen.findByRole('heading', { level: 2, name: 'Teknikk' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Bytt teknikk' }));
 
     const picker = await screen.findByRole('combobox', { name: 'Arbeidsflyt' });
     expect(picker.tagName).toBe('INPUT');

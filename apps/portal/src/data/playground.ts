@@ -14,6 +14,7 @@ import type {
   PlaygroundStreamEvent,
   RunStats,
 } from '../api/playground';
+import type { Figure } from '@genai/contracts/figures';
 import { createFormat, type Format } from '@genai/i18n';
 import { answerTokens, listCostPerAnswer } from '../model-cost';
 import { notPricedLabel } from '../format';
@@ -440,6 +441,7 @@ export const sourceExcerpt = (source: PlaygroundSource) =>
   (source.excerpt ?? source.text ?? '').trim() || undefined;
 
 export const sourceFacts = (source: PlaygroundSource, f: Format = nbFormat, t: T = nbT) => {
+  if (source.tool) return t('playground.sourceTool');
   const date = source.publishedAt ? new Date(source.publishedAt) : undefined;
   return date && !Number.isNaN(date.getTime())
     ? t('playground.sourcePublished', { date: f.date(date, 'long') })
@@ -1211,6 +1213,46 @@ const roundsOf = (
   });
 };
 
+const units: [string, string, string][] = [
+  ['Digitaliseringsdirektoratet', 'Digdir', '991825827'],
+  ['Datatilsynet', '', '974761467'],
+  ['Direktoratet for forvaltning og økonomistyring', 'DFØ', '986252932'],
+  ['Statsbygg', '', '971278374'],
+];
+
+export const exampleOrganisationFigure: Figure = {
+  title: {
+    nb: 'Virksomheter under Digitaliserings- og forvaltningsdepartementet',
+    en: 'Units under the Ministry of Digitalisation and Public Governance',
+  },
+  table: {
+    columns: [
+      { key: 'name', label: { nb: 'Navn', en: 'Name' } },
+      { key: 'abbreviation', label: { nb: 'Forkortelse', en: 'Abbreviation' } },
+      { key: 'orgnr', label: { nb: 'Org.nr.', en: 'Org. no.' } },
+    ],
+    rows: units.map(([name, abbreviation, orgnr]) => ({
+      name,
+      abbreviation: abbreviation || null,
+      orgnr,
+    })),
+  },
+  tree: {
+    root: 'Digitaliserings- og forvaltningsdepartementet',
+    items: units.map(([name, abbreviation]) => (abbreviation ? `${name} (${abbreviation})` : name)),
+  },
+  source: {
+    cite: {
+      nb: 'Kilde: Enhetsregisteret, per 4.12.2026.',
+      en: 'Source: Enhetsregisteret, as of 2026-12-04.',
+    },
+    credit: {
+      nb: 'Inneholder data under norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Brønnøysundregistrene.',
+      en: 'Contains data under the Norwegian licence for Open Government data (NLOD) distributed by the Brønnøysund Register Centre.',
+    },
+  },
+};
+
 export const exampleResult = (
   options: PlaygroundOptions,
   setup: PlaygroundSetup,
@@ -1226,11 +1268,13 @@ export const exampleResult = (
   const seed = hashOf(question);
   const datasetName = setup.datasets[0] ? nameIn(options.datasets, setup.datasets[0]) : '';
   const extract = setup.output === 'fields';
-  let result: Pick<PlaygroundResult, 'text' | 'fields' | 'sources' | 'searchNotes' | 'citations'> =
-    {
-      sources: [],
-      searchNotes: [],
-    };
+  let result: Pick<
+    PlaygroundResult,
+    'text' | 'fields' | 'sources' | 'searchNotes' | 'citations' | 'figures'
+  > = {
+    sources: [],
+    searchNotes: [],
+  };
   let fixed: [number, number] | undefined;
   let queries: string[] = [question.toLowerCase().replace(/[?.!]+$/u, '')];
   if (extract) {
@@ -1253,6 +1297,11 @@ export const exampleResult = (
       { chunkId: 'lovdata-1', title: 'Forskrift om tilskudd § 4', document: 'Lovdata' },
     ];
     queries = ['tilskudd vilkår forskrift'];
+  } else if (/statens organisering/i.test(question)) {
+    result.text =
+      'Under Digitaliserings- og forvaltningsdepartementet ligger fire virksomheter (figur 1).';
+    result.figures = [exampleOrganisationFigure];
+    queries = [];
   } else if (setup.datasets.length && /veiledning/i.test(question)) {
     result.text = short
       ? 'Evalueringene peker på to ting:\n1. Digital veiledning virker best sammen med mulighet for å snakke med en person [1].\n2. Brukerne vil ha korte svar med lenke til regelverket [2].'

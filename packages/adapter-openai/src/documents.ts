@@ -1,4 +1,4 @@
-import type { Part, Principal } from '@genai/contracts';
+import type { Part, Principal, QuestionReading } from '@genai/contracts';
 
 export const documentsField = 'genai_documents';
 
@@ -37,10 +37,17 @@ export interface StoredDocuments {
   reading: string[];
   /**
    * The parts the question gets, once every file is read, or why it cannot be asked. `searched`
-   * names the conversation's files too big for the prompt, which the run searches (#1170).
+   * names the conversation's files too big for the prompt, which the run searches (#1170). `read`
+   * lists the files this question waited on the worker for, and how each was read (#1316).
    */
   parts: Promise<
-    { parts: Part[]; skipped: SkippedDocument[]; searched?: string[] } | DocumentProblem
+    | {
+        parts: Part[];
+        skipped: SkippedDocument[];
+        searched?: string[];
+        read?: QuestionReading['files'];
+      }
+    | DocumentProblem
   >;
   /** The conversation's searched files as the run left them, once it answered. */
   searchedDocuments?(): Promise<SearchedDocument[]>;

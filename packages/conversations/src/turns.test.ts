@@ -129,6 +129,50 @@ describe('conversation turns for MCP', () => {
     expect(stored?.at(-1)).toMatchObject({ text: 'Svaret begy', task: 't1', stopped: true });
   });
 
+  it('leaves a failed answer out of the history the next question gets, and keeps it in the thread', async () => {
+    const store = new InMemoryConversationStore();
+    const turns = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const opened = await turns.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await turns.append(request(), opened.id, { role: 'user', text: 'Spørsmål' });
+    await turns.append(request(), opened.id, {
+      role: 'assistant',
+      text: 'Delvis',
+      task: 't1',
+      failure: { code: 'model_error' },
+    });
+
+    const again = await turns.open(request(), { conversationId: opened.id, agentId: 'a' });
+    const stored = await store.messages({ tenant: '991825827', user: userKey(key) }, opened.id);
+
+    expect(again).toMatchObject({ history: [{ role: 'user', text: 'Spørsmål' }] });
+    expect(stored?.at(-1)).toMatchObject({ task: 't1', failure: { code: 'model_error' } });
+  });
+
+  it('gives refine no cited answer from a failed answer', async () => {
+    const store = new InMemoryConversationStore();
+    const turns = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const opened = await turns.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await turns.append(request(), opened.id, { role: 'user', text: 'Spørsmål', task: 't1' });
+    await turns.append(request(), opened.id, {
+      role: 'assistant',
+      text: '',
+      task: 't1',
+      failure: { code: 'model_error' },
+    });
+
+    expect(await turns.cited(request(), opened.id, 't1', 'a')).toBeUndefined();
+  });
+
   it('says a conversation is owned only by the caller and X-User-Id that started it', async () => {
     const store = new InMemoryConversationStore();
     const bound = conversationTurns(
@@ -171,5 +215,62 @@ describe('conversation turns for MCP', () => {
         code: 'conversation_not_found',
       },
     );
+  });
+});
+
+describe('the cited answer refine reads', () => {
+  const source = {
+    title: 'Nav årsrapport',
+    document_type: 'Årsrapport',
+    excerpts: [{ chunk_id: 'c1', text: 'Nav tok i bruk KI.' }],
+  };
+
+  it('refine reads only the excerpts the referenced answer cited, from the caller’s own thread', async () => {
+    const store = new InMemoryConversationStore();
+    const mine = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const other = conversationTurns(
+      store,
+      async () => ({ principal: { ...key, subject: 'annen-key' } }),
+      () => 'n',
+    );
+    const opened = await mine.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await mine.append(request(), opened.id, { role: 'user', text: 'Spørsmål', task: 'task-1' });
+    await mine.append(request(), opened.id, {
+      role: 'assistant',
+      text: 'Nav brukte KI [1].',
+      task: 'task-1',
+      sources: [source],
+    });
+
+    expect(await mine.cited(request(), opened.id, 'task-1', 'a')).toEqual({
+      text: 'Nav brukte KI [1].',
+      sources: [source],
+    });
+    expect(await mine.cited(request(), opened.id, 'task-2', 'a')).toBeUndefined();
+    expect(await other.cited(request(), opened.id, 'task-1', 'a')).toBeUndefined();
+  });
+
+  it('refine never reads another service’s thread, so its excerpts stay with that service', async () => {
+    const store = new InMemoryConversationStore();
+    const mine = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const opened = await mine.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await mine.append(request(), opened.id, {
+      role: 'assistant',
+      text: 'Nav brukte KI [1].',
+      task: 'task-1',
+      sources: [source],
+    });
+
+    expect(await mine.cited(request(), opened.id, 'task-1', 'b')).toBeUndefined();
   });
 });

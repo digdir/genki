@@ -628,6 +628,145 @@
     }
   },
   {
+    "ref": "cell-check@1",
+    "name": "cell-check",
+    "version": "1",
+    "description": "Check each cell of an extracted row against its own excerpts and empty the ones they don't support",
+    "title": {
+      "nb": "Sjekk cellene mot kildene",
+      "en": "Check the cells against the sources"
+    },
+    "summary": {
+      "nb": "Tømmer en tabellcelle som utdragene den bygger på ikke støtter.",
+      "en": "Empties a table cell its own excerpts do not support."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "row": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "document": {
+          "type": ["string", "null"]
+        },
+        "query": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["row"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "labelsFrom": {
+          "default": "values",
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Feltet med verdiene til kolonnene",
+            "en": "Field with the column values"
+          },
+          "x-widget": "text"
+        },
+        "temperature": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "citations": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": {}
+            }
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["chunkId"],
+            "additionalProperties": {}
+          }
+        },
+        "checked": {
+          "type": "object",
+          "properties": {
+            "cells": {
+              "type": "number"
+            },
+            "supported": {
+              "type": "number"
+            }
+          },
+          "required": ["cells", "supported"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["citations", "evidence", "checked"],
+      "additionalProperties": {}
+    }
+  },
+  {
     "ref": "classify@1",
     "name": "classify",
     "version": "1",
@@ -760,6 +899,163 @@
             "type": "string"
           },
           "additionalProperties": {}
+        },
+        "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "document": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detections": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "type": ["string", "number"]
+                    }
+                  }
+                },
+                "required": ["kind", "field", "values"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "query": {
+          "type": ["string", "null"]
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "brief": {
+                  "type": ["string", "null"]
+                },
+                "subQuestions": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "filters": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "years": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "to": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "orgs": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": {}
@@ -789,6 +1085,38 @@
             "en": "Most documents"
           },
           "x-widget": "number"
+        },
+        "typeField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for dokumenttype",
+            "en": "Document type field"
+          },
+          "x-widget": "text"
+        },
+        "yearField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for år",
+            "en": "Year field"
+          },
+          "x-widget": "text"
+        },
+        "organisationFields": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Felt for virksomhet",
+            "en": "Organisation fields"
+          },
+          "x-widget": "list"
         }
       },
       "additionalProperties": false
@@ -818,6 +1146,19 @@
             "required": ["id"],
             "additionalProperties": {}
           }
+        },
+        "narrowing": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {}
+        },
+        "scope": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {}
+        },
+        "note": {
+          "type": "string"
         }
       },
       "required": ["documents"],
@@ -1082,6 +1423,33 @@
             }
           },
           "x-widget": "select"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["verifier", "judge", "synthesis", "planner"],
+          "x-label": {
+            "nb": "Modell",
+            "en": "Model"
+          },
+          "x-enumLabels": {
+            "verifier": {
+              "nb": "Kontrollmodellen",
+              "en": "The verifier model"
+            },
+            "judge": {
+              "nb": "Vurderingsmodellen",
+              "en": "The judge model"
+            },
+            "synthesis": {
+              "nb": "Svarmodellen",
+              "en": "The answer model"
+            },
+            "planner": {
+              "nb": "Planleggingsmodellen",
+              "en": "The planner model"
+            }
+          },
+          "x-widget": "select"
         }
       },
       "required": ["schema"],
@@ -1268,6 +1636,149 @@
     }
   },
   {
+    "ref": "plan@1",
+    "name": "plan",
+    "version": "1",
+    "description": "Decide whether a question needs a plan first, and draft one the user edits and starts",
+    "title": {
+      "nb": "Lag en plan",
+      "en": "Make a plan"
+    },
+    "summary": {
+      "nb": "Foreslår en plan brukeren kan endre før et langt søk, eller svarer straks på et smalt spørsmål.",
+      "en": "Proposes a plan the user can change before a long search, or answers a narrow question at once."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "history": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": ["role", "text"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan": {},
+        "refine": {}
+      },
+      "required": ["query"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "default": "auto",
+          "type": "string",
+          "enum": ["auto", "always", "never"],
+          "x-label": {
+            "nb": "Plan før svaret",
+            "en": "Plan before the answer"
+          },
+          "x-enumLabels": {
+            "auto": {
+              "nb": "Ved brede spørsmål",
+              "en": "For broad questions"
+            },
+            "always": {
+              "nb": "Alltid",
+              "en": "Always"
+            },
+            "never": {
+              "nb": "Aldri",
+              "en": "Never"
+            }
+          },
+          "x-widget": "select"
+        },
+        "depth": {
+          "default": "thorough",
+          "type": "string",
+          "enum": ["fast", "thorough"],
+          "x-label": {
+            "nb": "Dybde",
+            "en": "Depth"
+          },
+          "x-enumLabels": {
+            "fast": {
+              "nb": "Rask",
+              "en": "Fast"
+            },
+            "thorough": {
+              "nb": "Grundig",
+              "en": "Thorough"
+            }
+          },
+          "x-widget": "select"
+        },
+        "maxQuestions": {
+          "default": 5,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "x-label": {
+            "nb": "Flest delspørsmål i planen",
+            "en": "Most sub-questions in the plan"
+          },
+          "x-widget": "number"
+        },
+        "secondsPerQuestion": {
+          "default": 15,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "x-label": {
+            "nb": "Anslått tid per delspørsmål (sekunder)",
+            "en": "Estimated time per sub-question (seconds)"
+          },
+          "x-widget": "number"
+        },
+        "temperature": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "next": {
+          "type": "string",
+          "enum": ["plan", "run", "direct", "refine"]
+        }
+      },
+      "required": ["next"],
+      "additionalProperties": {}
+    }
+  },
+  {
     "ref": "read-document@1",
     "name": "read-document",
     "version": "1",
@@ -1357,6 +1868,119 @@
         }
       },
       "required": ["document", "chunks"],
+      "additionalProperties": {}
+    }
+  },
+  {
+    "ref": "refine@1",
+    "name": "refine",
+    "version": "1",
+    "description": "Rewrite the previous answer from the excerpts it already read, without a new search",
+    "title": {
+      "nb": "Juster svaret",
+      "en": "Refine the answer"
+    },
+    "summary": {
+      "nb": "Skriver forrige svar om fra kildene det allerede leste, uten nytt søk.",
+      "en": "Rewrites the previous answer from the sources it already read, without a new search."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": ["string", "null"]
+        },
+        "refine": {
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "string",
+              "enum": ["shorter", "longer", "bullets", "table", "scope"]
+            },
+            "scope": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "text": {
+              "type": "string"
+            },
+            "chunks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            }
+          },
+          "required": ["ask", "text", "chunks"],
+          "additionalProperties": {}
+        }
+      },
+      "required": ["refine"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "temperature": {
+          "default": 0.1,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        },
+        "maxTokens": {
+          "default": 1500,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "x-label": {
+            "nb": "Lengste svar (tokens)",
+            "en": "Longest answer (tokens)"
+          },
+          "x-widget": "number"
+        },
+        "instructions": {
+          "type": "string",
+          "maxLength": 65536,
+          "x-label": {
+            "nb": "Instruksjoner",
+            "en": "Instructions"
+          },
+          "x-help": {
+            "nb": "Én tekst for alle språk, eller én per språk.",
+            "en": "One text for every language, or one per language."
+          },
+          "x-widget": "prompt"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "chunks": {
+          "type": "array",
+          "items": {}
+        },
+        "fallback": {
+          "type": "string"
+        }
+      },
+      "required": ["text", "chunks", "fallback"],
       "additionalProperties": {}
     }
   },
@@ -1473,6 +2097,140 @@
     }
   },
   {
+    "ref": "research-figure@1",
+    "name": "research-figure",
+    "version": "1",
+    "description": "Turn an extracted table into a figure that shows the source of each cell, beside the cited summary",
+    "title": {
+      "nb": "Lag figur med kilder",
+      "en": "Make a figure with sources"
+    },
+    "summary": {
+      "nb": "Viser en uthentet tabell som figur, med kilden til hver celle.",
+      "en": "Shows an extracted table as a figure, with the source of each cell."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "table": {},
+        "text": {
+          "type": ["string", "null"]
+        },
+        "citations": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "type": "number"
+                  },
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["index", "chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["table"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Tittel",
+            "en": "Title"
+          },
+          "x-widget": "text"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "figure": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "chunks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["chunkId"],
+            "additionalProperties": {}
+          }
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "number"
+              },
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["index", "chunkId"],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "required": ["figure", "text", "chunks", "citations"],
+      "additionalProperties": {}
+    }
+  },
+  {
     "ref": "retrieve@1",
     "name": "retrieve",
     "version": "1",
@@ -1513,6 +2271,111 @@
             "required": ["role", "text"],
             "additionalProperties": {}
           }
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "brief": {
+                  "type": ["string", "null"]
+                },
+                "subQuestions": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "filters": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "years": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "to": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "orgs": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["query"],
@@ -1542,6 +2405,47 @@
           },
           "x-widget": "code",
           "x-advanced": true
+        },
+        "typeField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for dokumenttype",
+            "en": "Document type field"
+          },
+          "x-widget": "text"
+        },
+        "yearField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for år",
+            "en": "Year field"
+          },
+          "x-widget": "text"
+        },
+        "organisationFields": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Felt for virksomhet",
+            "en": "Organisation fields"
+          },
+          "x-widget": "list"
+        },
+        "scopeFromQuestion": {
+          "default": false,
+          "type": "boolean",
+          "x-label": {
+            "nb": "Avgrens etter det spørsmålet nevner",
+            "en": "Narrow by what the question names"
+          },
+          "x-widget": "toggle"
         },
         "inOrder": {
           "type": "object",
@@ -1655,6 +2559,437 @@
       },
       "required": ["queue"],
       "additionalProperties": false
+    }
+  },
+  {
+    "ref": "scope@1",
+    "name": "scope",
+    "version": "1",
+    "description": "Scope a research question: brief, term, include and exclude rules, sub-questions, filters, format and an estimate the user edits and starts",
+    "title": {
+      "nb": "Avgrens undersøkelsen",
+      "en": "Scope the research"
+    },
+    "summary": {
+      "nb": "Foreslår et plankort med hva spørsmålet betyr, regler, delspørsmål, filtre, form og et anslag, som brukeren endrer og starter.",
+      "en": "Proposes a plan card with the meaning of the question, rules, sub-questions, filters, format and an estimate, which the user edits and starts."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "history": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": ["role", "text"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan": {},
+        "refine": {}
+      },
+      "required": ["query"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "card": {
+          "default": "always",
+          "type": "string",
+          "enum": ["always", "ambiguous"],
+          "x-label": {
+            "nb": "Planen vises",
+            "en": "Show the plan"
+          },
+          "x-enumLabels": {
+            "always": {
+              "nb": "Alltid",
+              "en": "Always"
+            },
+            "ambiguous": {
+              "nb": "Når et ord kan bety to ting",
+              "en": "When a word can mean two things"
+            }
+          },
+          "x-widget": "select"
+        },
+        "depth": {
+          "default": "thorough",
+          "type": "string",
+          "enum": ["fast", "thorough"],
+          "x-label": {
+            "nb": "Dybde",
+            "en": "Depth"
+          },
+          "x-enumLabels": {
+            "fast": {
+              "nb": "Rask",
+              "en": "Fast"
+            },
+            "thorough": {
+              "nb": "Grundig",
+              "en": "Thorough"
+            }
+          },
+          "x-widget": "select"
+        },
+        "maxQuestions": {
+          "default": 5,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "x-label": {
+            "nb": "Flest delspørsmål i planen",
+            "en": "Most sub-questions in the plan"
+          },
+          "x-widget": "number"
+        },
+        "maxDocuments": {
+          "default": 15,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "x-label": {
+            "nb": "Flest dokumenter i anslaget",
+            "en": "Most documents in the estimate"
+          },
+          "x-widget": "number"
+        },
+        "baseKr": {
+          "default": 1.1,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "x-label": {
+            "nb": "Fast kostnad i anslaget (kr)",
+            "en": "Fixed cost in the estimate (kr)"
+          },
+          "x-widget": "number"
+        },
+        "krPerDocument": {
+          "default": 0.16,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "x-label": {
+            "nb": "Kostnad per dokument i anslaget (kr)",
+            "en": "Cost per document in the estimate (kr)"
+          },
+          "x-widget": "number"
+        },
+        "baseSeconds": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "x-label": {
+            "nb": "Fast tid i anslaget (sekunder)",
+            "en": "Fixed time in the estimate (seconds)"
+          },
+          "x-widget": "number"
+        },
+        "secondsPerDocument": {
+          "default": 6,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "x-label": {
+            "nb": "Tid per dokument i anslaget (sekunder)",
+            "en": "Time per document in the estimate (seconds)"
+          },
+          "x-widget": "number"
+        },
+        "temperature": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        },
+        "format": {
+          "default": "auto",
+          "type": "string",
+          "enum": ["auto", "answer-table", "report", "answer"],
+          "x-label": {
+            "nb": "Svarform",
+            "en": "Answer format"
+          },
+          "x-enumLabels": {
+            "auto": {
+              "nb": "Etter spørsmålet",
+              "en": "From the question"
+            },
+            "answer-table": {
+              "nb": "Tabell",
+              "en": "Table"
+            },
+            "report": {
+              "nb": "Rapport",
+              "en": "Report"
+            },
+            "answer": {
+              "nb": "Kort svar",
+              "en": "Short answer"
+            }
+          },
+          "x-widget": "select"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "next": {
+          "type": "string",
+          "enum": ["plan", "run", "refine"]
+        }
+      },
+      "required": ["next"],
+      "additionalProperties": {}
+    }
+  },
+  {
+    "ref": "screen@1",
+    "name": "screen",
+    "version": "1",
+    "description": "Keep or drop each candidate document against the scope with a one-line reason, before any is read",
+    "title": {
+      "nb": "Sil dokumentene",
+      "en": "Screen the documents"
+    },
+    "summary": {
+      "nb": "Beholder eller velger bort hvert dokument mot avgrensningen før noe leses, med en kort begrunnelse. Brukeren ser det som ble valgt bort og kan ta det med igjen.",
+      "en": "Keeps or drops each document against the scope before any is read, with a short reason. The user sees what was dropped and can add it back."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "publishedAt": {
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "additionalProperties": {}
+          }
+        },
+        "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "brief": {
+                  "type": "string"
+                },
+                "term": {
+                  "type": "string"
+                },
+                "include": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "exclude": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "subQuestions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "query": {
+          "type": ["string", "null"]
+        },
+        "keep": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["documents"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "floor": {
+          "default": 0.5,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "x-label": {
+            "nb": "Laveste relevans for å beholde et dokument",
+            "en": "Lowest relevance to keep a document"
+          },
+          "x-widget": "number"
+        },
+        "batch": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "x-label": {
+            "nb": "Dokumenter vurdert per modellkall",
+            "en": "Documents judged per model call"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
+        "temperature": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "kept": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "publishedAt": {
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "additionalProperties": {}
+          }
+        },
+        "dropped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "doc": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "publishedAt": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": {}
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": ["doc", "reason"],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "required": ["kept", "dropped"],
+      "additionalProperties": {}
     }
   },
   {
@@ -1936,6 +3271,30 @@
             "required": ["id"],
             "additionalProperties": {}
           }
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "labelsEn": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["items"],
@@ -2093,13 +3452,41 @@
                 "x-widget": "text"
               },
               "label": {
-                "type": "string",
-                "minLength": 1,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "nb": {
+                        "type": "string",
+                        "minLength": 1,
+                        "x-label": {
+                          "nb": "Bokmål",
+                          "en": "Norwegian Bokmål"
+                        },
+                        "x-widget": "text"
+                      },
+                      "en": {
+                        "type": "string",
+                        "minLength": 1,
+                        "x-label": {
+                          "nb": "Engelsk",
+                          "en": "English"
+                        },
+                        "x-widget": "text"
+                      }
+                    },
+                    "required": ["nb", "en"],
+                    "additionalProperties": false
+                  }
+                ],
                 "x-label": {
                   "nb": "Overskrift",
                   "en": "Heading"
-                },
-                "x-widget": "text"
+                }
               },
               "from": {
                 "type": "string",
@@ -2119,6 +3506,25 @@
             "en": "Columns"
           },
           "x-widget": "list"
+        },
+        "labelsFrom": {
+          "default": "values",
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Feltet med verdiene til kolonnene",
+            "en": "Field with the column values"
+          },
+          "x-widget": "text"
+        },
+        "context": {
+          "default": false,
+          "type": "boolean",
+          "x-label": {
+            "nb": "Gi utdragene videre",
+            "en": "Pass the excerpts on"
+          },
+          "x-widget": "toggle"
         }
       },
       "required": ["columns"],
@@ -2144,6 +3550,19 @@
               },
               "label": {
                 "type": "string"
+              },
+              "text": {
+                "type": "object",
+                "properties": {
+                  "nb": {
+                    "type": "string"
+                  },
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": ["nb", "en"],
+                "additionalProperties": false
               }
             },
             "required": ["key", "label"],
@@ -2196,6 +3615,35 @@
             },
             "required": ["index"],
             "additionalProperties": {}
+          }
+        },
+        "chunks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["chunkId"],
+            "additionalProperties": {}
+          }
+        },
+        "contextDocs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              }
+            },
+            "required": ["content", "source"],
+            "additionalProperties": false
           }
         }
       },

@@ -37,3 +37,15 @@ export const fileType = (mediaType: string, name: string): string => {
   const ending = /\.([a-z0-9]{1,8})$/iu.exec(name)?.[1]?.toLowerCase() ?? '';
   return endingNames[ending] ?? ending.toUpperCase();
 };
+
+/** The files genki keeps as a person's own documents: PDF, Word and text (ADR 0077). */
+export const keptAccept = [
+  '.pdf',
+  '.docx',
+  '.txt',
+  '.md',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+  'text/markdown',
+].join(',');

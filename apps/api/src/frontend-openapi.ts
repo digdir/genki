@@ -1,6 +1,7 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
 import type { PlatformModuleFactory } from './platform-modules.js';
 import { keptDocumentRoutes } from './openapi/kept-documents.js';
+import { memoryRoutes } from './openapi/memory.js';
 
 const V1Error = z
   .object({
@@ -230,6 +231,30 @@ const Source = z
       .describe(
         "The document's type, such as «Årsrapport»: its `document_type` field. Present only when the document's fields name one; on Kudos stored in the knowledge database, the type Kudos gives.",
       ),
+    kind: z
+      .literal('lookup')
+      .optional()
+      .describe(
+        "`lookup` for a source from a tool's own data rather than a document, such as a sum in the state accounts or a lookup in Enhetsregisteret. Its one excerpt is Markdown in the answer's language (a line, a table or a list) that ends with the data's cite line and credit. The answer cites it `[N]` like a document when it uses its figures; uncited, it has no `index` and is listed after the answer's other sources.",
+      ),
+    credit: z
+      .object({
+        text: z
+          .string()
+          .describe("The credit the data's licence asks for, in the answer's language."),
+        licence: z.string().optional().describe("The licence's address."),
+        url: z.string().optional().describe("The data's own address."),
+      })
+      .optional()
+      .describe(
+        "On a `lookup`: whom the data is credited to and under which licence, such as NLOD 2.0. The excerpt's text already ends with `text`, so a client that shows the excerpt need not show it again.",
+      ),
+    own: z
+      .enum(['conversation', 'kept'])
+      .optional()
+      .describe(
+        "Present only on the person's own file: `conversation` for a file sent in this conversation, `kept` for a kept document or a project's document. Absent on answers stored before it was added.",
+      ),
   })
   .passthrough()
   .openapi('Source');
@@ -254,7 +279,7 @@ const AnswerMarker = z.object({
 
 const FigureText = z.object({ nb: z.string(), en: z.string() });
 
-const AnswerFigure = z
+export const AnswerFigure = z
   .object({
     title: FigureText,
     table: z.object({
@@ -287,6 +312,60 @@ const AnswerFigure = z
   )
   .openapi('AnswerFigure');
 
+const ResearchScope = z
+  .object({
+    question: z.string().optional(),
+    brief: z.string(),
+    term: z.string().optional(),
+    include: z.array(z.string()),
+    exclude: z.array(z.string()),
+    subQuestions: z.array(z.string()),
+    filters: z.object({
+      types: z.array(z.string()).optional(),
+      years: z
+        .object({ from: z.number().int().optional(), to: z.number().int().optional() })
+        .optional(),
+      orgs: z.array(z.string()).optional(),
+    }),
+    format: z.enum(['answer-table', 'report', 'answer']),
+    estimate: z.object({ kr: z.number(), seconds: z.number().int() }),
+    ambiguity: z.object({ question: z.string(), options: z.array(z.string()) }).optional(),
+  })
+  .describe(
+    'The scope of a deep research run (`scope@1`): the question asked, what it means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting.',
+  )
+  .openapi('ResearchScope');
+
+export const ResearchPlan = z
+  .object({
+    questions: z.array(z.string()).min(1).max(10),
+    scope: z.object({
+      types: z.array(z.string()).optional(),
+      bodies: z.array(z.string()).optional(),
+      years: z.array(z.number().int()).optional(),
+    }),
+    columns: z.array(z.string()).optional(),
+    format: z.enum(['answer', 'bullets', 'table']),
+    depth: z.enum(['fast', 'thorough']),
+    estimateSeconds: z.number().int().optional(),
+    research: ResearchScope.optional(),
+  })
+  .describe(
+    'A plan a service shows before a long run: sub-questions, scope and format. The user edits it and sends it back as `genai_plan` to start (ADR 0089).',
+  )
+  .openapi('ResearchPlan');
+
+const RefineRequest = z
+  .object({
+    of: z.string().describe('The task id of the earlier answer in this conversation.'),
+    ask: z.enum(['shorter', 'longer', 'bullets', 'table', 'scope']),
+    scope: z.string().max(100).optional().describe('The document type to keep, for `scope`.'),
+  })
+  .describe(
+    'Rewrite an earlier answer of this conversation from the excerpts it cited, without a new search; needs `conversation_id` (ADR 0089).',
+  )
+  .openapi('RefineRequest');
+
 const ChatRequest = z
   .object({
     model: z.string(),
@@ -308,6 +387,34 @@ const ChatRequest = z
     stream: z.boolean().optional(),
     genai_stream: z.enum(['live']).optional(),
     genai_steps: z.boolean().optional(),
+    genai_plan: ResearchPlan.optional(),
+    genai_refine: RefineRequest.optional(),
+    genai_follow_ups: z
+      .boolean()
+      .optional()
+      .describe(
+        'Ask for two or three follow-up questions under the answer, when the service offers them (ADR 0090).',
+      ),
+    genai_research: z
+      .boolean()
+      .optional()
+      .describe(
+        'Alias for `genai_mode: "research"`, kept for callers from before modes (ADR 0091). Refused with `research_off` when the service has no research mode, and with 429 `research_limit_reached` once the login has spent its monthly kroner cap. Sent together with a `genai_mode` that names another mode, refused with `invalid_mode`.',
+      ),
+    genai_mode: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,31}$/)
+      .optional()
+      .describe(
+        "Run this one question in a mode the service's owner listed on the chat block (`modes` in `spec.interface.layout`), such as `research`. The server takes the mode's technique and preset from the service definition only. Refused with `mode_off` when the service offers no mode with that id, and with 429 `mode_limit_reached` once the login has spent the mode's monthly kroner cap (ADR 0091).",
+      ),
+    genai_keep: z
+      .array(z.string().min(1).max(200))
+      .max(60)
+      .optional()
+      .describe(
+        'Ids of documents a `screen` step frame listed as dropped that the user added back, at most 60; `screen@1` keeps them without asking its model, and an id that is not among its candidates changes nothing. Else 400 `invalid_keep` (ADR 0089).',
+      ),
     genai_documents: z
       .array(z.object({ name: z.string(), media_type: z.string(), data: z.string() }))
       .optional(),
@@ -386,6 +493,15 @@ const ChatResponse = z
       .describe(
         'Figures under the answer from the tools it used, at most 5. A stream sends them in a chunk of their own before the one with `finish_reason: stop`.',
       ),
+    follow_ups: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Follow-up questions the reader can ask next, in the language of the answer, when `genai_follow_ups` was sent. A stream sends them in a chunk of their own before the one with `finish_reason: stop` (ADR 0090).',
+      ),
+    plan: ResearchPlan.optional().describe(
+      'A plan instead of an answer: the text is one lead line. A stream sends it in a chunk of its own before the one with `finish_reason: stop`.',
+    ),
     no_answer: z.boolean().optional(),
     notice: z.string().optional(),
     table: z
@@ -479,6 +595,11 @@ const StoredMessage = z
       .array(AnswerFigure)
       .optional()
       .describe('Assistant messages: the figures under the answer, as it gave them.'),
+    plan: ResearchPlan.optional().describe('Assistant messages that answered with a plan.'),
+    followUps: z
+      .array(z.string())
+      .optional()
+      .describe('Assistant messages: the follow-up questions written for the answer (ADR 0090).'),
     task: z
       .string()
       .optional()
@@ -490,6 +611,12 @@ const StoredMessage = z
       .optional()
       .describe(
         'Assistant messages whose run was cancelled: `text` is what the run had made by then, without sources. A stopped answer is left out of the history later questions get.',
+      ),
+    failure: z
+      .object({ code: z.string() })
+      .optional()
+      .describe(
+        'Assistant messages whose streamed run failed while its instance streamed it: `code` is the `failure_code` the stream ended with, such as `deadline_exceeded` or `model_error`, and `text` is empty. Left out of the history later questions get.',
       ),
     runState: z
       .enum(['running', 'failed', 'cancelled'])
@@ -523,7 +650,7 @@ export const frontendRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/v1/sessions',
-    summary: 'Open a live session on a service whose way of working is live-session@1',
+    summary: 'Open a live session on a service whose strategy is live-session@1',
     request: {
       query: z.object({
         model: z.string().openapi({ param: { name: 'model', in: 'query' } }),
@@ -557,13 +684,14 @@ export const frontendRoutes: RouteConfig[] = [
         },
       },
       400: v1Error(
-        'invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable',
+        'invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable, invalid_research, research_off, invalid_mode, mode_off',
       ),
       401: v1Error('Invalid or missing credentials'),
       403: v1Error('The credential may not reach the service or dataset'),
       404: v1Error('model_not_found, agent_not_found, conversation_not_found'),
       409: v1Error('version_not_found'),
       413: v1Error('document_too_large, request_too_large'),
+      429: v1Error('mode_limit_reached, research_limit_reached'),
       415: v1Error('unsupported_document_type'),
       422: v1Error('document_encrypted, document_no_text, document_too_long'),
       503: v1Error('service_paused'),
@@ -601,6 +729,35 @@ export const frontendRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'get',
+    path: '/v1/tasks/{task}/stream',
+    summary: 'Pick up a dropped answer stream where it stopped',
+    description:
+      'The same `chat.completion.chunk` frames as a streamed `POST /v1/chat/completions`, for a run the caller started there in a conversation. Every frame after the opening one carries its number in the answer as its SSE `id`; send the last one you got as `Last-Event-ID` (or `after`), and the numbered frames up to it are left out. Follows a run on another instance until it ends or 330 s pass, then ends with `deadline_exceeded`.',
+    request: {
+      params: z.object({
+        task: z.string().openapi({ param: { name: 'task', in: 'path' } }),
+      }),
+      query: z.object({
+        after: z.string().optional().openapi({ example: '41' }),
+        live: z.enum(['true', 'false']).optional().describe('As `genai_stream: "live"`.'),
+        steps: z.enum(['true', 'false']).optional().describe('As `genai_steps`.'),
+      }),
+      headers: z.object({ 'last-event-id': z.string().optional() }),
+    },
+    responses: {
+      200: {
+        description: 'Server-sent events, ending with `data: [DONE]`.',
+        content: { 'text/event-stream': { schema: z.string() } },
+      },
+      400: v1Error('invalid_event_id: the last event id is not a whole number from 0'),
+      401: v1Error('Invalid or missing credentials'),
+      404: v1Error(
+        'task_not_found: no such run, another caller or organisation started it, it was not started through /v1, it has no conversation, or its conversation belongs to another `X-User-Id`',
+      ),
+    },
+  }),
+  createRoute({
+    method: 'get',
     path: '/v1/tasks/{task}/media/{id}',
     summary: 'Fetch media an answer returned in `attachments`',
     request: {
@@ -618,7 +775,9 @@ export const frontendRoutes: RouteConfig[] = [
         },
       },
       401: v1Error('Invalid or missing credentials'),
-      404: v1Error('not_found: no such media, or the caller may not read the run'),
+      404: v1Error(
+        'not_found: no such media, or the caller may not read the run: another caller or organisation started it, it was not started through /v1, its conversation belongs to another `X-User-Id`, or it has no conversation and the request names an `X-User-Id`',
+      ),
     },
   }),
   createRoute({
@@ -967,6 +1126,7 @@ export const frontendOpenApiModule: PlatformModuleFactory = () => ({
     const registry = (app as { openAPIRegistry?: { registerPath(r: RouteConfig): void } })
       .openAPIRegistry;
     if (registry)
-      for (const route of [...frontendRoutes, ...keptDocumentRoutes]) registry.registerPath(route);
+      for (const route of [...frontendRoutes, ...keptDocumentRoutes, ...memoryRoutes])
+        registry.registerPath(route);
   },
 });

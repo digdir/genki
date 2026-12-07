@@ -7,6 +7,9 @@ import { defineTranslations } from '@genai/i18n/react';
 import { uiBlocksEn, uiBlocksNb } from '@genai/ui-blocks';
 
 const nbAssembly = defineNamespace({
+  finished: 'Svaret i «{title}» er klart.',
+  finishedOpen: 'Åpne',
+  finishedClose: 'Lukk',
   threadNotFoundTitle: 'Fant ikke tråden',
   threadNotFound: 'Den kan være slettet, eller lenken kan være feil.',
   threadFailed: 'Kunne ikke hente tråden',
@@ -33,6 +36,7 @@ const nbAssembly = defineNamespace({
   fieldFollowUpPlaceholder: 'Spør videre …',
   // Under an answer, a file of the conversation too long to read whole (#1170).
   searchedFile: 'Søkte i {name}: for lang til å leses hel.',
+  memoryFromThreads: 'Fra tråder',
   readingFile: '{name} leses fortsatt',
   approachEmpty: 'Fremgangsmåten vises her når du stiller et spørsmål.',
   approachNotKept:
@@ -73,6 +77,9 @@ const nbAssembly = defineNamespace({
 });
 
 const enAssembly = {
+  finished: 'The answer in “{title}” is ready.',
+  finishedOpen: 'Open',
+  finishedClose: 'Close',
   threadNotFoundTitle: 'Thread not found',
   threadNotFound: 'It may have been deleted, or the link may be wrong.',
   threadFailed: 'Could not load the thread',
@@ -94,6 +101,7 @@ const enAssembly = {
   fieldFollowUp: 'Ask a follow-up',
   fieldFollowUpPlaceholder: 'Ask a follow-up …',
   searchedFile: 'Searched {name}: too long to read whole.',
+  memoryFromThreads: 'From threads',
   readingFile: '{name} is still being read',
   approachEmpty: 'The approach shows here when you ask a question.',
   approachNotKept:

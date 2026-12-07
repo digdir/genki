@@ -87,8 +87,10 @@ const needsCitation = (block: string, nextLine: string | undefined) => {
   return true;
 };
 
+const toolMarker = /\[T\d{1,3}(?:\s*,\s*T\d{1,3})*\]/;
+
 const cited = (block: string, index: CitationIndex) =>
-  [...block.matchAll(marker)].some((m) => index.has(Number(m[1])));
+  toolMarker.test(block) || [...block.matchAll(marker)].some((m) => index.has(Number(m[1])));
 
 /** The blocks a reader would expect a footnote on that have none. */
 export const gapBlocks = (text: string, index: CitationIndex): Block[] =>

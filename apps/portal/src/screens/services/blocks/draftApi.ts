@@ -1,3 +1,4 @@
+import { figuresFrom } from '@genai/contracts/figures';
 import {
   base64Of,
   failureOf,
@@ -99,6 +100,7 @@ export const sourcesOf = (sources: readonly PlaygroundSource[]): Source[] => {
       title: source.title ?? '',
       ...(source.url ? { url: source.url } : {}),
       ...(source.document ? { documentId: source.document } : {}),
+      ...(source.kind === 'lookup' ? { kind: 'lookup' } : {}),
       excerpts: [],
     };
     const heading = source.headers?.length ? source.headers.join(' › ') : undefined;
@@ -118,6 +120,21 @@ export const sourcesOf = (sources: readonly PlaygroundSource[]): Source[] => {
   });
   return [...documents.values()];
 };
+
+/**
+ * Each document the run cites by its [N], when it cites documents, so a footnote leads to its
+ * source, a data tool's lookup too (#758). With markers the footnotes name excerpts instead.
+ */
+const numbered = (
+  sources: Source[],
+  citations: readonly { index: number; chunkId: string }[],
+): Source[] =>
+  sources.map((source) => {
+    const cited = citations
+      .filter((c) => source.excerpts.some((e) => e.chunkId === c.chunkId))
+      .map((c) => c.index);
+    return cited.length ? { ...source, index: Math.min(...cited) } : source;
+  });
 
 // The excerpt each [N] cites, as the run gives it; none when the run cites documents.
 const markersOf = (result: PlaygroundResult) =>
@@ -523,7 +540,7 @@ export const createDraftApi = ({
             }
           : setup;
       const asked = now();
-      const seen = new Set<string>();
+      const seen = new Map<string, string>();
       let answer: AnswerData | undefined;
       // Kept once the playground takes the run, with its answer as it ended: stopped or failed too.
       let turn: Turn | undefined;
@@ -592,13 +609,15 @@ export const createDraftApi = ({
           } else if (event.event === 'retract') {
             partial = '';
             yield { type: 'retract' };
-          } else if (event.event === 'step' && !seen.has(event.step.id)) {
-            seen.add(event.step.id);
-            const { title, iteration } = event.step;
+          } else if (event.event === 'step' && seen.get(event.step.id) !== event.step.title) {
+            // A step comes again as it runs; only a new title, such as «Slo opp i …», is passed on (#758).
+            const { id, title, iteration } = event.step;
+            seen.set(id, title);
             yield {
               type: 'step',
               step: {
                 event: 'step',
+                id,
                 label: title,
                 ...(iteration === undefined ? {} : { iteration }),
               },
@@ -611,17 +630,22 @@ export const createDraftApi = ({
             onProblem?.(problem, id);
             throw new HttpError(event.problem.status, title);
           } else if (event.event === 'result') {
-            const sources = sourcesOf(event.result.sources);
+            const sources = numbered(
+              sourcesOf(event.result.sources),
+              event.result.markers?.length ? [] : (event.result.citations ?? []),
+            );
             const text = answerTextOf(event.result);
             const noAnswer = event.result.noAnswer === true;
             // Kept with the collection's links, so the thread opened again links as the answer did.
             const corpus = corpusProfile(params.dataset?.key);
             const markers = markersOf(event.result);
+            const figures = figuresFrom(event.result.figures);
             answer = {
               text,
               status: 'complete',
               sources: sources.map((s, at) => sourceFromWire(s, corpus, at)),
               ...(markers ? { markers } : {}),
+              ...(figures.length ? { figures } : {}),
               noAnswer,
               created: now(),
             };
@@ -634,6 +658,7 @@ export const createDraftApi = ({
                 sources,
                 citations: [],
                 ...(markers ? { markers } : {}),
+                ...(figures.length ? { figures } : {}),
                 noAnswer,
               },
             };

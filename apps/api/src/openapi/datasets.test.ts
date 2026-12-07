@@ -444,4 +444,77 @@ describe('dataset, knowledge and catalogue API reference', () => {
       '/operator/model-endpoints/{id}',
     );
   });
+  it("the OpenAPI dataset list schemas list the engine and the last run's failed count", async () => {
+    const { send } = await boot();
+    const dataset = await (
+      await send(`/operator/datasets/${encodeURIComponent('digdir/kudos')}`, 'drift')
+    ).json();
+    const item = {
+      ...(dataset as Record<string, unknown>),
+      effectiveResidency: 'norway',
+      editable: true,
+      state: 'ready',
+      source: 'website',
+      documents: 4,
+      chunks: null,
+      lastExecution: {
+        status: 'succeeded',
+        startedAt: '2026-12-01T02:00:00Z',
+        endedAt: '2026-12-01T02:40:00Z',
+        stored: 4,
+        skipped: 0,
+        failed: 6,
+      },
+      nextRunAt: null,
+      updatedAt: null,
+      owner: { tenant: digdir, name: null },
+      engine: 'http-search',
+      engineTitle: 'HTTP-søk',
+    };
+    for (const path of ['/operator/datasets', '/tenants/{tenant}/datasets']) {
+      const schema = schemaOf(routeOf('get', path), 200, 'application/json');
+      if (!schema) throw new Error(`no schema for ${path}`);
+      const parsed = schema.parse({ data: [item] }) as { data: Record<string, unknown>[] };
+      expect(parsed.data[0], path).toMatchObject({
+        engine: 'http-search',
+        engineTitle: 'HTTP-søk',
+        lastExecution: { failed: 6 },
+      });
+    }
+  });
+  it("the OpenAPI run schema lists replaces and the report's listing counts", () => {
+    const route = routeOf('get', '/operator/datasets/{dataset}/pipelines/{id}/executions');
+    const schema = schemaOf(route, 200, 'application/json');
+    if (!schema) throw new Error('no schema for the run list');
+    const run = {
+      id: 'r2',
+      dataset: 'kudos',
+      pipeline: 'filer',
+      pipelineVersion: 1,
+      backend: 'knowledge',
+      status: 'running',
+      startedBy: 'replacement',
+      startedAt: '2026-11-21T02:00:00Z',
+      replaces: 'r1',
+      report: {
+        stored: 3,
+        skipped: 1,
+        failed: [],
+        new: 6,
+        changed: 4,
+        deleted: 2,
+        unchanged: 90,
+        chunks: 120,
+      },
+    };
+    const parsed = schema.parse({
+      data: [run],
+      backend: { name: 'knowledge', available: true },
+      nextRunAt: null,
+    }) as { data: Record<string, unknown>[] };
+    expect(parsed.data[0]).toMatchObject({
+      replaces: 'r1',
+      report: { new: 6, changed: 4, deleted: 2, unchanged: 90, chunks: 120 },
+    });
+  });
 });

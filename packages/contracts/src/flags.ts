@@ -7,27 +7,25 @@ export interface FlagSpec {
 
 export const flags = {
   blockStudio: {
-    description:
-      'New design tools: build and edit design elements in the portal, with or without code',
+    description: 'New design tools: make design elements for a service app, with or without code',
     owner: 'the lab',
     removeBy: '2027-02-28',
     selfService: true,
   },
   serviceV3: {
-    description: 'New service page and Katalog v3: change and try a service in one place',
+    description: 'New service page: change a service and try it in one place',
     owner: 'the lab',
     removeBy: '2027-03-31',
     selfService: true,
   },
   serviceV4: {
-    description: 'Katalog v4, Prøveområde and the service page changes that build on Katalog v3',
+    description: 'New Katalog and Prøveområde; also turns on the new service page',
     owner: 'the lab',
     removeBy: '2027-04-30',
     selfService: true,
   },
   techniques: {
-    description:
-      'Techniques: ready-made ways a service works, with swappable steps, in Katalog and on the service page',
+    description: 'Techniques: choose how a service works, such as agent, deep research or sparring',
     owner: 'the lab',
     removeBy: '2027-04-30',
     selfService: false,

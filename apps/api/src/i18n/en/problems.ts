@@ -13,12 +13,15 @@ export const problems = {
   toolNotFound: 'The connection has no such tool to decide on',
   invalidRequest: 'Invalid request',
   notFound: 'Not found',
-  notRecipe: 'Not a recipe',
+  notRecipe: 'Not a technique',
   unauthorized: 'Unauthorized',
   notAuthenticated: 'Not authenticated',
   notAllowedForTenant: 'Not allowed for this tenant',
   forbiddenEn: 'Forbidden',
   conflict: 'Conflict',
+  conversionsTooSlow: 'Counting conversions took too long',
+  conversionsNotYet: 'The knowledge server cannot count conversions yet',
+  knowledgeNotAnswering: 'The knowledge server did not answer',
   badGateway: 'Bad gateway',
   changedElsewhere: 'Changed elsewhere',
   notAccessDataset: 'You do not have access to the dataset',
@@ -62,6 +65,12 @@ export const problems = {
   serviceLocked: 'This assistant is only open to Digdir employees',
   serviceLockedDetail:
     'Log in with your Digdir account (Entra ID). If you have and still cannot get in, ask the team behind the service for access.',
+  inviteRefusedTitle: 'The invitation cannot be used',
+  inviteRefusedDetail:
+    'The link has been used or has expired. Ask the person who invited you for a new one.',
+  notGuestTitle: 'You do not have access',
+  notGuestDetail:
+    'The service is open only to people who are invited. Ask its owner for an invitation.',
   unreadableDefinition: 'Unreadable definition',
   invalidDefinition: 'Invalid definition',
   skillsPublishedThrough:
@@ -255,7 +264,7 @@ export const problems = {
   definitionOutdatedNewest:
     'Version {version} of {service} no longer fits the platform: {problem}. It is the newest version, so correct the definition and publish a new version.',
   playgroundInstructionsNotSingle:
-    'The {strategy} way of working has no single instructions field, so the playground cannot replace them. Change the steps in a draft instead.',
+    'The {strategy} technique has no single instructions field, so the playground cannot replace them. Change the steps in a draft instead.',
   playgroundDatasetNotAvailable:
     'The dataset {dataset} does not exist, or the organisation has no access to it.',
   stepFlowNotFound: 'No step flow {id}',
@@ -308,4 +317,24 @@ export const problems = {
   themeConfigInvalid: 'The configuration is not a Designsystemet theme.',
   themeConfigUnknown: 'Unknown colour: {names}. Use accent, neutral, brand1, brand2 and brand3.',
   themeConfigFont: 'The font {font} cannot be used. Use Inter.',
+  appLoginOwnTenant: 'only the tenant or an operator changes it',
+  appLoginUnknownMode: 'unknown login mode',
+  appLoginPlatformOnly: 'guests log in only to a hosted client on genki’s platform login',
+  appInviteNotFound: 'no unused invite with that id',
+  appGuestNotFound: 'no guest with that id',
+  appInviteDays: 'a whole number of days from 1 to {maxInviteDays}',
+  appInviteName: 'at most {maxInviteName} characters',
+  appInviteNotPending: 'no invite is being made',
+  appGuestUnfitHighRisk: 'guests may not use a service with high risk',
+  appGuestUnfitDecides: 'guests may not use a service that decides about people',
+  appGuestUnfitInternal: 'guests may not use an internal service',
+  appLoginNotForGuests: 'Not for guests',
+  appGuestEndDate: 'a date after today, as YYYY-MM-DD',
+  appInviteHostname: 'the app has no such hostname',
+  appGuestEndDateOrNull: 'a date after today, as YYYY-MM-DD, or null',
+  appLoginOperatorNeeded: 'Needs a platform operator',
+  appLoginNotOffered: 'Not offered',
+  costCapOwnTenant: 'only the owning organisation sets a cap',
+  costCapAmount:
+    'krPerMonth is a number of kroner above 0 and at most {maxCostCapKr}, or null for no cap',
 } satisfies Translation<typeof source>;

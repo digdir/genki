@@ -129,7 +129,16 @@
                 intelligens.» under it, and a large format in a Dialog. With
                 <code>variant="plain"</code>, the reference list groups the documents under
                 «Dokumenter» and the figures under «Data i figurer». Canvas: dev-figur-1 to -4 on
-                Ready for dev.
+                Ready for dev. The portal's «Prøv» panel, Prøveområde and its compare columns draw
+                the same <code>AnswerFigure</code> from <code>@genai/ui-blocks/figure</code>, all of
+                an answer's figures under it rather than after the paragraph. A figure extracted
+                from the sources (<code>origin: extracted</code>, ADR 0087) carries the answer's
+                footnote marks in its cells, each opening its excerpt in «Kilder»; a cell the
+                sources do not support reads «Ikke funnet», and the line under it says «Hentet ut av
+                KI fra kildene. Hver celle viser kilden.» A cell's footnote has the number the text
+                gives its excerpt, or with <code>numberEachFootnote</code> the number of the text's
+                first footnote for it; an excerpt the text does not cite gets a number after the
+                text's last. When the footnotes cite excerpts, one number never names two sources.
               </li>
               <li>
                 <code>documentFootnotes</code>: until a service cites excerpts, a footnote that
@@ -159,6 +168,13 @@
                 words, and offers «Prøv igjen» only when asking again can help. A failure that ends
                 an answer on its way is announced, and lost focus moves to «Prøv igjen». Keep it
                 with the turn, so a reload says the same.
+              </li>
+              <li>
+                <code>reading</code>: the files sent with the question that genki still reads, and
+                since when. While the answer has no words, the card shows «Leser rapport.pdf · 23 s»
+                in place of the skeleton, counting up each second, until the run starts (issue
+                1316). The line is for the eye: Conversation's polite region says «Leser
+                rapport.pdf» once, in place of «Henter svar.».
               </li>
               <li>
                 <code>onOpenCitation</code>: a footnote was followed, with its index and the item it
@@ -758,6 +774,11 @@
                   <td>dialog width</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-figure-missing-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>«Ikke funnet» in a cell</td>
+                </tr>
+                <tr>
                   <td><code>--genai-figure-gap</code></td>
                   <td><code>--ds-size-4</code></td>
                   <td>gap</td>
@@ -927,6 +948,11 @@
                 a sentence whose footnote leads to an excerpt that does not state it is taken out,
                 and the answer ends with what is missing. An answer with no supported claim says the
                 sources do not cover the question and has <code>noAnswer</code>, with no sources.
+              </li>
+              <li>
+                A deep research table on 7 December 2026, with <code>numberEachFootnote</code>, gave
+                footnote 14 to SSB in the text and to Statens pensjonskasse in the table: the cells
+                counted on from the number of excerpts the text cites, not from its footnotes.
               </li>
             </ul>
           </div>

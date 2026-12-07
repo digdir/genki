@@ -1,6 +1,6 @@
 import type { Event } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
-import { mapRun, RunMapper, type RunChange } from './run-steps.js';
+import { mapRun, RunMapper, type RunChange, type TimelineStep } from './run-steps.js';
 
 let seq = 0;
 const at = (ms: number, type: string, data: unknown, audience?: 'audit'): Event => ({
@@ -336,6 +336,19 @@ describe('the run mapper', () => {
       at(0, 'kernel.task.status', { status: 'running' }),
       notice(420, { stage: 'tool', tool: 'rerank_results', iteration: 0 }),
       notice(900, { stage: 'rerank-failed' }),
+    ]);
+
+    expect(run.stats().warnings).toEqual([
+      'Rerangeringen feilet, så rekkefølgen fra søket ble brukt.',
+    ]);
+    expect(run.steps.some((s) => s.title === 'Rerangering feilet' && s.warning)).toBe(true);
+  });
+
+  it("a step flow's failed rerank warns on the timeline", () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(900, { kind: 'step', step: 'ranger', stage: 'rerank-failed' }),
     ]);
 
     expect(run.stats().warnings).toEqual([
@@ -982,6 +995,27 @@ describe('the run mapper', () => {
     });
   });
 
+  it('shows a checked row as «Rad sjekket» with its document and place, not as an unknown event', () => {
+    seq = 0;
+    const events = [
+      notice(0, {
+        kind: 'row',
+        step: 'sjekk',
+        document: 'Årsrapport 2024',
+        columns: [{ nb: 'Svar', en: 'Answer' }],
+        values: ['Ja'],
+        item: 1,
+        items: 3,
+      }),
+      notice(100, { kind: 'row', step: 'sjekk', values: ['Nei'] }),
+    ];
+
+    expect(mapRun(events).steps.map((s) => [s.title, s.summary])).toEqual([
+      ['Rad sjekket', 'Årsrapport 2024 · Rad 2 av 3'],
+      ['Rad sjekket', ''],
+    ]);
+  });
+
   it('shows a tool call and the steps of a remote agent as steps of their own, without argument values', () => {
     seq = 0;
     const events = [
@@ -1022,5 +1056,175 @@ describe('the run mapper', () => {
     ]);
     expect(steps[0]?.durationSeconds).toBe(0.4);
     expect(mapRun(events).stats().toolCalls).toBe(1);
+  });
+});
+
+describe('the reading step of a question that waited on its files (#1316)', () => {
+  const readRun = (reading: unknown) => {
+    seq = 0;
+    return [
+      at(0, 'kernel.task.status', { status: 'queued' }),
+      at(
+        5,
+        'kernel.task.input',
+        { input: { data: { query: 'Hva står i rapporten?', history: [] } }, reading },
+        'audit',
+      ),
+      at(10, 'kernel.task.status', { status: 'running' }),
+      usage(2010, 900, 40),
+      at(2020, 'kernel.result', answerParts),
+      at(2030, 'kernel.task.status', { status: 'completed' }),
+    ];
+  };
+  const byDocling = {
+    waitedMs: 79_000,
+    files: [{ name: 'rapport.pdf', by: 'docling', queuedMs: 400, readMs: 78_000, busyWaits: 1 }],
+  };
+
+  it('a run whose question brought a file read now starts with a reading step: the file, by whom, its seconds and busy waits, the name only in its block', () => {
+    const [first] = mapRun(readRun(byDocling)).steps;
+
+    expect(first).toMatchObject({
+      type: 'reading',
+      title: 'Leste 1 fil',
+      at: 0,
+      durationSeconds: 79,
+    });
+    expect(first?.blocks).toEqual([
+      { kind: 'kv', rows: [['rapport.pdf', 'Docling · 78 s · i kø 0,4 s · 1 gang opptatt']] },
+    ]);
+  });
+
+  it('the timeline of such a run counts from the question: the reading at 0 s, «Startet» at its seconds', () => {
+    const steps = mapRun(readRun(byDocling)).steps;
+
+    expect(steps.slice(0, 2).map((s) => [s.type, s.at])).toEqual([
+      ['reading', 0],
+      ['trigger', 79],
+    ]);
+    // Every step of the run itself comes after the reading, at its time from the question.
+    expect(steps.find((s) => s.type === 'model')?.at).toBe(79.01);
+    expect(steps.find((s) => s.type === 'result')?.at).toBe(81.02);
+  });
+
+  it('without took.json (an old worker) the reading step shows the API’s own wait', () => {
+    const [first] = mapRun(readRun({ waitedMs: 12_000, files: [{ name: 'brev.pdf' }] })).steps;
+
+    expect(first).toMatchObject({ type: 'reading', title: 'Leste 1 fil', durationSeconds: 12 });
+    expect(first?.summary).toBe('Spørsmålet ventet 12 s på filen');
+    expect(first?.blocks).toEqual([{ kind: 'kv', rows: [['brev.pdf', 'Lest av arbeideren']] }]);
+  });
+
+  it('several files make one reading step that names each', () => {
+    const [first] = mapRun(
+      readRun({
+        waitedMs: 20_000,
+        files: [
+          { name: 'a.pdf', by: 'text-layer', queuedMs: 0, readMs: 2_000, busyWaits: 0 },
+          { name: 'b.docx', by: 'mammoth', queuedMs: 0, readMs: 1_000, busyWaits: 0 },
+        ],
+      }),
+    ).steps;
+
+    expect(first?.title).toBe('Leste 2 filer');
+    expect(first?.blocks).toEqual([
+      {
+        kind: 'kv',
+        rows: [
+          ['a.pdf', 'Tekstlaget i PDF-en · 2 s · i kø 0 s'],
+          ['b.docx', 'Word-leseren · 1 s · i kø 0 s'],
+        ],
+      },
+    ]);
+  });
+
+  it('an erased run’s reading step leaves the file name out', () => {
+    const live = mapRun(readRun(byDocling), { erased: true }).steps;
+    seq = 0;
+    const gone = mapRun(
+      [
+        at(0, 'kernel.task.status', { status: 'queued' }),
+        at(5, 'kernel.task.input', { erased: true }, 'audit'),
+        at(10, 'kernel.task.status', { status: 'running' }),
+      ],
+      { erased: true },
+    ).steps;
+
+    expect(live[0]).toMatchObject({ type: 'reading', title: 'Leste 1 fil', blocks: [] });
+    expect(JSON.stringify([...live, ...gone])).not.toContain('rapport.pdf');
+  });
+
+  it('while the run streams, the reading step comes before «Startet», as when the run is loaded', () => {
+    // A live view adds an unknown id at the end and keeps a known one where it is.
+    const mapper = new RunMapper();
+    let shown: TimelineStep[] = [];
+    for (const change of readRun(byDocling)
+      .slice(0, 3)
+      .flatMap((e) => mapper.push(e))) {
+      if (change.kind === 'remove') shown = shown.filter((s) => s.id !== change.id);
+      if (change.kind !== 'step') continue;
+      const known = shown.findIndex((s) => s.id === change.step.id);
+      if (known >= 0) shown[known] = change.step;
+      else shown.push(change.step);
+    }
+
+    expect(shown.slice(0, 2).map((s) => [s.type, s.at])).toEqual([
+      ['reading', 0],
+      ['trigger', 79],
+    ]);
+  });
+
+  it('a run with no reading has no reading step and starts at 0 s', () => {
+    const steps = mapRun(ragRun()).steps;
+    expect(steps.some((s) => s.type === 'reading')).toBe(false);
+    expect(steps[0]).toMatchObject({ type: 'trigger', at: 0 });
+  });
+});
+
+describe('a step of a tool with its own data (#758)', () => {
+  it("names a data tool's step by its label in the run view", () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'state-accounts', iteration: 0 }),
+      notice(900, {
+        event: 'tool/looked-up',
+        tool: 'state-accounts',
+        iteration: 0,
+        label: 'Slo opp i Statsregnskapet (DFØ)',
+      }),
+      notice(1000, {
+        event: 'agent/turn-completed',
+        iteration: 0,
+        'tool-calls': [{ tool: 'state-accounts', args: {}, 'ok?': true, 'duration-ms': 480 }],
+      }),
+    ]);
+
+    const titles = run.steps.map((s) => s.title);
+    expect(titles).toContain('Slo opp i Statsregnskapet (DFØ)');
+    expect(titles.filter((t) => t.includes('state-accounts'))).toEqual([]);
+  });
+
+  it('names each call of one data tool in a turn by its own label, also after a call with none', () => {
+    seq = 0;
+    const started = (ts: number) =>
+      notice(ts, { stage: 'tool', tool: 'state-accounts', iteration: 1 });
+    const looked = (ts: number, label: string) =>
+      notice(ts, { event: 'tool/looked-up', tool: 'state-accounts', iteration: 1, label });
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(100, { stage: 'tool', tool: 'state-accounts', iteration: 0 }),
+      started(300),
+      looked(310, 'Slo opp i 2022'),
+      started(400),
+      started(500),
+      looked(510, 'Slo opp i 2024'),
+    ]);
+
+    expect(run.steps.filter((s) => s.iteration === 1).map((s) => s.title)).toEqual([
+      'Slo opp i 2022',
+      'Verktøy «state-accounts»',
+      'Slo opp i 2024',
+    ]);
   });
 });

@@ -1,10 +1,10 @@
+import { inChristmasSeason } from '@genai/ui-blocks/seasonal';
 import { useSyncExternalStore } from 'react';
 
 const key = 'genai.christmas';
 const listeners = new Set<() => void>();
 
-export const inChristmasSeason = (now: Date) =>
-  now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6);
+export { inChristmasSeason };
 
 const stored = () => {
   try {

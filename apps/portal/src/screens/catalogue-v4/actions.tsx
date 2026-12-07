@@ -21,7 +21,7 @@ import {
   type Status,
 } from '../../mock/catalogue-v4';
 import { createDefaults } from '../../mock/catalogue-v4-fakes';
-import { copyStepDef, copyTechnique } from '../techniques/store';
+import { copyStepDef, copyTechnique, techniqueById, useTechniqueState } from '../techniques/store';
 import type { Tx } from '../techniques/text';
 import { useCatalogueEnv } from './env';
 import { itemHref, resolveUpdate } from './items';
@@ -93,9 +93,12 @@ export const PrimaryAction = ({
   primary?: boolean;
 }) => {
   const env = useCatalogueEnv();
+  const store = useTechniqueState();
   const [failed, setFailed] = useState(false);
   if (item.blocked) return null;
-  if (item.route === 'technique' && !env.proto) return null;
+  const technique = item.route === 'technique' ? techniqueById(store, item.id) : undefined;
+  if (item.route === 'technique' && !env.proto && (!technique || technique.purpose === 'part'))
+    return null;
   if (item.status === 'waiting')
     return (
       <Button variant="secondary" data-size={size} disabled>
@@ -124,7 +127,7 @@ export const PrimaryAction = ({
       data-size={size}
       onClick={() => onUse(item)}
     >
-      {x.t('cat4.use')}
+      {env.service && item.route === 'technique' ? x.t('cat4.choose') : x.t('cat4.use')}
     </Button>
   );
 };

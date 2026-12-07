@@ -180,21 +180,10 @@ export const modelRowsFromDefinition = (
       })),
     };
   });
-  // `takesConversationFiles` in @genai/definitions, read the same way: the new field or the old one
-  // it replaces (#1170). The types are those of `input.accepts` the API reads, as its row lists them.
-  const accepts = record(spec.input).accepts;
+  // `takesConversationFiles`, read the same way; every type genki reads, not `input.accepts` (#1312).
   const takesFiles =
     knowledge.runtimeDocuments === true || record(spec.uploads).conversation === true;
-  const documents = takesFiles
-    ? [
-        ...new Set(
-          (Array.isArray(accepts) ? accepts : []).flatMap((a) => {
-            const type = typeof a === 'string' ? (a.split(';')[0]?.trim().toLowerCase() ?? '') : '';
-            return documentTypes.includes(type) ? [type] : [];
-          }),
-        ),
-      ]
-    : [];
+  const documents = takesFiles ? [...documentTypes] : [];
   const variants =
     Array.isArray(spec.variants) && spec.variants.length > 0 ? spec.variants : ['default'];
   return variants.flatMap((variant, at) => {

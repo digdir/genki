@@ -5,6 +5,8 @@ export interface SignedIn {
   organisations: { orgNumber: string; name?: string }[];
   expiresAt: string;
   person?: string;
+  /** Set for a guest of the app, with the organisation that owns it. */
+  guest?: { owner?: string };
 }
 
 export type HostSession =

@@ -82,6 +82,7 @@ const failureKeys: Record<string, PlainKey> = {
   restarted: 'batch.failRestarted',
   quota_exhausted: 'batch.failQuota',
   cap_reached: 'batch.failCap',
+  service_cost_cap_reached: 'batch.failServiceCap',
 };
 
 export const failureText = (t: T, errorCode: string | undefined, error: string | undefined) => {

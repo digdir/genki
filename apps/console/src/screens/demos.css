@@ -892,6 +892,15 @@ a.dstudio-crumb:hover {
   font-size: 13px;
 }
 
+.dstudio-host {
+  color: var(--ds-color-neutral-text-subtle);
+  font-size: 13px;
+}
+
+.dstudio-host.is-bad {
+  color: var(--ds-color-danger-text-subtle);
+}
+
 .dstudio-body {
   flex: 1;
   min-height: 0;

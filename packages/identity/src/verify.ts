@@ -44,6 +44,26 @@ export class AuthenticationError extends Error {
   }
 }
 
+export interface GuestLogin {
+  issuer: string;
+  /** A keyed hash of the login's stable person id, never the id itself. */
+  personKey: string;
+  name?: string;
+  assurance: Assurance;
+  /** A BankID or MinID login at substantial or high, which anyone-with-id lets in. */
+  nationalId: boolean;
+}
+
+export interface GuestEntry {
+  name?: string;
+}
+
+export interface GuestAccess {
+  mode: 'invited' | 'anyone-with-id';
+  /** The guest this login is bound to, or binds now through an invite; undefined when none. */
+  find(login: GuestLogin): Promise<GuestEntry | undefined>;
+}
+
 export interface RegisteredClient {
   clientId: string;
   audience: string;
@@ -53,6 +73,7 @@ export interface RegisteredClient {
   hosted?: boolean;
   /** Resolved for a login through genki's platform login client, not the Client's own id. */
   platformLogin?: boolean;
+  guests?: GuestAccess;
 }
 
 export interface ClientRegistry {
@@ -549,6 +570,78 @@ const confineToClient = (
   };
 };
 
+/** The person key a guest is bound by: keyed, per tenant and Client, from the national id or else the subject. */
+export const guestPersonKey = (
+  key: Uint8Array,
+  tenant: string,
+  client: string,
+  issuer: string,
+  payload: { pid?: unknown; sub?: unknown },
+) => {
+  const stable =
+    typeof payload.pid === 'string' && payload.pid
+      ? `pid\u0000${payload.pid}`
+      : `sub\u0000${issuer}\u0000${String(payload.sub)}`;
+  return createHmac('sha256', key)
+    .update(`guest\u0000${tenant}\u0000${client}\u0000${stable}`)
+    .digest('base64url');
+};
+
+/** The organisation path refuses a login with these when the person is outside it. */
+const outsideOrganisation = new Set<AuthenticationErrorCode>([
+  'not_authorized_for_org',
+  'entra_not_trusted',
+]);
+
+const guestLogin = async (
+  issuer: Extract<TrustedIssuer, { kind: 'ansattporten' }>,
+  payload: JWTPayload,
+  client: RegisteredClient,
+  guests: GuestAccess,
+): Promise<VerifiedIdentity> => {
+  const refused = (message: string) => new AuthenticationError('not_authorized_for_org', message);
+  if (!client.platformLogin || !issuer.platformLoginKey)
+    throw refused('a guest logs in only through the platform login');
+  const assurance = assuranceOf(payload.acr);
+  if (!assurance) throw new AuthenticationError('insufficient_assurance', 'unknown acr');
+  if (issuer.minAssurance === 'high' && assurance !== 'high')
+    throw new AuthenticationError('insufficient_assurance', 'this service requires high assurance');
+  const personKey = guestPersonKey(
+    issuer.platformLoginKey,
+    client.tenant,
+    client.client,
+    issuer.issuer,
+    payload,
+  );
+  const tokenName = personNameOf(payload);
+  const nationalId =
+    typeof payload.pid === 'string' &&
+    payload.pid !== '' &&
+    (assurance === 'substantial' || assurance === 'high');
+  const entry = await guests.find({
+    issuer: issuer.issuer,
+    personKey,
+    assurance,
+    nationalId,
+    ...(tokenName ? { name: tokenName } : {}),
+  });
+  if (!entry) throw refused(`the login is no guest of ${client.client}`);
+  const name = entry.name ?? tokenName;
+  return {
+    principal: {
+      kind: 'guest',
+      issuer: issuer.issuer,
+      subject: personKey,
+      ...named(name),
+      assurance,
+      tenant: client.tenant,
+      client: client.clientId,
+      confinedTo: { tenant: client.tenant, service: client.service, client: client.client },
+      ...expiresAt(payload),
+    },
+  };
+};
+
 export const createTokenVerifier = (options: TokenVerifierOptions) => ({
   verify: async (token: string): Promise<VerifiedIdentity> => {
     let unverified: JWTPayload;
@@ -583,8 +676,22 @@ export const createTokenVerifier = (options: TokenVerifierOptions) => ({
     if (issuer.kind === 'ansattporten') {
       if (typeof payload.sub !== 'string')
         throw new AuthenticationError('invalid_token', 'missing sub');
-      const verified = await employee(issuer, payload, registered);
-      return registered ? confineToClient(verified, registered, issuer.platformLoginKey) : verified;
+      if (!registered) return employee(issuer, payload, undefined);
+      try {
+        return confineToClient(
+          await employee(issuer, payload, registered),
+          registered,
+          issuer.platformLoginKey,
+        );
+      } catch (error) {
+        if (
+          !registered.guests ||
+          !(error instanceof AuthenticationError) ||
+          !outsideOrganisation.has(error.code)
+        )
+          throw error;
+        return guestLogin(issuer, payload, registered, registered.guests);
+      }
     }
     if (issuer.kind === 'entra') return operator(issuer, payload);
     return system(issuer, payload);

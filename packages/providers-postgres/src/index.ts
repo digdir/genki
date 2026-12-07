@@ -2,6 +2,7 @@ import pg, { type Pool } from 'pg';
 import { createPool, withClientErrorListener, type PostgresPoolOptions } from './pool.js';
 import { PostgresConversationStore } from './conversations.js';
 import { PostgresUserProjectStore } from './user-projects.js';
+import { PostgresUserMemoryStore } from './user-memory.js';
 import type { KeyWrapper } from './crypto.js';
 import { PostgresEventLog } from './event-log.js';
 import { PostgresIdentities } from './identities.js';
@@ -19,6 +20,7 @@ import { PostgresProviderObjects } from './provider-objects.js';
 import { PostgresTriggerRuns } from './trigger-runs.js';
 import { PostgresConfigEntries } from './config-entries.js';
 import { PostgresStateAccounts } from './state-accounts.js';
+import { PostgresStortinget } from './stortinget.js';
 import { PostgresConnections } from './connections.js';
 import {
   PostgresCandidateStore,
@@ -30,8 +32,11 @@ import {
 } from './eval.js';
 import { PostgresBffSessions } from './bff-sessions.js';
 import { PostgresHostnameClaims } from './hostname-claims.js';
+import { PostgresAppGuests } from './app-guests.js';
+import { PostgresResearchSpend } from './research-spend.js';
 import { PostgresBlockDrafts } from './block-drafts.js';
 import { PostgresKeptDocuments } from './kept-documents.js';
+import { PostgresListingPages } from './listing-pages.js';
 import { PostgresTenantSecrets } from './secrets.js';
 import { PostgresSettingsStore } from './settings.js';
 import { PostgresBroadcast } from './broadcast.js';
@@ -44,12 +49,19 @@ import { PostgresRateLimiter } from './rate-limits.js';
 import {
   PostgresOutsideRunRetention,
   PostgresRetentionStore,
+  PostgresTaskContentErasure,
   PostgresThreadErasure,
   PostgresThreadRetention,
 } from './retention.js';
 
 export { PostgresBlockDrafts } from './block-drafts.js';
 export { PostgresKeptDocuments, keptDocumentScope } from './kept-documents.js';
+export {
+  PostgresListingPages,
+  keptPageHours,
+  listingPagesKeptMs,
+  type ListingRun,
+} from './listing-pages.js';
 export {
   createPool,
   defaultConnectionTimeoutMs,
@@ -87,11 +99,13 @@ export { PostgresRateLimiter, type PostgresRateDecision } from './rate-limits.js
 export {
   PostgresOutsideRunRetention,
   PostgresRetentionStore,
+  PostgresTaskContentErasure,
   PostgresThreadErasure,
   PostgresThreadRetention,
 } from './retention.js';
 export { PostgresConfigEntries, type PostgresConfigEntry } from './config-entries.js';
 export { PostgresStateAccounts, stateAccountsSumTimeoutMs } from './state-accounts.js';
+export { PostgresStortinget, stortingetFindTimeoutMs } from './stortinget.js';
 export { PostgresConnections } from './connections.js';
 export { PostgresDatasetDrops, type DatasetDropRow } from './dataset-drops.js';
 export { PostgresKnowledgeOrphans, type KnowledgeOrphanRow } from './knowledge-orphans.js';
@@ -118,6 +132,7 @@ export {
 } from './api-keys.js';
 export { PostgresConversationStore, threadScope } from './conversations.js';
 export { PostgresUserProjectStore, userProjectScope } from './user-projects.js';
+export { PostgresUserMemoryStore, userMemoryScope } from './user-memory.js';
 export { LocalKeyWrapper, type KeyWrapper, type MasterKey } from './crypto.js';
 export {
   rewrapContentKeys,
@@ -151,6 +166,13 @@ export {
   type TenantStatus,
 } from './tenancy.js';
 export { broadcastMaxBytes, PostgresBroadcast } from './broadcast.js';
+export { PostgresResearchSpend } from './research-spend.js';
+export {
+  PostgresAppGuests,
+  type AppGuestRow,
+  type AppInviteRow,
+  type AppRedeemed,
+} from './app-guests.js';
 export {
   PostgresChangeFeed,
   type ChangeTopic,
@@ -233,6 +255,7 @@ export const createPostgresStores = async (
     state: new PostgresStateStore(pool, keys),
     conversations: new PostgresConversationStore(pool, keys),
     userProjects: new PostgresUserProjectStore(pool, keys),
+    userMemory: new PostgresUserMemoryStore(pool, keys),
     identities: new PostgresIdentities(pool, keys),
     tenants: new PostgresTenants(pool),
     apiKeys: new PostgresApiKeys(pool),
@@ -242,8 +265,11 @@ export const createPostgresStores = async (
     tenantSecrets: new PostgresTenantSecrets(pool, keys),
     bffSessions: new PostgresBffSessions(pool, keys),
     hostnameClaims: new PostgresHostnameClaims(pool),
+    appGuests: new PostgresAppGuests(pool),
+    researchSpend: new PostgresResearchSpend(pool),
     blockDrafts: new PostgresBlockDrafts(pool),
     keptDocuments: new PostgresKeptDocuments(pool, keys),
+    listingPages: new PostgresListingPages(pool),
     connections: new PostgresConnections(pool),
     eval: {
       testSets: new PostgresTestSetStore(pool),
@@ -260,6 +286,7 @@ export const createPostgresStores = async (
     providerObjects: new PostgresProviderObjects(pool),
     configEntries: new PostgresConfigEntries(pool),
     stateAccounts: new PostgresStateAccounts(pool),
+    stortinget: new PostgresStortinget(pool),
     ingestionExecutions: new PostgresIngestionExecutions(pool),
     datasetDrops: new PostgresDatasetDrops(pool),
     knowledgeOrphans: new PostgresKnowledgeOrphans(pool),
@@ -269,6 +296,7 @@ export const createPostgresStores = async (
     outsideRunRetention: new PostgresOutsideRunRetention(pool),
     threadRetention: new PostgresThreadRetention(pool, keys),
     threadErasure: new PostgresThreadErasure(pool, keys),
+    taskErasure: new PostgresTaskContentErasure(keys),
     erase: (tenant: string, scope: string) => keys.erase(tenant, scope),
     pool: owner,
     runtimePool: pool,

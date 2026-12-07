@@ -228,7 +228,7 @@ const Section = ({
         </Heading>
         <div className="cat-section-links">
           {group === 'recipe' && has('manage-services') ? (
-            <a href="#/building-blocks/recipe/new">{t('catalogue.saveAsRecipe')}</a>
+            <a href="#/building-blocks/technique/new">{t('catalogue.saveAsRecipe')}</a>
           ) : null}
           {group === 'tool' && has('register-building-blocks') ? (
             <a href="#/building-blocks/new">{t('catalogue.connectTool')}</a>

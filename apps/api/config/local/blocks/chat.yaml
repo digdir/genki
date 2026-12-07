@@ -32,7 +32,7 @@ spec:
         x-widget: switch
       followUps:
         type: boolean
-        default: true
+        default: false
         x-label: builder.chatFollowUps
         x-widget: switch
       disclaimer:
@@ -54,6 +54,11 @@ spec:
         type: boolean
         default: true
         x-label: builder.chatVariantPicker
+        x-widget: switch
+      refine:
+        type: boolean
+        default: false
+        x-label: builder.chatRefine
         x-widget: switch
       attachments:
         type: boolean

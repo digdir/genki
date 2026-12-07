@@ -1,10 +1,13 @@
 import { inputFieldsSchema, type CapabilityDescriptor } from '@genai/contracts';
 import type { Capability } from '@genai/kernel';
 import { resolvePrompts, type PromptFiles } from './prompts.js';
+import { chatFollowUpsOn, chatModeOf, researchModeId } from './service-interface.js';
 import {
+  bindingModelsOf,
   decisionModelOf,
   operationModelsOf,
   publicNamesOf,
+  serviceModelsOf,
   toolRef,
   variantChatOf,
   variantId,
@@ -91,10 +94,16 @@ export const toCapabilities = (
         aiDisclosure: 'Svaret er laget med kunstig intelligens.',
       },
     };
+    const named = serviceModelsOf(spec);
     const modelGrants = [
       ...(model.primary ? [model.primary] : []),
       ...(spec.model.fallback ? [spec.model.fallback] : []),
-      ...[...new Set(Object.values(spec.model.roles ?? {}))].filter(
+      ...[
+        ...new Set([
+          ...Object.values(spec.model.roles ?? {}),
+          ...Object.values(bindingModelsOf(spec, variant)).filter((id) => named.has(id)),
+        ]),
+      ].filter(
         (id): id is string =>
           id !== undefined && id !== model.primary && id !== spec.model.fallback,
       ),
@@ -116,6 +125,7 @@ export const toCapabilities = (
           ? { ...spec.knowledge, filters: variantFilters(variant) }
           : spec.knowledge,
         ...(spec.uploads ? { uploads: spec.uploads } : {}),
+        ...(chatFollowUpsOn(spec.interface?.layout) ? { followUps: true } : {}),
         tools: spec.tools.map(toolRef),
         guardrails: spec.guardrails,
         ...(spec.riskConfirmation?.unmaskedInput?.length
@@ -159,3 +169,68 @@ export const toCapabilities = (
     };
   });
 };
+
+export const researchSuffix = '.research';
+
+export const modeSuffixOf = (mode: string) =>
+  mode === researchModeId ? researchSuffix : `.mode.${mode}`;
+
+const modeSuffixPattern = /\.(?:research|mode\.([a-z][a-z0-9-]{0,31}))$/;
+
+export const modeOfCapability = (capability: string) => {
+  const match = modeSuffixPattern.exec(capability.replace(/@\d+$/, ''));
+  return match
+    ? { mode: match[1] ?? researchModeId, base: capability.slice(0, match.index) }
+    : undefined;
+};
+
+export const modeCapabilityOf = (
+  definition: ServiceDefinition,
+  version: number,
+  base: string,
+  modeId: string,
+  files: PromptFiles = {},
+): Capability | undefined => {
+  const mode = chatModeOf(definition.spec.interface?.layout, modeId);
+  if (!mode) return undefined;
+  const [compiled] = toCapabilities(
+    {
+      ...definition,
+      spec: {
+        ...definition.spec,
+        variants: [
+          {
+            id: mode.id,
+            strategy: {
+              id: 'step-flow',
+              version: 1,
+              config: { flow: mode.technique, ...(mode.preset ? { preset: mode.preset } : {}) },
+            },
+            chat: false,
+            aliases: [],
+            overrides: {},
+          },
+        ],
+      },
+    },
+    version,
+    files,
+  );
+  if (!compiled) return undefined;
+  const descriptor = compiled.capability.descriptor;
+  return {
+    ...compiled.capability,
+    descriptor: {
+      ...descriptor,
+      id: `${base}${modeSuffixOf(mode.id)}@${version}`,
+      title: `${definition.metadata.name ?? definition.metadata.id} (${mode.id})`,
+    },
+  };
+};
+
+export const researchCapabilityOf = (
+  definition: ServiceDefinition,
+  version: number,
+  base: string,
+  files: PromptFiles = {},
+): Capability | undefined => modeCapabilityOf(definition, version, base, researchModeId, files);

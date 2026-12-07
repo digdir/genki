@@ -100,7 +100,7 @@ export const apirefArea = {
     asRestDesc: 'The same input as in the schema below.',
     variants: 'Variants',
     variantsIntro:
-      'A service can have several variants. Each variant can change something from the service, for example the model or the way of working. Each variant has a public name, and can have an alias so existing integrations keep the names they use today.',
+      'A service can have several variants. Each variant can change something from the service, for example the model or the technique. Each variant has a public name, and can have an alias so existing integrations keep the names they use today.',
     variantsTable: 'Table of variants',
     colVariant: 'Variant',
     colPublicName: 'Public name',
@@ -109,7 +109,7 @@ export const apirefArea = {
     variantDefault: 'Default',
     overrideNone: 'Nothing. Uses the settings of the service.',
     overrideRetrieveOnly:
-      'Way of working: one step. Result: text passages without an answer. No model calls.',
+      'Technique: one step. Result: text passages without an answer. No model calls.',
     version: 'Edition',
     versionHint: 'The name does not change. The edition is chosen in the call.',
     versionLatest: 'Latest published ({latest})',
@@ -209,7 +209,7 @@ export const apirefArea = {
       'The models the services can use, filtered by where they run and what they can do.',
     'models.p.residency': 'norway, eu or global',
     'models.p.capability': 'For example tools. Can be repeated.',
-    'models.p.strategy': 'Only models the way of working can use',
+    'models.p.strategy': 'Only models the technique can use',
     'models.e0.title': '400 Unknown residency',
     'models.e0.text': 'The value is not norway, eu or global.',
     'ds-list.summary': 'List document collections',

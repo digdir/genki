@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: StepFlow
 metadata: { tenant: '991825827', id: ka-svar, name: KA-svar }
 spec:
-  purpose: Søker og leser i kildene og svarer med kontrollerte kilder, som Kunnskapsassistenten i dag
+  purpose: 'Svarer med kontrollerte kilder, slik Kunnskapsassistenten gjør.'
   technique:
     origin: agent@1
     purpose: answer
@@ -16,6 +16,11 @@ spec:
       - id: fast
         title: { nb: Rask, en: Fast }
         models: { primary: foundry-openai/gpt-5-mini }
+    limits:
+      maxTokens: 12000
+      citeBy: [document, excerpt]
+      sayWhenCut: true
+      budget: { searches: 100, reads: 50, readChars: 150000, seconds: 200 }
     testSets: [ka-golden-kudos-til-2026]
     ownOrganisationOnly: true
   steps:
@@ -25,6 +30,7 @@ spec:
       params:
         stop:
           budget: { searches: 4, reads: 6, readChars: 24000 }
+        writer: { citeBy: excerpt }
         advanced:
           temperature: 0.3
           noToolCallRetry: true

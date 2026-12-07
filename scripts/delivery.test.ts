@@ -12,6 +12,7 @@ import {
   servicesOf,
   postToSlack,
   previousDeploy,
+  publishWeek,
   prsInRelease,
   releaseBody,
   releaseName,
@@ -253,6 +254,69 @@ describe('the release per deploy', () => {
     expect(system).toContain('CI og verktøy i høyst én highlight');
   });
 
+  it('tells the deploy prompt to claim only what the pull requests say and to skip who it concerns', () => {
+    const { system, user } = summaryPrompt({ prs: [], commits: [] });
+    expect(system).toContain('Skriv bare det pull requestene sier at endringen gjør');
+    expect(system).toContain(
+      'Feilen en pull request retter er grunnen til endringen, ikke en egen highlight',
+    );
+    expect(system).toContain('Ikke skriv hvem endringen gjelder');
+    expect(system).not.toContain('Si hvem endringen gjelder');
+    expect(system).toContain('skriv «utrulling», ikke «deploy»');
+    expect(user).toContain('Pull requests i denne utrullingen');
+  });
+
+  it('rewrites driftsatt and deploy in the deploy summary to plain bokmål and keeps the first capital', () => {
+    const parsed = parseSummary(
+      JSON.stringify({
+        title: 'Endringer i git når nå frem til driftsatte definisjoner ved hver deploy',
+        summary:
+          'Deployen ruller ut endringene. Tjenesten er driftsatt, og operatørene som driftssetter genki merker det. Driftsatte tjenester får en oppskrift.',
+        highlights: [{ headline: 'Ny deploy', text: 'Koden ble deployet i dag.' }],
+      }),
+    );
+    expect(parsed).toEqual({
+      title: 'Endringer i git når nå frem til tatt i bruk definisjoner ved hver utrulling',
+      summary:
+        'Utrullingen ruller ut endringene. Tjenesten er tatt i bruk, og operatørene som tar i bruk genki merker det. Tatt i bruk tjenester får en teknikk.',
+      highlights: [{ headline: 'Ny utrulling', text: 'Koden ble rullet ut i dag.' }],
+    });
+  });
+
+  it('rewrites driftsatte in place without moving the words around it', () => {
+    const parsed = parseSummary(
+      JSON.stringify({
+        summary: 'Tjenestene er driftsatte i dag. Driftsatte og nye tjenester vises.',
+      }),
+    );
+    expect(parsed?.summary).toBe(
+      'Tjenestene er tatt i bruk i dag. Tatt i bruk og nye tjenester vises.',
+    );
+  });
+
+  it('keeps the title, summary and highlights within their limits after a rewrite', () => {
+    const title = `${'t'.repeat(73)} deploy`;
+    const parsed = parseSummary(
+      JSON.stringify({
+        title,
+        summary: `${'s'.repeat(593)} deploy`,
+        highlights: [{ headline: title, text: `${'x'.repeat(293)} deploy` }],
+      }),
+    );
+    expect(title).toHaveLength(80);
+    expect(parsed?.title.length).toBeLessThanOrEqual(80);
+    expect(parsed?.summary.length).toBeLessThanOrEqual(600);
+    expect(parsed?.highlights[0]?.headline.length).toBeLessThanOrEqual(80);
+    expect(parsed?.highlights[0]?.text.length).toBeLessThanOrEqual(300);
+  });
+
+  it('leaves words that only contain deploy or drift as they are', () => {
+    const parsed = parseSummary(
+      JSON.stringify({ summary: 'Driften av deployment-loggen og driftsmeldingen er uendret.' }),
+    );
+    expect(parsed?.summary).toBe('Driften av deployment-loggen og driftsmeldingen er uendret.');
+  });
+
   it('falls back to the plain list when the model call fails', async () => {
     const log = await collectDeploy({
       api: fakeApi(routes),
@@ -393,7 +457,7 @@ describe('the weekly window', () => {
     expect(weeklyDue('0 11 * * 5', new Date('2026-03-27T11:00:00Z'))).toBe(true);
     expect(weeklyDue('0 10 * * 5', new Date('2026-03-27T10:00:00Z'))).toBe(false);
     expect(weeklyDue('0 10 * * 5', new Date('2026-04-03T10:00:00Z'))).toBe(true);
-    expect(weeklyDue('0 11 * * 5', new Date('2026-04-03T11:00:00Z'))).toBe(false);
+    expect(weeklyDue('0 11 * * 5', new Date('2026-04-03T11:00:00Z'))).toBe(true);
   });
 
   it('switches back across the October daylight saving change', () => {
@@ -402,29 +466,33 @@ describe('the weekly window', () => {
     expect(weeklyDue('0 10 * * 5', new Date('2026-10-30T10:00:00Z'))).toBe(false);
   });
 
-  it('judges a late scheduled run by its schedule, not by when it started', () => {
-    expect(weeklyDue('0 10 * * 5', new Date('2026-11-13T11:40:00Z'))).toBe(false);
+  it('skips a run that starts before 12:00 in Oslo', () => {
+    expect(weeklyDue('0 10 * * 5', new Date('2026-11-13T10:40:00Z'))).toBe(false);
+    expect(weeklyDue('17 10 * * 5', new Date('2026-11-13T10:17:00Z'))).toBe(false);
+    expect(weeklyDue('0 10 * * 5', new Date('2026-07-10T09:59:00Z'))).toBe(false);
   });
 
-  it('skips a scheduled run that started seven hours late', () => {
-    expect(weeklyDue('0 11 * * 5', new Date('2026-11-13T18:17:00Z'))).toBe(false);
-  });
-
-  it('runs a scheduled run that started at 12:05 in Oslo', () => {
+  it('runs at 12:00 in Oslo, in winter and in summer', () => {
     expect(weeklyDue('0 11 * * 5', new Date('2026-11-13T11:05:00Z'))).toBe(true);
     expect(weeklyDue('0 10 * * 5', new Date('2026-07-10T10:05:00Z'))).toBe(true);
   });
 
-  it('allows two hours of slack and no more, in winter and in summer', () => {
-    expect(weeklyDue('0 11 * * 5', new Date('2026-11-13T13:00:00Z'))).toBe(true);
-    expect(weeklyDue('0 11 * * 5', new Date('2026-11-13T13:01:00Z'))).toBe(false);
-    expect(weeklyDue('0 10 * * 5', new Date('2026-07-10T12:00:00Z'))).toBe(true);
-    expect(weeklyDue('0 10 * * 5', new Date('2026-07-10T12:01:00Z'))).toBe(false);
-    expect(weeklyDue('0 11 * * 5', new Date('2026-07-10T11:05:00Z'))).toBe(false);
+  it('runs a scheduled run that started nine hours late on the same Friday', () => {
+    expect(weeklyDue('0 11 * * 5', new Date('2026-11-13T20:17:00Z'))).toBe(true);
+    expect(weeklyDue('0 11 * * 5', new Date('2026-11-27T19:45:00Z'))).toBe(true);
+    expect(weeklyDue('0 10 * * 5', new Date('2026-07-10T21:59:00Z'))).toBe(true);
   });
 
-  it('skips a scheduled run that crossed into the next day', () => {
+  it('counts every Friday schedule as due on Friday afternoon', () => {
+    for (const cron of ['0 10', '17 10', '0 11', '47 11', '23 14'])
+      expect(weeklyDue(`${cron} * * 5`, new Date('2026-11-13T15:00:00Z'))).toBe(true);
+  });
+
+  it('is over at midnight in Oslo, and on Saturday', () => {
+    expect(weeklyDue('0 11 * * 5', new Date('2026-11-13T22:59:00Z'))).toBe(true);
+    expect(weeklyDue('0 11 * * 5', new Date('2026-11-13T23:00:00Z'))).toBe(false);
     expect(weeklyDue('0 11 * * 5', new Date('2026-11-14T00:30:00Z'))).toBe(false);
+    expect(weeklyDue('0 11 * * 5', new Date('2026-11-14T13:00:00Z'))).toBe(false);
   });
 
   it('always runs when started by hand', () => {
@@ -567,31 +635,202 @@ describe('the weekly window', () => {
     expect(user).not.toContain('Run CI on merge');
   });
 
-  it('keeps every point the model writes, in every group, and refuses an answer without any', () => {
+  it('cuts an over-long answer to three groups, six points and whole sentences of at most 240 characters', () => {
     const points = Array.from({ length: 15 }, (_, i) => `Punkt ${i + 1}.`);
+    const long = `Første setning her. ${'ord '.repeat(60)}slutt uten punktum`;
     const answer = parseWeekly(
       JSON.stringify({
         sections: [
-          { heading: 'A.', points: points.slice(0, 5) },
+          { heading: 'A.', points: [long, ...points.slice(0, 3)] },
           { heading: 'B', points: [] },
-          { heading: 'C', points: points.slice(5, 10) },
-          { heading: 'D', points: points.slice(10) },
+          { heading: 'C', points: points.slice(3, 8) },
+          { heading: 'D', points: points.slice(8) },
           { heading: 'E', points: ['Siste.'] },
         ],
       }),
     );
-    expect(answer?.sections.map((s) => s.heading)).toEqual(['A', 'C', 'D', 'E']);
-    expect(answer?.sections.flatMap((s) => s.points)).toEqual([...points, 'Siste.']);
+    expect(answer?.sections.map((s) => s.heading)).toEqual(['A', 'C']);
+    expect(answer?.sections[0]?.points[0]).toBe('Første setning her.');
+    expect(answer?.sections.flatMap((s) => s.points)).toHaveLength(6);
+    expect(answer?.sections.flatMap((s) => s.points).every((p) => p.length <= 240)).toBe(true);
+    expect(
+      parseWeekly(
+        JSON.stringify({
+          sections: ['A', 'B', 'C', 'D'].map((h) => ({ heading: h, points: ['Ett.'] })),
+        }),
+      )?.sections,
+    ).toHaveLength(3);
     expect(parseWeekly('{"sections": []}')).toBeNull();
     expect(parseWeekly('nothing')).toBeNull();
   });
 
-  it('asks for every change people notice instead of a number of points', () => {
+  it('asks for 4 to 6 points in 2 or 3 groups in a normal week, new features first', () => {
     const { system } = weeklyPrompt(changelog().prs);
-    expect(system).toContain(
-      'Ta med hver endring som brukere, virksomheter eller de som drifter genki vil merke',
+    expect(system).toContain('En vanlig uke gir 4 til 6 punkter til sammen');
+    expect(system).toContain('2 eller 3 grupper');
+    expect(system).toContain('under 10 pull requests');
+    expect(system).toContain('Nye funksjoner kommer før feilrettinger');
+    expect(system).toContain('høyst 2 punkter');
+    expect(system).toContain('én hel setning');
+    expect(system).not.toContain('En rolig uke gir få punkter');
+  });
+
+  it('allows 10 points in 4 groups in a busy week and says so in the prompt', () => {
+    const prs = Array.from({ length: 60 }, (_, i) => ({
+      number: i + 1,
+      title: `Change ${i + 1}`,
+      url: '',
+      body: '',
+      area: 'portal' as const,
+    }));
+    const { system } = weeklyPrompt(prs);
+    expect(system).toContain('opptil 10 punkter til sammen, fordelt på opptil 4 grupper');
+    expect(system).toContain('Dekk bredden i uka');
+    expect(system).toContain('La aldri ett område ta alle punktene');
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: ['A', 'B', 'C', 'D', 'E'].map((h) => ({
+          heading: h,
+          points: ['Ett.', 'To.', 'Tre.'],
+        })),
+      }),
+      [],
+      prs.length,
     );
-    expect(system).not.toMatch(/(tre|fire|seks|åtte|tolv) (til|punkter)/);
+    expect(answer?.sections).toHaveLength(4);
+    expect(answer?.sections.flatMap((s) => s.points)).toHaveLength(10);
+  });
+
+  it('keeps a normal week at 6 points in 3 groups', () => {
+    const prs = changelog().prs;
+    expect(weeklyPrompt(prs).system).toContain('En vanlig uke gir 4 til 6 punkter');
+    expect(weeklyPrompt(prs).system).not.toContain('travel uke');
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: ['A', 'B', 'C', 'D'].map((h) => ({
+          heading: h,
+          points: ['Ett.', 'To.'],
+        })),
+      }),
+      [],
+      59,
+    );
+    expect(answer?.sections).toHaveLength(3);
+    expect(answer?.sections.flatMap((s) => s.points)).toHaveLength(6);
+  });
+
+  it('keeps a recorded 9-point answer for a busy week', () => {
+    const sections = [
+      ['Tjenester og design', 3],
+      ['Samtaler og filer', 2],
+      ['Kunnskap og søk', 3],
+      ['Drift', 1],
+    ] as const;
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: sections.map(([heading, n]) => ({
+          heading,
+          points: Array.from({ length: n }, (_, i) => `Punkt ${heading} ${i + 1}.`),
+        })),
+      }),
+      [],
+      140,
+    );
+    expect(answer?.sections.map((s) => s.heading)).toEqual(sections.map(([h]) => h));
+    expect(answer?.sections.flatMap((s) => s.points)).toHaveLength(9);
+  });
+
+  it('gives the model the same length for every point, genki and services alike', () => {
+    expect(weeklyPrompt(changelog().prs).system).toContain(
+      'Hvert punkt, både i sections og services, er én hel setning på høyst 160 tegn',
+    );
+  });
+
+  it('keeps all five one-sentence points of a recorded model answer for a busy week, even past 140 characters', async () => {
+    const recorded = JSON.stringify({
+      sections: [
+        {
+          heading: 'Nye muligheter',
+          points: [
+            'Du kan nå bygge en tjeneste av KI-teknikker som hver er en egen byggekloss med sin egen kode, og endre, bytte ut eller legge til teknikker uten å vente på oss.',
+            'Svar kan nå vise figurer, tabeller og diagrammer rett i teksten, slik at tall og sammenhenger fra kildene blir lettere å lese for den som spør.',
+          ],
+        },
+        {
+          heading: 'Apper og katalog',
+          points: [
+            'Eieren av en app velger nå selv hvem som får logge inn: alle i organisasjonen, bare inviterte, alle med ID-porten eller alle uten innlogging.',
+            'Katalogen har fått ny utforming der du finner tjenester, oppskrifter og demoer av appene på ett sted, med en kort film av hver app.',
+          ],
+        },
+        {
+          heading: 'Ellers',
+          points: [
+            'Portalen og appene har fått julepynt gjennom desember, og den kan slås av for den som heller vil ha det vanlige utseendet.',
+          ],
+        },
+      ],
+    });
+    const collected = await collectWeek({
+      api: fakeApi({
+        [`/repos/${repo}/releases`]: [
+          release('deploy-2026-11-12-0905', '2026-11-12T09:06:00Z', [10]),
+        ],
+        ...pulls,
+      }),
+      repo,
+      now: () => new Date('2026-11-13T12:00:00Z'),
+      complete: async () => recorded,
+    });
+    expect(collected.sections?.flatMap((s) => s.points)).toHaveLength(5);
+    expect((weeklyText(collected) ?? '').match(/^• /gm)).toHaveLength(5);
+  });
+
+  it('reads every pull request of a week with more than 60, and shows the biggest first', async () => {
+    const numbers = Array.from({ length: 111 }, (_, i) => i + 1);
+    const api = (async (path: string) => {
+      if (path.startsWith(`/repos/${repo}/releases`))
+        return {
+          status: 200,
+          body: [
+            release('deploy-2026-11-10-0800', '2026-11-10T08:01:00Z', numbers.slice(0, 55)),
+            release('deploy-2026-11-12-0905', '2026-11-12T09:06:00Z', numbers.slice(55)),
+          ],
+          text: '',
+        };
+      const files = /\/pulls\/(\d+)\/files/.exec(path);
+      if (files) return { status: 200, body: [{ filename: 'apps/portal/src/x.tsx' }], text: '' };
+      const number = Number(/\/pulls\/(\d+)$/.exec(path)?.[1]);
+      return {
+        status: 200,
+        body: {
+          number,
+          title: `Change ${number}`,
+          body: `Body ${number}`,
+          html_url: '',
+          additions: number === 111 ? 5000 : number,
+          deletions: 0,
+        },
+        text: '',
+      };
+    }) as Api;
+    const prompts: string[] = [];
+    const collected = await collectWeek({
+      api,
+      repo,
+      now: () => new Date('2026-11-13T12:00:00Z'),
+      complete: async ({ user }) => {
+        prompts.push(user);
+        return '{}';
+      },
+    });
+    expect(collected.prs).toHaveLength(111);
+    expect(collected.more).toBe(0);
+    const user = prompts[0] ?? '';
+    expect(user.indexOf('#111 Change 111\nBody 111')).toBeLessThan(user.indexOf('#110 '));
+    expect(user).toContain('#1 Change 1');
+    expect(user).not.toContain('Body 1\n');
+    expect(user.match(/^Body \d+$/gm)).toHaveLength(40);
   });
 
   it('tells the model to say prepared, not live, when a change only makes something possible', () => {
@@ -603,13 +842,13 @@ describe('the weekly window', () => {
       JSON.stringify({
         sections: [],
         services: [
-          { name: 'Kunnskapsassistenten', points: ['Søket er raskere.'] },
+          { name: 'Kunnskapsassistenten', points: ['Søket er raskere.', 'To.', 'Tre.'] },
           { name: 'Noe annet', points: ['Oppdiktet.'] },
         ],
       }),
       ['Kunnskapsassistenten'],
     );
-    expect(answer?.services).toEqual({ Kunnskapsassistenten: ['Søket er raskere.'] });
+    expect(answer?.services).toEqual({ Kunnskapsassistenten: ['Søket er raskere.', 'To.'] });
   });
 
   it('reads the services from the configuration and drops entries without a valid repository', () => {
@@ -741,15 +980,71 @@ describe('the weekly window', () => {
     });
   });
 
-  it('never cuts a point in the middle of a sentence', () => {
-    const first = `${'Første setning er lang nok'.padEnd(150, ' x')}.`;
-    const second = `Andre setning ${'y'.repeat(120)}.`;
+  it('never cuts a point in the middle of a sentence, and counts the points it left out', () => {
+    const first = `${'Første setning er lang nok'.padEnd(190, ' x')}.`;
+    const second = `Andre setning ${'y'.repeat(70)}.`;
     const sections = parseWeekly(
       JSON.stringify({
         sections: [{ heading: '', points: [`${first} ${second}`, 'z'.repeat(400)] }],
       }),
     );
     expect(sections?.sections).toEqual([{ heading: '', points: [first] }]);
+    expect(sections?.tooLong).toBe(1);
+  });
+
+  it('tells the weekly prompt to say teknikk and never oppskrift or arbeidsmåte', () => {
+    const { system } = weeklyPrompt([]);
+    expect(system).toMatch(/teknikk.*aldri «oppskrift» eller «arbeidsmåte»/);
+  });
+
+  it('counts a rewrite only for a point that is kept and a service that is known', () => {
+    const points = Array.from({ length: 9 }, (_, i) => `Punkt ${i} nevner en oppskrift.`);
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: [{ heading: 'Nytt', points }],
+        services: [
+          { name: 'KA', points: ['KA har en oppskrift.'] },
+          { name: 'Ukjent', points: ['Ukjent har en oppskrift.'] },
+        ],
+      }),
+      ['KA'],
+    );
+    expect(answer?.sections[0]?.points).toHaveLength(6);
+    expect(answer?.rewritten).toBe(6 + 1);
+    expect(Object.keys(answer?.services ?? {})).toEqual(['KA']);
+  });
+
+  it('rewrites the retired words oppskrift and arbeidsmåte to teknikk, keeps case, and counts the points', () => {
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: [
+          {
+            heading: 'Oppskrifter',
+            points: [
+              'En ny katalog med oppskrifter er klar.',
+              'Oppskriften og oppskriftene vises, og ARBEIDSMÅTEN også.',
+              'Hver arbeidsmåte kan byttes, og arbeidsmåtene er listet.',
+              'Ingenting gammelt her.',
+              'Tjenesteoppskriften, en standardarbeidsmåte og oppskriftskatalogen byttes, men samarbeidsmåte står.',
+            ],
+          },
+        ],
+        services: [{ name: 'KA', points: ['KA bruker en arbeidsmåte.'] }],
+      }),
+      ['KA'],
+    );
+    expect(answer?.sections[0]).toEqual({
+      heading: 'Teknikker',
+      points: [
+        'En ny katalog med teknikker er klar.',
+        'Teknikken og teknikkene vises, og TEKNIKKEN også.',
+        'Hver teknikk kan byttes, og teknikkene er listet.',
+        'Ingenting gammelt her.',
+        'Tjenesteteknikken, en standardteknikk og teknikkatalogen byttes, men samarbeidsmåte står.',
+      ],
+    });
+    expect(answer?.services.KA).toEqual(['KA bruker en teknikk.']);
+    expect(answer?.rewritten).toBe(6);
   });
 });
 
@@ -860,6 +1155,43 @@ describe('posting to Slack', () => {
     ]);
   });
 
+  it('a dry run posts nothing and writes the text', async () => {
+    const { sent, post } = recorder(true);
+    const week: Week = {
+      repo,
+      from: '2026-11-06T12:00:00Z',
+      to: '2026-11-13T12:00:00Z',
+      releases: [],
+      prs: changelog().prs,
+      more: 0,
+      sections: [{ heading: 'Nytt', points: ['Svar kan vise figurer.'] }],
+      services: [],
+    };
+    const result = await publishWeek(week, {
+      dryRun: true,
+      config: { token: 'xoxb-1', channel: 'C0123456' },
+      post,
+    });
+    expect(sent).toEqual([]);
+    expect(result && 'preview' in result && result.preview).toContain('• Svar kan vise figurer.');
+    const live = await publishWeek(week, {
+      dryRun: false,
+      config: { token: 'xoxb-1', channel: 'C0123456' },
+      post,
+    });
+    expect(live).toEqual({ posted: { via: 'bot' } });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('returns the channel and time of a bot post', async () => {
+    const post: Post = async () => ({ ok: true, channel: 'C0123456', ts: '1733325720.123456' });
+    expect(await postToSlack({ token: 'xoxb-1', channel: 'C0123456' }, 'hei', post)).toEqual({
+      via: 'bot',
+      channel: 'C0123456',
+      ts: '1733325720.123456',
+    });
+  });
+
   it('posts through the webhook when there is no bot token', async () => {
     const { sent, post } = recorder(true);
     expect(await postToSlack({ webhook: 'https://hooks.slack.com/x' }, 'hei', post)).toEqual({
@@ -930,13 +1262,30 @@ describe('the weekly summary once a week', () => {
     expect((await decide(api)).due).toBe(true);
   });
 
-  it('does not look at earlier runs when the run is late', async () => {
+  it('lets a dry run by hand pass the once-a-week guard, never a scheduled one', async () => {
+    const api = runs([{ id: 2, created_at: '2026-11-13T09:00:00Z' }], [2]);
+    const decideWith = (schedule: string) =>
+      weeklyDecision({ schedule, now: at, api, repo, runId: 3, dryRun: true });
+    expect((await decideWith('')).due).toBe(true);
+    expect((await decideWith('0 11 * * 5')).due).toBe(false);
+  });
+
+  it('reposts in the same week only when started by hand with repost set', async () => {
+    const api = runs([{ id: 2, created_at: '2026-11-13T09:00:00Z' }], [2]);
+    const decideWith = (schedule: string, repost: boolean) =>
+      weeklyDecision({ schedule, now: at, api, repo, runId: 3, repost });
+    expect((await decideWith('', true)).due).toBe(true);
+    expect((await decideWith('', false)).due).toBe(false);
+    expect((await decideWith('0 11 * * 5', true)).due).toBe(false);
+  });
+
+  it('does not look at earlier runs when the day is over', async () => {
     const api = vi.fn(async () => {
       throw new Error('must not be called');
     }) as unknown as Api;
     const late = await weeklyDecision({
-      schedule: '0 12 * * 5',
-      now: () => new Date('2026-11-13T19:17:00Z'),
+      schedule: '0 11 * * 5',
+      now: () => new Date('2026-11-14T09:17:00Z'),
       api,
       repo,
       runId: 3,

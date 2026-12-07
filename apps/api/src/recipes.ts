@@ -8,6 +8,7 @@ import {
 } from '@genai/composition';
 import type { StrategyPhase } from '@genai/contracts';
 import {
+  listingOf,
   resolvePrompts,
   variantId,
   variantStrategyOf,
@@ -55,22 +56,24 @@ const recipeOf = (
   flow: StepFlowDefinition | undefined,
   version: number,
   origin: Recipe['origin'],
-): Omit<Recipe, 'shared'> | undefined =>
-  flow?.kind === 'StepFlow' && flow.spec.recipe
+): Omit<Recipe, 'shared'> | undefined => {
+  const listing = flow?.kind === 'StepFlow' ? listingOf(flow) : undefined;
+  return flow && listing
     ? {
         ref: `${flow.metadata.id}@${version}`,
         id: flow.metadata.id,
         version,
         origin,
         ...(flow.metadata.name ? { name: flow.metadata.name } : {}),
-        title: flow.spec.recipe.title,
-        summary: flow.spec.recipe.summary,
+        title: listing.title,
+        summary: listing.summary,
         purpose: flow.spec.purpose,
         settings: flow.spec.settings ?? { type: 'object', properties: {}, required: [] },
         steps: flow.spec.steps,
         phases: stepFlowPhases(flow.spec.steps, blocks, (name) => blockTexts.get(name)),
       }
     : undefined;
+};
 
 const latestRecipes = async (
   store: DefinitionStore,
@@ -204,7 +207,7 @@ export const recipeSourceOf = async (
         ok: false,
         status: 422,
         path,
-        message: 'a recipe step would read {{ }} in the agent settings as a reference',
+        message: 'a technique step would read {{ }} in the agent settings as a reference',
       };
     return { ok: true, source: { ...from, steps: agentRecipeSteps(config) } };
   }
@@ -230,7 +233,7 @@ export const recipeSourceOf = async (
     ok: false,
     status: 422,
     path: 'strategy.id',
-    message: `a ${strategy.id} service cannot be saved as a recipe`,
+    message: `a ${strategy.id} service cannot be saved as a technique`,
   };
 };
 
@@ -254,14 +257,14 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
       if (principal.kind !== 'operator')
         return {
           ok: false,
-          errors: [{ path: 'principal', message: 'only operators share recipes' }],
+          errors: [{ path: 'principal', message: 'only operators share techniques' }],
           target,
         };
       const found = await deps.definitions.get('StepFlow', deps.platformTenant, flow);
       if (!found || !recipeOf(found.definition as StepFlowDefinition, found.version, 'own'))
         return {
           ok: false,
-          errors: [{ path: 'flow', message: `no published recipe ${flow} to share` }],
+          errors: [{ path: 'flow', message: `no published technique ${flow} to share` }],
           target,
         };
       const saved = await appendVersion<RecipeShareSpec>(deps.configEntries, {
@@ -288,7 +291,7 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
       'platform.recipe.unshare': shareHandler('none'),
     },
     mount: (app, mountDeps) => {
-      app.get('/tenants/:tenant/step-flows/recipes', async (c) => {
+      const list = async (c: Context) => {
         const principal = await mountDeps.authenticate(c.req.raw);
         if (!principal) return c.json({ title: 'Not authenticated', status: 401 }, 401);
         const tenant = c.req.param('tenant') ?? '';
@@ -297,7 +300,9 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
         const recipes = await recipesOf(deps.definitions, tenant, sources);
         const withBuiltin = c.req.query('builtin') === 'true';
         return c.json({ recipes: withBuiltin ? [...recipes, ...builtins()] : recipes });
-      });
+      };
+      app.get('/tenants/:tenant/step-flows/techniques', list);
+      app.get('/tenants/:tenant/step-flows/recipes', list);
 
       app.get('/tenants/:tenant/services/:id/recipe-source', async (c) => {
         const principal = await mountDeps.authenticate(c.req.raw);
@@ -318,12 +323,12 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
           { ...(version ? { version } : {}), ...(variant ? { variant } : {}) },
         );
         if (result.ok) return c.json(result.source);
-        return problem(c, result.status, result.status === 404 ? 'Not found' : 'Not a recipe', {
+        return problem(c, result.status, result.status === 404 ? 'Not found' : 'Not a technique', {
           errors: [{ path: result.path ?? 'service', message: result.message }],
         });
       });
 
-      app.get('/tenants/:tenant/step-flows/recipes/:id/versions/:version', async (c) => {
+      const atVersion = async (c: Context) => {
         const principal = await mountDeps.authenticate(c.req.raw);
         if (!principal) return c.json({ title: 'Not authenticated', status: 401 }, 401);
         const tenant = c.req.param('tenant') ?? '';
@@ -339,7 +344,9 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
           (shared ? { ...shared, ...fromDigdir } : undefined) ??
           builtins().find((r) => r.id === id && r.version === version);
         return recipe ? c.json({ recipe }) : problem(c, 404, 'Not found');
-      });
+      };
+      app.get('/tenants/:tenant/step-flows/techniques/:id/versions/:version', atVersion);
+      app.get('/tenants/:tenant/step-flows/recipes/:id/versions/:version', atVersion);
 
       const operator = async (c: Context) => {
         const principal = await mountDeps.authenticate(c.req.raw);
@@ -348,7 +355,7 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
         return { principal };
       };
 
-      app.get('/operator/recipes/shares', async (c) => {
+      const shares = async (c: Context) => {
         const guard = await operator(c);
         if ('response' in guard) return guard.response;
         const data = (await recipesOf(deps.definitions, deps.platformTenant, sources)).map((r) => ({
@@ -358,7 +365,9 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
           shared: r.shared === true,
         }));
         return c.json({ data });
-      });
+      };
+      app.get('/operator/techniques/shares', shares);
+      app.get('/operator/recipes/shares', shares);
 
       const decide = (action: (typeof recipeShareActions)[number]) => async (c: Context) => {
         const guard = await operator(c);
@@ -378,8 +387,10 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
         if (!result.ok) return problem(c, 404, 'Not found', { errors: result.errors });
         return c.json({ flow, shared: result.value.spec.state === 'shared' });
       };
-      app.put('/operator/recipes/shares/:flow', decide('platform.recipe.share'));
-      app.delete('/operator/recipes/shares/:flow', decide('platform.recipe.unshare'));
+      for (const base of ['/operator/techniques/shares', '/operator/recipes/shares']) {
+        app.put(`${base}/:flow`, decide('platform.recipe.share'));
+        app.delete(`${base}/:flow`, decide('platform.recipe.unshare'));
+      }
     },
   };
 };

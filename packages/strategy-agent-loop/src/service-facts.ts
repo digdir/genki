@@ -65,7 +65,7 @@ export const runServiceFacts = async (
   ctx: InvocationContext,
   lookup: ServiceFactsLookup,
   main: { model: string; languages: readonly string[] },
-): Promise<{ content: string; ok: boolean }> => {
+): Promise<{ content: string; ok: boolean; text?: string }> => {
   const version = Number(ctx.capability.version);
   try {
     const found = await lookup(
@@ -94,10 +94,8 @@ export const runServiceFacts = async (
       risk_class: ctx.capability.oversight.riskClass,
       human_approval: ctx.capability.oversight.interrupts,
     };
-    return {
-      content: untrustedData('service-facts', JSON.stringify(report, null, 1)),
-      ok: true,
-    };
+    const text = JSON.stringify(report, null, 1);
+    return { content: untrustedData('service-facts', text), ok: true, text };
   } catch (error) {
     if (ctx.signal.aborted) throw error;
     return { content: 'Error executing service_facts: the facts could not be read.', ok: false };

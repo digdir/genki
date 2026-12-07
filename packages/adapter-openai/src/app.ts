@@ -8,6 +8,7 @@ import {
   publicSourceUrl,
   runErrorCode,
   figuresOf,
+  followUpsOf,
   textPart,
   type Event,
   type Figure,
@@ -17,6 +18,8 @@ import {
   type JSONSchema,
   type Part,
   type Principal,
+  type QuestionReading,
+  type ResearchPlan,
   type Task,
   type TaskStatus,
 } from '@genai/contracts';
@@ -24,10 +27,24 @@ import {
   KernelError,
   mediaAttachments,
   quotaExhaustedProblem,
+  withoutSteering,
+  modeRefusalStatus,
+  readModeId,
+  type ModeLookup,
   type Kernel,
   type Run,
+  type UserContext,
 } from '@genai/kernel';
 import { Hono, type Context } from 'hono';
+import {
+  planOfParts,
+  planQuery,
+  readPlan,
+  readRefine,
+  refineInput,
+  type CitedAnswer,
+} from './plan-refine.js';
+import { readKeep } from './keep.js';
 import { bodyLimit } from 'hono/body-limit';
 import {
   answerOf,
@@ -37,12 +54,14 @@ import {
   excerptLength,
   excerptOf,
   fieldsOf,
+  lookupOf,
   noAnswerMarker,
   noAnswerOf,
   provenanceOf,
   sourcesOf,
   type AnswerMarker,
   type OwuiSource,
+  type SourceCredit,
   type SourceExcerpt,
   type SourceRecord,
 } from './sources.js';
@@ -147,6 +166,12 @@ export const liveStreamField = 'genai_stream';
 
 export const stepsField = 'genai_steps';
 
+export const followUpsField = 'genai_follow_ups';
+
+export const researchField = 'genai_research';
+
+export const modeField = 'genai_mode';
+
 export const conversationField = 'conversation_id';
 
 export const newConversationField = 'genai_conversation';
@@ -158,8 +183,11 @@ export interface AskTurn {
   sources?: StoredSource[];
   markers?: AnswerMarker[];
   figures?: Figure[];
+  plan?: ResearchPlan;
+  followUps?: string[];
   task?: string;
   stopped?: true;
+  failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
 }
@@ -175,12 +203,16 @@ export interface StoredSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  kind?: 'lookup';
+  credit?: SourceCredit;
+  /** The person's own file, kept so a reopened conversation still marks it (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 export interface AskConversations {
   open(
     request: Request,
-    input: { conversationId?: string; agentId: string },
+    input: { conversationId?: string; agentId: string; capability?: string },
   ): Promise<
     | {
         ok: true;
@@ -190,12 +222,21 @@ export interface AskConversations {
         instructions?: string;
         /** The id of that project: its documents are searched in the turn, never one from the request. */
         project?: string;
+        context?: UserContext;
       }
     | { ok: false; code: string; message: string }
   >;
   append(request: Request, conversationId: string, turn: AskTurn): Promise<void>;
   discard?(request: Request, conversationId: string): Promise<void>;
   owns?(request: Request, conversationId: string): Promise<boolean>;
+  /** The caller's own answer of that task in the thread, with the sources it cited. */
+  /** Only from a conversation of this service, so excerpts never reach another service's model. */
+  cited?(
+    request: Request,
+    conversationId: string,
+    task: string,
+    agentId: string,
+  ): Promise<CitedAnswer | undefined>;
 }
 
 export interface FilterIssue {
@@ -295,6 +336,8 @@ export interface OpenAiAdapterOptions {
   now?: () => Date;
   newId?: () => string;
   cancelWaitMs?: number;
+  followMs?: number;
+  followPollMs?: number;
   overridePolicy?: {
     check(
       principal: Principal,
@@ -313,7 +356,31 @@ export interface OpenAiAdapterOptions {
   serviceSchema?: (entry: ModelEntry) => Promise<Record<string, unknown> | undefined>;
   /** The published interface of the version an entry runs, for a host that draws it. */
   serviceInterface?: (entry: ModelEntry) => Promise<Record<string, unknown> | undefined>;
+  mode?: ModeLookup;
 }
+
+const researchRefusals: Record<string, string> = {
+  mode_off: 'research_off',
+  mode_limit_reached: 'research_limit_reached',
+};
+
+const readMode = (
+  body: Record<string, unknown>,
+): { mode?: string; alias?: true } | { code: string; error: string } => {
+  const research = body[researchField];
+  const mode = body[modeField];
+  if (research !== undefined && typeof research !== 'boolean')
+    return { code: 'invalid_research', error: '`genai_research` must be true or false.' };
+  const read = readModeId(mode);
+  if ('error' in read) return { code: 'invalid_mode', error: read.error };
+  if (mode !== undefined && research !== undefined && (research === true) !== (mode === 'research'))
+    return {
+      code: 'invalid_mode',
+      error: '`genai_research` and `genai_mode` name different modes; send one.',
+    };
+  if (research === true) return { mode: 'research', alias: true };
+  return read.mode !== undefined ? { mode: read.mode } : {};
+};
 
 interface ChatMessage {
   role: string;
@@ -563,9 +630,18 @@ const stoppedTurn = (events: Event[], task: string): AskTurn => ({
   stopped: true,
 });
 
+const failedTurn = (code: string, task: string): AskTurn => ({
+  role: 'assistant',
+  task,
+  text: '',
+  failure: { code },
+});
+
 export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
   const { kernel, resolver, auth } = options;
   const cancelWaitMs = options.cancelWaitMs ?? 2_000;
+  const followMs = options.followMs ?? 330_000;
+  const followPollMs = options.followPollMs ?? 1_000;
   const now = () => Math.floor((options.now ?? (() => new Date()))().getTime() / 1000);
   const newId = options.newId ?? nanoId;
   const modelsOf = async (task: string) => {
@@ -727,16 +803,77 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       onError: (c) => fail(c, 'request_too_large', tooLarge(bodyLimits.chat), 413),
     }),
   );
-  app.get('/v1/tasks/:task/media/:id', async (c) => {
-    const notFound = () => fail(c, 'not_found', 'No such media for this caller', 404);
-    let task: Task;
+  const readTask = async (principal: Principal, id: string) => {
     try {
-      task = await kernel.task(c.get('principal'), c.req.param('task'));
+      return await kernel.task(principal, id);
     } catch (error) {
       if (error instanceof KernelError && ['not_found', 'forbidden'].includes(error.code))
-        return notFound();
+        return undefined;
       throw error;
     }
+  };
+  const ownRun = async (request: Request, principal: Principal, id: string) => {
+    const found = await readTask(principal, id);
+    const reachable =
+      found !== undefined &&
+      startedBy(found, principal) &&
+      (found.thread === undefined ||
+        ((await options.conversations?.owns?.(request, found.thread)) ?? false));
+    return reachable ? found : undefined;
+  };
+
+  const followed = (principal: Principal, task: Task, signal: AbortSignal): Run => {
+    let settle: { resolve(parts: Part[]): void; reject(error: Error): void } | undefined;
+    const result = new Promise<Part[]>((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+    result.catch(() => undefined);
+    const until = Date.now() + followMs;
+    const ending = (ended: Task) => {
+      if (ended.status === 'completed') return () => settle?.resolve(ended.result ?? []);
+      if (ended.status === 'cancelled')
+        return () => settle?.reject(new KernelError('cancelled', 'The run was stopped.'));
+      if (ended.status === 'interrupted')
+        return () => settle?.reject(new KernelError('interrupted', 'The run waits for approval.'));
+      if (ended.status === 'failed') return () => settle?.reject(new Error('The run failed.'));
+      if (signal.aborted || Date.now() >= until)
+        return () =>
+          settle?.reject(new KernelError('deadline_exceeded', 'The run did not end in time.'));
+      return undefined;
+    };
+    async function* events() {
+      let next = 0;
+      try {
+        for (;;) {
+          const end = ending(await kernel.task(principal, task.id));
+          for await (const e of await kernel.events(principal, task.id, { fromSeq: next })) {
+            next = e.seq + 1;
+            yield e;
+          }
+          if (end) return end();
+          await new Promise((resolve) => setTimeout(resolve, followPollMs));
+        }
+      } catch {
+        settle?.reject(new Error('The run could not be followed.'));
+      }
+    }
+    return { task: task.id, events: events(), result };
+  };
+
+  app.get('/v1/tasks/:task/media/:id', async (c) => {
+    const notFound = () => fail(c, 'not_found', 'No such media for this caller', 404);
+    const principal = c.get('principal');
+    const task =
+      principal.kind === 'operator'
+        ? await readTask(principal, c.req.param('task'))
+        : await ownRun(c.req.raw, principal, c.req.param('task'));
+    if (
+      !task ||
+      (principal.kind !== 'operator' &&
+        (task.entryPoint !== 'openai' ||
+          (task.thread === undefined && c.req.header('x-user-id') !== undefined)))
+    )
+      return notFound();
     const attachment = mediaAttachments(task.result ?? []).find(
       (a) => a.id === c.req.param('id') && a.tenant === task.tenant,
     );
@@ -754,25 +891,48 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     });
   });
 
+  app.get('/v1/tasks/:task/stream', async (c) => {
+    const principal = c.get('principal');
+    const found = await ownRun(c.req.raw, principal, c.req.param('task'));
+    if (!found || found.entryPoint !== 'openai' || found.thread === undefined)
+      return fail(c, 'task_not_found', 'No such run for this caller.', 404);
+    const raw = c.req.header('last-event-id') ?? c.req.query('after');
+    const after = raw === undefined || raw === '' ? undefined : Number(raw);
+    if (after !== undefined && !(Number.isSafeInteger(after) && after >= 0))
+      return fail(c, 'invalid_event_id', 'The last event id is not a run event.', 400);
+    const run = followed(principal, found, c.req.raw.signal);
+    return new Response(
+      streamCompletion(run, `chatcmpl-${newId()}`, now(), found.service.capability.id, {
+        live: c.req.query('live') === 'true',
+        steps: c.req.query('steps') === 'true',
+        locale: negotiate(c.req.header('accept-language')) ?? 'nb',
+        conversationId: found.thread,
+        skipped: [],
+        searched: async () => [],
+        remember: async () => undefined,
+        stopped: async () => undefined,
+        failed: async () => undefined,
+        ...(after === undefined ? {} : { after }),
+      }),
+      {
+        status: 200,
+        headers: {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-cache, no-transform',
+          'x-accel-buffering': 'no',
+          'genai-task': found.id,
+          ...(found.thread ? { 'genai-conversation': found.thread } : {}),
+        },
+      },
+    );
+  });
+
   app.post('/v1/tasks/:task/cancel', async (c) => {
     const principal = c.get('principal');
     const id = c.req.param('task');
-    const read = async () => {
-      try {
-        return await kernel.task(principal, id);
-      } catch (error) {
-        if (error instanceof KernelError && ['not_found', 'forbidden'].includes(error.code))
-          return undefined;
-        throw error;
-      }
-    };
-    const found = await read();
-    const reachable =
-      found !== undefined &&
-      startedBy(found, principal) &&
-      (found.thread === undefined ||
-        ((await options.conversations?.owns?.(c.req.raw, found.thread)) ?? false));
-    if (!found || !reachable) return fail(c, 'task_not_found', 'No such run for this caller.', 404);
+    const read = () => readTask(principal, id);
+    const found = await ownRun(c.req.raw, principal, id);
+    if (!found) return fail(c, 'task_not_found', 'No such run for this caller.', 404);
     if (found.entryPoint !== 'openai')
       return fail(
         c,
@@ -840,6 +1000,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
 
   app.post('/v1/chat/completions', async (c) => {
     const principal = c.get('principal');
+    // The question's own time: a reading step counts from it, not from the run (#1316).
+    const askedAt = (options.now ?? (() => new Date()))().getTime();
     let body: Record<string, unknown>;
     try {
       const raw = await c.req.text();
@@ -943,6 +1105,35 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       query = checked.query;
       values = checked.values;
     }
+    const askedPlan = readPlan(body);
+    if ('error' in askedPlan) return fail(c, 'invalid_plan', askedPlan.error, 400);
+    const askedRefine = readRefine(body);
+    if ('error' in askedRefine) return fail(c, 'invalid_refine', askedRefine.error, 400);
+    if (askedRefine.refine && typeof requestedConversation !== 'string')
+      return fail(c, 'invalid_refine', '`genai_refine` needs `conversation_id`.', 400);
+    if (askedPlan.plan) query = planQuery(query, askedPlan.plan);
+    const askedKeep = readKeep(body);
+    if ('error' in askedKeep) return fail(c, 'invalid_keep', askedKeep.error, 400);
+    const followUps = body[followUpsField] === true ? (true as const) : undefined;
+    const askedMode = readMode(body);
+    if ('error' in askedMode) return fail(c, askedMode.code, askedMode.error, 400);
+    let capability = resolved.entry.capability;
+    if (askedMode.mode) {
+      const turn = options.mode
+        ? await options.mode(principal, resolved.entry, askedMode.mode)
+        : {
+            refused: 'mode_off',
+            message:
+              askedMode.mode === 'research'
+                ? 'This service has no deep research.'
+                : 'This service has no such mode.',
+          };
+      if ('refused' in turn) {
+        const code = (askedMode.alias && researchRefusals[turn.refused]) || turn.refused;
+        return fail(c, code, turn.message, modeRefusalStatus(turn.refused) as 400 | 429);
+      }
+      capability = turn.capability;
+    }
     const sentDocuments =
       body[documentsField] === undefined
         ? []
@@ -974,6 +1165,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     const attachments = read.map((d) => d.name);
     let conversationId: string | undefined;
     let userInstructions: string | undefined;
+    let userContext: UserContext | undefined;
     let project: string | undefined;
     let history = split.history;
     const fresh = typeof requestedConversation !== 'string';
@@ -991,13 +1183,32 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           ? { conversationId: requestedConversation }
           : {}),
         agentId: resolved.entry.agentId ?? resolved.entry.id,
+        capability: resolved.entry.capability,
       });
       if (!opened.ok) return fail(c, opened.code, opened.message, statusFor[opened.code] ?? 400);
       conversationId = opened.id;
       history = opened.history;
       userInstructions = opened.instructions;
+      userContext = opened.context;
       project = opened.project;
     }
+    let refine: ReturnType<typeof refineInput> | undefined;
+    if (askedRefine.refine && conversationId) {
+      const earlier = await options.conversations?.cited?.(
+        c.req.raw,
+        conversationId,
+        askedRefine.refine.of,
+        resolved.entry.agentId ?? resolved.entry.id,
+      );
+      if (!earlier)
+        return fail(c, 'answer_not_found', 'No answer of that task in this conversation.', 404);
+      refine = refineInput(earlier, askedRefine.refine);
+    }
+    const turnInput = {
+      ...values,
+      ...(askedPlan.plan ? { plan: askedPlan.plan } : {}),
+      ...(askedRefine.refine ? { refine: askedRefine.refine } : {}),
+    };
     let stored: Awaited<ReturnType<RuntimeDocumentStore['store']>> | undefined;
     // In a conversation, the files of its earlier turns are read again on every turn (#1170 Q8).
     const takesFiles = (resolved.entry.documents?.length ?? 0) > 0;
@@ -1022,13 +1233,16 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     // Starts the run on the question and its files, and stores the user turn; a refusal is the response.
     const begin = async (
       documentParts: Part[],
+      /** The files the question waited on the worker for: the run's reading step (#1316). */
+      read?: QuestionReading['files'],
     ): Promise<
       | { run: Run }
       | { refused: { status: number; body: unknown; headers?: Record<string, string> } }
     > => {
       const input: Input = {
         data: {
-          ...values,
+          ...withoutSteering(values),
+          ...(askedKeep.keep ? { keep: askedKeep.keep } : {}),
           query,
           history,
           ...(askOverrides === undefined ? {} : { overrides: askOverrides }),
@@ -1037,12 +1251,31 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       };
       let run: Run;
       try {
-        run = await kernel.invoke(principal, resolved.entry.capability, input, {
+        run = await kernel.invoke(principal, capability, input, {
           entryPoint: 'openai',
           ...(conversationId ? { thread: conversationId } : {}),
           ...(userInstructions ? { userInstructions } : {}),
+          ...(userContext ? { userContext } : {}),
+          ...(askedPlan.plan || refine || followUps || askedMode.mode
+            ? {
+                steering: {
+                  ...(askedPlan.plan ? { plan: askedPlan.plan } : {}),
+                  ...(refine ? { refine } : {}),
+                  ...(followUps ? { followUps } : {}),
+                  ...(askedMode.mode ? { mode: askedMode.mode } : {}),
+                },
+              }
+            : {}),
           ...(project ? { project } : {}),
           ...(resolved.entry.environment ? { environment: resolved.entry.environment } : {}),
+          ...(read?.length
+            ? {
+                reading: {
+                  waitedMs: Math.max(0, (options.now ?? (() => new Date()))().getTime() - askedAt),
+                  files: read,
+                },
+              }
+            : {}),
         });
       } catch (error) {
         await discard();
@@ -1065,7 +1298,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             role: 'user',
             text: query,
             task: run.task,
-            ...(Object.keys(values).length ? { input: values } : {}),
+            ...(Object.keys(turnInput).length ? { input: turnInput } : {}),
             ...(attachments.length ? { attachments } : {}),
           });
         } catch {
@@ -1102,11 +1335,13 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     const streamOf = (run: Run, skipped: SkippedDocument[], searched?: string[]) => ({
       live: body[liveStreamField] === 'live',
       steps: body[stepsField] === true,
+      locale: negotiate(c.req.header('accept-language')) ?? 'nb',
       conversationId,
       skipped,
       searched: () => searchedOf(searched),
       remember: (parts: Part[]) => keep(assistantTurn(parts, run.task)),
       stopped: (events: Event[]) => keep(stoppedTurn(events, run.task)),
+      failed: (code: string) => keep(failedTurn(code, run.task)),
     });
     const streamHeaders = {
       'content-type': 'text/event-stream',
@@ -1122,7 +1357,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         readingFirst(stored.reading, id, created, model, conversationId, async () => {
           const documents = await documentsRead;
           if (!('parts' in documents)) return { refused: await refusedDocuments(documents) };
-          const begun = await begin(documents.parts);
+          const begun = await begin(documents.parts, documents.read);
           if ('refused' in begun) return begun;
           return {
             task: begun.run.task,
@@ -1150,7 +1385,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       const refused = await refusedDocuments(documents);
       return c.json(refused.body, refused.status as 400);
     }
-    const begun = await begin(documents.parts);
+    const begun = await begin(documents.parts, documents.read);
     if ('refused' in begun)
       return c.json(begun.refused.body, begun.refused.status as 400, begun.refused.headers);
     const { run } = begun;
@@ -1220,6 +1455,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       ...noAnswerMarker(outcome.parts),
       ...tableMarker(outcome.parts),
       ...figuresField(outcome.parts),
+      ...planOfParts(outcome.parts),
+      ...followUpsAnswerField(outcome.parts),
       ...skippedField(skipped),
       ...searchedField(await searchedOf(documents.searched)),
       ai_generated: true,
@@ -1321,11 +1558,14 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     stream: {
       live: boolean;
       steps: boolean;
+      locale: Locale;
       conversationId: string | undefined;
       skipped: SkippedDocument[];
       searched(): Promise<SearchedDocument[]>;
       remember(parts: Part[]): Promise<void>;
       stopped(events: Event[]): Promise<void>;
+      failed(code: string): Promise<void>;
+      after?: number;
     },
   ) => {
     const { live } = stream;
@@ -1349,9 +1589,16 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             open = false;
           }
         };
-        const send = (data: unknown) => write(`data: ${JSON.stringify(data)}\n\n`);
+        let frame = 0;
+        const send = (data: unknown, numbered = true) => {
+          if (!numbered) return write(`data: ${JSON.stringify(data)}\n\n`);
+          frame += 1;
+          if (stream.after !== undefined && frame <= stream.after) return;
+          write(`id: ${frame}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
         const keepAlive = setInterval(() => write(': keep-alive\n\n'), keepAliveMs);
         const events: Event[] = [];
+        const progress = new FlowProgress(stream.locale);
         const answer = new AnswerTracker(live, {
           content: (text) => send(chunk({ content: text }, null)),
           retract: () => send(chunk({}, null, { retract: true })),
@@ -1363,8 +1610,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
               null,
               stream.conversationId ? { conversation_id: stream.conversationId } : {},
             ),
+            false,
           );
-          if (stream.skipped.length) send(chunk({}, null, skippedField(stream.skipped)));
+          if (stream.skipped.length) send(chunk({}, null, skippedField(stream.skipped)), false);
           const draining = (async () => {
             for await (const e of run.events) {
               events.push(e);
@@ -1373,9 +1621,12 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
                 answer.delta(data.text);
               else if (e.type === 'kernel.notice') {
                 answer.notice(e.data);
-                const step = isRecord(e.data) ? stepOf(e.data) : {};
+                const notice = isRecord(e.data) ? e.data : {};
+                const step = progress.step(notice) ?? stepOf(notice);
                 if (stream.steps && e.audience !== 'audit' && Object.keys(step).length)
                   send(chunk({}, null, { genai_step: step }));
+                const found = live && e.audience !== 'audit' ? progress.sources(notice) : [];
+                if (found.length) send(chunk({}, null, { sources: found }));
                 if (
                   options.streamReasoning &&
                   typeof data?.reasoning === 'string' &&
@@ -1412,21 +1663,28 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             if (table.table) send(chunk({}, null, table));
             const figures = figuresOf(parts);
             if (figures.length) send(chunk({}, null, { figures }));
+            const plan = planOfParts(parts);
+            if (plan.plan) send(chunk({}, null, plan));
             const attachments = attachmentsOf(parts, run.task);
             if (attachments.length) send(chunk({}, null, { attachments }));
             answer.settle(answerOf(parts));
             if (live) sourcesChunk();
             if (noAnswerOf(parts)) send(chunk({}, null, noAnswerMarker(parts)));
+            const followUpQuestions = followUpsOf(parts);
+            if (followUpQuestions.length) send(chunk({}, null, { follow_ups: followUpQuestions }));
             const searched = await stream.searched().catch(() => []);
-            if (searched.length) send(chunk({}, null, searchedField(searched)));
+            if (searched.length) send(chunk({}, null, searchedField(searched)), false);
             send(chunk({}, 'stop'));
           } else if (wasCancelled(failure)) {
             await stream.stopped(events);
             send(chunk({}, 'error', failureError(events, failure)));
           } else {
+            const reported = failureError(events, failure);
+            if (!(failure instanceof KernelError && failure.code === 'interrupted'))
+              await stream.failed(reported.error.failure_code);
             answer.settle('');
             send(chunk({ content: `Error: ${failureMessage(events, failure)}` }, null));
-            send(chunk({}, 'error', failureError(events, failure)));
+            send(chunk({}, 'error', reported));
           }
         } catch (error) {
           send(
@@ -1577,7 +1835,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           principal,
           resolved.entry.capability,
           {
-            data: { ...args, ...values, query },
+            data: { ...withoutSteering({ ...args, ...values }), query },
             parts: [form?.length ? formTextPart(query) : textPart(query)],
           },
           {
@@ -1633,6 +1891,178 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
 const stepOf = (data: Record<string, unknown>) =>
   Object.fromEntries(stepKeys.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
 
+type FlowStage =
+  'search' | 'rank' | 'plan' | 'screen' | 'read' | 'extract' | 'table' | 'write' | 'verify';
+
+const flowStages: Record<string, FlowStage> = {
+  retrieve: 'search',
+  rerank: 'rank',
+  plan: 'plan',
+  'read-document': 'read',
+  extract: 'extract',
+  table: 'table',
+  synthesize: 'write',
+  'source-check': 'verify',
+  screen: 'screen',
+};
+
+const flowWords: Record<
+  Locale,
+  Record<FlowStage, string> & {
+    readOf: string;
+    found: (n: number) => string;
+    rows: (k: number, n: number) => string;
+    dropped: (k: number, n: number) => string;
+  }
+> = {
+  nb: {
+    search: 'Søker i kildene',
+    rank: 'Rangerer treffene',
+    plan: 'Planlegger søket',
+    read: 'Leser dokumentet',
+    readOf: 'Leser dokument {k} av {n}',
+    extract: 'Henter ut opplysningene',
+    table: 'Setter opp tabellen',
+    write: 'Skriver svaret',
+    verify: 'Sjekker svaret mot kildene',
+    screen: 'Siler dokumentene',
+    found: (n) => `Fant ${n} ${n === 1 ? 'dokument' : 'dokumenter'}`,
+    rows: (k, n) => `Sjekket ${k} av ${n} rader mot kildene`,
+    dropped: (k, n) => `Valgte bort ${k} av ${n} dokumenter`,
+  },
+  en: {
+    search: 'Searching the sources',
+    rank: 'Ranking the results',
+    plan: 'Planning the search',
+    read: 'Reading the document',
+    readOf: 'Reading document {k} of {n}',
+    extract: 'Extracting the details',
+    table: 'Building the table',
+    write: 'Writing the answer',
+    verify: 'Checking the answer against the sources',
+    screen: 'Screening the documents',
+    found: (n) => `Found ${n} ${n === 1 ? 'document' : 'documents'}`,
+    rows: (k, n) => `Checked ${k} of ${n} rows against the sources`,
+    dropped: (k, n) => `Set aside ${k} of ${n} documents`,
+  },
+};
+
+export const maxFoundSources = 20;
+
+export const maxDroppedListed = 60;
+
+const openable = (url: unknown): { url?: string } =>
+  typeof url === 'string' && /^https?:\/\//i.test(url) ? { url } : {};
+
+const droppedOf = (raw: unknown) =>
+  isRecord(raw) && typeof raw.id === 'string' && raw.id
+    ? [
+        {
+          id: raw.id,
+          title: typeof raw.title === 'string' && raw.title ? raw.title : raw.id,
+          ...openable(raw.url),
+          reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 200) : '',
+        },
+      ]
+    : [];
+
+export const maxFrameFilterFields = 8;
+
+const filtersOf = (raw: unknown): Record<string, string[]> | undefined => {
+  if (!isRecord(raw)) return undefined;
+  const fields = Object.entries(raw)
+    .slice(0, maxFrameFilterFields)
+    .flatMap(([field, values]) => {
+      const kept = Array.isArray(values)
+        ? values
+            .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+            .slice(0, 20)
+            .map((v) => v.slice(0, 100))
+        : [];
+      return field && kept.length ? [[field.slice(0, 100), kept] as const] : [];
+    });
+  return fields.length ? Object.fromEntries(fields) : undefined;
+};
+
+export class FlowProgress {
+  private reads = 0;
+  private rows = 0;
+  private readonly found = new Map<string, OwuiSource>();
+
+  constructor(private readonly locale: Locale) {}
+
+  step(data: Record<string, unknown>): Record<string, unknown> | undefined {
+    const words = flowWords[this.locale] ?? flowWords.nb;
+    const items = typeof data.items === 'number' ? data.items : undefined;
+    if (data.kind === 'documents' && typeof data.count === 'number') {
+      const filters = filtersOf(data.selection);
+      return {
+        stage: 'documents',
+        label: words.found(data.count),
+        count: data.count,
+        ...(filters ? { filters } : {}),
+      };
+    }
+    if (data.kind === 'screened' && Array.isArray(data.dropped)) {
+      const dropped = data.dropped.flatMap(droppedOf).slice(0, maxDroppedListed);
+      const count = typeof data.count === 'number' ? data.count : dropped.length;
+      const set = typeof data.kept === 'number' ? count - data.kept : dropped.length;
+      return { stage: 'screen', label: words.dropped(set, count), count, dropped };
+    }
+    if (data.kind === 'row' && Array.isArray(data.values)) {
+      this.rows += 1;
+      const of = Math.max(items ?? 0, this.rows);
+      return {
+        stage: 'row',
+        label: words.rows(this.rows, of),
+        item: this.rows,
+        items: of,
+        columns: Array.isArray(data.columns) ? data.columns : [],
+        row: {
+          ...(typeof data.item === 'number' ? { at: data.item } : {}),
+          ...(typeof data.document === 'string' ? { document: data.document } : {}),
+          values: data.values,
+        },
+      };
+    }
+    if (data.kind !== 'step' || data.status !== 'started' || typeof data.block !== 'string')
+      return undefined;
+    const stage = flowStages[data.block.split('@')[0] ?? ''];
+    if (!stage) return undefined;
+    if (items === undefined) return { stage, label: words[stage] };
+    if (stage !== 'read') return undefined;
+    this.reads += 1;
+    const k = Math.min(this.reads, items);
+    return {
+      stage,
+      label: words.readOf.replace('{k}', String(k)).replace('{n}', String(items)),
+      item: k,
+      items,
+    };
+  }
+
+  sources(data: Record<string, unknown>): OwuiSource[] {
+    if (data.kind !== 'documents' || !Array.isArray(data.documents)) return [];
+    const before = this.found.size;
+    for (const d of data.documents) {
+      if (this.found.size >= maxFoundSources) break;
+      if (!isRecord(d) || typeof d.id !== 'string' || this.found.has(d.id)) continue;
+      const title = typeof d.title === 'string' && d.title ? d.title : d.id;
+      const link = openable(d.url);
+      this.found.set(d.id, {
+        source: { name: title, id: d.id, url: link.url ?? '' },
+        document: [],
+        metadata: [],
+        title,
+        ...link,
+        document_id: d.id,
+        excerpts: [],
+      });
+    }
+    return this.found.size > before ? [...this.found.values()] : [];
+  }
+}
+
 const storedSource = (s: OwuiSource): StoredSource => ({
   ...(s.index === undefined ? {} : { index: s.index }),
   title: s.title,
@@ -1644,6 +2074,8 @@ const storedSource = (s: OwuiSource): StoredSource => ({
   ...(s.published_at === undefined ? {} : { published_at: s.published_at }),
   ...(s.publisher === undefined ? {} : { publisher: s.publisher }),
   ...(s.document_type === undefined ? {} : { document_type: s.document_type }),
+  ...lookupOf(s),
+  ...(s.own === undefined ? {} : { own: s.own }),
 });
 
 export const datasetOf = (d: ServiceDataset) => ({
@@ -1652,6 +2084,16 @@ export const datasetOf = (d: ServiceDataset) => ({
   'dataset-config-key': d.datasetConfigKey,
   filters: d.filters.map((f) => ({ field: f.field, kinds: f.kinds, 'value-type': f.valueType })),
 });
+
+const followUpsAnswerField = (parts: Part[]) => {
+  const questions = followUpsOf(parts);
+  return questions.length ? { follow_ups: questions } : {};
+};
+
+const storedFollowUps = (parts: Part[]) => {
+  const followUps = followUpsOf(parts);
+  return followUps.length ? { followUps } : {};
+};
 
 const figuresField = (parts: Part[]) => {
   const figures = figuresOf(parts);
@@ -1668,6 +2110,8 @@ const assistantTurn = (parts: Part[], task: string): AskTurn => {
     ...(sources.length ? { sources: sources.map(storedSource) } : {}),
     ...(markers.length ? { markers } : {}),
     ...figuresField(parts),
+    ...planOfParts(parts),
+    ...storedFollowUps(parts),
     chunks: sourcesOf(parts)
       .slice(0, 20)
       .map((r) => ({

@@ -189,6 +189,11 @@
                 til skrivefeltet».
               </li>
               <li>
+                <code>ornament</code>: drawn first in the main column and in every open panel's box,
+                not on a rail, such as the seasonal string of lights. The host hides it from screen
+                readers.
+              </li>
+              <li>
                 <code>frameWidth</code>: drawn in a host's preview of that width, as a builder's try
                 view draws it. The shell lays out for that width, not the window's, leaves the
                 page's <code>&lt;main&gt;</code> and skip links to the host, and titles the main
@@ -938,6 +943,132 @@
                     <td><code>--genai-shell-companion-subtitle-line-height</code></td>
                     <td><code>--ds-line-height-md</code></td>
                     <td>the companion column: companion subtitle line height</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <h3>Christmas decorations</h3>
+            <p>
+              When the service's theme turns on <code>decorations.christmas</code>, the shell gets
+              <code>uib-christmas</code> from 1 December to 6 January: a string of lights at the top
+              of the main column and of every open panel (threads and filter, the tool panel, and a
+              panel that fills a narrow window), never on a rail; a small tree over the welcome and
+              over «Ingen kilder ennå»; a touch of snow along the top of «Ny tråd» and the send
+              button, gone while either has the keyboard's focus; snow on the field; a hat on the
+              reader's avatar and, in the cards frame, falling snow behind the cards, never in a
+              preview. Every string twinkles in step. No snow falls and the lights stand still for a
+              reader who prefers reduced motion. All of it is hidden from screen readers, and
+              buttons, links and focus keep their look.
+            </p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Variable</th>
+                    <th scope="col">Default</th>
+                    <th scope="col">Styles</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-size</code></td>
+                    <td>6px</td>
+                    <td>a bulb's width; its height is half again</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-drop</code></td>
+                    <td>5px</td>
+                    <td>how far a bulb hangs below the wire</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-border-radius</code></td>
+                    <td><code>--ds-border-radius-full</code></td>
+                    <td>a bulb's corner</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-first</code></td>
+                    <td><code>--ds-color-brand1-base-default</code></td>
+                    <td>the first bulb in four</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-second</code></td>
+                    <td><code>--ds-color-brand2-base-default</code></td>
+                    <td>the second bulb in four</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-third</code></td>
+                    <td><code>--ds-color-success-base-default</code></td>
+                    <td>the third bulb in four</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-bulb-fourth</code></td>
+                    <td><code>--ds-color-info-base-default</code></td>
+                    <td>the fourth bulb in four</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-lights-height</code></td>
+                    <td>14px</td>
+                    <td>the string of lights</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-lights-inset</code></td>
+                    <td><code>--ds-size-4</code></td>
+                    <td>the lights' margin from the main column's and a panel's sides</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-wire-width</code></td>
+                    <td>60px</td>
+                    <td>one swing of the wire</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-cap-height</code></td>
+                    <td>9px</td>
+                    <td>the snow on the field, half of it above its edge</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-cap-inset</code></td>
+                    <td><code>--ds-size-3</code></td>
+                    <td>the snow's margin from the field's sides</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-hat-size</code></td>
+                    <td>22px</td>
+                    <td>the hat on the reader's avatar</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-hat-top</code></td>
+                    <td>3px</td>
+                    <td>how far the hat stands above the profile button</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-hat-start</code></td>
+                    <td>12px</td>
+                    <td>the hat from the start of the profile button</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-tree-color</code></td>
+                    <td><code>--ds-color-success-text-subtle</code></td>
+                    <td>the tree over an empty state</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-frost-height</code></td>
+                    <td>5px</td>
+                    <td>the snow along the top of «Ny tråd» and the send button</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-frost-inset</code></td>
+                    <td>0</td>
+                    <td>that snow's margin from the button's sides</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-snow-color</code></td>
+                    <td><code>--ds-color-neutral-border-default</code></td>
+                    <td>the snow in light</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-seasonal-snow-color-dark</code></td>
+                    <td><code>--ds-color-neutral-text-default</code></td>
+                    <td>the snow in dark</td>
                   </tr>
                 </tbody>
               </table>

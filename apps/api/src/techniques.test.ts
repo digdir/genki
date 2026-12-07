@@ -427,7 +427,8 @@ describe('techniques API', () => {
       get: async (_kind: string, tenant: string, id: string) =>
         tenant === other && id === 'felles' ? { version: 1, definition: withModel } : undefined,
     };
-    const module = techniquesModule({ platformTenant: digdir, definitions } as never);
+    const models = { describe: () => [{ id: 'egen/billig', residency: 'norway' }] };
+    const module = techniquesModule({ platformTenant: digdir, definitions, models } as never);
     const service = usingFlow('svarer', other, { flow: 'felles@1', preset: 'rask' });
 
     expect(await module.checkPublish?.(service, 'test')).toEqual([
@@ -450,6 +451,210 @@ describe('techniques API', () => {
         'test',
       ),
     ).toEqual([]);
+  });
+
+  it('refuses a preset whose own model runs outside the service residency', async () => {
+    const withModel = technique('felles', other, [
+      { id: 'standard', default: true },
+      { id: 'rask', models: { judge: 'global/billig' } },
+    ] as never);
+    const definitions = {
+      get: async (_kind: string, tenant: string, id: string) =>
+        tenant === other && id === 'felles' ? { version: 1, definition: withModel } : undefined,
+    };
+    const models = {
+      describe: () => [
+        { id: 'global/billig', residency: 'global' },
+        { id: 'eu/billig', residency: 'eu' },
+      ],
+    };
+    const module = techniquesModule({ platformTenant: digdir, definitions, models } as never);
+    const base = usingFlow('svarer', other, { flow: 'felles@1', preset: 'rask' });
+    const service = (residency: string) => ({
+      ...base,
+      spec: {
+        ...base.spec,
+        model: { ...base.spec.model, residency, roles: { judge: 'global/billig' } },
+      },
+    });
+
+    expect(await module.checkPublish?.(service('eu'), 'test')).toEqual([
+      expect.objectContaining({
+        path: 'spec.strategy.config.preset',
+        message: expect.stringContaining('global'),
+      }),
+    ]);
+    expect(await module.checkPublish?.(service('global'), 'test')).toEqual([]);
+  });
+
+  it('refuses a variant binding whose model role the service does not name', async () => {
+    const definitions = {
+      get: async (_kind: string, tenant: string, id: string) =>
+        tenant === other && id === 'felles'
+          ? { version: 1, definition: technique('felles', other) }
+          : undefined,
+    };
+    const models = { describe: () => [{ id: 'egen/billig', residency: 'norway' }] };
+    const module = techniquesModule({ platformTenant: digdir, definitions, models } as never);
+    const base = testService('svarer', other);
+    const withVariants = (variants: unknown[]) => ({
+      ...base,
+      spec: {
+        ...base.spec,
+        variants: [
+          'default',
+          {
+            id: 'teknikk',
+            strategy: {
+              id: 'step-flow',
+              version: 1,
+              config: { flow: 'felles@1', models: { verifier: 'egen/billig' } },
+            },
+          },
+          ...variants,
+        ],
+      },
+    });
+
+    expect(await module.checkPublish?.(withVariants([]), 'test')).toEqual([
+      expect.objectContaining({
+        path: 'spec.variants[1].strategy.config.models.verifier',
+        message: expect.stringContaining('egen/billig'),
+      }),
+    ]);
+    expect(
+      await module.checkPublish?.(withVariants([{ id: 'billig', model: 'egen/billig' }]), 'test'),
+    ).toEqual([]);
+  });
+
+  it('refuses a binding model that runs outside the service residency, even when an external agent variant names it', async () => {
+    const definitions = {
+      get: async (_kind: string, tenant: string, id: string) =>
+        tenant === other && id === 'felles'
+          ? { version: 1, definition: technique('felles', other) }
+          : undefined,
+    };
+    const models = {
+      describe: () => [
+        { id: 'global/stor', residency: 'global' },
+        { id: 'eu/mellom', residency: 'eu' },
+      ],
+    };
+    const module = techniquesModule({ platformTenant: digdir, definitions, models } as never);
+    const base = testService('svarer', other);
+    const service = (model: string, variants: unknown[]) => ({
+      ...base,
+      spec: {
+        ...base.spec,
+        model: { ...base.spec.model, residency: 'eu', ...(model ? { fallback: model } : {}) },
+        variants: [
+          'default',
+          ...variants,
+          {
+            id: 'teknikk',
+            strategy: {
+              id: 'step-flow',
+              version: 1,
+              config: { flow: 'felles@1', models: { synthesis: model || 'global/stor' } },
+            },
+          },
+        ],
+      },
+    });
+    const external = {
+      id: 'ekstern',
+      model: 'global/stor',
+      strategy: { id: 'remote-agent', version: 1, config: { agent: 'noen' } },
+    };
+
+    expect(await module.checkPublish?.(service('', [external]), 'test')).toEqual([
+      expect.objectContaining({ path: 'spec.variants[2].strategy.config.models.synthesis' }),
+    ]);
+    expect(await module.checkPublish?.(service('global/stor', []), 'test')).toEqual([
+      expect.objectContaining({
+        path: 'spec.variants[1].strategy.config.models.synthesis',
+        message: expect.stringContaining('global'),
+      }),
+    ]);
+    expect(await module.checkPublish?.(service('eu/mellom', []), 'test')).toEqual([]);
+  });
+
+  it('refuses a service answer setting the technique does not allow', async () => {
+    const limited = technique('felles', other);
+    const definition = {
+      ...limited,
+      spec: {
+        ...limited.spec,
+        technique: { ...limited.spec.technique, limits: { maxTokens: 8000 } },
+      },
+    };
+    const definitions = {
+      get: async (_kind: string, tenant: string, id: string) =>
+        tenant === other && id === 'felles' ? { version: 1, definition } : undefined,
+    };
+    const module = techniquesModule({ platformTenant: digdir, definitions } as never);
+
+    expect(
+      await module.checkPublish?.(
+        usingFlow('svarer', other, { flow: 'felles@1', answer: { maxTokens: 12000 } }),
+        'test',
+      ),
+    ).toEqual([expect.objectContaining({ path: 'spec.strategy.config.answer.maxTokens' })]);
+    expect(
+      await module.checkPublish?.(
+        usingFlow('svarer', other, { flow: 'felles@1', answer: { citeBy: 'excerpt' } }),
+        'test',
+      ),
+    ).toEqual([expect.objectContaining({ path: 'spec.strategy.config.answer.citeBy' })]);
+    expect(
+      await module.checkPublish?.(
+        usingFlow('svarer', other, { flow: 'felles@1', answer: { maxTokens: 8000 } }),
+        'test',
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses technique binding keys on a step flow that is not a technique', async () => {
+    const definitions = {
+      get: async (_kind: string, tenant: string, id: string) =>
+        tenant === other && id === 'flyt'
+          ? { version: 1, definition: plainFlow('flyt', other) }
+          : undefined,
+    };
+    const module = techniquesModule({ platformTenant: digdir, definitions } as never);
+
+    expect(
+      await module.checkPublish?.(
+        usingFlow('svarer', other, { flow: 'flyt@1', serviceInstructions: 'Svar kort.' }),
+        'test',
+      ),
+    ).toEqual([expect.objectContaining({ path: 'spec.strategy.config' })]);
+    expect(
+      await module.checkPublish?.(usingFlow('svarer', other, { flow: 'flyt@1' }), 'test'),
+    ).toEqual([]);
+  });
+
+  it('compile preview shows the service instructions, answer settings and model roles', async () => {
+    const { publish, call } = await boot();
+    await publish(technique('felles'));
+
+    const response = await call(`/tenants/${other}/techniques/felles/compile`, 'leser', {
+      body: { serviceInstructions: 'Svar kort.', models: { verifier: 'egen/billig' } },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      config: {
+        flow: 'felles@1',
+        serviceInstructions: 'Svar kort.',
+        models: { verifier: 'egen/billig' },
+      },
+      models: { verifier: 'egen/billig' },
+    });
+    const refused = await call(`/tenants/${other}/techniques/felles/compile`, 'leser', {
+      body: { answer: { maxTokens: 12000 } },
+    });
+    expect(refused.status).toBe(422);
   });
 
   it('a technique for its own organisation only is hidden from every other organisation', async () => {

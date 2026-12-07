@@ -81,7 +81,7 @@ const RecipeSaveForm = ({ onClose }: { onClose: () => void }) => {
         api.recipes.list(tenant),
       ]);
       const taken = new Set([...own.map((d) => d.id), ...recipes.map((r) => r.id)]);
-      const id = freeId(slug(name) || 'oppskrift', taken);
+      const id = freeId(slug(name) || 'technique', taken);
       const recipe = recipeDefinition({
         tenant,
         id,

@@ -26,12 +26,13 @@ import {
   choosesLanguage,
   inLanguage,
   isPageLink,
+  keptPlacesOf,
   loadHost,
   redirectAddress,
   loadLayout,
   type ShownInterface,
   loadPage,
-  lockedLanguage,
+  languageOf,
   showIcon,
   showTheme,
   textIn,
@@ -56,6 +57,7 @@ interface Session {
   name: string;
   organisation?: string | undefined;
   person?: string | undefined;
+  guest?: { owner?: string } | undefined;
   /** What every call to genki carries: the bearer token, or the BFF's CSRF header. */
   headers: Record<string, string>;
 }
@@ -183,13 +185,15 @@ const AssistantPane = ({
     };
     return loadLayout(watched, host.service, session.headers);
   }, [host.service, session]);
-  const shown = useMemo(
-    () => (layout.kind === 'ok' ? inLanguage(layout.value.layout, locale) : undefined),
-    [layout, locale],
-  );
+  const shown = useMemo(() => {
+    if (layout.kind !== 'ok') return undefined;
+    const inLocale = inLanguage(layout.value.layout, locale);
+    return session.guest ? withoutGuestBlocks(inLocale) : inLocale;
+  }, [layout, locale, session.guest]);
   const refBlocks = layout.kind === 'ok' ? layout.value.blocks : undefined;
   const LookScope = layout.kind === 'ok' ? layout.value.LookScope : undefined;
   const ownDocuments = layout.kind === 'ok' ? layout.value.ownDocuments : undefined;
+  const projectDocuments = layout.kind === 'ok' ? layout.value.projectDocuments : undefined;
   const api = useMemo(
     () =>
       shown &&
@@ -203,14 +207,13 @@ const AssistantPane = ({
       }),
     [shown, host.tenant, locale, session, watching],
   );
-  // «Egne dokumenter» rides on the projects only where the interface gives its limit.
-  const projects = useMemo(
+  // «Egne dokumenter» in projects and «Dine dokumenter», each where the interface gives its limit.
+  const { projects, keptDocuments } = useMemo(
     () =>
-      api &&
-      (ownDocuments
-        ? { ...api.projects, documents: api.projectDocuments(ownDocuments) }
-        : api.projects),
-    [api, ownDocuments],
+      api
+        ? keptPlacesOf(api, { ownDocuments, projectDocuments })
+        : { projects: undefined, keptDocuments: undefined },
+    [api, ownDocuments, projectDocuments],
   );
   const profile = useMemo<AssistantProfile>(
     () => ({
@@ -218,7 +221,7 @@ const AssistantPane = ({
       ...(session.name && session.organisation ? { organisation: session.organisation } : {}),
       menu: profileMenu(host, locale),
       signOut,
-      ...(files && api ? { documentFile: api.documentFile } : {}),
+      ...(files && api && !session.guest ? { documentFile: api.documentFile } : {}),
     }),
     [session, host, locale, signOut, files, api, t],
   );
@@ -259,6 +262,7 @@ const AssistantPane = ({
       layout={shown}
       refBlocks={refBlocks}
       shellSizes={host.theme?.shell}
+      decorations={host.theme?.decorations}
       service={host.service}
       tenant={host.tenant}
       profile={profile}
@@ -275,6 +279,7 @@ const AssistantPane = ({
       onRename={api.renameThread}
       onDelete={api.deleteThread}
       projects={projects}
+      keptDocuments={keptDocuments}
       mainId={signedOutPage ? undefined : 'main'}
       signedOut={!!signedOutPage}
       draftOwner={session.person}
@@ -285,12 +290,31 @@ const AssistantPane = ({
   return (
     <>
       <div className="ah-assistant" hidden={!!signedOutPage}>
+        {session.guest ? (
+          <p className="ah-guest" role="note">
+            {session.guest.owner
+              ? t('host.guestLine', { owner: session.guest.owner })
+              : t('host.guestLineNoOwner')}
+          </p>
+        ) : null}
         {LookScope ? <LookScope>{assistant}</LookScope> : assistant}
       </div>
       {signedOutPage}
       {notice}
     </>
   );
+};
+
+const guestHidden = new Set(['filter', 'document-view']);
+
+/** A guest asks the service's own collection only, so Filter and the document view are off. */
+export const withoutGuestBlocks = (layout: ShownInterface['layout']): ShownInterface['layout'] => {
+  const kept = (zone: keyof ShownInterface['layout']['zones']) =>
+    layout.zones[zone].filter((p) => !guestHidden.has(p.block));
+  return {
+    ...layout,
+    zones: { primary: kept('primary'), main: kept('main'), secondary: kept('secondary') },
+  };
 };
 
 /** The login page: one card in the middle, genki's mascot, a heading, and the one way in. */
@@ -379,7 +403,7 @@ export const App = ({
   navigate = goTo,
 }: AppProps) => {
   const t = useT();
-  const { locale } = useLocale();
+  const { locale: outerLocale, preference, setPreference } = useLocale();
   const bff = useMemo(() => givenBff ?? bffSignIn(fetcher), [givenBff, fetcher]);
   const host = useLoaded<HostView>(async () => {
     const answer = await loadHost(fetcher, hostname);
@@ -411,6 +435,7 @@ export const App = ({
             name: hostSession.value.who.name ?? '',
             organisation: organisationOf(hostSession.value.who),
             person: hostSession.value.who.person,
+            guest: hostSession.value.who.guest,
             headers: bff.headers(),
           }
         : undefined,
@@ -481,6 +506,7 @@ export const App = ({
       </main>
     );
   const view = host.value;
+  const locale = languageOf(view, preference, outerLocale);
   const pageId = at.split('?')[0]?.replace(/^\/+|\/+$/g, '') ?? '';
   const onPage = view.pages.some((p) => p.id === pageId);
   const bffState = hostSession.kind === 'ok' ? hostSession.value.kind : 'off';
@@ -501,7 +527,6 @@ export const App = ({
     setSession(undefined);
     void login?.signOut();
   };
-  const locked = lockedLanguage(view, locale);
   const shown = onPage ? (
     <PageView fetcher={fetcher} host={view} id={pageId} />
   ) : session ? (
@@ -529,5 +554,9 @@ export const App = ({
       </main>
     </div>
   );
-  return locked ? <LocaleProvider preference={locked}>{shown}</LocaleProvider> : shown;
+  return (
+    <LocaleProvider preference={locale} onPreferenceChange={setPreference}>
+      {shown}
+    </LocaleProvider>
+  );
 };

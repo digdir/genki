@@ -1,7 +1,14 @@
 import type { Principal } from '@genai/contracts';
 import {
+  bindingAnswer,
+  bindingModelRoles,
+  bindingOverridesOf,
   checkTechniqueBinding,
   compileTechnique,
+  maxBindingInstructionChars,
+  residencies,
+  serviceModelsOf,
+  takesBindingKeys,
   flowUsesOf,
   isInternalService,
   isTechnique,
@@ -17,6 +24,7 @@ import {
   type ValidationError,
   type Variant,
   variantModelOf,
+  chatModesOf,
 } from '@genai/definitions';
 import type { Context } from 'hono';
 import { z } from 'zod';
@@ -91,6 +99,9 @@ const compileBody = z.strictObject({
   owner: ownerParam,
   preset: z.string().max(63).optional(),
   fills: slotFills.optional(),
+  serviceInstructions: z.string().trim().min(1).max(maxBindingInstructionChars).optional(),
+  answer: bindingAnswer.optional(),
+  models: z.partialRecord(z.enum(bindingModelRoles), z.string().min(1)).optional(),
 });
 
 const problem = (
@@ -162,6 +173,13 @@ const bindingsOf = (spec: ServiceDefinition['spec']) => {
         variants: [v],
       });
   });
+  for (const mode of chatModesOf(spec.interface?.layout))
+    out.push({
+      flow: mode.technique,
+      config: { flow: mode.technique, ...(mode.preset ? { preset: mode.preset } : {}) },
+      path: mode.path,
+      variants: [],
+    });
   return out;
 };
 
@@ -274,6 +292,7 @@ export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
       ...(origin ? { origin } : {}),
       slots: technique.slots,
       presets: technique.presets,
+      ...(technique.limits ? { limits: technique.limits } : {}),
       testSets: technique.testSets,
       usedBy: uses
         .filter((u) => u.owner === found.owner && u.id === definition.metadata.id)
@@ -860,6 +879,7 @@ export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
       const parsed = await readBody(c, compileBody);
       if ('response' in parsed) return parsed.response;
       const { version, owner, preset, fills } = parsed.value;
+      const overrides = bindingOverridesOf(parsed.value);
       const found = await find(guard.tenant, id, owner);
       if (!found) return notFound(c, id);
       const stored =
@@ -870,7 +890,7 @@ export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         return problem(c, 404, t('problems.notFound'), [
           { path: 'version', message: t('techniques.versionNotFound', { version: version ?? 0 }) },
         ]);
-      const compiled = compileTechnique(stored.definition, preset, fills);
+      const compiled = compileTechnique(stored.definition, preset, fills, overrides);
       if (!compiled.ok) return problem(c, 422, t('techniques.invalidTitle'), compiled.errors);
       const value = compiled.value;
       return c.json({
@@ -932,7 +952,15 @@ export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         (await deps.definitions.get('StepFlow', tenant, id, version)) ??
         (await deps.definitions.get('StepFlow', platform, id, version));
       const flow = stored?.definition as StepFlowDefinition | undefined;
-      if (!flow || flow.kind !== 'StepFlow' || !isTechnique(flow)) continue;
+      if (!flow || flow.kind !== 'StepFlow') continue;
+      if (!isTechnique(flow)) {
+        if (takesBindingKeys(binding.config))
+          problems.push({
+            path: binding.path,
+            message: t('techniques.notTechniqueBinding', { flow: binding.flow }),
+          });
+        continue;
+      }
       if (flow.metadata.tenant !== tenant && flow.spec.technique.ownOrganisationOnly) continue;
       const bindingProblems = checkTechniqueBinding(flow, binding.config).map((p) => ({
         path: `${binding.path}.${p.path}`,
@@ -944,11 +972,38 @@ export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         flow,
         binding.config.preset as string | undefined,
         binding.config.fills as Record<string, string> | undefined,
+        bindingOverridesOf(binding.config),
       );
       if (!compiled.ok) continue;
-      const named = new Set(Object.values(compiled.value.models ?? {}));
-      const refused = [...named].filter((model) =>
-        binding.variants.some((v) => !grantedModels(d.spec, v).has(model)),
+      const own = bindingOverridesOf(binding.config).models ?? {};
+      const serviceModels = serviceModelsOf(d.spec);
+      const allowed = residencies.indexOf(d.spec.model.residency);
+      for (const [role, model] of Object.entries(own)) {
+        const residency = deps.models.describe().find((m) => m.id === model)?.residency ?? 'global';
+        if (!serviceModels.has(model))
+          problems.push({
+            path: `${binding.path}.models.${role}`,
+            message: t('techniques.bindingModelNotGranted', { model, role }),
+          });
+        else if (residencies.indexOf(residency) > allowed)
+          problems.push({
+            path: `${binding.path}.models.${role}`,
+            message: t('techniques.bindingModelOutsideResidency', {
+              model,
+              residency,
+              allowed: d.spec.model.residency,
+            }),
+          });
+      }
+      const fromPreset = new Set(
+        Object.entries(compiled.value.preset.models ?? {}).flatMap(([role, model]) =>
+          role in own ? [] : [model],
+        ),
+      );
+      const refused = [...fromPreset].filter((model) =>
+        (binding.variants.length ? binding.variants : ['default']).some(
+          (v) => !grantedModels(d.spec, v).has(model),
+        ),
       );
       for (const model of refused)
         problems.push({
@@ -958,6 +1013,20 @@ export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
             preset: compiled.value.preset.id,
           }),
         });
+      for (const model of fromPreset) {
+        if (refused.includes(model)) continue;
+        const residency = deps.models.describe().find((m) => m.id === model)?.residency ?? 'global';
+        if (residencies.indexOf(residency) > allowed)
+          problems.push({
+            path: `${binding.path}.preset`,
+            message: t('techniques.presetModelOutsideResidency', {
+              model,
+              preset: compiled.value.preset.id,
+              residency,
+              allowed: d.spec.model.residency,
+            }),
+          });
+      }
     }
     return problems;
   };

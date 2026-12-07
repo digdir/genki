@@ -32,6 +32,13 @@ export const nbAnswerActions = defineNamespace({
   // The service the thanks names when the host gives no name.
   theService: 'tjenesten',
   notSent: 'Tilbakemeldingen ble ikke sendt. Prøv å sende den på nytt.',
+  refine: 'Endre svaret',
+  refineShorter: 'Kortere',
+  refineLonger: 'Mer utfyllende',
+  refineBullets: 'Som punktliste',
+  refineTable: 'Som tabell',
+  refineScope: 'Bare {type}',
+  followUps: 'Forslag til oppfølgingsspørsmål',
 });
 
 export const enAnswerActions = {
@@ -63,6 +70,13 @@ export const enAnswerActions = {
   thanks: 'Thank you! Your feedback makes {service} better.',
   theService: 'the service',
   notSent: 'The feedback was not sent. Please try sending it again.',
+  refine: 'Change the answer',
+  refineShorter: 'Shorter',
+  refineLonger: 'More detail',
+  refineBullets: 'As a list',
+  refineTable: 'As a table',
+  refineScope: 'Only {type}',
+  followUps: 'Suggested follow-up questions',
 } satisfies Translation<typeof nbAnswerActions>;
 
 /**

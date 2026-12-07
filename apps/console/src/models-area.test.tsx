@@ -691,10 +691,10 @@ describe('Modeller: APIs and the guided path', () => {
     const table = await screen.findByRole('region', { name: 'Liste over API-er' });
     const row = (id: string) => within(table).getByText(id).closest('tr') as HTMLElement;
     expect(within(row('openai/responses@1')).getByText('Innebygd')).toBeTruthy();
-    expect(within(row('openai/decide@1')).getByText('Innebygd, med oppskrift')).toBeTruthy();
-    expect(within(row('openai/embed@1')).getByText('Oppskrift, følger med')).toBeTruthy();
+    expect(within(row('openai/decide@1')).getByText('Innebygd, med beskrivelse')).toBeTruthy();
+    expect(within(row('openai/embed@1')).getByText('Beskrivelse, følger med')).toBeTruthy();
     const image = within(row('openai/generate-image@1'));
-    expect(image.getByText('Oppskrift, lastet opp')).toBeTruthy();
+    expect(image.getByText('Beskrivelse, lastet opp')).toBeTruthy();
     expect(image.getByText('Til vurdering')).toBeTruthy();
     expect(image.getByText('I test')).toBeTruthy();
     const plain = within(row('openai/plain-language@1'));
@@ -805,16 +805,16 @@ describe('Modeller: APIs and the guided path', () => {
       return Response.json({ ...((await response.json()) as object), environment: 'production' });
     });
 
-    expect(await screen.findByText('Oppskrifter prøves bare på testplattformen.')).toBeTruthy();
+    expect(await screen.findByText('Beskrivelser prøves bare på testplattformen.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Prøv' })).toBeNull();
   });
 
   it('upload errors are shown next to the field they concern', async () => {
     await signedIn('#/models?tab=apis');
     fireEvent.click(await screen.findByRole('button', { name: 'Nytt API' }));
-    const box = within(await dialog('Last opp oppskrift'));
+    const box = within(await dialog('Last opp API-beskrivelse'));
 
-    const text = box.getByRole('textbox', { name: 'Oppskrift (YAML eller JSON)' });
+    const text = box.getByRole('textbox', { name: 'API-beskrivelse (YAML eller JSON)' });
     typeInto(text, 'id: acme/classify@1\noperation: classify\n');
     const name = box.getByRole('textbox', { name: /Navn/ }) as HTMLInputElement;
     expect(name.value).toBe('acme/classify@1');
@@ -829,9 +829,9 @@ describe('Modeller: APIs and the guided path', () => {
   it('a new upload opens the guided path at trying it', async () => {
     await signedIn('#/models?tab=apis');
     fireEvent.click(await screen.findByRole('button', { name: 'Nytt API' }));
-    const box = within(await dialog('Last opp oppskrift'));
+    const box = within(await dialog('Last opp API-beskrivelse'));
     typeInto(
-      box.getByRole('textbox', { name: 'Oppskrift (YAML eller JSON)' }),
+      box.getByRole('textbox', { name: 'API-beskrivelse (YAML eller JSON)' }),
       'id: acme/classify@1\noperation: classify\n',
     );
     typeInto(box.getByRole('textbox', { name: 'Begrunnelse' }), reason);

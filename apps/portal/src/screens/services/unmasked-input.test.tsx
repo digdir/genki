@@ -110,7 +110,7 @@ describe('unmasked input on the first publish page', () => {
     const text = await within(page).findByLabelText('Begrunnelse for text/plain');
     expect(
       within(page).getByText(
-        'Tekstfiler (text/plain) sendes umaskert i steget «Hent ut feltene» i oppskriften uttrekk@1.',
+        'Tekstfiler (text/plain) sendes umaskert i steget «Hent ut feltene» i teknikken uttrekk@1.',
       ),
     ).toBeTruthy();
     fireEvent.change(text, { target: { value: 'Innsendte skjemaer må leses som de er' } });

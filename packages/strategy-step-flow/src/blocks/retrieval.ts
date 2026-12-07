@@ -11,6 +11,18 @@ import {
 import type { FlowChunk, FlowRetrieval } from '../services.js';
 import { contextFromChunks } from './context.js';
 import { callModel, withUntrustedNote } from './model.js';
+import {
+  knownValues,
+  namesFilters,
+  questionScope,
+  scopeFieldParams,
+  scopeFilters,
+  scopeLookups,
+  scopeQueries,
+  scopeSchema,
+  scopeSummary,
+  type Scope,
+} from './scope-filters.js';
 
 export { contextFromChunks, formatHeaders } from './context.js';
 
@@ -50,10 +62,13 @@ const retrieveInput = z.looseObject({
   query: z.string().min(1),
   queries: z.array(z.string()).optional(),
   history: z.array(z.looseObject({ role: z.string(), text: z.string() })).optional(),
+  scope: scopeSchema,
 });
 const retrieveParams = z.strictObject({
   plan: z.boolean().default(true),
   retrieval: overrides,
+  ...scopeFieldParams,
+  scopeFromQuestion: z.boolean().default(false),
   inOrder: z
     .strictObject({
       field: z.string().min(1),
@@ -86,6 +101,114 @@ const searchInOrder = async (
   return { chunks };
 };
 
+const interleaved = (lists: FlowChunk[][]) => {
+  const seen = new Set<string>();
+  const out: FlowChunk[] = [];
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < longest; i += 1)
+    for (const list of lists) {
+      const c = list[i];
+      if (c && !seen.has(c.chunkId)) {
+        seen.add(c.chunkId);
+        out.push(c);
+      }
+    }
+  return out;
+};
+
+const documentCount = (chunks: FlowChunk[]) =>
+  new Set(chunks.map((c) => c.document ?? c.chunkId)).size;
+
+const searchEach = async (
+  retrieval: FlowRetrieval,
+  queries: string[],
+  userIntent: string | undefined,
+  lookups: Record<string, unknown>[],
+  signal: AbortSignal,
+) => {
+  const searches = await Promise.all(
+    queries.map(async (query) => {
+      const found = await Promise.all(
+        lookups.map((filters) =>
+          retrieval.retrieve(
+            [query],
+            {
+              ...(userIntent ? { userIntent } : {}),
+              ...(Object.keys(filters).length > 0 ? { filters } : {}),
+            },
+            signal,
+          ),
+        ),
+      );
+      const chunks = interleaved(found.map((f) => f.chunks));
+      const detections = found.flatMap(
+        (f) => (f.attribution as { detections?: unknown[] } | undefined)?.detections ?? [],
+      );
+      return { query, chunks, detections, attribution: found[0]?.attribution };
+    }),
+  );
+  const chunks = interleaved(searches.map((s) => s.chunks));
+  const detections = [
+    ...new Map(searches.flatMap((s) => s.detections).map((d) => [JSON.stringify(d), d])).values(),
+  ];
+  const first = searches.find((s) => s.attribution !== undefined)?.attribution;
+  return {
+    chunks,
+    ...(first === undefined && detections.length === 0
+      ? {}
+      : { attribution: { ...(first as object | undefined), detections } }),
+    searches: searches.map((s) => ({
+      query: s.query,
+      hits: s.chunks.length,
+      documents: documentCount(s.chunks),
+    })),
+  };
+};
+
+const fieldValues = async (retrieval: FlowRetrieval, fields: string[], signal: AbortSignal) => {
+  if (!retrieval.facets || fields.length === 0) return undefined;
+  try {
+    const found = await retrieval.facets(fields, signal);
+    return fields.flatMap((f) => (found[f] ?? []).map((v) => String(v.value)));
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return undefined;
+  }
+};
+
+const datasetScope = async (
+  retrieval: FlowRetrieval,
+  scope: Scope,
+  params: z.infer<typeof retrieveParams>,
+  signal: AbortSignal,
+): Promise<Scope> => {
+  const filters = scope?.filters;
+  if (!filters) return scope;
+  const match = async (asked: string[] | null | undefined, fields: string[]) => {
+    if (!asked?.length) return asked;
+    const known = await fieldValues(retrieval, fields, signal);
+    return known ? knownValues(asked, known) : asked;
+  };
+  const types = await match(filters.types, params.typeField ? [params.typeField] : []);
+  const orgs = await match(filters.orgs, params.organisationFields ?? []);
+  return { ...scope, filters: { ...filters, types, orgs } };
+};
+
+const askedScope = async (
+  retrieval: FlowRetrieval,
+  input: z.infer<typeof retrieveInput>,
+  params: z.infer<typeof retrieveParams>,
+  now: Date,
+  signal: AbortSignal,
+) => {
+  if (namesFilters(input.scope)) return datasetScope(retrieval, input.scope, params, signal);
+  if (!params.scopeFromQuestion) return input.scope;
+  const types =
+    (params.typeField && (await fieldValues(retrieval, [params.typeField], signal))) || [];
+  const named = questionScope(input.query, params, types, now);
+  return named ? { ...input.scope, ...named } : input.scope;
+};
+
 export const retrieveBlock: Block<z.infer<typeof retrieveInput>, z.infer<typeof retrieveParams>> = {
   name: 'retrieve',
   version: '1',
@@ -98,7 +221,11 @@ export const retrieveBlock: Block<z.infer<typeof retrieveInput>, z.infer<typeof 
   run: async function* (ctx, input, params) {
     const retrieval = await retrievalFor(ctx, params.retrieval);
     const signal = ctx.invocation.signal;
+    const scope = await askedScope(retrieval, input, params, ctx.services.now(), signal);
+    const scoped = scopeFilters(scope, params, ctx.services.now());
     let queries = input.queries?.filter((q) => q.trim()) ?? [];
+    if (queries.length === 0) queries = scopeQueries(scope, input.query);
+    const scopedSearch = scoped !== undefined || (queries.length > 0 && !input.queries?.length);
     let userIntent: string | undefined;
     if (queries.length === 0 && params.plan) {
       const started = Date.now();
@@ -120,6 +247,36 @@ export const retrieveBlock: Block<z.infer<typeof retrieveInput>, z.infer<typeof 
       };
     }
     if (queries.length === 0) queries = [input.query];
+    if (scopedSearch) {
+      const base = scoped ? scopeLookups(scoped) : [{}];
+      const order = params.inOrder;
+      const lookups = order?.values.length
+        ? base.flatMap((filters) =>
+            order.values.map((value) => ({ ...filters, [order.field]: [value] })),
+          )
+        : base;
+      const found = await searchEach(retrieval, queries, userIntent, lookups, signal);
+      const detections = (found.attribution as { detections?: unknown[] } | undefined)?.detections;
+      yield {
+        type: 'kernel.notice',
+        data: {
+          kind: 'retrieval',
+          hits: hits(found.chunks),
+          queries,
+          ...(detections?.length ? { detections } : {}),
+          ...(scoped ? { filters: scopeSummary(scoped) } : {}),
+          searches: found.searches,
+          documents: documentCount(found.chunks),
+        },
+      };
+      return {
+        queries,
+        ...(userIntent ? { userIntent } : {}),
+        chunks: found.chunks,
+        ...(found.attribution === undefined ? {} : { attribution: found.attribution }),
+        ...(scoped ? { scope } : {}),
+      };
+    }
     const found: { chunks: FlowChunk[]; attribution?: unknown } = params.inOrder?.values.length
       ? await searchInOrder(retrieval, queries, userIntent, params.inOrder, signal)
       : await retrieval.retrieve(queries, userIntent ? { userIntent } : {}, signal);
@@ -161,16 +318,21 @@ export const rerankBlock: Block<z.infer<typeof rerankInput>, z.infer<typeof rera
   run: async function* (ctx, input, params) {
     const retrieval = await retrievalFor(ctx, params.retrieval);
     let ranked = input.chunks;
+    let failed = false;
     try {
       if (!params.keepOrder)
-        ranked = await retrieval.rerank(input.query, input.chunks, ctx.invocation.signal);
+        ranked = await retrieval.rerank(input.query, input.chunks, ctx.invocation.signal, () => {
+          failed = true;
+        });
     } catch (error) {
       if (ctx.invocation.signal.aborted) throw error;
+      failed = true;
+    }
+    if (failed)
       yield {
         type: 'kernel.notice',
         data: { kind: 'step', step: ctx.step, stage: 'rerank-failed' },
       };
-    }
     const context = contextFromChunks(ranked, params.contextTopK, params.maxContextLength);
     return {
       chunks: ranked,
@@ -451,6 +613,7 @@ export const sourceRecord = (c: FlowChunk) => ({
   ...(c.position === undefined ? {} : { position: c.position }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
+  ...(c.own === undefined ? {} : { own: c.own }),
 });
 
 export const answerBlock: Block<z.infer<typeof answerInput>, Record<string, never>> = {

@@ -1,16 +1,17 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import {
   validateDefinition,
   type Definition,
   type DefinitionStore,
   type PluginSchemas,
   type PromptFiles,
+  type PublishedVersion,
 } from '@genai/definitions';
 import { defaultPlatformTenant, isDevMode, ownedByPlatformTenant } from '@genai/composition';
 import type { Context } from 'hono';
 import { parse as parseYaml } from 'yaml';
-import { platformActor, type Admin } from './admin.js';
+import { definitionStaleType, platformActor, type Admin } from './admin.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
 
 export const seedActor = 'platform:seed';
@@ -119,49 +120,6 @@ export const readGitDefinitions = (
   return { definitions, unreadable };
 };
 
-export type SeedOutcome =
-  | { file: string; state: 'published'; version: number; task: string }
-  | { file: string; state: 'present' }
-  | { file: string; state: 'skipped'; errors: unknown[]; task?: string };
-
-export const seedDefinitions = async (
-  admin: Admin,
-  store: DefinitionStore,
-  definitions: GitDefinition[],
-): Promise<SeedOutcome[]> => {
-  const outcomes: SeedOutcome[] = [];
-  for (const entry of definitions) {
-    if (await store.get(entry.kind, entry.tenant, entry.id)) {
-      outcomes.push({ file: entry.file, state: 'present' });
-      continue;
-    }
-    try {
-      const result = await admin.publish(platformActor('seed', entry.tenant), {
-        definition: entry.definition,
-        files: entry.files,
-        reason: seedReason,
-      });
-      outcomes.push(
-        result.ok
-          ? {
-              file: entry.file,
-              state: 'published',
-              version: result.value.version,
-              task: result.task,
-            }
-          : { file: entry.file, state: 'skipped', errors: result.errors, task: result.task },
-      );
-    } catch (error) {
-      outcomes.push({
-        file: entry.file,
-        state: 'skipped',
-        errors: [{ path: '', message: error instanceof Error ? error.message : String(error) }],
-      });
-    }
-  }
-  return outcomes;
-};
-
 const canonical = (value: unknown): unknown =>
   Array.isArray(value)
     ? value.map(canonical)
@@ -195,6 +153,88 @@ const withoutVersion = (definition: unknown) => {
   return { ...definition, metadata };
 };
 
+const differencesFromGit = (
+  entry: GitDefinition,
+  latest: PublishedVersion,
+  plugins: PluginSchemas,
+) => {
+  const validated = validateDefinition(entry.definition, plugins);
+  const want = {
+    definition: withoutVersion(validated.ok ? validated.definition : entry.definition),
+    files: entry.files,
+  };
+  const have = { definition: withoutVersion(latest.definition), files: latest.files };
+  const differences: string[] = [];
+  differencesOf(want, have, '', differences);
+  return differences;
+};
+
+export type SeedOutcome =
+  | { file: string; state: 'published'; version: number; task: string }
+  | { file: string; state: 'updated'; version: number; task: string }
+  | { file: string; state: 'present' }
+  | { file: string; state: 'kept'; version: number; by: string }
+  | { file: string; state: 'skipped'; errors: unknown[]; task?: string };
+
+const gitFileReason = (file: string) =>
+  `follows the git file ${basename(dirname(file))}/${basename(file)}`;
+
+export const seedDefinitions = async (
+  admin: Admin,
+  store: DefinitionStore,
+  definitions: GitDefinition[],
+  plugins: PluginSchemas,
+): Promise<SeedOutcome[]> => {
+  const outcomes: SeedOutcome[] = [];
+  for (const entry of definitions) {
+    const latest = await store.get(entry.kind, entry.tenant, entry.id);
+    if (latest && differencesFromGit(entry, latest, plugins).length === 0) {
+      outcomes.push({ file: entry.file, state: 'present' });
+      continue;
+    }
+    if (latest && latest.publishedBy !== seedActor) {
+      outcomes.push({
+        file: entry.file,
+        state: 'kept',
+        version: latest.version,
+        by: latest.publishedBy,
+      });
+      continue;
+    }
+    try {
+      const result = await admin.publish(platformActor('seed', entry.tenant), {
+        definition: entry.definition,
+        files: entry.files,
+        reason: latest ? gitFileReason(entry.file) : seedReason,
+        ...(latest ? { expectedLatest: latest.version } : {}),
+      });
+      if (result.ok)
+        outcomes.push({
+          file: entry.file,
+          state: latest ? 'updated' : 'published',
+          version: result.value.version,
+          task: result.task,
+        });
+      else if (latest && result.type === definitionStaleType)
+        outcomes.push({ file: entry.file, state: 'present' });
+      else
+        outcomes.push({
+          file: entry.file,
+          state: 'skipped',
+          errors: result.errors,
+          task: result.task,
+        });
+    } catch (error) {
+      outcomes.push({
+        file: entry.file,
+        state: 'skipped',
+        errors: [{ path: '', message: error instanceof Error ? error.message : String(error) }],
+      });
+    }
+  }
+  return outcomes;
+};
+
 export const driftReport = async (
   store: DefinitionStore,
   plugins: PluginSchemas,
@@ -211,14 +251,7 @@ export const driftReport = async (
       items.push({ ...base, state: 'not-published' });
       continue;
     }
-    const validated = validateDefinition(entry.definition, plugins);
-    const want = {
-      definition: withoutVersion(validated.ok ? validated.definition : entry.definition),
-      files: entry.files,
-    };
-    const have = { definition: withoutVersion(latest.definition), files: latest.files };
-    const differences: string[] = [];
-    differencesOf(want, have, '', differences);
+    const differences = differencesFromGit(entry, latest, plugins);
     items.push({
       ...base,
       state: differences.length === 0 ? 'in-sync' : 'drifted',

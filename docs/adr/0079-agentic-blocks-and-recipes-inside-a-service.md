@@ -1,6 +1,6 @@
 # 0079 Agentic building blocks and recipes inside a service
 
-Status: accepted, 2026-12-01 (partly built; `agent@2`, `source-check@1` and recipes as techniques built in ADR 0084, 2026-12-04)
+Status: accepted, 2026-12-01 (partly built; `agent@2`, `source-check@1` and recipes as techniques built in ADR 0084, 2026-12-04; «Oppskrift» retired for «Teknikk» in ADR 0084, 2026-12-05)
 
 Amends 0006, 0028, 0031 and 0050. Touches 0007, 0026, 0037, 0071, 0072, 0078 and 0080.
 

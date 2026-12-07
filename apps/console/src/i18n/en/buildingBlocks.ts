@@ -17,9 +17,9 @@ export const buildingBlocks = {
   statusEveryone: 'For everyone',
   review: 'Review',
   reviewFor: 'Review {name}',
-  typeStrategies: 'Ways of working',
+  typeStrategies: 'Techniques',
   typeStrategiesText:
-    'The ways of working a service can have: one step, an agent that searches by itself, a fixed workflow and new ones.',
+    'The techniques a service can have: one step, an agent that searches by itself, a fixed workflow and new ones.',
   typeSteps: 'Step types',
   typeStepsText: 'The steps workflows are put together from.',
   typeTools: 'Tools and shared services',

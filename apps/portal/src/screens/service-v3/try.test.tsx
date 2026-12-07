@@ -39,11 +39,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const rail = async () => screen.findByRole('complementary', {}, { timeout: 10000 });
+const rail = async () =>
+  screen.findByRole('complementary', { name: /^(Prøv og Spør|Assistent)$/ }, { timeout: 10000 });
 const openRail = async () => {
   const opener = await waitFor(
     () =>
-      screen.queryByRole('complementary') ??
+      screen.queryByRole('complementary', { name: /^(Prøv og Spør|Assistent)$/ }) ??
       screen.queryByRole('button', { name: 'Prøv tjenesten eller få hjelp' }) ??
       screen.getByRole('button', { name: 'Prøv og spør' }),
     { timeout: 10000 },
@@ -614,6 +615,33 @@ describe('saving two testspørsmål quickly', () => {
 
 describe('Prøv answers', () => {
   it(
+    'an answer whose tool gave a figure draws it under the answer, with its table',
+    { timeout: 30000 },
+    async () => {
+      await renderLive('#/services/rapportassistenten/setup', withRuns([]));
+      const box = await within(await rail()).findByRole('textbox', {
+        name: 'Spørsmål til tjenesten',
+      });
+      await firstChip();
+      fireEvent.change(box, {
+        target: { value: 'Hvilke virksomheter ligger under DFD, ifølge statens organisering?' },
+      });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      const answer = await within(await rail()).findByRole('article', { name: 'Svar' });
+      const figure = await within(answer).findByRole(
+        'figure',
+        { name: 'Virksomheter under Digitaliserings- og forvaltningsdepartementet' },
+        { timeout: 10000 },
+      );
+      fireEvent.click(within(figure).getByRole('radio', { name: 'Tabell' }));
+      const table = within(figure).getByRole('table');
+      expect(within(table).getByRole('cell', { name: 'Digitaliseringsdirektoratet' })).toBeTruthy();
+      expect(within(table).getByRole('cell', { name: '991825827' })).toBeTruthy();
+      expect(within(figure).getByText(/Kilde:/u)).toBeTruthy();
+    },
+  );
+
+  it(
     'an answer to a question that is already a testspørsmål offers no «Lagre som testspørsmål»',
     { timeout: 30000 },
     async () => {
@@ -768,6 +796,34 @@ describe('Forklar', () => {
     expect(guard?.deciding).toBe(true);
     expect(guard?.link?.href).toBe('#/services/kudos/advanced/config');
     expect(lines.at(-1)?.text).toBe('Skriv svaret: Opus.');
+  });
+
+  it('a router or planner call is named as planning, never as writing the answer', () => {
+    const lines = explainSteps(
+      [
+        step({ id: 'm1', type: 'model', model: 'GPT-5.4 Mini', role: 'planner' }),
+        step({ id: 'g1', type: 'guard', title: 'Garanti', summary: 'Holdt tilbake' }),
+      ],
+      t,
+      { routeId: 'kudos', edition: 'test', modelName: (id) => id },
+    );
+    expect(lines.map((l) => l.text)).toContain('Planla søket med GPT-5.4 Mini.');
+    expect(lines.some((l) => l.text.startsWith('Skriv svaret'))).toBe(false);
+  });
+
+  it('a checker call is named as checking the claims, never as writing the answer', () => {
+    const lines = explainSteps(
+      [
+        step({ id: 'm1', type: 'model', model: 'Opus' }),
+        step({ id: 'm2', type: 'model', model: 'GPT-5.4 Mini', role: 'checker' }),
+      ],
+      t,
+      { routeId: 'kudos', edition: 'test', modelName: (id) => id },
+    );
+    expect(lines.map((l) => l.text)).toEqual(
+      expect.arrayContaining(['Skriv svaret: Opus.', 'Kontrollerte påstandene med GPT-5.4 Mini.']),
+    );
+    expect(lines.filter((l) => l.text.startsWith('Skriv svaret'))).toHaveLength(1);
   });
 
   it('says in plain words how many documents were skipped and why, never naming one', () => {

@@ -2,10 +2,12 @@ import { z } from 'zod';
 import {
   slotFills,
   techniqueBinding,
+  type BindingAnswer,
   type FlowStep,
   type SlotFills,
   type StepFlowDefinition,
   type TechniqueBinding,
+  type TechniqueLimits,
   type TechniquePreset,
   type TechniqueSpec,
 } from './schema.js';
@@ -56,7 +58,12 @@ export interface SlotOption {
   ref: string;
   title: Text;
   honoured: boolean;
-  agent?: { verification?: 'final'; ablate?: AgentLoopStage[] };
+  agent?: {
+    verification?: 'final';
+    ablate?: AgentLoopStage[];
+    stopRule?: 'plan-covered';
+    reranker?: 'none';
+  };
   step?: { block: string; params?: Record<string, unknown> };
 }
 
@@ -136,7 +143,8 @@ export const slotInterfaces: Record<SlotInterfaceId, SlotInterface> = {
       {
         ref: 'plan-covered@1',
         title: { nb: 'Stopp når planen har kilder', en: 'Stop when the plan has sources' },
-        honoured: false,
+        honoured: true,
+        agent: { stopRule: 'plan-covered' },
       },
     ],
   },
@@ -184,6 +192,18 @@ export const slotInterfaces: Record<SlotInterfaceId, SlotInterface> = {
         honoured: true,
         step: { block: 'rerank@1' },
       },
+      {
+        ref: 'service-reranker@1',
+        title: { nb: 'Tjenestens rangering', en: "The service's ranking" },
+        honoured: true,
+        agent: {},
+      },
+      {
+        ref: 'no-reranker@1',
+        title: { nb: 'Ingen rangering', en: 'No ranking' },
+        honoured: true,
+        agent: { reranker: 'none' },
+      },
     ],
   },
 };
@@ -194,6 +214,7 @@ export const agentSlots = {
   stopRule: 'StopRule@1',
   context: 'ContextPolicy@1',
   afterTools: 'ToolResultFilter@1',
+  reranker: 'Reranker@1',
 } as const satisfies Record<string, SlotInterfaceId>;
 export type AgentSlot = keyof typeof agentSlots;
 
@@ -203,6 +224,7 @@ export const classicFills: Record<AgentSlot, string> = {
   stopRule: 'model-answers@1',
   context: 'keep-all@1',
   afterTools: 'untrusted-note@1',
+  reranker: 'service-reranker@1',
 };
 
 export const agentBlockRef = 'agent@2';
@@ -239,6 +261,7 @@ export const agentLoopKeys = [
   'ablate',
   'verification',
   'abstain',
+  'stopRule',
 ] as const;
 
 const typedKeys = [
@@ -252,6 +275,7 @@ const typedKeys = [
   'citeBy',
   'ablate',
   'verification',
+  'stopRule',
 ] as const;
 
 export const agent2Params = z.strictObject({
@@ -295,11 +319,13 @@ export const agentLoopConfigOf = (
   const effective = fillsFor(fills);
   const ablate = new Set<AgentLoopStage>();
   let verification: 'final' | undefined;
+  let stopRule: 'plan-covered' | undefined;
   for (const [slot, ref] of Object.entries(effective)) {
     const option = slotOption(agentSlots[slot as AgentSlot], ref);
     if (!option?.honoured || !option.agent) throw new Error(`slot ${slot} cannot run ${ref} yet`);
     for (const stage of option.agent.ablate ?? []) ablate.add(stage);
     verification = option.agent.verification ?? verification;
+    stopRule = option.agent.stopRule ?? stopRule;
   }
   const values: Record<string, unknown> = {
     ...params.advanced,
@@ -313,6 +339,7 @@ export const agentLoopConfigOf = (
     citeBy: params.writer?.citeBy,
     ablate: ablate.size > 0 ? agentLoopStages.filter((s) => ablate.has(s)) : undefined,
     verification,
+    stopRule,
   };
   const known = new Set<string>(agentLoopKeys);
   return Object.fromEntries(
@@ -321,6 +348,9 @@ export const agentLoopConfigOf = (
       .map((k) => [k, values[k]]),
   );
 };
+
+export const rerankerOff = (fills?: SlotFills): boolean =>
+  slotOption(agentSlots.reranker, fillsFor(fills).reranker)?.agent?.reranker === 'none';
 
 export interface TechniqueProblem {
   path: string;
@@ -355,37 +385,62 @@ const walk = (steps: FlowStep[], visit: (step: FlowStep, path: string) => void, 
 
 /** Every slot a technique offers, by id, with its interface and where it sits. */
 export const slotsOf = (steps: FlowStep[]) => {
-  const slots = new Map<string, { iface: string; path: string; default?: string }>();
+  const slots = new Map<
+    string,
+    { iface: string; path: string; kind: 'agent' | 'step'; default?: string }
+  >();
   walk(
     steps,
     (step, path) => {
       if (step.slot)
-        slots.set(step.slot.id, { iface: step.slot.iface, path, default: step.slot.default });
+        slots.set(step.slot.id, {
+          iface: step.slot.iface,
+          path,
+          kind: 'step',
+          default: step.slot.default,
+        });
       if (step.block === agentBlockRef)
         for (const [slot, iface] of Object.entries(agentSlots))
           if (!slots.has(slot))
             slots.set(slot, {
               iface,
               path,
+              kind: 'agent',
               default: step.fills?.[slot] ?? classicFills[slot as AgentSlot],
             });
       if (step.subflow)
         for (const [slot, ref] of Object.entries(step.fills ?? {}))
           if (!slots.has(slot) && slot in agentSlots)
-            slots.set(slot, { iface: agentSlots[slot as AgentSlot], path, default: ref });
+            slots.set(slot, {
+              iface: agentSlots[slot as AgentSlot],
+              path,
+              kind: 'agent',
+              default: ref,
+            });
     },
     'spec.steps',
   );
   return slots;
 };
 
-const fillProblem = (iface: string, slot: string, ref: string, path: string) => {
+const fillProblem = (
+  iface: string,
+  slot: string,
+  ref: string,
+  path: string,
+  kind?: 'agent' | 'step',
+) => {
   const option = slotOption(iface, ref);
   if (!option) return { path, message: `${ref} is not an option for the slot ${slot} (${iface})` };
   if (!option.honoured)
     return {
       path,
       message: `${ref} for the slot ${slot} is not something the runtime can run yet`,
+    };
+  if (kind && !option[kind])
+    return {
+      path,
+      message: `${ref} fills ${kind === 'agent' ? 'a step' : 'an agent'}, not the slot ${slot}`,
     };
   return undefined;
 };
@@ -425,7 +480,7 @@ export const checkTechnique = (definition: StepFlowDefinition): TechniqueProblem
       for (const [slot, ref] of Object.entries(step.fills ?? {})) {
         const iface = agentSlots[slot as AgentSlot];
         const problem = iface
-          ? fillProblem(iface, slot, ref, `${path}.fills.${slot}`)
+          ? fillProblem(iface, slot, ref, `${path}.fills.${slot}`, 'agent')
           : { path: `${path}.fills.${slot}`, message: `there is no slot ${slot}` };
         if (problem) problems.push(problem);
       }
@@ -468,6 +523,16 @@ export const checkTechnique = (definition: StepFlowDefinition): TechniqueProblem
       else if (!stepIds.has(id))
         problems.push({ path: `${base}.off[${j}]`, message: `there is no step ${id}` });
     });
+    for (const [slot, ref] of Object.entries(preset.fills ?? {})) {
+      const open = technique.slots.includes(slot) ? slots.get(slot) : undefined;
+      const problem = open
+        ? fillProblem(open.iface, slot, ref, `${base}.fills.${slot}`, open.kind)
+        : {
+            path: `${base}.fills.${slot}`,
+            message: `the slot ${slot} is not open in this technique`,
+          };
+      if (problem) problems.push(problem);
+    }
     for (const key of Object.keys(preset.settings ?? {})) {
       const [head] = key.split('.');
       if (!(key in declared) && !(head !== undefined && stepIds.has(head) && key.includes('.')))
@@ -510,20 +575,105 @@ export const checkTechniqueBinding = (
       });
       continue;
     }
-    const iface = slots.get(slot)?.iface ?? '';
-    const problem = fillProblem(iface, slot, ref, `fills.${slot}`);
+    const open = slots.get(slot);
+    const problem = fillProblem(open?.iface ?? '', slot, ref, `fills.${slot}`, open?.kind);
     if (problem) problems.push(problem);
+  }
+  if (parsed.data.answer)
+    problems.push(...answerProblems(parsed.data.answer, definition.spec.technique.limits));
+  return problems;
+};
+
+const answerProblems = (
+  answer: BindingAnswer,
+  limits: TechniqueLimits | undefined,
+): TechniqueProblem[] => {
+  const problems: TechniqueProblem[] = [];
+  const notOpen = (path: string) =>
+    problems.push({ path, message: `the technique does not let a service change ${path}` });
+  const above = (path: string, max: number) =>
+    problems.push({ path, message: `${path} may be at most ${max} for this technique` });
+  if (answer.maxTokens !== undefined) {
+    if (limits?.maxTokens === undefined) notOpen('answer.maxTokens');
+    else if (answer.maxTokens > limits.maxTokens) above('answer.maxTokens', limits.maxTokens);
+  }
+  if (answer.citeBy !== undefined && !limits?.citeBy?.includes(answer.citeBy))
+    problems.push({
+      path: 'answer.citeBy',
+      message: limits?.citeBy
+        ? `answer.citeBy must be one of ${limits.citeBy.join(', ')} for this technique`
+        : 'the technique does not let a service change answer.citeBy',
+    });
+  if (answer.sayWhenCut !== undefined && limits?.sayWhenCut !== true) notOpen('answer.sayWhenCut');
+  for (const [key, value] of Object.entries(answer.budget ?? {})) {
+    const max = limits?.budget?.[key as keyof NonNullable<TechniqueLimits['budget']>];
+    if (value === undefined) continue;
+    if (max === undefined) notOpen(`answer.budget.${key}`);
+    else if (value > max) above(`answer.budget.${key}`, max);
   }
   return problems;
 };
 
+const bindingKeys = ['preset', 'fills', 'serviceInstructions', 'answer', 'models'] as const;
+
 const stripFlow = (binding: unknown) => {
   if (!binding || typeof binding !== 'object') return binding ?? {};
-  const { preset, fills } = binding as Record<string, unknown>;
+  const given = binding as Record<string, unknown>;
   return Object.fromEntries(
-    Object.entries({ preset, fills }).filter(([, value]) => value !== undefined),
+    bindingKeys.flatMap((key) => (given[key] === undefined ? [] : [[key, given[key]]])),
   );
 };
+
+type BindingAnswerBudget = NonNullable<BindingAnswer['budget']>;
+
+export type BindingOverrides = Pick<TechniqueBinding, 'serviceInstructions' | 'answer' | 'models'>;
+
+export const bindingOverridesOf = (config: unknown): BindingOverrides => {
+  const given = config && typeof config === 'object' ? (config as Record<string, unknown>) : {};
+  return Object.fromEntries(
+    (['serviceInstructions', 'answer', 'models'] as const).flatMap((key) =>
+      given[key] === undefined ? [] : [[key, given[key]]],
+    ),
+  ) as BindingOverrides;
+};
+
+export const subflowOverrides = (
+  definition: StepFlowDefinition,
+  overrides: BindingOverrides,
+): BindingOverrides => {
+  const limits = definition.spec.technique?.limits;
+  const answer = overrides.answer ?? {};
+  const capped = (value: number | undefined, max: number | undefined) =>
+    value === undefined || max === undefined ? undefined : Math.min(value, max);
+  const budget = Object.fromEntries(
+    Object.entries(answer.budget ?? {}).flatMap(([key, value]) => {
+      const kept = capped(value, limits?.budget?.[key as keyof BindingAnswerBudget]);
+      return kept === undefined ? [] : [[key, kept]];
+    }),
+  );
+  const maxTokens = capped(answer.maxTokens, limits?.maxTokens);
+  const within: BindingAnswer = {
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    ...(answer.citeBy !== undefined && limits?.citeBy?.includes(answer.citeBy)
+      ? { citeBy: answer.citeBy }
+      : {}),
+    ...(answer.sayWhenCut !== undefined && limits?.sayWhenCut === true
+      ? { sayWhenCut: answer.sayWhenCut }
+      : {}),
+    ...(Object.keys(budget).length > 0 ? { budget } : {}),
+  };
+  return {
+    ...(overrides.serviceInstructions
+      ? { serviceInstructions: overrides.serviceInstructions }
+      : {}),
+    ...(Object.keys(within).length > 0 ? { answer: within } : {}),
+  };
+};
+
+export const takesBindingKeys = (config: unknown) =>
+  config !== null &&
+  typeof config === 'object' &&
+  bindingKeys.some((key) => (config as Record<string, unknown>)[key] !== undefined);
 
 export const defaultPreset = (technique: TechniqueSpec): TechniquePreset =>
   technique.presets.find((p) => p.default) ?? (technique.presets[0] as TechniquePreset);
@@ -546,18 +696,77 @@ export const compileTechnique = (
   definition: StepFlowDefinition,
   preset?: string,
   fills?: SlotFills,
+  overrides: BindingOverrides = {},
 ): CompileResult => {
   if (!isTechnique(definition))
     return { ok: false, errors: [{ path: 'spec.technique', message: 'not a technique' }] };
   const errors = [
     ...checkTechnique(definition),
-    ...checkTechniqueBinding(definition, { preset, fills }),
+    ...checkTechniqueBinding(definition, { preset, fills, ...overrides }),
   ];
   if (errors.length > 0) return { ok: false, errors };
   const technique = definition.spec.technique;
   const chosen = technique.presets.find((p) => p.id === preset) ?? defaultPreset(technique);
-  return resolveTechnique(definition, chosen, slotFills.parse(fills ?? {}));
+  return resolveTechnique(definition, chosen, slotFills.parse(fills ?? {}), overrides);
 };
+
+const after = (own: unknown, service: string) =>
+  typeof own === 'string' && own.trim() ? `${own.trim()}\n\n${service}` : service;
+
+const layered = (own: unknown, service: string): unknown =>
+  own && typeof own === 'object' && !Array.isArray(own)
+    ? Object.fromEntries(
+        Object.entries(own as Record<string, unknown>).map(([language, text]) => [
+          language,
+          after(text, service),
+        ]),
+      )
+    : after(own, service);
+
+const withOverrides = (
+  params: Record<string, unknown>,
+  overrides: BindingOverrides,
+): Record<string, unknown> => {
+  const next = { ...params };
+  const record = (value: unknown) =>
+    value && typeof value === 'object' ? { ...(value as Record<string, unknown>) } : {};
+  if (overrides.serviceInstructions) {
+    next.instructions = layered(next.instructions, overrides.serviceInstructions);
+    next.advanced = { ...record(next.advanced), instructionsInAnswer: true };
+  }
+  const answer = overrides.answer;
+  if (answer?.maxTokens !== undefined || answer?.citeBy !== undefined)
+    next.writer = {
+      ...record(next.writer),
+      ...(answer.maxTokens !== undefined ? { maxTokens: answer.maxTokens } : {}),
+      ...(answer.citeBy !== undefined ? { citeBy: answer.citeBy } : {}),
+    };
+  if (answer?.budget) {
+    const stop = record(next.stop);
+    next.stop = { ...stop, budget: { ...record(stop.budget), ...answer.budget } };
+  }
+  if (answer?.sayWhenCut !== undefined)
+    next.advanced = { ...record(next.advanced), strictAnswers: answer.sayWhenCut };
+  return next;
+};
+
+const refineBlockRef = 'refine@1';
+
+const withRefineOverrides = (
+  params: Record<string, unknown>,
+  overrides: BindingOverrides,
+): Record<string, unknown> => ({
+  ...params,
+  ...(overrides.serviceInstructions
+    ? {
+        instructions:
+          typeof params.instructions === 'string' && params.instructions.trim()
+            ? after(params.instructions, overrides.serviceInstructions)
+            : overrides.serviceInstructions,
+      }
+    : {}),
+  ...(overrides.answer?.maxTokens !== undefined ? { maxTokens: overrides.answer.maxTokens } : {}),
+});
 
 const problemsOf = (error: unknown): TechniqueProblem[] =>
   error instanceof z.ZodError
@@ -571,11 +780,15 @@ const resolveTechnique = (
   definition: TechniqueDefinition,
   chosen: TechniquePreset,
   callerFills: SlotFills,
+  overrides: BindingOverrides = {},
 ): CompileResult => {
   const technique = definition.spec.technique;
   const slots = slotsOf(definition.spec.steps);
   const effective = Object.fromEntries(
-    technique.slots.map((slot) => [slot, callerFills[slot] ?? slots.get(slot)?.default ?? '']),
+    technique.slots.map((slot) => [
+      slot,
+      callerFills[slot] ?? chosen.fills?.[slot] ?? slots.get(slot)?.default ?? '',
+    ]),
   );
   const off = new Set(chosen.off ?? []);
   const stepSettings = Object.entries(chosen.settings ?? {}).filter(([key]) => key.includes('.'));
@@ -613,8 +826,13 @@ const resolveTechnique = (
         };
         if (Object.keys(merged).length > 0) next.fills = merged;
       }
-      if (next.block === agentBlockRef)
+      if (next.block === agentBlockRef) {
+        if (Object.keys(overrides).length > 0)
+          next.params = withOverrides(next.params ?? {}, overrides);
         agents[next.id] = agentLoopConfigOf(agent2Params.parse(next.params ?? {}), next.fills);
+      }
+      if (next.block === refineBlockRef)
+        next.params = withRefineOverrides(next.params ?? {}, overrides);
       if (next.repeat) next.repeat = { ...next.repeat, steps: resolve(next.repeat.steps) };
       if (next.forEach) next.forEach = { ...next.forEach, steps: resolve(next.forEach.steps) };
       if (next.cases) next.cases = next.cases.map((c) => ({ ...c, steps: resolve(c.steps) }));
@@ -636,13 +854,15 @@ const resolveTechnique = (
         flow,
         preset: chosen.id,
         ...(Object.keys(callerFills).length > 0 ? { fills: callerFills } : {}),
+        ...overrides,
       },
       preset: chosen,
       fills: effective,
       steps,
       skipped,
       agents,
-      models: chosen.models,
+      models:
+        chosen.models || overrides.models ? { ...chosen.models, ...overrides.models } : undefined,
       budget: chosen.budget,
       residency: chosen.residency,
       guarantees: techniqueGuarantees,

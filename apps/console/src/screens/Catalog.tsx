@@ -1,15 +1,11 @@
 import { Paragraph, Tabs, TabsList, TabsPanel, TabsTab } from '@digdir/designsystemet-react';
 import type { ApiClient } from '../api';
 import { useT } from '../i18n';
-import { useAsync } from '../hooks';
+import { Forward, splitRoute, useAsync, useHashRoute } from '../hooks';
 import { EmptyState, ErrorState, Loading } from '../states';
 import type { ConfigEntry } from '../types';
 import { PageHeader } from '../ui';
-import { DatasetSearch, useSearchDrafts, type SearchDrafts } from './config/DatasetSearch';
-import { EngineSwitchSection } from './config/EngineSwitch';
-import { Pipelines } from './config/Pipelines';
 import {
-  localId,
   Registry,
   ScopeBar,
   scopeEyebrow,
@@ -43,11 +39,6 @@ export const catalogTabs = [
     },
   },
   {
-    kind: 'dataset',
-    label: 'catalog.tabDataset',
-    template: { name: '', endpoint: '', residency: 'norway', options: {} },
-  },
-  {
     kind: 'price',
     label: 'catalog.tabPrice',
     template: { inputPerThousand: 0, outputPerThousand: 0 },
@@ -63,17 +54,8 @@ const describe = (e: ConfigEntry) => {
 
 type CatalogTab = (typeof catalogTabs)[number];
 
-const PlatformRegistry = ({
-  api,
-  tab,
-  drafts,
-}: {
-  api: ApiClient;
-  tab: CatalogTab;
-  drafts: SearchDrafts;
-}) => {
+const PlatformRegistry = ({ api, tab }: { api: ApiClient; tab: CatalogTab }) => {
   const t = useT();
-  const datasetBase = (e: ConfigEntry) => `/operator/datasets/${encodeURIComponent(e.id)}`;
   return (
     <Registry
       api={api}
@@ -86,17 +68,6 @@ const PlatformRegistry = ({
       template={tab.template}
       filter={platformOnly}
       describe={describe}
-      {...(tab.kind === 'dataset'
-        ? {
-            detail: (e: ConfigEntry) => (
-              <>
-                <DatasetSearch api={api} base={datasetBase(e)} entry={e} drafts={drafts} />
-                <Pipelines api={api} base={`${datasetBase(e)}/pipelines`} />
-                <EngineSwitchSection api={api} base={datasetBase(e)} />
-              </>
-            ),
-          }
-        : {})}
     />
   );
 };
@@ -105,16 +76,13 @@ const TenantRegistry = ({
   api,
   tab,
   tenant,
-  drafts,
 }: {
   api: ApiClient;
   tab: CatalogTab;
   tenant: TenantView;
-  drafts: SearchDrafts;
 }) => {
   const t = useT();
   const base = `/tenants/${encodeURIComponent(tenant.id)}`;
-  const datasetBase = (e: ConfigEntry) => `${base}/datasets/${encodeURIComponent(localId(e))}`;
   const [kinds, retry] = useAsync(
     async (signal) => (await api.configList(`${base}/catalog`, signal)).tenantKinds ?? [],
     [api, base],
@@ -140,31 +108,22 @@ const TenantRegistry = ({
       }}
       template={tab.template}
       describe={describe}
-      {...(tab.kind === 'dataset'
-        ? {
-            detail: (e: ConfigEntry) => (
-              <>
-                <DatasetSearch api={api} base={datasetBase(e)} entry={e} drafts={drafts} />
-                <Pipelines api={api} base={`${datasetBase(e)}/pipelines`} />
-                <EngineSwitchSection api={api} base={datasetBase(e)} />
-              </>
-            ),
-            // A platform dataset shared with the tenant is searched through the tenant's route, by its full id.
-            readOnlyDetail: (e: ConfigEntry) => (
-              <DatasetSearch api={api} base={datasetBase(e)} entry={e} drafts={drafts} />
-            ),
-          }
-        : {})}
     />
   );
 };
 
+/** Datasets have their own page now (issue 920); an old link to their tab goes there. */
 export const Catalog = ({ api, tab }: { api: ApiClient; tab: string | undefined }) => {
+  const { params } = splitRoute(useHashRoute());
+  if (tab !== 'dataset') return <CatalogTabs api={api} tab={tab} />;
+  const tenant = params.get('tenant');
+  return <Forward to="/datasets" {...(tenant !== null ? { params: { tenant } } : {})} />;
+};
+
+const CatalogTabs = ({ api, tab }: { api: ApiClient; tab: string | undefined }) => {
   const t = useT();
   const current = catalogTabs.find((t) => t.kind === tab)?.kind ?? 'model-endpoint';
   const scope = useConfigScope(api, '/catalog', current);
-  // Search forms outlive a reload of the list and a change of tab.
-  const drafts = useSearchDrafts();
   const eyebrow = scopeEyebrow(scope);
   return (
     <>
@@ -188,9 +147,9 @@ export const Catalog = ({ api, tab }: { api: ApiClient; tab: string | undefined 
         {catalogTabs.map((c) => (
           <TabsPanel key={c.kind} value={c.kind}>
             {current !== c.kind ? null : scope.view ? (
-              <TenantRegistry api={api} tab={c} tenant={scope.view} drafts={drafts} />
+              <TenantRegistry api={api} tab={c} tenant={scope.view} />
             ) : scope.tenant === undefined ? (
-              <PlatformRegistry api={api} tab={c} drafts={drafts} />
+              <PlatformRegistry api={api} tab={c} />
             ) : (
               <EmptyState title={t('catalog.chooseTenant')} />
             )}

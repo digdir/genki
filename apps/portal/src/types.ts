@@ -121,6 +121,8 @@ export interface TimelineStep {
   refusalCategory?: string;
   iteration?: number;
   phase?: string;
+  phaseTitle?: string;
+  role?: 'planner' | 'checker';
   warning?: true;
   raw?: unknown;
 }
@@ -271,6 +273,7 @@ export interface EvalRunSummary {
 }
 
 export interface FeedbackItem {
+  service?: string;
   question?: string;
   rating: 'up' | 'down';
   comment?: string;
@@ -324,7 +327,7 @@ export interface UsageTotals {
 export type UsageSourceId = 'genki' | 'gateway';
 
 export interface TaskActor {
-  kind: 'person' | 'api-key' | 'system';
+  kind: 'person' | 'api-key' | 'system' | 'guest';
   id?: string;
   name?: string;
 }

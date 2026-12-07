@@ -20,6 +20,8 @@ export const nb = defineCatalogue({
     noLayout: 'Tjenesten har ikke noe oppsett for assistenten.',
     pageMissing: 'Siden finnes ikke.',
     backTo: 'Tilbake til {name}',
+    guestLine: 'Du er gjest. Tjenesten tilhører {owner}.',
+    guestLineNoOwner: 'Du er gjest i denne tjenesten.',
   },
 });
 
@@ -42,6 +44,8 @@ export const en = {
     noLayout: 'The service has no layout for the assistant.',
     pageMissing: 'The page does not exist.',
     backTo: 'Back to {name}',
+    guestLine: 'You are a guest. The service belongs to {owner}.',
+    guestLineNoOwner: 'You are a guest in this service.',
   },
 } satisfies Translation<typeof nb>;
 

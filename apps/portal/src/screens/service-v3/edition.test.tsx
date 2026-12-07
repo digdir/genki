@@ -285,7 +285,7 @@ describe('the edition on the v3 service page', () => {
   });
 
   it('every preview and open link names its edition', { timeout: 30000 }, async () => {
-    await renderLive('#/services/rapportassistenten/advanced/channels', v3On, withHost);
+    await renderLive('#/services/rapportassistenten/advanced/app', v3On, withHost);
     const open = await screen.findByRole(
       'link',
       { name: /^Åpne det brukerne har/ },
@@ -420,6 +420,15 @@ describe('the address in the v3 header', () => {
     const link = await screen.findByRole('link', { name: host }, { timeout: 12000 });
     expect(link.getAttribute('href')).toBe(`https://${host}/`);
     expect(header()?.textContent).toBe(host);
+  });
+
+  it('leaves the address out of the header on App og innlogging, which shows it once', async () => {
+    await renderLive('#/services/rapportassistenten/advanced/app', v3On, withHost);
+    await screen.findByRole('heading', { level: 2, name: 'App og innlogging' }, { timeout: 12000 });
+    await waitFor(() => expect(screen.getAllByRole('link', { name: host })).toHaveLength(1), {
+      timeout: 12000,
+    });
+    expect(header()).toBeNull();
   });
 
   it('turns into the link by itself when the address becomes active', async () => {

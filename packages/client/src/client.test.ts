@@ -715,6 +715,113 @@ describe('@genai/client streaming', () => {
     expect(events.at(-1)).toMatchObject({ type: 'done', answer: { searchedDocuments: searched } });
   });
 
+  it('asks for follow-up questions with genai_follow_ups only when the request says so', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar.' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', fetch: fetchFn });
+
+    await client.ask({ service: 's', question: 'q', followUps: true });
+    await client.ask({ service: 's', question: 'q' });
+
+    expect(bodyOf(calls[0]).genai_follow_ups).toBe(true);
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_follow_ups');
+  });
+
+  it('asks for deep research with genai_research only when the request says so', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar.' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', fetch: fetchFn });
+
+    await client.ask({ service: 's', question: 'q', research: true });
+    await client.ask({ service: 's', question: 'q' });
+
+    expect(bodyOf(calls[0]).genai_research).toBe(true);
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_research');
+  });
+
+  it('asks in a mode of the service with genai_mode only when the request names one', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar.' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', fetch: fetchFn });
+
+    await client.ask({ service: 's', question: 'q', mode: 'summary' });
+    await client.ask({ service: 's', question: 'q' });
+
+    expect(bodyOf(calls[0]).genai_mode).toBe('summary');
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_mode');
+  });
+
+  it('yields the follow-up questions as their own event and keeps them on the answer', async () => {
+    const { fetchFn } = recording(() =>
+      sse([
+        frame({ content: 'Svar.' }),
+        frame({}, { follow_ups: ['Hva med 2023?', 7, 'Hvem målte?'] }),
+        { ...frame({}), choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      ]),
+    );
+
+    const events = [];
+    for await (const e of createClient({ baseUrl: 'http://api', fetch: fetchFn }).stream({
+      service: 's',
+      question: 'q',
+    }))
+      events.push(e);
+
+    expect(events).toContainEqual({
+      type: 'follow-ups',
+      questions: ['Hva med 2023?', 'Hvem målte?'],
+    });
+    expect(events.at(-1)).toMatchObject({
+      type: 'done',
+      answer: { followUps: ['Hva med 2023?', 'Hvem målte?'] },
+    });
+  });
+
+  it('reads the follow-up questions of an answer that is not streamed', async () => {
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Svar.' } }],
+        follow_ups: ['Hva med 2023?', 'Hvem målte?'],
+      }),
+    );
+
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.followUps).toEqual(['Hva med 2023?', 'Hvem målte?']);
+  });
+
+  it('says the run has started when a stream that read its files first sends genai_task', async () => {
+    const { fetchFn } = recording(() =>
+      sse([
+        frame({}, { genai_reading: { documents: ['rapport.pdf'] } }),
+        frame({}, { genai_task: 'task-1' }),
+        frame({ content: 'Svar.' }),
+        { ...frame({}), choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      ]),
+    );
+
+    const events = [];
+    for await (const e of createClient({ baseUrl: 'http://api', fetch: fetchFn }).stream({
+      service: 's',
+      question: 'q',
+    }))
+      events.push(e);
+
+    expect(events.slice(0, 3)).toEqual([
+      { type: 'reading', documents: ['rapport.pdf'] },
+      { type: 'task', taskId: 'task-1' },
+      { type: 'text', text: 'Svar.' },
+    ]);
+    expect(events.at(-1)).toMatchObject({ type: 'done', answer: { taskId: 'task-1' } });
+  });
+
   it('reads the searched files of an answer that is not streamed', async () => {
     const { fetchFn } = recording(() =>
       Response.json({
@@ -853,5 +960,202 @@ describe('@genai/client streaming', () => {
     const done = events.at(-1);
     expect(streamed?.type === 'sources' && streamed.sources[0]?.excerpts).toEqual(headedExcerpts);
     expect(done?.type === 'done' && done.answer.sources[0]?.excerpts).toEqual(headedExcerpts);
+  });
+});
+
+describe('@genai/client plans and refines', () => {
+  const plan = {
+    questions: ['Hva hindrer deling?', 'Hva er gjort?'],
+    scope: { types: ['Årsrapport'], years: [2023] },
+    format: 'bullets' as const,
+    depth: 'thorough' as const,
+    estimateSeconds: 60,
+  };
+
+  it('genai_plan and genai_refine are sent as given', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar.' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', fetch: fetchFn });
+
+    await client.ask({ service: 's', question: 'q', conversationId: 't', plan });
+    await client.ask({
+      service: 's',
+      question: 'Kortere',
+      conversationId: 't',
+      refine: { of: 'task-1', ask: 'scope', scope: 'Årsrapport' },
+    });
+
+    expect(bodyOf(calls[0]).genai_plan).toEqual(plan);
+    expect(bodyOf(calls[1]).genai_refine).toEqual({
+      of: 'task-1',
+      ask: 'scope',
+      scope: 'Årsrapport',
+    });
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_plan');
+  });
+
+  it('plan is read from the answer, streamed or not', async () => {
+    const plain = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Forslag.' } }], plan }),
+    );
+    const answer = await createClient({ baseUrl: 'http://api', fetch: plain.fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+    const streamed = recording(() =>
+      sse([
+        frame({ content: 'Forslag.' }),
+        frame({}, { plan }),
+        { ...frame({}), choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      ]),
+    );
+    const events = [];
+    for await (const e of createClient({ baseUrl: 'http://api', fetch: streamed.fetchFn }).stream({
+      service: 's',
+      question: 'q',
+    }))
+      events.push(e);
+
+    expect(answer.plan).toEqual(plan);
+    expect(events.at(-1)).toMatchObject({ type: 'done', answer: { plan } });
+  });
+
+  it('a plan’s scope is read with its choice and estimate, and its sub-questions are the plan’s questions', async () => {
+    const research = {
+      brief: 'Hva evalueringer sier om digital veiledning.',
+      term: 'digital veiledning',
+      include: ['Chat'],
+      exclude: ['Lærere'],
+      subQuestions: ['Noe annet'],
+      filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 }, extra: 1 },
+      format: 'report',
+      estimate: { kr: 3.5, seconds: 110 },
+      ambiguity: { question: 'Hva mener du?', options: ['Innbyggere', 'Lærere'] },
+    };
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Forslag.' } }],
+        plan: { ...plan, research },
+      }),
+    );
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.plan?.research).toEqual({
+      ...research,
+      subQuestions: plan.questions,
+      filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
+    });
+  });
+
+  it('a plan without a question is left out', async () => {
+    const { fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'x' } }], plan: { questions: [] } }),
+    );
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer).not.toHaveProperty('plan');
+  });
+});
+
+describe('a dropped stream', () => {
+  const cutAfter = (text: string) => {
+    const encoder = new TextEncoder();
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(text));
+        },
+        pull(controller) {
+          controller.error(new TypeError('network error'));
+        },
+      }),
+      { headers: { 'content-type': 'text/event-stream', 'genai-task': 't1' } },
+    );
+  };
+  const first = `data: ${JSON.stringify(frame({ role: 'assistant' }))}\n\nid: 4\ndata: ${JSON.stringify(frame({ content: 'Hei' }))}\n\n`;
+
+  it('resumes from the last event id it got and keeps the text it had', async () => {
+    const { calls, fetchFn } = recording((url) =>
+      url.includes('/v1/tasks/')
+        ? sse([
+            frame({ content: ' der' }),
+            frame({}, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }),
+          ])
+        : cutAfter(first),
+    );
+    const client = createClient({ baseUrl: 'https://genki.test', fetch: fetchFn });
+    const texts: string[] = [];
+    let answer = '';
+    for await (const event of client.stream(
+      { service: 's', question: 'q' },
+      { steps: true, resumeDelaysMs: [0] },
+    )) {
+      if (event.type === 'text') texts.push(event.text);
+      if (event.type === 'done') answer = event.answer.text;
+    }
+    expect(texts).toEqual(['Hei', ' der']);
+    expect(answer).toBe('Hei der');
+    const resume = new URL(calls[1]?.url ?? '');
+    expect(resume.pathname).toBe('/v1/tasks/t1/stream');
+    expect(resume.searchParams.get('after')).toBe('4');
+    expect(resume.searchParams.get('steps')).toBe('true');
+    expect(calls[1]?.init.method).toBe('GET');
+  });
+
+  it('tries to pick the run up once per delay it has, and then gives up with the cut', async () => {
+    const { calls, fetchFn } = recording((url) => {
+      if (url.includes('/v1/tasks/')) throw new TypeError('offline');
+      return cutAfter(first);
+    });
+    const client = createClient({ baseUrl: 'https://genki.test', fetch: fetchFn });
+    const drain = async () => {
+      for await (const event of client.stream(
+        { service: 's', question: 'q' },
+        { resumeDelaysMs: [0, 0, 0] },
+      ))
+        void event;
+    };
+    await expect(drain()).rejects.toBeInstanceOf(TypeError);
+    expect(calls.filter((c) => c.url.includes('/v1/tasks/'))).toHaveLength(3);
+  });
+
+  it('stops waiting to pick the run up when the question is stopped', async () => {
+    const { calls, fetchFn } = recording(() => cutAfter(first));
+    const client = createClient({ baseUrl: 'https://genki.test', fetch: fetchFn });
+    const controller = new AbortController();
+    const drain = async () => {
+      for await (const event of client.stream(
+        { service: 's', question: 'q' },
+        { resumeDelaysMs: [60_000], signal: controller.signal },
+      ))
+        if (event.type === 'text') controller.abort(new DOMException('stopped', 'AbortError'));
+    };
+    await expect(drain()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('gives up with the cut when the run cannot be picked up', async () => {
+    const { fetchFn } = recording((url) =>
+      url.includes('/v1/tasks/')
+        ? Response.json({ error: { code: 'task_not_found' } }, { status: 404 })
+        : cutAfter(first),
+    );
+    const client = createClient({ baseUrl: 'https://genki.test', fetch: fetchFn });
+    const drain = async () => {
+      for await (const event of client.stream(
+        { service: 's', question: 'q' },
+        { resumeDelaysMs: [0, 0] },
+      ))
+        void event;
+    };
+    await expect(drain()).rejects.toBeInstanceOf(TypeError);
   });
 });

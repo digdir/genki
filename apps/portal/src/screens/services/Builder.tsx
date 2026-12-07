@@ -17,7 +17,15 @@ import {
   TrashIcon,
 } from '@navikt/aksel-icons';
 import { Icon } from '../../components/Icon';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import type { AssistantProposal } from '../../api/assistant';
 import { PlaygroundPanel } from '../../components/playground/PlaygroundPanel';
@@ -61,6 +69,7 @@ import {
   examplesOf,
   flowOf,
   guardOn,
+  withGuard,
   renameService,
   riskConfirmationFor,
   variantsOf,
@@ -68,6 +77,7 @@ import {
   withPublicName,
   serviceFromTemplate,
   withConversationFiles,
+  withKeptDocuments,
   withModel,
   withResidency,
 } from '../../data/service-form';
@@ -93,6 +103,7 @@ import {
   SetupTab,
   withPromptFiles,
   type SectionId,
+  type ToolOption,
 } from './SetupTab';
 import {
   newVariantsOf,
@@ -122,12 +133,19 @@ import { setAt } from '../../definition-path';
 import { checkFlowInputs } from '../../data/flow-inputs';
 import { hasOperationSteps, operationKindsIn } from '../../data/step-operations';
 import { PublishedTest } from '../service/PublishedTest';
-import { addressNote } from '../service/ServiceAddress';
+import { addressNote, ServiceAddress } from '../service/ServiceAddress';
+import { AppLogin } from '../AppLogin';
+import '../access.css';
 import { useServiceAddress } from '../service/service-address';
 import { DraftOutdated, type ConflictPick } from './DraftOutdated';
 import type { VersionItem } from './VersionsTab';
 import { YamlTab } from './YamlTab';
-import { ServiceChannels } from '../service/Channels';
+import {
+  ChannelChoices,
+  endpointChannelsOn,
+  ServiceChannels,
+  systemChannelOn,
+} from '../service/Channels';
 import { ServicePageContext } from '../service/context';
 import { GuardrailRules } from '../service/GuardrailRules';
 import { LogSection } from '../service/LogSection';
@@ -166,6 +184,7 @@ import { isAssistantLayout, type AssistantLayout } from '@genai/ui-blocks/builde
 import { AdvancedTab } from './AdvancedTab';
 import { ConfirmedTag, FirstPublish, type Left } from './FirstPublish';
 import { InterfaceTab } from './blocks/InterfaceTab';
+import type { KeptDocumentsChange } from './blocks/BlocksPanel';
 import type { PinActions } from './blocks/FromDesign';
 import { LayoutTransfer } from './blocks/LayoutTransfer';
 import { draftLayoutOf, shownLayoutOf, withPinsOf } from './blocks/layoutStore';
@@ -180,7 +199,6 @@ import {
 } from '../../data/unmasked-input';
 import type { PublishedDefinition, PublishResult, UnmaskedInputUse } from '../../types';
 import { useFlag } from '../../flags';
-import { openRecipeSave } from '../service-v3/recipe-save';
 import { ServiceV3Page, type ServiceV3Base } from '../service-v3/ServiceV3Page';
 import { TestEditionMenu } from '../service-v3/Frame';
 import { catalogName, v3Changes } from '../service-v3/design-changes';
@@ -225,6 +243,8 @@ interface AssistedChange {
 }
 
 const draftDelayMs = 600;
+
+const ignoreDirty = () => {};
 
 const areaOfSection: Partial<Record<string, SetupArea>> = {
   purpose: 'purpose',
@@ -345,6 +365,17 @@ class ShownRefusal extends Error {}
 // New services whose Publiser was pressed this page session; the publish page remounts the Builder.
 const publishTriedFor = new Set<string>();
 
+const closeMenuOf = (item: Element | null): HTMLElement | null => {
+  const menu = item?.closest<HTMLElement>('[popover]');
+  if (!menu?.id) return null;
+  menu.hidePopover?.();
+  return (
+    [...document.querySelectorAll<HTMLElement>('[popovertarget]')].find(
+      (trigger) => trigger.getAttribute('popovertarget') === menu.id,
+    ) ?? null
+  );
+};
+
 export const Builder = ({
   api,
   tenant,
@@ -403,18 +434,33 @@ export const Builder = ({
     [api, tenant, live],
   );
   const [toolOptions] = useAsync(
-    async (signal) =>
-      live
-        ? (await api.integrations(tenant, signal)).connections.flatMap((c) =>
-            c.tools.map((t) => ({
-              ref: `${t.name}@${c.version}`,
-              name: t.name,
-              description: t.description,
-              connection: c.name,
-            })),
-          )
-        : [],
-    [api, tenant, live],
+    async (signal): Promise<ToolOption[]> => {
+      if (!live) return [];
+      // Platform tools come from one listing in the API, beside the connections' tools (#669).
+      // A failed listing, such as a 404 from an older API during a deploy, leaves the
+      // integrations' tools in place.
+      const [platform, integrations] = await Promise.all([
+        api.platformTools(tenant, signal).catch(() => []),
+        api.integrations(tenant, signal),
+      ]);
+      return [
+        ...platform.map((tool) => ({
+          ref: tool.ref,
+          name: tool.name[locale],
+          description: tool.description[locale],
+          platform: { strategies: tool.strategies, needs: tool.needs },
+        })),
+        ...integrations.connections.flatMap((c) =>
+          c.tools.map((t) => ({
+            ref: `${t.name}@${c.version}`,
+            name: t.name,
+            description: t.description,
+            connection: c.name,
+          })),
+        ),
+      ];
+    },
+    [api, tenant, live, locale],
   );
   const userName = useUserName();
   const { id, isNew } = init;
@@ -524,11 +570,7 @@ export const Builder = ({
   const discardedAlert = useRef<HTMLDivElement>(null);
   const wasDiscarding = useRef(false);
   const discardedNow = useRef(false);
-  const [baseline, setBaseline] = useState<{
-    version: number;
-    definition: Record<string, unknown>;
-    files?: Record<string, string>;
-  }>();
+  const [baseline, setBaseline] = useState<PublishedDefinition>();
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => {
@@ -560,6 +602,11 @@ export const Builder = ({
   // Chat's «Filer i samtalen» in the builder (#1170 Q6).
   const writeConversationFiles = useCallback(
     (on: boolean) => patch((d) => withConversationFiles(d.spec, on)),
+    [patch],
+  );
+  // «Brukernes egne dokumenter» and «Dokumenter i prosjekter» beside it (#1374).
+  const writeKeptDocuments = useCallback(
+    (next: KeptDocumentsChange) => patch((d) => withKeptDocuments(d.spec, next)),
     [patch],
   );
   const editFile = useCallback((path: string, text: string) => {
@@ -1044,6 +1091,13 @@ export const Builder = ({
     () => (inUseBase ? asServiceDefinition(inUseBase.definition) : undefined),
     [inUseBase],
   );
+  const discardTarget = !v3
+    ? liveVersion
+    : liveVersion && inUseVersion === liveVersion.version
+      ? liveVersion
+      : olderInUse.status === 'ready' && olderInUse.data?.version === inUseVersion
+        ? olderInUse.data
+        : undefined;
   const productionHasApp = inUseDefinition?.spec.interface?.layout !== undefined;
   // A published service whose address sources both answered without one.
   const noAddress = productionHasApp && !address && addressKnown && !archived;
@@ -1501,6 +1555,7 @@ export const Builder = ({
       reason,
       serverDraft && revisionRef.current > 0 ? revisionRef.current : undefined,
       isNew,
+      draftBar && !freeId ? liveVersion : undefined,
     );
     if (!outcome.ok) {
       draftBlocked.current = false;
@@ -1539,11 +1594,7 @@ export const Builder = ({
     }
     const result = outcome.published;
     if (draftBar && result.definition) {
-      setBaseline({
-        version: result.version,
-        definition: result.definition,
-        ...(result.files ? { files: result.files } : {}),
-      });
+      setBaseline(result);
       setService(asServiceDefinition(result.definition));
       setSaveState('idle');
       setSavedAt(undefined);
@@ -1594,9 +1645,8 @@ export const Builder = ({
     }
   };
 
-  const copyService = async () => {
+  const copyService = async (copyName: string) => {
     const source = service.metadata.name || id;
-    const copyName = tRef.current('serviceLifecycle.copyName', { name: source });
     const copyId = newDraftId();
     const copy = applySpec(renamed(service, copyName), (d) =>
       withPublicName(d.spec, autoPublicName(copyName)),
@@ -1645,15 +1695,34 @@ export const Builder = ({
   };
 
   const discardDraft = async () => {
-    if (!liveVersion) return;
+    const target = discardTarget;
+    if (!liveVersion || !target) return;
+    const toOlder = target.version !== liveVersion.version;
     draftBlocked.current = true;
+    let reset: Awaited<ReturnType<typeof api.quality.saveDraft>> | undefined;
     try {
-      await api.quality.deleteDraft(
-        tenant,
-        id,
-        revisionRef.current,
-        tRef.current('serviceDraft.discardReason'),
-      );
+      if (toOlder)
+        reset = await api.quality.saveDraft(
+          tenant,
+          id,
+          {
+            definition: forTenant(asServiceDefinition(target.definition), {
+              tenant,
+              id: serviceId,
+              version: current + 1,
+            }) as unknown as Record<string, unknown>,
+            files: target.files ?? {},
+            revision: revisionRef.current,
+          },
+          tRef.current('serviceDraft.discardReason'),
+        );
+      else
+        await api.quality.deleteDraft(
+          tenant,
+          id,
+          revisionRef.current,
+          tRef.current('serviceDraft.discardReason'),
+        );
     } catch (error) {
       draftBlocked.current = false;
       throw new Error(
@@ -1665,15 +1734,15 @@ export const Builder = ({
     }
     unsaved.current = false;
     draftBlocked.current = false;
-    keepRevision(0);
-    setService(asServiceDefinition(liveVersion.definition));
-    setFiles(liveVersion.files ?? {});
+    keepRevision(reset?.revision ?? 0);
+    setService(asServiceDefinition(target.definition));
+    setFiles(target.files ?? {});
     setSaveState('idle');
-    setSavedAt(undefined);
-    setSavedBy(undefined);
+    setSavedAt(reset?.at);
+    setSavedBy(reset ? savedByOf(reset) : undefined);
     discardedNow.current = true;
     setDiscarding(false);
-    setDiscardedTo(liveVersion.version);
+    setDiscardedTo(target.version);
   };
 
   const testsetFact = hasTestSet ? scoreFact : t('services.testsetNotMade');
@@ -2064,6 +2133,7 @@ export const Builder = ({
           narrow={narrow}
           onLayout={readOnly ? undefined : writeLayout}
           onConversationFiles={readOnly ? undefined : writeConversationFiles}
+          onKeptDocuments={readOnly ? undefined : writeKeptDocuments}
           pins={!readOnly && serverDraft ? pinActions : undefined}
           fullscreen={detail === 'preview'}
           backHref={`#${servicePath(routeId, 'interface')}`}
@@ -2098,7 +2168,8 @@ export const Builder = ({
                 limits={{
                   logMasked: guardOn(service.spec, 'pii-out-of-log'),
                   own: service.spec.settings ?? {},
-                  onLogging: () => go('setup', '/publish'),
+                  onLogging: (masked) =>
+                    patch((cur) => withGuard(cur.spec, 'pii-out-of-log', masked)),
                 }}
               />
             </>
@@ -2395,7 +2466,7 @@ export const Builder = ({
                     reloadLifecycle();
                     onPublished?.();
                   }}
-                  {...(live ? { onCopy: () => void copyService() } : {})}
+                  {...(live ? { onCopy: (name: string) => void copyService(name) } : {})}
                 />
               ) : null}
               {address && !archived ? (
@@ -2770,6 +2841,7 @@ export const Builder = ({
       </ServicePageContext.Provider>
     ) : null;
   if (v3) {
+    const v3ChangeList = v3Changes(listedChanges, inUseDefinition ?? publishedDefinition, service);
     const v3Base: ServiceV3Base = {
       api,
       tenant,
@@ -2789,7 +2861,7 @@ export const Builder = ({
       inUseFiles: inUseBase?.files ?? liveVersion?.files ?? {},
       inUseVersion: inUseVersion ?? liveVersion?.version,
       draftRevision,
-      changes: v3Changes(listedChanges, inUseDefinition ?? publishedDefinition, service),
+      changes: v3ChangeList,
       changeNames: {
         ...changeNames,
         model: (mid) =>
@@ -2821,13 +2893,22 @@ export const Builder = ({
           limits={{
             logMasked: guardOn(service.spec, 'pii-out-of-log'),
             own: service.spec.settings ?? {},
-            onLogging: () => go('setup', '/publish'),
+            onLogging: (masked) => patch((cur) => withGuard(cur.spec, 'pii-out-of-log', masked)),
           }}
         />
       ) : item === 'channels' ? (
         isNew ? null : (
           <>
-            {detail?.split('/')[1] ? null : setup(setupSections, 'channels')}
+            {detail?.split('/')[1] ? null : (
+              <ChannelChoices
+                spec={service.spec}
+                service={id}
+                patch={patch}
+                published={publishedDefinition !== undefined}
+                readOnly={readOnly}
+                frontends={frontends}
+              />
+            )}
             <ServiceChannels
               api={api}
               tenant={tenant}
@@ -2835,11 +2916,31 @@ export const Builder = ({
               publicName={variantsOf(service.spec)[0]?.publicName ?? ''}
               onFrontends={setFrontends}
               frontend={detail?.split('/')[1]}
-              hasApp={inUseDefinition?.spec.interface?.layout !== undefined}
+              hasApp={productionHasApp}
               listHref={`#${servicePath(routeId, 'advanced', '/channels')}`}
               titled={false}
               edition={t('v3Frame.editionInUse')}
+              address={false}
+              channelsOn={endpointChannelsOn(service.spec)}
+              noSystemChannel={!systemChannelOn(service.spec)}
             />
+          </>
+        )
+      ) : item === 'app' ? (
+        isNew ? (
+          <Paragraph>{t('v3Advanced.appNone')}</Paragraph>
+        ) : (
+          <>
+            {productionHasApp ? null : <Paragraph>{t('v3Advanced.appNone')}</Paragraph>}
+            <ServiceAddress
+              api={api}
+              tenant={tenant}
+              service={id}
+              hasApp={productionHasApp}
+              canManage={rights.has('manage-services') && !readOnly}
+              edition={t('v3Frame.editionInUse')}
+            />
+            <AppLogin api={api} tenant={tenant} service={id} onDirty={ignoreDirty} />
           </>
         )
       ) : item === 'access' ? (
@@ -2870,20 +2971,35 @@ export const Builder = ({
             onDiscard={() => setDiscarding(true)}
           />
         ) : null}
-        {discarding && liveVersion ? (
+        {discarding && discardTarget ? (
           <DiscardDialog
             name={name}
-            version={liveVersion.version}
-            items={changeList.map((c) => ({
-              label: changeLabel(t, c),
-              text: changeText(t, c, changeNames),
-            }))}
+            version={discardTarget.version}
+            items={[
+              ...new Map(
+                v3ChangeList.map((c) => {
+                  const item = { label: changeLabel(t, c), text: changeText(t, c, changeNames) };
+                  return [`${item.label}\n${item.text}`, item] as const;
+                }),
+              ).values(),
+            ]}
             savedAt={savedAt ? dayAndTime(savedAt) : undefined}
             savedBy={saverOf(savedBy, self)}
             detailsHref={publishHref}
             onKeep={() => setDiscarding(false)}
             onConfirm={discardDraft}
           />
+        ) : null}
+        {discardedTo !== undefined ? (
+          <Alert
+            ref={discardedAlert}
+            tabIndex={-1}
+            data-color="success"
+            data-size="sm"
+            role="status"
+          >
+            {t('serviceDraft.discarded', { n: discardedTo })}
+          </Alert>
         ) : null}
         {archived && lifecycle ? (
           <ArchivedBanner
@@ -2929,17 +3045,24 @@ export const Builder = ({
                   },
                 ]
               : []),
-            {
-              key: 'recipe',
-              label: t('v3Frame.saveRecipe'),
-              onSelect: openRecipeSave,
-            },
+            ...(draftBar && !readOnly && discardTarget && v3ChangeList.length
+              ? [
+                  {
+                    key: 'discard',
+                    label: t('serviceDraft.discard'),
+                    onSelect: (event: MouseEvent<HTMLButtonElement>) => {
+                      discardTrigger.current = closeMenuOf(event.currentTarget);
+                      setDiscarding(true);
+                    },
+                  },
+                ]
+              : []),
           ]}
           onChanged={() => {
             reloadLifecycle();
             onPublished?.();
           }}
-          {...(live ? { onCopy: () => void copyService() } : {})}
+          {...(live ? { onCopy: (name: string) => void copyService(name) } : {})}
         />
       ) : canDelete && !deleting ? (
         <TestEditionMenu name={name} onDelete={() => setDeleting('asking')} />

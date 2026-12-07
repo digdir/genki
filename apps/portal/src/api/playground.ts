@@ -1,3 +1,4 @@
+import type { Figure } from '@genai/contracts/figures';
 import type { ApiContext } from '../api';
 import type { Problem, Residency, TimelineStep } from '../types';
 import { ApiError } from './error';
@@ -188,7 +189,12 @@ export interface PlaygroundSource {
   excerpt?: string;
   version?: string | number;
   publishedAt?: string;
+  tool?: string;
   score?: number;
+  /** `lookup` for a source from a tool's own data, «Oppslag» in «Kilder» (#758). */
+  kind?: 'lookup';
+  /** Whose data a lookup is and under which licence, as `/v1` gives it. */
+  credit?: { text: string; licence?: string; url?: string };
 }
 
 export interface PlaygroundSearchNote {
@@ -213,6 +219,7 @@ export interface PlaygroundResult {
   citations?: PlaygroundCitation[];
   /** The excerpt each `[N]` cites; left out when no `[N]` names an excerpt among the sources. */
   markers?: PlaygroundMarker[];
+  figures?: Figure[];
   byModel?: PlaygroundModelUsage[];
   clarification?: PlaygroundClarification;
   steps?: TimelineStep[];

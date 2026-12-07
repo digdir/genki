@@ -14,15 +14,20 @@ import { sharedRecipeFinder } from '@genai/composition';
 import { failureReason } from './failures.js';
 import { requestLocale, t } from './i18n/index.js';
 import {
+  figuresOf,
+  planFrom,
   withPlainHeadings,
   type Event,
+  type Figure,
+  type ResearchPlan,
   type InputField,
   type Part,
   type Principal,
+  type QuestionReading,
   type UiText,
   type UsagePrice,
 } from '@genai/contracts';
-import { BlobError } from '@genai/port-blob';
+import { BlobError, pathIn } from '@genai/port-blob';
 import { TABLE_MIME } from '@genai/strategy-step-flow';
 import type { Residency } from '@genai/port-model';
 import type { Context } from 'hono';
@@ -136,6 +141,8 @@ export interface PlaygroundResult {
   citations?: { index: number; chunkId: string }[];
   /** The excerpt each `[N]` cites, as `/v1` gives them; left out when none names an excerpt. */
   markers?: AnswerMarker[];
+  figures?: Figure[];
+  plan?: ResearchPlan;
   clarification?: { question: string; options: string[] };
   byModel: { model: string; inputTokens: number; outputTokens: number; costNok: number }[];
   steps: TimelineStep[];
@@ -946,6 +953,8 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       const citations = citationsOf(run.parts);
       const markers = markersOf(run.parts);
       const clarification = clarificationOf(run.parts);
+      const figures = figuresOf(run.parts);
+      const plan = planFrom(run.parts);
       return {
         ...(fields ? { fields } : table ? table : { text: run.answer }),
         ...(run.noAnswer && !clarification ? { noAnswer: true as const } : {}),
@@ -955,6 +964,8 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         }),
         ...(citations.length ? { citations } : {}),
         ...(markers.length ? { markers } : {}),
+        ...(figures.length ? { figures } : {}),
+        ...(plan ? { plan } : {}),
         ...(clarification ? { clarification } : {}),
         byModel: run.usage.byModel.map((m) => ({
           model: m.model,
@@ -1045,10 +1056,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
     > => {
       // Only a file the playground stored itself: never another place in the organisation's blobs,
       // such as a person's kept documents under `users/` (ADR 0077).
-      const ours =
-        typeof file === 'string' &&
-        file.startsWith(`${uploadFolder}/`) &&
-        !file.split('/').some((segment) => segment === '..' || segment === '.' || segment === '');
+      const ours = pathIn(file, uploadFolder);
       const found = ours ? await deps.blobs.get({ tenant, path: file }) : undefined;
       if (typeof file === 'string' && !found)
         return { path: 'input.file', message: `no file ${file}` };
@@ -1098,7 +1106,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       definitions: Prepared['definitions'],
       files: PlaygroundQuestionFile[],
     ): Promise<
-      | { parts: DraftInputPart[] }
+      | { parts: DraftInputPart[]; read?: QuestionReading['files'] }
       | { status: 400 | 413 | 415 | 422 | 504; error: { path: string; message: string } }
     > => {
       const refused = (status: 400 | 413 | 415 | 422 | 504, message: string, at = 0) => ({
@@ -1123,7 +1131,10 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       // The run's input is the text, so the intake's copies and their readings go at once.
       await intake.discard();
       if (!('parts' in read)) return refused(read.status, read.message);
-      return { parts: read.parts.map((part) => ({ kind: 'read', part })) };
+      return {
+        parts: read.parts.map((part) => ({ kind: 'read', part })),
+        ...(read.read?.length ? { read: read.read } : {}),
+      };
     };
 
     app.get('/tenants/:tenant/playground/options', async (c) => {
@@ -1274,9 +1285,13 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       }[];
       parts: DraftInputPart[];
       uploaded?: string;
+      /** The question's files the worker read while it waited: the run's reading step (#1316). */
+      reading?: QuestionReading;
     }
 
     const prepare = async (c: Context, g: Guarded): Promise<Prepared | Response> => {
+      // The question's own time: a reading step counts from it, not from the run (#1316).
+      const askedAt = Date.now();
       const parsed = runSchema.safeParse(await c.req.json().catch(() => undefined));
       if (!parsed.success)
         return c.json(
@@ -1343,7 +1358,14 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         if (!request.input.files) return { request, definitions, parts: [question] };
         const read = await questionFiles(g.principal, definitions, request.input.files);
         if (!('parts' in read)) return problem(c, read.status, 'Invalid input', [read.error]);
-        return { request, definitions, parts: [question, ...read.parts] };
+        return {
+          request,
+          definitions,
+          parts: [question, ...read.parts],
+          ...(read.read
+            ? { reading: { waitedMs: Math.max(0, Date.now() - askedAt), files: read.read } }
+            : {}),
+        };
       }
       try {
         const found = await fileParts(g.principal, g.tenant, request.input.file);
@@ -1389,6 +1411,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         input: 'fields' in prepared.request.input ? prepared.request.input.fields : {},
         ...(prepared.request.history ? { history: prepared.request.history } : {}),
         ...(onEvent ? { onEvent } : {}),
+        ...(prepared.reading ? { reading: prepared.reading } : {}),
       });
 
     const modelPath = /^spec\.(model($|\.)|variants\[\d+\]\.(model|strategy)$)/;

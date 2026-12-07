@@ -9,12 +9,15 @@ export * from './demo-scenes.js';
 export * from './demo-secrets.js';
 export * from './demo-voices.js';
 export * from './figures.js';
+export * from './follow-ups.js';
 export * from './input-fields.js';
 export * from './kudos-earlier-ids.js';
 export * from './phases.js';
+export * from './plan.js';
 export * from './right-names.js';
 export * from './run-errors.js';
 export * from './schema-meta.js';
+export * from './scope.js';
 export * from './source-links.js';
 
 export type JSONSchema = Record<string, unknown>;
@@ -44,7 +47,7 @@ export interface Input {
 }
 
 export type PrincipalKind =
-  'employee' | 'agency-system' | 'vendor-system' | 'workload' | 'operator' | 'citizen';
+  'employee' | 'agency-system' | 'vendor-system' | 'workload' | 'operator' | 'citizen' | 'guest';
 
 export type Assurance = 'low' | 'substantial' | 'substantial-limited' | 'high' | 'entraid';
 
@@ -308,6 +311,26 @@ export interface ServiceProvenance {
   frontend?: string;
   models?: ModelProvenance[];
   indexes?: IndexProvenance[];
+}
+
+/**
+ * The files a question waited on before its run started (#1316), recorded beside the run's input,
+ * never in it: the run's timeline shows them as its reading step, counted from the question.
+ */
+export interface QuestionReading {
+  /** From the question until the run started. */
+  waitedMs: number;
+  files: {
+    name: string;
+    /** Who read the file, when the worker said: Docling, the PDF's text layer, or mammoth for Word. */
+    by?: 'docling' | 'text-layer' | 'mammoth';
+    /** From the upload until the worker had the file to read: a retried job counts its earlier tries. */
+    queuedMs?: number;
+    /** From then until the text was read, before the worker wrote its parts and reading. */
+    readMs?: number;
+    /** Busy answers and unanswered submits while Docling was asked for a replica, a try given up too. */
+    busyWaits?: number;
+  }[];
 }
 
 /** Which eval run, case and repeat a task answers, and where its trace goes. Audit only. */

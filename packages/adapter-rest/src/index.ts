@@ -37,6 +37,8 @@ export interface RestAdapterOptions {
   resolveDataset?: (tenant: string, datasetConfigKey: string) => string | undefined;
   describe?: (datasetId: string) => DatasetDescription | undefined;
   mayRead?: (principal: Principal, datasetId: string) => boolean | Promise<boolean>;
+  /** Whether the caller may open a document of a dataset it may read; true when left out. */
+  mayOpenDocuments?: (principal: Principal, datasetId: string) => boolean | Promise<boolean>;
   status?: (datasetId: string) => string | Promise<string>;
   /** A document's uploaded original, for a caller its owner lets read it. */
   originalFile?: (
@@ -208,6 +210,8 @@ export const createRestAdapter = (options: RestAdapterOptions) => {
     const principal = c.get('principal');
     const id = await visibleDataset(principal, c.req.param('id') ?? '');
     if (!id) return failure(c, 404, 'Dataset not found', 'dataset_not_found');
+    if (options.mayOpenDocuments && !(await options.mayOpenDocuments(principal, id)))
+      return failure(c, 403, 'Opening documents needs a right to the dataset', 'forbidden');
     const doc = c.req.param('doc') ?? '';
     const noFile = () =>
       failure(c, 404, 'The document has no file to open', 'document_file_not_found');

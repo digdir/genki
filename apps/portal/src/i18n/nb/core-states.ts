@@ -3,6 +3,7 @@ import { defineNamespace } from '@genai/i18n';
 export const states = defineNamespace({
   fallbackRefusal: 'Du har ikke tilgang til dette for virksomheten du har valgt.',
   quotaUsedUp: 'Månedskvoten for tokens er brukt opp',
+  serviceCostCapUsed: 'Tjenesten har brukt kostnadstaket for måneden',
   tooManySeconds: {
     one: 'For mange kall. Prøv igjen om {count} sekund.',
     other: 'For mange kall. Prøv igjen om {count} sekunder.',

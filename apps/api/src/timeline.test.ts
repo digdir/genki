@@ -1,6 +1,8 @@
 import type { Event, Task } from '@genai/contracts';
 import type { Kernel } from '@genai/kernel';
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
+import { localeMiddleware } from './i18n/index.js';
 import { kernelTaskReader, toTimeline, warningText, withoutFeedback } from './timeline.js';
 
 const task = {
@@ -545,5 +547,214 @@ describe('run timeline for techniques', () => {
         summary: 'Svaret ble holdt tilbake fordi det ikke viser til kildene',
       }),
     ]);
+  });
+});
+
+describe('model call roles', () => {
+  it('a model call inside a planning step is the planner, and the call that writes has no role', () => {
+    const at = (seq: number, data: unknown) =>
+      ({
+        seq,
+        ts: `2026-10-07T12:32:0${seq}.000Z`,
+        type: 'kernel.notice',
+        data,
+      }) as unknown as Event;
+    const timeline = toTimeline(
+      task,
+      [
+        at(1, { kind: 'step', step: 'route', path: 'route', block: 'plan@1', status: 'started' }),
+        usageEvent(2, 'foundry-openai/gpt-5.4-mini', { inputTokens: 310, outputTokens: 118 }),
+        at(3, { kind: 'step', step: 'route', path: 'route', block: 'plan@1', status: 'done' }),
+        at(4, { kind: 'step', step: 'write', path: 'write', block: 'model@1', status: 'started' }),
+        usageEvent(5, 'foundry-openai/gpt-5.4', { inputTokens: 900, outputTokens: 300 }),
+        at(6, { kind: 'step', step: 'write', path: 'write', block: 'model@1', status: 'done' }),
+      ],
+      new Date('2026-10-07T12:32:07.000Z'),
+    );
+
+    expect(timeline.steps.filter((s) => s.type === 'model').map((s) => [s.model, s.role])).toEqual([
+      ['foundry-openai/gpt-5.4-mini', 'planner'],
+      ['foundry-openai/gpt-5.4', undefined],
+    ]);
+  });
+  it('a model call inside a source check is the checker', () => {
+    const at = (seq: number, data: unknown) =>
+      ({
+        seq,
+        ts: `2026-10-07T12:32:0${seq}.000Z`,
+        type: 'kernel.notice',
+        data,
+      }) as unknown as Event;
+    const timeline = toTimeline(
+      task,
+      [
+        at(1, {
+          kind: 'step',
+          step: 'check',
+          path: 'check',
+          block: 'source-check@1',
+          status: 'started',
+        }),
+        usageEvent(2, 'foundry-openai/gpt-5.4-mini', { inputTokens: 400, outputTokens: 80 }),
+        at(3, {
+          kind: 'step',
+          step: 'check',
+          path: 'check',
+          block: 'source-check@1',
+          status: 'done',
+        }),
+      ],
+      new Date('2026-10-07T12:32:04.000Z'),
+    );
+
+    expect(timeline.steps.filter((s) => s.type === 'model').map((s) => s.role)).toEqual([
+      'checker',
+    ]);
+  });
+});
+
+describe('the reading step in Logg (#1316)', () => {
+  it("Logg's run list keeps the run's own time", () => {
+    const events = [
+      {
+        seq: 0,
+        ts: '2026-10-07T12:32:00.000Z',
+        type: 'kernel.task.status',
+        data: { status: 'queued' },
+      },
+      {
+        seq: 1,
+        ts: '2026-10-07T12:32:00.010Z',
+        type: 'kernel.task.input',
+        audience: 'audit',
+        data: {
+          input: { data: { query: 'Hva står i rapporten?' } },
+          reading: { waitedMs: 79_000, files: [{ name: 'rapport.pdf', by: 'docling' }] },
+        },
+      },
+    ] as unknown as Event[];
+
+    const timeline = toTimeline(task, events, new Date('2026-10-07T12:32:04.000Z'));
+
+    // The run's own start and length, as the list shows them; only its steps count from the question.
+    expect(timeline).toMatchObject({ startedAt: task.createdAt, durationSeconds: 3.4 });
+    expect(timeline.steps.map((s) => [s.type, s.at])).toEqual([
+      ['reading', 0],
+      ['trigger', 79],
+    ]);
+  });
+});
+
+describe('run timeline of a technique', () => {
+  const researchTask = {
+    ...task,
+    service: { capability: { id: '991825827/ka-agent-test/default.research@12', version: '12' } },
+  } as unknown as Task;
+  const notice = (seq: number, data: unknown) =>
+    ({ seq, ts: '2026-10-07T12:32:01.000Z', type: 'kernel.notice', data }) as unknown as Event;
+  const techniqueRun = (name: unknown) => [
+    notice(1, {
+      kind: 'technique',
+      technique: 'deep-research@1',
+      name: 'Dyp research',
+      preset: 'standard',
+    }),
+    notice(2, {
+      kind: 'step',
+      step: 'search',
+      name,
+      path: 'search',
+      block: 'retrieve@1',
+      status: 'started',
+    }),
+    notice(3, {
+      kind: 'step',
+      step: 'search',
+      name,
+      path: 'search',
+      block: 'retrieve@1',
+      status: 'done',
+      ms: 400,
+    }),
+    notice(4, { kind: 'step', step: 'each', path: 'each', status: 'started' }),
+    notice(5, { kind: 'step', step: 'each', path: 'each', status: 'done', ms: 900 }),
+  ];
+  const at = new Date('2026-10-07T12:32:04.000Z');
+
+  it('names a step by the name its technique gives it', () => {
+    const timeline = toTimeline(researchTask, techniqueRun('Søk etter dokumentene'), at);
+
+    expect(timeline.steps.filter((s) => s.type === 'step').map((s) => s.title)).toEqual([
+      'Søk etter dokumentene (retrieve@1)',
+      'Steg «each»',
+    ]);
+  });
+
+  it('names a step in the language of the request when its technique names it in both', async () => {
+    const app = new Hono();
+    app.use(localeMiddleware);
+    app.get('/', (c) =>
+      c.json(
+        toTimeline(
+          researchTask,
+          techniqueRun({ nb: 'Søk etter dokumentene', en: 'Search for the documents' }),
+          at,
+        ),
+      ),
+    );
+
+    const english = (await (
+      await app.request('/', { headers: { 'accept-language': 'en' } })
+    ).json()) as ReturnType<typeof toTimeline>;
+    const bokmal = toTimeline(
+      researchTask,
+      techniqueRun({ nb: 'Søk etter dokumentene', en: 'Search for the documents' }),
+      at,
+    );
+
+    expect(english.steps.find((s) => s.type === 'step')?.title).toBe(
+      'Search for the documents (retrieve@1)',
+    );
+    expect(english.steps.find((s) => s.type === 'step')?.phaseTitle).toBe(
+      'Search for the documents',
+    );
+    expect(bokmal.steps.find((s) => s.type === 'step')?.title).toBe(
+      'Søk etter dokumentene (retrieve@1)',
+    );
+  });
+
+  it('says which technique ran and that the chat started it as research', () => {
+    const timeline = toTimeline(researchTask, techniqueRun('Søk etter dokumentene'), at);
+
+    expect(timeline.steps[0]).toMatchObject({
+      type: 'technique',
+      title: 'Teknikk: Dyp research (deep-research@1)',
+      summary: 'Startet som «Dyp research» fra chatten',
+    });
+  });
+
+  it('says which mode of the chat started a technique run', () => {
+    const modeTask = {
+      ...task,
+      service: {
+        capability: { id: '991825827/ka-agent-test/default.mode.sammendrag@12', version: '12' },
+      },
+    } as unknown as Task;
+    const timeline = toTimeline(modeTask, techniqueRun('Lag et sammendrag'), at);
+
+    expect(timeline.steps[0]).toMatchObject({
+      type: 'technique',
+      summary: 'Startet som «sammendrag» fra chatten',
+    });
+  });
+
+  it('says which technique ran without calling it research when the chat did not ask for it', () => {
+    const timeline = toTimeline(task, techniqueRun('Søk etter dokumentene'), at);
+
+    expect(timeline.steps[0]).toMatchObject({
+      type: 'technique',
+      title: 'Teknikk: Dyp research (deep-research@1)',
+      summary: '',
+    });
   });
 });

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import type { Principal } from '@genai/contracts';
+import { FIGURES_MIME, type Principal } from '@genai/contracts';
 import {
   InMemoryDefinitionStore,
   platformSettings,
@@ -271,6 +271,31 @@ const own = (instructions: string) => ({
   output: 'text',
 });
 
+const figure = (n: number) => ({
+  title: { nb: `Figur ${n}`, en: `Figure ${n}` },
+  table: {
+    columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }],
+    rows: [{ name: 'Digdir' }],
+  },
+  source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+});
+
+// The run's parts carry the given figures, as the agent loop adds them from its tools.
+const withFigures = (
+  platform: Awaited<ReturnType<typeof boot>>['platform'],
+  figures: unknown[],
+) => {
+  const runDraft = platform.drafts.run.bind(platform.drafts);
+  vi.spyOn(platform.drafts, 'run').mockImplementationOnce(async (input) => {
+    const outcome = await runDraft(input);
+    if (!outcome.ok) return outcome;
+    return {
+      ...outcome,
+      parts: [...outcome.parts, { mime: FIGURES_MIME, body: { kind: 'json', json: { figures } } }],
+    };
+  });
+};
+
 // The run answers with excerpts c7 and c8 of two documents, and the answer part cites as given.
 const citing = (
   platform: Awaited<ReturnType<typeof boot>>['platform'],
@@ -430,6 +455,47 @@ describe('the playground', () => {
     const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
     expect(body.citations).toEqual([{ index: 1, chunkId: 'c7' }]);
     expect(body).not.toHaveProperty('markers');
+  });
+
+  it('gives the figures from the tools of the run, read as /v1 reads them and at most 5', async () => {
+    const { platform, run } = await boot();
+    const unsafe = {
+      ...figure(1),
+      script: '<b>x</b>',
+      source: { ...figure(1).source, url: 'javascript:alert(1)' },
+    };
+    withFigures(platform, [unsafe, 'no figure', ...[2, 3, 4, 5, 6].map(figure)]);
+    const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    expect(body.figures).toEqual([figure(1), ...[2, 3, 4, 5].map(figure)]);
+  });
+
+  it('gives the figures of the compared run on compare', async () => {
+    const { platform, run } = await boot();
+    const runDraft = platform.drafts.run.bind(platform.drafts);
+    vi.spyOn(platform.drafts, 'run').mockImplementation(async (input) => {
+      const outcome = await runDraft(input);
+      if (!outcome.ok) return outcome;
+      return {
+        ...outcome,
+        parts: [
+          ...outcome.parts,
+          { mime: FIGURES_MIME, body: { kind: 'json', json: { figures: [figure(2)] } } },
+        ],
+      };
+    });
+    const { body } = await run({
+      setup: own('Svar på bokmål.'),
+      compareWith: own('Svar på nynorsk.'),
+      input: { text: 'Hei' },
+    });
+    expect(body.figures).toEqual([figure(2)]);
+    expect((body as unknown as PlaygroundRunResponse).compare?.figures).toEqual([figure(2)]);
+  });
+
+  it('gives no figures when the run has none', async () => {
+    const { run } = await boot();
+    const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    expect(body).not.toHaveProperty('figures');
   });
 
   it('a failed model call answers a 502 problem, stores nothing and is not counted', async () => {
@@ -995,6 +1061,34 @@ describe('the playground', () => {
       expect(await blobs.list(tenant, 'run-documents/')).toEqual([]);
     });
 
+    it('a PDF the worker read starts the preview run with a reading step, counted from the question (#1316)', async () => {
+      const { run } = await boot();
+      const pdf = Buffer.from(
+        '%PDF-1.4\n1 0 obj << >> endobj\n% text: Søker: Eksempel IL\n%%EOF\n',
+      ).toString('base64');
+
+      const definition = takingFiles();
+      const takingPdf = {
+        ...definition,
+        spec: {
+          ...definition.spec,
+          input: { accepts: ['text/plain', 'application/pdf'] },
+        },
+      };
+
+      const res = await run({
+        setup: draft(takingPdf),
+        input: {
+          text: 'Hvem søker?',
+          files: [{ name: 'søknad.pdf', mediaType: 'application/pdf', data: pdf }],
+        },
+      });
+
+      expect(res.status).toBe(200);
+      const steps = res.body.steps as { type: string; title: string; at: number }[];
+      expect(steps[0]).toMatchObject({ type: 'reading', title: 'Leste 1 fil', at: 0 });
+    });
+
     it('a file too long to read whole is refused with document_too_long, as without a conversation', async () => {
       const { model, run } = await boot();
       const asked = model.seen.length;
@@ -1019,7 +1113,7 @@ describe('the playground', () => {
       });
       const wrongType = await run({
         setup: draft(takingFiles()),
-        input: { text: 'Hvem søker?', files: [file('data.csv', 'a,b', 'text/csv')] },
+        input: { text: 'Hvem søker?', files: [file('arkiv.zip', 'PK', 'application/zip')] },
       });
 
       expect([none.status, wrongType.status]).toEqual([415, 415]);
@@ -1038,14 +1132,18 @@ describe('the playground', () => {
           },
           body: JSON.stringify({
             setup: draft(takingFiles()),
-            input: { text: 'Hvem søker?', files: [file('data.csv', 'a,b', 'text/csv')] },
+            input: { text: 'Hvem søker?', files: [file('arkiv.zip', 'PK', 'application/zip')] },
           }),
         });
         return JSON.stringify(await res.json());
       };
 
-      expect(await refusal('nb')).toContain('data.csv: tjenesten tar ikke filer av typen text/csv');
-      expect(await refusal('en')).toContain('data.csv: the service takes no text/csv files');
+      expect(await refusal('nb')).toContain(
+        'arkiv.zip: tjenesten tar ikke filer av typen application/zip',
+      );
+      expect(await refusal('en')).toContain(
+        'arkiv.zip: the service takes no application/zip files',
+      );
     });
 
     it("a file too long to read whole is refused in the caller's language", async () => {
@@ -1350,6 +1448,14 @@ describe('the playground run stream', () => {
     const res = await stream(app, { setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
     const result = res.frames.find((f) => f.event === 'result')?.data.result;
     expect(result).toMatchObject({ markers: [{ marker: '1', chunk_id: 'c7', document: 'd1' }] });
+  });
+
+  it('gives the figures of the run in the result it streams', async () => {
+    const app = await boot();
+    withFigures(app.platform, [figure(1)]);
+    const res = await stream(app, { setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    const result = res.frames.find((f) => f.event === 'result')?.data.result;
+    expect(result).toMatchObject({ figures: [figure(1)] });
   });
 
   it('streams status, steps, the answer, usage stats, the result and the quota', async () => {

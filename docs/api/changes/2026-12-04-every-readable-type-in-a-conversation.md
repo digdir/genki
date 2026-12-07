@@ -1,0 +1,3 @@
+### 2026-12-04: every readable type in a conversation
+
+- `GET /v1/models`: `_documents.accepts` of a service with `spec.uploads.conversation` (or the old `spec.knowledge.runtimeDocuments`) lists every document type genki reads: `text/plain`, `text/markdown`, `text/csv`, `application/json`, and `application/pdf` and Word where a worker reads them. It no longer keeps only those named in `spec.input.accepts`, where a chat service's `text/plain` means the person types ([#1312](https://github.com/digdir/genki/issues/1312)). `POST /v1/chat/completions` takes the same types. A list only grows, so a frontend that reads `accepts` needs no change.

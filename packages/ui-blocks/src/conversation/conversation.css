@@ -50,6 +50,20 @@
     color: var(--genai-conversation-attachments-color, var(--ds-color-text-subtle));
   }
 
+  /* One row per file once it can be kept in «Dine dokumenter»: its name, then the button or «Lagret». */
+  .uib-conversation-attachment-list {
+    margin-inline: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .uib-conversation-attachment {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--genai-conversation-attachment-gap, var(--ds-size-2));
+  }
+
   /* «Avgrenset til: Årsrapport · 2023» over an answer: a statement about a question already
      asked, so not a chip, which is a control. */
   /* The thread's name, with the column's gap under it, as kunnskapsassistenten's chat column. */

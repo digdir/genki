@@ -45,7 +45,7 @@ const nbLabels = defineNamespace({
   shortAccess: 'Altinn eller Entra-grupper',
   shortInterfaces: 'Portal, assistenter, API',
   shortServices: 'Definert i konfigurasjon',
-  shortFramework: 'Oppgaver, arbeidsmåter, guardrails',
+  shortFramework: 'Oppgaver, teknikker, guardrails',
   shortKnowledge: 'Egne data, søkbare med RAG',
   shortTools: 'MCP, OpenAPI, A2A',
   shortQuality: 'Evals og porter',
@@ -197,7 +197,7 @@ const nbOverview = defineNamespace({
   acrossLink: 'For utviklere',
   contributeTitle: 'Bidra',
   contributeBody:
-    'Nye arbeidsmåter, verktøy, datasett-kilder og modeller kommer inn som pakker bak faste kontrakter. Beslutninger tas åpent i ADR-er.',
+    'Nye teknikker, verktøy, datasett-kilder og modeller kommer inn som pakker bak faste kontrakter. Beslutninger tas åpent i ADR-er.',
   contributeLink: 'Les arkitekturbeslutningene',
 });
 
@@ -294,7 +294,7 @@ const enLabels: Translation<typeof nbLabels> = {
   shortAccess: 'Altinn or Entra groups',
   shortInterfaces: 'Portal, assistants, API',
   shortServices: 'Defined in configuration',
-  shortFramework: 'Tasks, ways of working, guardrails',
+  shortFramework: 'Tasks, techniques, guardrails',
   shortKnowledge: 'Your own data, searchable with RAG',
   shortTools: 'MCP, OpenAPI, A2A',
   shortQuality: 'Evals and gates',
@@ -449,7 +449,7 @@ const enOverview: Translation<typeof nbOverview> = {
   acrossLink: 'For developers',
   contributeTitle: 'Contribute',
   contributeBody:
-    'New ways of working, tools, dataset sources and models come in as packages behind fixed contracts. Decisions are made in the open in ADRs.',
+    'New techniques, tools, dataset sources and models come in as packages behind fixed contracts. Decisions are made in the open in ADRs.',
   contributeLink: 'Read the architecture decisions',
 };
 

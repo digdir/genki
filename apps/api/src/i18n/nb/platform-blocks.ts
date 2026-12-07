@@ -81,4 +81,19 @@ export const platformBlocks = defineNamespace({
   blockCallOperationName: 'Kall en operasjon',
   blockCallOperationDescription:
     'Kaller en gjennomgått type modellkall på en av modellene til tjenesten, med verdier fra flyten. Kallet følger rammene til tjenesten og blir maskert, målt og logget.',
+  blockCellCheckName: 'Sjekk cellene mot kildene',
+  blockCellCheckDescription: 'Tømmer en tabellcelle som utdragene den bygger på ikke støtter.',
+  blockResearchFigureName: 'Lag figur med kilder',
+  blockResearchFigureDescription: 'Viser en uthentet tabell som figur, med kilden til hver celle.',
+  blockPlanName: 'Lag en plan',
+  blockPlanDescription:
+    'Foreslår en plan brukeren kan endre før et langt søk, eller svarer straks på et smalt spørsmål.',
+  blockScopeName: 'Avgrens undersøkelsen',
+  blockScopeDescription:
+    'Foreslår et plankort med hva spørsmålet betyr, regler, delspørsmål, filtre, form og et anslag, som brukeren endrer og starter.',
+  blockRefineName: 'Juster svaret',
+  blockRefineDescription: 'Skriver forrige svar om fra kildene det allerede leste, uten nytt søk.',
+  blockScreenName: 'Sil dokumentene',
+  blockScreenDescription:
+    'Beholder eller velger bort hvert dokument mot avgrensningen før noe leses, med en kort begrunnelse. Brukeren ser det som ble valgt bort og kan ta det med igjen.',
 });

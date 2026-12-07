@@ -56,6 +56,11 @@ export const parts = {
     () => import('./nb/connections'),
     () => import('./en/connections'),
   ),
+  datasets: lane(
+    'datasets',
+    () => import('./nb/datasets'),
+    () => import('./en/datasets'),
+  ),
   datasetSearch: lane(
     'datasetSearch',
     () => import('./nb/datasetSearch'),
@@ -210,7 +215,8 @@ export const areas = {
   audit: ['audit', 'auditLog'],
   blockReviews: ['blockReviews'],
   buildingBlocks: ['buildingBlocks'],
-  catalog: ['catalog', 'config', 'datasetSearch', 'engineSwitch'],
+  catalog: ['catalog', 'config'],
+  datasets: ['config', 'datasetSearch', 'datasets', 'engineSwitch'],
   demos: ['demos', 'studio'],
   diagnostics: ['diagnostics', 'settings'],
   flags: ['flags'],

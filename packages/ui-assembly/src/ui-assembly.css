@@ -28,6 +28,13 @@
     min-inline-size: 0;
   }
 
+  /* The plan card and the refine chips: a line of their own in the answer's row. */
+  .uia-plan,
+  .uia-refine,
+  .uia-follow-ups {
+    flex: 1 0 100%;
+  }
+
   /* While a document stands in the conversation's place. */
   .uia-main > .uia-main-chat[hidden] {
     display: none;
@@ -59,6 +66,18 @@
     inline-size: 100%;
     max-inline-size: var(--genai-assembly-chat-max-width, 728px);
     margin-inline: auto;
+  }
+
+  .uia-finished {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--genai-assembly-finished-gap, var(--ds-size-2));
+  }
+
+  .uia-finished > p {
+    flex: 1 1 var(--genai-assembly-finished-text, 12rem);
+    margin: 0;
   }
 
   /* In the secondary panel the column is the panel: tighter, and the field follows the answer. */

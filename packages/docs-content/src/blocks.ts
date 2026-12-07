@@ -164,7 +164,7 @@ export const blocks: Block[] = [
     status: 'bygd',
     description: [
       'En tjeneste beskrives i en kort definisjon: hva den er for, hvilke dokumenter den kan søke i, hvilken modell som svarer og hvor folk når den. Definisjonen er versjonert konfigurasjon, og hver endring er revidert med hvem og hvorfor.',
-      'En tjeneste kan ha varianter: en raskere modell, bare søk, en spesialisert flyt. Hver variant har en arbeidsmåte, enten en ferdig strategi med innstillinger eller en stegflyt. Portalen viser arbeidsmåten som enkle steg, så en tjenesteeier ser hva den gjør uten å lese konfigurasjon.',
+      'En tjeneste kan ha varianter: en raskere modell, bare søk, en spesialisert flyt. Hver variant har en teknikk, enten en ferdig strategi med innstillinger eller en stegflyt. Portalen viser teknikken som enkle steg, så en tjenesteeier ser hva den gjør uten å lese konfigurasjon.',
       'Publisering sjekker definisjonen mot katalogene: ukjente modeller, modell utenfor dataresidens, ugyldig strategikonfigurasjon og duplikate navn avvises. Hver publisert versjon beholdes.',
     ],
     capabilities: [
@@ -194,13 +194,13 @@ export const blocks: Block[] = [
     status: 'bygd',
     description: [
       'Kjernen er paradigmenøytral. Den vet ikke om en tjeneste er et enkelt modellkall, et søk-og-svar, en agentløkke med verktøy eller en stegflyt. Hvert kall blir en oppgave (task) med en append-only logg, og tilgang, kvoter og budsjetter håndheves ett sted.',
-      'Arbeidsmåter (strategier) er plugins: single-call, rag-single-shot, agent-loop, step-flow og remote. En agentløkke planlegger, søker, leser kilder, sjekker dem og svarer, innenfor et budsjett for antall søk og lesinger. Egen logikk kjører utenfor plattformen som en fjernagent, en verktøykilde eller et hook-endepunkt.',
+      'Teknikker (strategier) er plugins: single-call, rag-single-shot, agent-loop, step-flow og remote. En agentløkke planlegger, søker, leser kilder, sjekker dem og svarer, innenfor et budsjett for antall søk og lesinger. Egen logikk kjører utenfor plattformen som en fjernagent, en verktøykilde eller et hook-endepunkt.',
       'Hooks gir definerte punkter i en kjøring: før og etter søk, før og etter modellkall, før og etter verktøykall, ved fullført oppgave, ved publisering og ved tilbakemelding. Guardrails sjekker inn- og utdata.',
     ],
     capabilities: [
       'Oppgaver med append-only logg, sporbare fra spørsmål til svar',
       'Kvoter og budsjetter per tjeneste og organisasjon',
-      'Arbeidsmåter: enkeltkall, søk og svar, agentløkke, stegflyt, egen motor',
+      'Teknikker: enkeltkall, søk og svar, agentløkke, stegflyt, egen motor',
       'Hooks før og etter søk, modellkall og verktøykall',
       'Guardrails på inn- og utdata',
       'Sandkasse for agentens prosesser og verktøykall',
@@ -224,7 +224,7 @@ export const blocks: Block[] = [
       { id: '0020', title: 'Changes made by AI' },
     ],
     reuse:
-      'Samme runtime kjører alle tjenester, så en ny arbeidsmåte eller et nytt verktøy blir tilgjengelig for alle virksomheter samtidig.',
+      'Samme runtime kjører alle tjenester, så en ny teknikk eller et nytt verktøy blir tilgjengelig for alle virksomheter samtidig.',
   },
   {
     id: 'rag',
@@ -543,7 +543,7 @@ const kunnskapsassistentSteps: FlowStep[] = [
   {
     id: 'tjeneste',
     title: 'Den publiserte versjonen hentes',
-    text: 'Systemet slår opp tjenesten, varianten og arbeidsmåten i den publiserte definisjonen. Utkast påvirker aldri brukerne.',
+    text: 'Systemet slår opp tjenesten, varianten og teknikken i den publiserte definisjonen. Utkast påvirker aldri brukerne.',
     block: 'definisjoner',
     node: 'tjenester',
   },
@@ -668,7 +668,7 @@ const klarsprakSteps: FlowStep[] = [
   {
     id: 'oppgave',
     title: 'Oppgave uten søk, men med logg',
-    text: 'Dette er en enkel arbeidsmåte uten agentløkke. Kjernen logger likevel hva som gikk inn og ut, for sporbarhet i saken.',
+    text: 'Dette er en enkel teknikk uten agentløkke. Kjernen logger likevel hva som gikk inn og ut, for sporbarhet i saken.',
     block: 'agent-runtime',
     node: 'kjerne',
   },
@@ -980,7 +980,7 @@ const kunnskapsassistentSetup: FlowStep[] = [
   {
     id: 'definisjon',
     title: 'Opprett tjenesten i portalen',
-    text: 'Digdir beskriver Kunnskapsassistenten: formål, målgruppe ansatte, arbeidsmåte søk og svar, og instruks om alltid å vise kilder.',
+    text: 'Digdir beskriver Kunnskapsassistenten: formål, målgruppe ansatte, teknikk søk og svar, og instruks om alltid å vise kilder.',
     block: 'definisjoner',
     node: 'tjenester',
   },
@@ -1267,7 +1267,7 @@ const agentiskUtviklingSetup: FlowStep[] = [
   },
   {
     id: 'oppskrift',
-    title: 'Publiser oppskriften',
+    title: 'Publiser veiledningen',
     text: 'En kort veiledning for å peke vanlige kodeagenter på KI-porten: URL, modellnavn og nøkkel. Etatene er i gang på en formiddag, og kan bytte modell uten å endre noe.',
     block: 'kanaler',
     node: 'grensesnitt',
@@ -1392,7 +1392,7 @@ export const cases: Case[] = [
     id: 'klarsprak-i-saksbehandling',
     name: 'Omskriving med kontroll',
     intro:
-      'En tenkt tjeneste der saksbehandleren får et avsnitt skrevet klarere rett i fagsystemet. Enkel arbeidsmåte uten søk, men med termliste, faktakontroll og måling av lesbarhet.',
+      'En tenkt tjeneste der saksbehandleren får et avsnitt skrevet klarere rett i fagsystemet. Enkel teknikk uten søk, men med termliste, faktakontroll og måling av lesbarhet.',
     steps: klarsprakSteps,
     setup: klarsprakSetup,
   },

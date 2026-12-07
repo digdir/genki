@@ -14,6 +14,7 @@ export const nbComposer = defineNamespace({
   shortcutDescription:
     'Trykk Ctrl og skråstrek, eller Cmd og skråstrek, for å flytte skrivemerket hit fra hvor som helst på siden.',
   scrollToBottom: 'Bla til bunnen',
+  research: 'Dyp research',
   attach: 'Last opp dokumenter',
   attachTypes: 'Last opp dokumenter ({types})',
   attachSoon: 'Kommer snart',
@@ -48,6 +49,7 @@ export const enComposer = {
   shortcutDescription:
     'Press Ctrl and slash, or Cmd and slash, to move the cursor here from anywhere on the page.',
   scrollToBottom: 'Scroll to the bottom',
+  research: 'Deep research',
   attach: 'Upload documents',
   attachTypes: 'Upload documents ({types})',
   attachSoon: 'Coming soon',

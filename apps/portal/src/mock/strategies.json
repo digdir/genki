@@ -216,7 +216,8 @@
             "search.autoReadTopK",
             "search.displayLimit",
             "search.snippets",
-            "noToolCallRetry"
+            "noToolCallRetry",
+            "stopRule"
           ],
           "instructions": "promptSections.reasoning",
           "models": [
@@ -336,7 +337,7 @@
             "id": "workflow",
             "text": "Workflow (repeat as needed):\n1. SEARCH: Use search with diverse queries. Returns metadata only, no content.\n2. READ: Use read_chunks to fetch full content of promising results.\n3. RERANK: Use rerank_results to surface the most relevant chunks in your workspace.\n4. GENERATE: Use generate_response to produce an answer.",
             "title": {
-              "nb": "Arbeidsmåte",
+              "nb": "Fremgangsmåte",
               "en": "Workflow"
             },
             "reason": {

@@ -77,10 +77,12 @@ import type {
   ConfigVersion,
   DefinitionVersion,
   IngestionBackend,
+  PipelineRun,
   TenantDefinition,
   TenantDefinitionHistory,
   EndpointTestResult,
   KnowledgeEndpoint,
+  ConversionState,
   DatasetEngine,
   EngineSwitch,
   SwitchEstimate,
@@ -126,7 +128,24 @@ export interface StateRegisterView {
   }[];
 }
 
-export type DemoApp = 'portal' | 'console';
+export type DemoApp = 'portal' | 'console' | 'service-app';
+
+export interface DemoServiceApp {
+  service: string;
+  name: string | { nb: string; en: string };
+  hostname: string;
+  origin: string;
+  environment: string;
+}
+
+export interface DemoServiceApps {
+  tenant: string | null;
+  signIn: boolean;
+  data: DemoServiceApp[];
+}
+
+export type DemoServiceAppTarget =
+  { hostname: string; origin: string; environment: string } | { problem: string; message: string };
 export type DemoAudience = 'municipality' | 'state-agency' | 'internal';
 
 export type RecordingStatus = 'queued' | 'running' | 'recorded' | 'failed' | 'cancelled';
@@ -201,6 +220,7 @@ export interface DemoSpec {
   voice: string;
   viewport?: [number, number];
   app: DemoApp;
+  service?: string;
   path: string;
   signedIn?: boolean;
   ready?: string;
@@ -245,6 +265,7 @@ export interface DemoStoryboard {
 
 export interface DemoDetail extends Demo {
   sceneTags?: Record<string, string>;
+  serviceApp?: DemoServiceAppTarget;
   genkiVersion: string | null;
   recorder?: RecorderMode;
   storyboard?: DemoStoryboard;
@@ -404,6 +425,8 @@ const usageFreshMs = 30_000;
 const tenantScoped = /\/tenants\/[^/?]+/;
 const liveStatus =
   /^\/(health|operator\/(operations|incidents|running-tasks|tasks|demo-line-previews))(\/|\?|$)/;
+/** A pipeline's run list moves while a run is open, so it is never served from the cache. */
+const runList = /\/pipelines\/[^/]+\/executions$/;
 
 const encodeReason = (headers: Record<string, string>) =>
   headers['change-reason'] === undefined
@@ -561,7 +584,12 @@ export const createApiClient = ({
     path: string,
     options?: Parameters<typeof request>[2],
   ): Promise<T> => {
-    if (method === 'GET' && !tenantScoped.test(path) && !liveStatus.test(path))
+    if (
+      method === 'GET' &&
+      !tenantScoped.test(path) &&
+      !liveStatus.test(path) &&
+      !runList.test(path)
+    )
       return cache.load(
         [
           actorName?.() ?? '',
@@ -924,11 +952,13 @@ export const createApiClient = ({
       }),
     draftDemo: (
       description: string,
-      options: { demo?: string; app?: 'portal' | 'console'; minutes?: number } = {},
+      options: { demo?: string; app?: DemoApp; service?: string; minutes?: number } = {},
     ) =>
       call<DemoDraft>('POST', '/operator/demo-drafts', {
         body: { description, ...options },
       }),
+    demoServiceApps: (signal?: AbortSignal) =>
+      call<DemoServiceApps>('GET', '/operator/demo-service-apps', { signal }),
     demoVoices: (signal?: AbortSignal) =>
       call<DemoVoiceSamples>('GET', '/operator/demo-voices', { signal }),
     requestVoiceSample: (voice: string, reason: string, costCapUsd?: number) =>
@@ -1227,6 +1257,8 @@ export const createApiClient = ({
       }),
     configDelete: (path: string, reason: string) =>
       call<unknown>('DELETE', path, { headers: { 'change-reason': reason } }),
+    pipelineRuns: async (path: string, signal?: AbortSignal) =>
+      (await call<{ data: PipelineRun[] }>('GET', path, { signal })).data,
     configPost: (path: string, reason: string) =>
       call<unknown>('POST', path, { body: {}, headers: { 'change-reason': reason } }),
     knowledgeEngines: async (signal?: AbortSignal) =>
@@ -1243,6 +1275,8 @@ export const createApiClient = ({
     datasetSearch: (base: string, body: DatasetSearchRequest, signal?: AbortSignal) =>
       call<DatasetSearchAnswer>('POST', `${base}/search`, { body, signal }),
     /** `base` is a dataset's path: `/operator/datasets/{id}` or `/tenants/{org}/datasets/{id}`. */
+    datasetConversions: (base: string, signal?: AbortSignal) =>
+      call<ConversionState>('GET', `${base}/conversions`, { signal }),
     datasetEngine: (base: string, signal?: AbortSignal) =>
       call<DatasetEngine>('GET', `${base}/engine`, { signal }),
     engineSwitchEstimate: (base: string, to: string, signal?: AbortSignal, model?: string) =>

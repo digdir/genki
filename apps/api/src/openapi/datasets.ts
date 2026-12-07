@@ -163,6 +163,13 @@ const executionStatuses = [
   'failed',
   'cancelled',
 ] as const;
+const engineFields = {
+  engine: z
+    .string()
+    .optional()
+    .describe("The endpoint's search engine, when the endpoint is known"),
+  engineTitle: z.string().optional().describe("That engine's name"),
+};
 const LastExecution = z.object({
   status: z.enum(executionStatuses),
   startedBy: z
@@ -177,6 +184,13 @@ const LastExecution = z.object({
   endedAt: z.string().nullable(),
   stored: z.number().int().nullable(),
   skipped: z.number().int().nullable(),
+  failed: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      'Documents the run could not read plus those sent to dead letters; null before the run has a report',
+    ),
 });
 const SkippedDocument = z.object({
   document: z.string(),
@@ -188,10 +202,12 @@ const SkippedDocument = z.object({
     'conversion_failed',
     'unreachable',
     'too_large',
+    'not_consolidated',
   ]),
 });
 
 const DatasetWithStatus = Dataset.extend({
+  ...engineFields,
   effectiveResidency: Residency,
   embeddingResidency: Residency.nullable().optional(),
   editable: z.boolean(),
@@ -204,6 +220,7 @@ const DatasetWithStatus = Dataset.extend({
     'database',
     'parquet',
     'episerver',
+    'cellar',
     'endpoint',
     'none',
   ]),
@@ -257,13 +274,6 @@ const DatasetListItem = DatasetWithStatus.extend({
     .describe('How many published services and adopted building blocks of the tenant read it'),
 }).openapi('DatasetListItem');
 
-const engineFields = {
-  engine: z
-    .string()
-    .optional()
-    .describe("The endpoint's search engine, when the endpoint is known"),
-  engineTitle: z.string().optional().describe("That engine's name"),
-};
 const DatasetEffective = z
   .object({
     endpoint: z.string(),
@@ -397,6 +407,37 @@ const Execution = z
           .int()
           .optional()
           .describe('A run that runs as jobs: documents whose jobs ended as dead letters'),
+        new: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "A run on the knowledge database: documents its listing found that the pipeline's records lack, set once the listing ends; a push run adds them one document at a time",
+          ),
+        changed: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            'Documents the listing found changed since the last run; a push run adds them one document at a time',
+          ),
+        deleted: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "Documents the run deletes: those the source no longer holds by its delete rule, after enough complete listings without them, or a push run's deleted files",
+          ),
+        unchanged: z
+          .number()
+          .int()
+          .optional()
+          .describe('Documents the listing found unchanged, which the run leaves as they are'),
+        chunks: z
+          .number()
+          .int()
+          .optional()
+          .describe('Chunks written so far, added as each document is stored'),
         generation: z.string().optional(),
         promoted: z.boolean().optional(),
         previous: z.string().optional(),
@@ -437,6 +478,12 @@ const Execution = z
       .optional()
       .describe("The generation an engine switch's run writes into, on the knowledge database"),
     engineSwitch: z.string().optional().describe('The engine switch that started the run'),
+    replaces: z
+      .string()
+      .optional()
+      .describe(
+        'A replacement run: the run whose end started it, to convert its text-layer or short files again',
+      ),
     push: z
       .literal(true)
       .optional()
@@ -977,6 +1024,41 @@ const PublicModel = z
   })
   .openapi('AvailableModel');
 
+const ConversionState = z
+  .object({
+    conversions: z.array(
+      z.object({
+        converter: z.string(),
+        version: z.string(),
+        settings: z.record(z.string(), z.unknown()),
+        settingsHash: z.string(),
+        derivation: z.object({ name: z.string(), version: z.number().int() }),
+        files: z.number().int().describe('Files of the dataset with a conversion of this kind'),
+        refused: z.number().int().describe('Of those, files the converter refused'),
+      }),
+    ),
+    textLayerOnly: z
+      .number()
+      .int()
+      .describe(
+        'Files with only a text-layer conversion, which a replacement run sends to Docling',
+      ),
+    short: z
+      .number()
+      .int()
+      .describe("Files whose one kept Docling conversion is cut short, and not this release's"),
+    unmeasured: z
+      .number()
+      .int()
+      .describe('Files with a conversion whose page count is not measured yet'),
+    failed: z
+      .number()
+      .int()
+      .nullable()
+      .describe('Files with an open convert dead letter, each once; null without a job queue'),
+  })
+  .openapi('ConversionState');
+
 const list = <T extends z.ZodType>(item: T) => z.object({ data: z.array(item) });
 
 const tenantBase = { path: '/tenants/{tenant}', params: { tenant } };
@@ -1026,6 +1108,22 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
           'Pipelines',
         ),
         ...guarded(base),
+      },
+    }),
+    createRoute({
+      method: 'get',
+      path: `${base.path}/datasets/{dataset}/conversions`,
+      summary: `Conversion counts of ${scope} on the knowledge server, per file (${who(base)})`,
+      request: { params: params() },
+      responses: {
+        200: json(ConversionState, 'Counts'),
+        ...guarded(base),
+        ...(isTenant(base)
+          ? { 403: either('The API key does not reach this dataset') }
+          : { 404: either('Not found, or not on the knowledge server') }),
+        502: either('The knowledge server did not answer'),
+        503: either('The knowledge server cannot count conversions yet'),
+        504: either('Counting took too long'),
       },
     }),
     createRoute({
@@ -1418,10 +1516,17 @@ const datasetRoutes = (base: Base): RouteConfig[] => {
       path: `${base.path}/datasets`,
       summary: tenantSide
         ? 'Datasets the tenant sees, with ingestion status and where data is stored (any member of the tenant)'
-        : 'Every dataset on the platform (operators)',
+        : 'Every dataset on the platform, platform datasets with their ingestion status as on a tenant list (operators)',
       request: { params: z.object(base.params) },
       responses: {
-        200: json(list(tenantSide ? DatasetListItem : Dataset), 'Datasets'),
+        200: json(
+          list(
+            tenantSide
+              ? DatasetListItem
+              : z.union([DatasetWithStatus, Dataset.extend(engineFields)]),
+          ),
+          'Datasets',
+        ),
         ...withoutNotFound(base, guarded(base)),
       },
     }),
@@ -1685,11 +1790,12 @@ const uploadRoutes: RouteConfig[] = (() => {
     createRoute({
       method: 'get',
       path: '/tenants/{tenant}/datasets/{id}/uploads',
-      summary: 'Files uploaded to a dataset (any member of the tenant, like reading the dataset)',
+      summary: 'Files uploaded to a dataset (manage-datasets or manage-services)',
       request: { params },
       responses: {
         200: json(list(UploadedFile), 'Files'),
         401: failures[401],
+        403: problem('Missing the right manage-datasets or manage-services'),
         404: failures[404],
       },
     }),
@@ -1697,7 +1803,7 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'get',
       path: '/tenants/{tenant}/datasets/{id}/uploads/{name}',
       summary:
-        'Download an uploaded file as it was sent (any person in the tenant, own datasets only; not audited)',
+        'Download an uploaded file as it was sent (a person with manage-datasets or manage-services, own datasets only; not audited)',
       description:
         "The bytes as stored, with the file type from its extension, content-disposition attachment, x-content-type-options nosniff and a sandbox content security policy, so the browser saves it and never runs it. A shared dataset's files stay with the organisation that owns it.",
       request: { params: params.extend({ name: param('veileder.pdf') }) },
@@ -1717,7 +1823,7 @@ const uploadRoutes: RouteConfig[] = (() => {
         },
         401: failures[401],
         403: {
-          description: `${uploadPeopleOnlyType}: an API key or system caller`,
+          description: `${uploadPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
           content: problemContent,
         },
         404: {
@@ -2187,6 +2293,12 @@ const DocumentChunk = z
     position: z.number().int().optional(),
     page: z.number().int().optional(),
     pageEnd: z.number().int().optional(),
+    heading: z
+      .string()
+      .optional()
+      .describe(
+        'The innermost heading of the section the chunk is cut from. A chunk of a file read by section, such as a Word file or a web page, has a heading and no page',
+      ),
     text: z.string(),
   })
   .openapi('DatasetDocumentChunk');
@@ -2212,7 +2324,7 @@ const documentRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/datasets/{id}/documents',
     summary:
-      "One page of the documents in a dataset in the tenant's catalogue (any person in the tenant; not audited)",
+      "One page of the documents in a dataset in the tenant's catalogue (a person with manage-datasets or manage-services; not audited)",
     description: `The tenant's own datasets, the platform datasets shared with it and the datasets other organisations opened to all (searchScope all), by id or alias, read through the dataset's knowledge port. No model is called. ${documentsOrder}`,
     request: {
       params: z.object({ tenant, id: param('digdir/kudos') }),
@@ -2301,7 +2413,10 @@ const documentRoutes: RouteConfig[] = [
         'One page of documents',
       ),
       401: either('Not signed in'),
-      403: typedProblem(datasetDocumentsPeopleOnlyType, 'An API key or system caller'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
       404: either("No such tenant for you, or no such dataset in the tenant's catalogue"),
       422: {
         description:
@@ -2325,7 +2440,7 @@ const documentRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/datasets/{id}/documents/{doc}',
     summary:
-      "One document in a dataset in the tenant's catalogue, with the start of its text (any person in the tenant; not audited)",
+      "One document in a dataset in the tenant's catalogue, with the start of its text (a person with manage-datasets or manage-services; not audited)",
     description:
       "The same datasets as the list: the tenant's own, the platform datasets shared with it and those other organisations opened to all. Read through the dataset's knowledge port by the document's id. No model is called.",
     request: {
@@ -2340,7 +2455,10 @@ const documentRoutes: RouteConfig[] = [
     responses: {
       200: json(DatasetDocumentDetail, 'The document'),
       401: either('Not signed in'),
-      403: typedProblem(datasetDocumentsPeopleOnlyType, 'An API key or system caller'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
       404: {
         description: `No such tenant for you or no such dataset in the tenant's catalogue; or ${datasetDocumentNotFoundType}: the dataset has no document with that id`,
         content: problemContent,

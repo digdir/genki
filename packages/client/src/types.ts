@@ -95,8 +95,11 @@ export interface Answer {
   table?: unknown;
   csv?: string;
   figures?: AnswerFigure[];
+  /** A plan to edit and start instead of an answer (`plan`). */
+  plan?: AnswerPlan;
   /** The files sent in the conversation that were searched for this answer, or are still being read (#1170). */
   searchedDocuments?: SearchedDocument[];
+  followUps?: string[];
 }
 
 export interface FigureText {
@@ -114,6 +117,38 @@ export interface AnswerFigure {
   tree?: { root: string; items: string[] };
   chart?: { bars: { label: string; value: number }[]; note?: FigureText };
   source: { cite: FigureText; credit?: FigureText; url?: string };
+}
+
+/** A research plan, as `plan` gives it and `genai_plan` takes it back. */
+export interface AnswerPlan {
+  questions: string[];
+  scope: { types?: string[]; bodies?: string[]; years?: number[] };
+  columns?: string[];
+  format: 'answer' | 'bullets' | 'table';
+  depth: 'fast' | 'thorough';
+  estimateSeconds?: number;
+  research?: AnswerScope;
+}
+
+export interface AnswerScope {
+  question?: string;
+  brief: string;
+  term?: string;
+  include: string[];
+  exclude: string[];
+  subQuestions: string[];
+  filters: { types?: string[]; years?: { from?: number; to?: number }; orgs?: string[] };
+  format: 'answer-table' | 'report' | 'answer';
+  estimate: { kr: number; seconds: number };
+  ambiguity?: { question: string; options: string[] };
+}
+
+/** A rewrite of an earlier answer from the excerpts it read (`genai_refine`). */
+export interface RefineRequest {
+  /** The task id of the answer to rewrite. */
+  of: string;
+  ask: 'shorter' | 'longer' | 'bullets' | 'table' | 'scope';
+  scope?: string;
 }
 
 /** A file sent in the conversation, too long to read whole: searched, or still being read. */
@@ -146,12 +181,34 @@ export interface AskRequest {
   overrides?: Record<string, unknown>;
   /** Files sent with the question (`genai_documents`). */
   documents?: QuestionDocument[];
+  /** The edited plan this turn starts (`genai_plan`). */
+  plan?: AnswerPlan;
+  /** The earlier answer this turn rewrites (`genai_refine`); needs `conversationId`. */
+  refine?: RefineRequest;
+  followUps?: boolean;
+  research?: boolean;
+  mode?: string;
+  keep?: string[];
 }
 
-export type Step = { event?: string; stage?: string; tool?: string; iteration?: number } & Record<
-  string,
-  unknown
->;
+export type Step = {
+  event?: string;
+  stage?: string;
+  label?: string;
+  tool?: string;
+  iteration?: number;
+  item?: number;
+  items?: number;
+  count?: number;
+  dropped?: DroppedDocument[];
+} & Record<string, unknown>;
+
+export interface DroppedDocument {
+  id: string;
+  title: string;
+  url?: string;
+  reason: string;
+}
 
 export type StreamEvent =
   | { type: 'task'; taskId: string }
@@ -164,12 +221,14 @@ export type StreamEvent =
   /** The files sent with the question that are being read before it is answered. */
   | { type: 'reading'; documents: string[] }
   | { type: 'searched'; documents: SearchedDocument[] }
+  | { type: 'follow-ups'; questions: string[] }
   | { type: 'done'; answer: Answer };
 
 export interface StreamOptions {
   live?: boolean;
   steps?: boolean;
   signal?: AbortSignal;
+  resumeDelaysMs?: readonly number[];
 }
 
 export interface AskHandlers {
@@ -210,6 +269,7 @@ export interface ConversationMessage {
   task?: string;
   runState?: 'running' | 'failed' | 'cancelled';
   stopped?: true;
+  failure?: { code: string };
 }
 
 export interface ConversationPage {

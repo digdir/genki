@@ -21,6 +21,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../api';
 import type { Residency } from '../../types';
 import { useAsync } from '../../hooks';
+import { datasetContentRights, useRights } from '../../Shell';
 import type {
   DatasetDeleteResult,
   DatasetDetailView,
@@ -61,6 +62,8 @@ interface SourceForm {
   sitemap: string;
   include: string;
   exclude: string;
+  /** Seconds between requests to the site, as typed; empty is one a second (issue 1399). */
+  pace: string;
   types: string[];
   fromYear: string;
   schedule: Schedule;
@@ -77,6 +80,7 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     sitemap: source?.kind === 'website' ? source.sitemap : '',
     include: source?.kind === 'website' ? fromGlobs(source.include) : '',
     exclude: source?.kind === 'website' ? fromGlobs(source.exclude) : '',
+    pace: source?.kind === 'website' && source.pace !== undefined ? String(source.pace) : '',
     types: source?.kind === 'kudos' ? source.types : [],
     fromYear: source?.kind === 'kudos' && source.since ? source.since.slice(0, 4) : defaultFromYear,
     schedule: pipeline?.spec.schedule ?? 'none',
@@ -96,14 +100,35 @@ const kudosSourceFrom = (
   return next;
 };
 
+/** The pace typed, in seconds; undefined when empty or outside the 1 to 60 the API takes. */
+const paceOf = (typed: string) => {
+  const seconds = Number(typed.trim().replace(',', '.'));
+  return typed.trim() && Number.isFinite(seconds) && seconds >= 1 && seconds <= 60
+    ? seconds
+    : undefined;
+};
+
+const paceProblem = (typed: string) => typed.trim() !== '' && paceOf(typed) === undefined;
+
+const websiteSourceFrom = (
+  form: SourceForm,
+  current: Extract<PipelineSource, { kind: 'website' }>,
+): PipelineSource => {
+  const rest = { ...current };
+  delete rest.pace;
+  const pace = paceOf(form.pace);
+  return {
+    ...rest,
+    sitemap: form.sitemap.trim(),
+    include: toGlobs(form.include),
+    exclude: toGlobs(form.exclude),
+    ...(pace !== undefined ? { pace } : {}),
+  };
+};
+
 const sourceFrom = (form: SourceForm, current: PipelineSource): PipelineSource =>
   current.kind === 'website'
-    ? {
-        ...current,
-        sitemap: form.sitemap.trim(),
-        include: toGlobs(form.include),
-        exclude: toGlobs(form.exclude),
-      }
+    ? websiteSourceFrom(form, current)
     : current.kind === 'kudos'
       ? kudosSourceFrom(form, current)
       : current;
@@ -175,14 +200,15 @@ export const SourceSettings = ({
   useEffect(() => {
     if (active) setShown(true);
   }, [active]);
+  const readsContent = useRights().hasAny(datasetContentRights);
   const [sample] = useAsync(
     (signal) =>
-      ownEndpoint || !shown
+      ownEndpoint || !shown || !readsContent
         ? Promise.resolve([])
         : api.datasets
             .documents(tenant, view.id, { limit: filterSample, offset: 0 }, signal)
             .then((page) => page.documents),
-    [api, tenant, view.id, ownEndpoint, shown],
+    [api, tenant, view.id, ownEndpoint, shown, readsContent],
   );
   const seen: Record<string, ValueType> = sample.status === 'ready' ? seenFields(sample.data) : {};
   const filterFields = [...new Set([...Object.keys(form.filters), ...Object.keys(seen)])].sort();
@@ -205,7 +231,8 @@ export const SourceSettings = ({
   const save = async () => {
     if (busy) return;
     setTried(true);
-    if (reasonProblem(reason, t) || nameMissing || descriptionCleared) return;
+    if (reasonProblem(reason, t) || nameMissing || descriptionCleared || paceProblem(form.pace))
+      return;
     setBusy(true);
     setFailure('');
     const why = reason.trim();
@@ -328,6 +355,14 @@ export const SourceSettings = ({
                 onChange={(e) => set({ exclude: e.target.value })}
               />
             </Field>
+            <Textfield
+              label={t('datasets.paceLabel')}
+              description={t('datasets.paceHelp')}
+              inputMode="decimal"
+              value={form.pace}
+              error={tried && paceProblem(form.pace) ? t('datasets.paceProblem') : undefined}
+              onChange={(e) => set({ pace: e.target.value })}
+            />
           </>
         ) : null}
         {source?.kind === 'kudos' ? (

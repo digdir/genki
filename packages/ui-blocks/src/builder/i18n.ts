@@ -33,8 +33,8 @@ export const nbBuilder = defineNamespace({
     'Nummer i svaret som peker til utdraget i Kilder eller Dokumentvisning, og «Kilder brukt i svaret» under svaret',
   chatSuggestions: 'Forslag til spørsmål',
   chatSuggestionsHelp: 'Tre spørsmål å starte med under feltet',
-  chatFollowUps: 'Forslag til oppfølging',
-  chatFollowUpsHelp: 'Knapper over feltet etter et svar. Ikke med «Nytt utseende».',
+  chatFollowUps: 'Foreslå oppfølgingsspørsmål',
+  chatFollowUpsHelp: 'To eller tre spørsmål under svaret. Ett lite modellkall per svar.',
   chatDisclaimer: 'Merknad om feil',
   chatDisclaimerHelp:
     'Under feltet: «Assistenten kan gjøre feil. Husk å sjekke viktig informasjon.», med assistentens navn',
@@ -44,6 +44,8 @@ export const nbBuilder = defineNamespace({
   chatFeedbackHelp: 'Tommel opp eller ned på hvert svar',
   chatVariantPicker: 'Velg variant',
   chatVariantPickerHelp: 'Leseren velger mellom tjenestens varianter',
+  chatRefine: 'Endre svaret',
+  chatRefineHelp: '«Kortere», «Som tabell» og lignende under hvert svar, uten nytt søk',
   chatAttachments: 'Filer i samtalen',
   chatAttachmentsHelp:
     'Personen kan laste opp dokumenter med spørsmålet. Et dokument som er for langt til å leses helt, blir søkt i.',
@@ -138,8 +140,8 @@ export const enBuilder = {
     'Numbers in the answer that point to the excerpt in Sources or Document view, and “Sources used in the answer” under it',
   chatSuggestions: 'Suggested questions',
   chatSuggestionsHelp: 'Three questions to start with under the field',
-  chatFollowUps: 'Suggested follow-ups',
-  chatFollowUpsHelp: 'Buttons over the field after an answer. Not with the “New look”.',
+  chatFollowUps: 'Suggest follow-up questions',
+  chatFollowUpsHelp: 'Two or three questions under the answer. One small model call per answer.',
   chatDisclaimer: 'Note on mistakes',
   chatDisclaimerHelp:
     'Under the field: “The assistant can make mistakes. Remember to check important information.”, with the assistant’s name',
@@ -149,6 +151,8 @@ export const enBuilder = {
   chatFeedbackHelp: 'Thumbs up or down on each answer',
   chatVariantPicker: 'Pick a variant',
   chatVariantPickerHelp: 'The reader picks between the service’s variants',
+  chatRefine: 'Change the answer',
+  chatRefineHelp: '“Shorter”, “As a table” and the like under each answer, without a new search',
   chatAttachments: 'Files in the conversation',
   chatAttachmentsHelp:
     'The person can upload documents with the question. A document too long to read whole is searched.',

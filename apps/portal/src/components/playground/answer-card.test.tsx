@@ -3,6 +3,7 @@ import { inEnglish } from '@genai/i18n/react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PlaygroundResult } from '../../api/playground';
+import { exampleOrganisationFigure } from '../../data/playground';
 import { AnswerCard, groupSources } from './AnswerCard';
 
 afterEach(cleanup);
@@ -33,11 +34,51 @@ describe('an answer in Prøveområde', () => {
     expect(screen.getByRole('link', { name: 'Veileder om permisjon' })).toBeTruthy();
   });
 
+  it('says a source came from a tool, not a document, in bokmål and English', () => {
+    const r = result({
+      text: 'Digdir ligger under Digitaliseringsdepartementet [1].',
+      citations: [{ index: 1, chunkId: 'tool:1' }],
+      sources: [
+        {
+          chunkId: 'tool:1',
+          document: 'tool:1',
+          title: 'state_organisation',
+          tool: 'state_organisation',
+          text: 'Digdir ligger under Digitaliseringsdepartementet.',
+        },
+      ],
+    });
+    card(r);
+    expect(screen.getByText('Svar fra verktøyet')).toBeTruthy();
+    cleanup();
+    render(
+      inEnglish(
+        <AnswerCard result={r} saveExpanded={false} onSave={() => {}} onShowCall={() => {}} />,
+      ),
+    );
+    expect(screen.getByText('Result from the tool')).toBeTruthy();
+  });
+
   it('shows the text when there is an answer', () => {
     card(result({ text: 'Du har rett til permisjon.' }));
 
     expect(screen.getByText('Du har rett til permisjon.')).toBeTruthy();
     expect(screen.queryByText('Fant ikke noe svar i kildene')).toBeNull();
+  });
+
+  it('draws the figures of the answer under it, with the table among their views', () => {
+    card(result({ text: 'Fire virksomheter (figur 1).', figures: [exampleOrganisationFigure] }));
+
+    const figure = screen.getByRole('figure', { name: exampleOrganisationFigure.title.nb });
+    expect(within(figure).getByText('Figur 1')).toBeTruthy();
+    fireEvent.click(within(figure).getByRole('radio', { name: 'Tabell' }));
+    expect(within(figure).getByRole('cell', { name: 'Statsbygg' })).toBeTruthy();
+  });
+
+  it('draws no figures when there is no answer', () => {
+    card(result({ text: '', noAnswer: true, figures: [exampleOrganisationFigure] }));
+
+    expect(screen.queryByRole('figure')).toBeNull();
   });
 
   it('says Ikke priset when the model has no price, not 0,00 kr', () => {

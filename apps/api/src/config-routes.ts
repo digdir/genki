@@ -7,6 +7,8 @@ import type { DatabaseConnection } from '@genai/ingest';
 import { fieldFills } from '@genai/jobs';
 import {
   filterValueTypes,
+  KnowledgeError,
+  type ConversionState,
   type DatasetDraft,
   type FieldFilter,
   type IndexWriterRouter,
@@ -76,6 +78,14 @@ export interface ConfigDeps {
     tenant: string;
     principal: Principal;
   }) => Promise<number | undefined>;
+  /** A dataset's conversion counts on the knowledge server; undefined where its engine keeps none (issue 921). */
+  conversionState?: (input: {
+    dataset: string;
+    tenant: string;
+    principal: Principal;
+    /** A platform dataset, read as the first tenant it is shared with when it lists them. */
+    platform?: boolean;
+  }) => Promise<ConversionState | undefined>;
   connectorConnection?: (
     tenant: string,
     dataset: string,
@@ -686,7 +696,7 @@ const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) =
 
 const problem = (
   c: Context,
-  status: 400 | 401 | 403 | 404 | 409 | 422,
+  status: 400 | 401 | 403 | 404 | 409 | 422 | 502 | 503 | 504,
   title: string,
   errors: unknown[] = [],
 ) =>
@@ -1112,7 +1122,19 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
   app.get('/operator/datasets', async (c) => {
     const guard = await operator(c);
     if (guard.response) return guard.response;
-    return c.json({ data: deps.catalog.list({ kind: 'dataset' }).map(datasetView) });
+    const tenantNames = await ownerNames();
+    // Platform datasets carry their status and the operator owns them; the rest add their engine.
+    return c.json({
+      data: await Promise.all(
+        deps.catalog
+          .list({ kind: 'dataset' })
+          .map((i) =>
+            i.scope === platformScope
+              ? withStatus(i, deps.platformTenant, guard.principal, false, tenantNames, true)
+              : { ...datasetView(i), ...endpointEngine(i.scope, String(i.spec.endpoint)) },
+          ),
+      ),
+    });
   });
   app.post('/operator/datasets', async (c) => {
     const guard = await operator(c);
@@ -1154,6 +1176,8 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     principal: Principal,
     detail: boolean,
     tenantNames: Map<string, string>,
+    /** The caller owns the dataset though it is not the tenant's: an operator on a platform dataset. */
+    owner = false,
   ) => {
     const { skipped, ...status } = await datasetStatus(
       {
@@ -1172,7 +1196,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       item,
     );
     const owned = item.scope === tenant || item.scope === platformScope;
-    const own = item.scope === tenant;
+    const own = owner || item.scope === tenant;
     const starter = own ? status.lastExecution?.startedBy : undefined;
     const starterName = starter ? (await namesOf([starter])).get(starter) : undefined;
     const lastExecution =
@@ -1182,10 +1206,11 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     const ownerTenant = item.scope === platformScope ? deps.platformTenant : item.scope;
     return {
       ...datasetView(item),
+      ...endpointEngine(item.scope, String(item.spec.endpoint)),
       owner: { tenant: ownerTenant, name: tenantNames.get(ownerTenant) ?? null },
       effectiveResidency: effectiveResidency(location),
       ...(location.embedding ? { embeddingResidency: location.embedding.residency ?? null } : {}),
-      editable: item.scope === tenant,
+      editable: own,
       ...status,
       ...(lastExecution ? { lastExecution } : {}),
       ...(owned
@@ -1274,6 +1299,35 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       keyReachesDataset(principal, [item.id, param(c, 'dataset')])
         ? undefined
         : problem(c, 403, 'Forbidden');
+    // Counts only, of a dataset this organisation owns, so no content reason (issue 921).
+    app.get(`${base}/datasets/:dataset/conversions`, async (c) => {
+      const guard = await access(c);
+      if ('response' in guard) return guard.response;
+      const item = itemFor(c, guard.scope);
+      if (!item || !deps.conversionState) return problem(c, 404, 'Not found');
+      const refused = keyRefused(c, guard.principal, item);
+      if (refused) return refused;
+      try {
+        const state = await deps.conversionState({
+          dataset: item.id,
+          tenant: guard.scope === platformScope ? deps.platformTenant : guard.scope,
+          principal: guard.principal,
+          ...(guard.scope === platformScope ? { platform: true } : {}),
+        });
+        return state ? c.json(state) : problem(c, 404, 'Not found');
+      } catch (error) {
+        if (!(error instanceof KnowledgeError)) throw error;
+        if (error.code === 'timeout' || error.code === 'cancelled')
+          return problem(c, 504, 'Counting conversions took too long');
+        if (error.code === 'unsupported')
+          return problem(c, 503, 'The knowledge server cannot count conversions yet');
+        if (error.code === 'unavailable')
+          return problem(c, 502, 'The knowledge server did not answer');
+        if (['bad_request', 'forbidden', 'residency'].includes(error.code))
+          return problem(c, 404, 'Not found');
+        throw error;
+      }
+    });
     app.get(`${base}/datasets/:dataset/pipelines`, async (c) => {
       const guard = await access(c);
       if ('response' in guard) return guard.response;
@@ -1571,7 +1625,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     return c.json({ id: created.metadata?.id, ...created }, 201);
   });
   app.get('/tenants/:tenant/test-sets/:id', async (c) => {
-    const guard = await member(c);
+    const guard = await member(c, 'manage-services');
     if (guard.response) return guard.response;
     const version = c.req.query('version');
     const found = await deps.testSets.get(

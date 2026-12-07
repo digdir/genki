@@ -94,6 +94,13 @@
     color: var(--genai-documents-error-color, var(--ds-color-danger-text-default));
   }
 
+  /* «Slett» and «Avbryt» in «Slette notat.pdf?», as a thread's delete lays them out. */
+  .uib-documents-own-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-documents-own-actions-gap, var(--ds-size-2));
+  }
+
   /* ── «Dokumentene som blir med» (DocumentsInScope), dev-filter-panel ── */
 
   /* A box under a hairline, its corners the design's cards'. */

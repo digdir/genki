@@ -35,6 +35,11 @@ export interface ConvertedParts {
   /** The derivation the parts were made by, such as `docling-parts`. */
   derivation: string;
   units: ConversionUnit[];
+  /**
+   * The sha256 of the bytes the parts were derived from, when it can differ from the file's as read
+   * now: an HTML page's first fetch (issue 1306), which its chunks name.
+   */
+  sha256?: string;
 }
 
 /**
@@ -60,6 +65,13 @@ export interface DocumentConverter {
    * (ADR 0042). Throws `ConversionPending` when none is kept yet. Only stored conversions have it.
    */
   stored?(file: { name: string; sha256: string }): Promise<Conversion>;
+  /**
+   * An HTML or XHTML file's stored parts (issue 1306), only where the generation's recipe names
+   * `html-parts`. Undefined when they were refused, so the page is read as text. Throws
+   * `ConversionPending` when none are stored yet, once it has kept the page's bytes for the convert
+   * job.
+   */
+  html?(file: DocumentFile & { sha256: string }): Promise<ConvertedParts | undefined>;
 }
 
 /**
@@ -83,7 +95,8 @@ export class ConversionRefused extends Error {
  */
 export class ConversionPending extends Error {
   override readonly name = 'ConversionPending';
-  constructor(readonly files: { name: string; sha256: string }[]) {
+  /** `converter` names the converter a file waits on when it is not the worker's own, such as `html`. */
+  constructor(readonly files: { name: string; sha256: string; converter?: string }[]) {
     super(`${files.length} file(s) have no stored conversion yet`);
   }
 }

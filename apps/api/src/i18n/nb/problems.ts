@@ -12,12 +12,15 @@ export const problems = defineNamespace({
   toolNotFound: 'Tilkoblingen har ikke et slikt verktøy å ta stilling til',
   invalidRequest: 'Ugyldig forespørsel',
   notFound: 'Fant ikke',
-  notRecipe: 'Ikke en oppskrift',
+  notRecipe: 'Ikke en teknikk',
   unauthorized: 'Ikke logget inn',
   notAuthenticated: 'Ikke autentisert',
   notAllowedForTenant: 'Ikke tillatt for denne virksomheten',
   forbiddenEn: 'Ingen tilgang',
   conflict: 'Konflikt',
+  conversionsTooSlow: 'Tellingen av konverteringer tok for lang tid',
+  conversionsNotYet: 'Kunnskapsserveren kan ikke telle konverteringer ennå',
+  knowledgeNotAnswering: 'Kunnskapsserveren svarte ikke',
   badGateway: 'Feil fra tjenesten bak',
   changedElsewhere: 'Endret et annet sted',
   notAccessDataset: 'Du har ikke tilgang til dokumentsamlingen',
@@ -61,6 +64,11 @@ export const problems = defineNamespace({
   serviceLocked: 'Denne assistenten er bare åpen for ansatte i Digdir',
   serviceLockedDetail:
     'Logg inn med Digdir-kontoen din (Entra ID). Har du gjort det og kommer likevel ikke inn, kan du be teamet bak tjenesten om tilgang.',
+  inviteRefusedTitle: 'Invitasjonen kan ikke brukes',
+  inviteRefusedDetail: 'Lenken er brukt eller har gått ut. Be den som inviterte deg om en ny.',
+  notGuestTitle: 'Du har ikke tilgang',
+  notGuestDetail:
+    'Tjenesten er bare åpen for dem som er invitert. Be den som eier den om en invitasjon.',
   unreadableDefinition: 'Definisjonen kan ikke leses',
   invalidDefinition: 'Ugyldig definisjon',
   skillsPublishedThrough:
@@ -256,7 +264,7 @@ export const problems = defineNamespace({
   definitionOutdatedNewest:
     'Versjon {version} av {service} passer ikke lenger med plattformen: {problem}. Det er den nyeste versjonen, så rett definisjonen og publiser en ny versjon.',
   playgroundInstructionsNotSingle:
-    'Arbeidsmåten {strategy} har ikke ett felt for instruksjoner, så prøveområdet kan ikke bytte dem ut. Endre stegene i et utkast i stedet.',
+    'Teknikken {strategy} har ikke ett felt for instruksjoner, så prøveområdet kan ikke bytte dem ut. Endre stegene i et utkast i stedet.',
   playgroundDatasetNotAvailable:
     'Dokumentsamlingen {dataset} finnes ikke, eller virksomheten har ikke tilgang til den.',
   stepFlowNotFound: 'Fant ikke arbeidsflyten {id}',
@@ -310,4 +318,24 @@ export const problems = defineNamespace({
   themeConfigInvalid: 'Konfigurasjonen er ikke et tema fra Designsystemet.',
   themeConfigUnknown: 'Ukjent farge: {names}. Bruk accent, neutral, brand1, brand2 og brand3.',
   themeConfigFont: 'Skriften {font} kan ikke brukes. Bruk Inter.',
+  appLoginOwnTenant: 'bare virksomheten selv eller en operatør kan endre den',
+  appLoginUnknownMode: 'ukjent innloggingsmåte',
+  appLoginPlatformOnly: 'gjester logger bare inn i en driftet app med genkis plattforminnlogging',
+  appInviteNotFound: 'fant ingen ubrukt invitasjon med denne id-en',
+  appGuestNotFound: 'fant ingen gjest med denne id-en',
+  appInviteDays: 'et helt antall dager fra 1 til {maxInviteDays}',
+  appInviteName: 'høyst {maxInviteName} tegn',
+  appInviteNotPending: 'ingen invitasjon er under arbeid',
+  appGuestUnfitHighRisk: 'gjester kan ikke bruke en tjeneste med høy risiko',
+  appGuestUnfitDecides: 'gjester kan ikke bruke en tjeneste som avgjør noe om personer',
+  appGuestUnfitInternal: 'gjester kan ikke bruke en intern tjeneste',
+  appLoginNotForGuests: 'Ikke for gjester',
+  appGuestEndDate: 'en dato etter i dag, som ÅÅÅÅ-MM-DD',
+  appInviteHostname: 'appen har ikke dette domenet',
+  appGuestEndDateOrNull: 'en dato etter i dag, som ÅÅÅÅ-MM-DD, eller null',
+  appLoginOperatorNeeded: 'Trenger en plattformoperatør',
+  appLoginNotOffered: 'Tilbys ikke',
+  costCapOwnTenant: 'bare virksomheten som eier tjenesten, setter et tak',
+  costCapAmount:
+    'krPerMonth er et kronebeløp over 0 og høyst {maxCostCapKr}, eller null for ikke noe tak',
 });

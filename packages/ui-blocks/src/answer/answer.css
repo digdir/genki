@@ -152,7 +152,9 @@
   .uib-answer-skeleton-line {
     margin: 0;
   }
-  .uib-answer-writing {
+  /* While the files sent with the question are read, as the line while it writes (#1316). */
+  .uib-answer-writing,
+  .uib-answer-reading {
     display: flex;
     align-items: center;
     gap: var(--genai-answer-writing-gap, var(--ds-size-2));

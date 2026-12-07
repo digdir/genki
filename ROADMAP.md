@@ -6,7 +6,7 @@ The maintainers keep this file current ([who maintains genki](CONTRIBUTING.md#wh
 
 ## Where it stands
 
-genki is under development and not in production. One genki environment runs in Azure on production Ansattporten, with rights from Entra groups and no Altinn yet ([ADR 0033](docs/adr/0033-locked-test-environment.md)). Only `main` is supported, and there are no releases yet.
+genki is under development and not in production. One genki environment runs in Azure on production Ansattporten, with rights from Altinn for ID-porten logins and from Entra groups for the others ([ADR 0033](docs/adr/0033-locked-test-environment.md)). Only `main` is supported, and there are no releases yet.
 
 ## What the next year intends
 

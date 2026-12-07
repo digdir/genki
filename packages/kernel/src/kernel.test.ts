@@ -227,6 +227,41 @@ describe('kernel: running a task', () => {
     expect(seen).toEqual([{ parts: [textPart('Når er fristen?')] }]);
   });
 
+  it('records the files a question waited on beside its input, never in it, and never gives them to the strategy', async () => {
+    const seen: unknown[] = [];
+    const answer = {
+      ...strategy('answer', async function* () {
+        yield { type: 'kernel.result', data: [] };
+      }),
+      run: async function* (_ctx: unknown, input: unknown) {
+        seen.push(input);
+        yield { type: 'kernel.result' as const, data: [] };
+      },
+    };
+    const kernel = kernelWith({ strategies: [answer], capabilities: [capability('ka', 'answer')] });
+    const reading = {
+      waitedMs: 79_000,
+      files: [
+        { name: 'rapport.pdf', by: 'docling' as const, queuedMs: 0, readMs: 78_000, busyWaits: 1 },
+      ],
+    };
+
+    const run = await kernel.invoke(
+      kari,
+      'ka',
+      { parts: [textPart('Hva står i rapporten?')] },
+      { reading },
+    );
+    await run.result;
+    const audit = await collect(await kernel.events(kari, run.task, { audience: 'audit' }));
+
+    expect(audit.find((e) => e.type === 'kernel.task.input')?.data).toEqual({
+      input: { parts: [textPart('Hva står i rapporten?')] },
+      reading,
+    });
+    expect(seen).toEqual([{ parts: [textPart('Hva står i rapporten?')] }]);
+  });
+
   it('fails a task whose strategy throws before it yields anything, and ends its readers', async () => {
     const broken = strategy('broken', () => {
       throw new Error('boom');
@@ -332,8 +367,8 @@ describe('kernel: policy and tenants', () => {
 
     await expect(refused).rejects.toMatchObject({ code: 'quota_exhausted' });
     expect(asked).toEqual([
-      { tenant: '999888777', capability: 'eval' },
-      { tenant: '999888777', capability: 'ka' },
+      { tenant: '999888777', capability: 'eval', principal: kari, run: true, task: 't1' },
+      { tenant: '999888777', capability: 'ka', principal: kari, run: true, task: 't3' },
     ]);
     await expect(kernel.task(kari, 't3')).rejects.toMatchObject({ code: 'not_found' });
   });
@@ -385,6 +420,28 @@ describe('kernel: policy and tenants', () => {
     ).result;
 
     expect(seen).toEqual(['Svar i punkter.', undefined]);
+  });
+
+  it('gives the strategy the user context the server read for the run, and none when it read none', async () => {
+    const seen: unknown[] = [];
+    const tell = strategy('tell', async function* (ctx) {
+      seen.push(ctx.userContext);
+      yield { type: 'kernel.result', data: [textPart('ok')] };
+    });
+    const kernel = kernelWith({ strategies: [tell], capabilities: [capability('ka', 'tell')] });
+    const userContext = {
+      about: { role: 'Rådgiver', subjects: ['Datadeling'] },
+      memories: ['Jobber med datadeling i kommunene'],
+    };
+
+    await (
+      await kernel.invoke(kari, 'ka', { data: {} }, { thread: 'th1', userContext })
+    ).result;
+    await (
+      await kernel.invoke(kari, 'ka', { data: {} }, { thread: 'th1' })
+    ).result;
+
+    expect(seen).toEqual([userContext, undefined]);
   });
 
   it('keeps thread state apart for different principals and tenants that send the same thread id', async () => {
@@ -814,6 +871,56 @@ describe('kernel: budgets, deadlines and limits', () => {
     await kernel.invoke(kari, 'ka', {});
 
     await expect(kernel.invoke(kari, 'ka', {})).rejects.toMatchObject({ code: 'limit_exceeded' });
+  });
+
+  it('asks the quota only for a run the tenant limit lets start, so a refused one is not counted', async () => {
+    const slow = strategy('slow', async function* () {
+      yield* [];
+      await never();
+    });
+    const asked: string[] = [];
+    const kernel = kernelWith({
+      strategies: [slow],
+      capabilities: [capability('ka', 'slow')],
+      limits: { maxConcurrentPerTenant: 1 },
+      quota: async (call) => {
+        asked.push(call.task ?? '');
+        return undefined;
+      },
+    });
+
+    await kernel.invoke(kari, 'ka', {});
+    await expect(kernel.invoke(kari, 'ka', {})).rejects.toMatchObject({ code: 'limit_exceeded' });
+
+    expect(asked).toEqual(['t1']);
+  });
+
+  it('gives back what the quota held when a run cannot be stored, and lets the tenant start the next', async () => {
+    const tasks = new InMemoryTaskStore();
+    const put = tasks.put.bind(tasks);
+    let down = true;
+    tasks.put = async (...args) => {
+      if (down) throw new Error('database down');
+      return put(...args);
+    };
+    const returned: string[] = [];
+    const kernel = kernelWith({
+      strategies: [
+        strategy('noop', async function* () {
+          yield { type: 'kernel.result', data: [] };
+        }),
+      ],
+      capabilities: [capability('ka', 'noop')],
+      tasks,
+      limits: { maxConcurrentPerTenant: 1 },
+      quota: async () => undefined,
+      quotaReturned: (run) => returned.push(`${run.tenant}/${run.task}/${run.principal.subject}`),
+    });
+
+    await expect(kernel.invoke(kari, 'ka', {})).rejects.toThrow('database down');
+    expect(returned).toEqual([`999888777/t1/${kari.subject}`]);
+    down = false;
+    await expect((await kernel.invoke(kari, 'ka', {})).result).resolves.toEqual([]);
   });
 
   it('still fails a task that stores more events than the cap', async () => {

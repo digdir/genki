@@ -38,6 +38,7 @@ import {
   withModelAdmission,
   organisationNameFrom,
 } from '@genai/composition';
+import { workerToolCallRefusal } from './own-host-refusal.js';
 import {
   defaultHeavyThreshold,
   defaultNightWindow,
@@ -66,7 +67,10 @@ import {
   InMemoryJobQueue,
   keptDeleteQueue,
   keptDeleteWork,
+  knowledgeIngestQueue,
+  schedule,
   workQueues,
+  type QueueWork,
   type RunJobs,
 } from '@genai/jobs';
 import {
@@ -84,6 +88,7 @@ import {
   doclingConverter,
   fetchKudosFile,
   knowledgeListingOf,
+  hostPacer,
   parquetSourcesOf,
   kudosClient,
   kudosDownloads,
@@ -104,6 +109,7 @@ import { nativeOutputStoreFromEnv } from '@genai/providers-azure-blob';
 import {
   createLocalConverter,
   pdfNeedsPassword,
+  pdfTitle,
   pdfPageCount,
   readPdfLayout,
 } from '@genai/providers-documents';
@@ -136,6 +142,7 @@ import {
   PostgresJobRunRecords,
   PostgresLeases,
   postgresSourceFromEnv,
+  listingPagesKeptMs,
   workerRole,
 } from '@genai/providers-postgres';
 import { parse as parseYaml } from 'yaml';
@@ -147,6 +154,7 @@ import {
 } from './boot-guard.js';
 import { followPublished } from './follow.js';
 import { afterRegisterSync, onRegisterStale, syncRegisterAtStart } from './state-register-job.js';
+import { stortingetJob } from './stortinget-job.js';
 import {
   knowledgeRuntimeInput,
   startHealthServer,
@@ -163,6 +171,8 @@ import {
   type HeavyDeps,
 } from './heavy-work.js';
 import { dropWork } from './knowledge-drop.js';
+import { handingBack, queueOnceOpen } from './ingest-hand-back.js';
+import { listingProgressFor } from './listing-progress.js';
 import { knownDatasets } from './knowledge-orphans.js';
 import { fieldsWork } from './knowledge-fields.js';
 import {
@@ -175,7 +185,13 @@ import {
 import { conversionRunJobs, openWorkerJobs } from './knowledge-jobs.js';
 import { platformWork } from './platform-work.js';
 import { keptReadWork, unreadableKeptPage } from './kept-documents.js';
-import { readUpload, uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.js';
+import {
+  ingestionDoclingOptions,
+  readUpload,
+  uploadConvertConcurrencyOf,
+  uploadConvertWork,
+  uploadDoclingOptions,
+} from './upload-convert.js';
 import { startQueueStats } from './queue-stats.js';
 import { reconcileKnowledgeRuns } from './reconciler.js';
 import { runProgress } from './run-progress.js';
@@ -186,6 +202,11 @@ import { createWorker, ownTenantOnly, triggerLock } from './worker.js';
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ msg, ...extra }));
 keepRunningOnRejection(log);
+
+/** One request a second per site from this worker, every listing and index job alike (issue 1399). */
+const hostRequests = hostPacer({
+  onWait: (wait) => log('a request waits for its site', { ...wait }),
+});
 
 /** One pacing for every KUDOS file download this worker runs; each wait is logged (issue 931). */
 const kudosFileDownloads = kudosDownloads({
@@ -245,34 +266,35 @@ const uploadConvertConcurrency = uploadConvertConcurrencyOf(process.env);
 // text layer reads what it refuses. Without it, the text layer converts. A URL without its key
 // stops the worker at start (`workerBootProblems`).
 const docling = process.env.DOCLING_URL
-  ? doclingConverter({
-      url: process.env.DOCLING_URL,
-      credential: { kind: 'api-key', key: async () => process.env.DOCLING_API_KEY ?? '' },
-      // A task no replica knows any more, such as after a scale-in, is submitted again (issue 906).
-      onTaskLost: ({ submits }) => log('docling task lost', { submits }),
-      // One line a task, with its file's sha256, pages and replica, so a kill names the files it held (issue 922).
-      countPages: pdfPageCount,
-      onTask: (task) => log('docling task', { ...task }),
-    })
-  : undefined;
-// Files sent with a question get a Docling client of their own for each job: a question waits 2
-// minutes, so the server is asked to stop a task by then and the client polls often (ADR 0077).
-// `convert` takes no signal, so once the worker gives the try up for the text layer, the client's
-// clock jumps past every deadline it keeps: it stops at its next poll or busy wait instead of
-// asking for a replica for up to 50 minutes. Its task line then shows that jump in its times.
-const givenUpMs = 7 * 24 * 60 * 60 * 1000;
-const uploadDocling = process.env.DOCLING_URL
-  ? (gaveUp: () => boolean) =>
-      doclingConverter({
-        url: process.env.DOCLING_URL ?? '',
-        credential: { kind: 'api-key', key: async () => process.env.DOCLING_API_KEY ?? '' },
-        documentTimeoutSeconds: 100,
-        pollIntervalMs: 3_000,
-        now: () => new Date(Date.now() + (gaveUp() ? givenUpMs : 0)),
+  ? doclingConverter(
+      ingestionDoclingOptions({
+        url: process.env.DOCLING_URL,
+        key: async () => process.env.DOCLING_API_KEY ?? '',
+        log,
         countPages: pdfPageCount,
-        onTask: (task) => log('docling upload task', { ...task, gaveUp: gaveUp() }),
-      })
+      }),
+    )
   : undefined;
+// Files sent with a question get a Docling client of their own for each job (ADR 0077, #1316).
+const uploadDocling = process.env.DOCLING_URL
+  ? (gaveUp: () => boolean, busy: () => void) =>
+      doclingConverter(
+        uploadDoclingOptions({
+          url: process.env.DOCLING_URL ?? '',
+          key: async () => process.env.DOCLING_API_KEY ?? '',
+          gaveUp,
+          log,
+          busy,
+          countPages: pdfPageCount,
+        }),
+      )
+  : undefined;
+/** A PDF's parts from Docling's output and the PDF's layout: `docling-parts` 3, for its sections. */
+const uploadParts = async (output: Uint8Array, bytes: Uint8Array) =>
+  doclingParts(readDoclingOutput(output), {
+    layout: await readPdfLayout(bytes),
+    runningHeaders: true,
+  }).units;
 log('document converter', {
   converter: docling ? 'docling' : 'text-layer',
   convertConcurrency,
@@ -360,11 +382,9 @@ const work = [
     pdfNeedsPassword,
     concurrency: uploadConvertConcurrency,
     // A conversation file's parts, kept beside it for its section chunks (#1170 Q20).
-    parts: async (output, bytes) =>
-      doclingParts(readDoclingOutput(output), {
-        layout: await readPdfLayout(bytes),
-        runningHeaders: true,
-      }).units,
+    parts: uploadParts,
+    // Its PDF's own Title, which names it when it is a real one (#1377).
+    pdfTitle,
     log,
   }),
   ...(db && polledSources.length > 0
@@ -381,6 +401,8 @@ const late: {
   runtime?: Awaited<ReturnType<typeof createRuntime>>;
   jobs?: Awaited<ReturnType<typeof openWorkerJobs>>;
 } = {};
+// Aborted first when the worker is told to stop: a running ingest job hands itself back (issue 1416).
+const shutdown = new AbortController();
 const runtimeFor = (what: string) => {
   if (!late.runtime) throw new Error(`the worker is still starting, so it cannot ${what} yet`);
   return late.runtime;
@@ -521,6 +543,8 @@ const knowledgeRunRecords = db
       ingestSender({
         send: (queue, data, options) => openedJobs().platform.send(queue, data, options),
       }),
+      // A run that ends forgets the listing pages it kept (issue 1416).
+      { ended: (run) => db.listingPages.endRun(run) },
     )
   : undefined;
 const knowledgeProgress = runProgress(log);
@@ -619,14 +643,17 @@ const knowledgeHandlers =
                 ),
             }
           : {}),
-        listingOf: (spec, scope, signal, converter) =>
+        listingProgress: (run) => listingProgressFor(db.listingPages, run, log),
+        listingOf: (spec, scope, signal, converter, listingProgress) =>
           knowledgeListingOf(
             spec,
             {
+              ...(listingProgress ? { listingProgress } : {}),
               uploads: uploadBlobs,
               parquet: parquetSourcesOf(parquetAccess, uploadBlobs),
               converter: converter ?? createLocalConverter(),
               kudos: { downloads: kudosFileDownloads },
+              hosts: hostRequests,
               ...(process.env.INGEST_FOLDER_ROOT
                 ? { folderRoot: process.env.INGEST_FOLDER_ROOT }
                 : {}),
@@ -701,7 +728,7 @@ const keptWork =
         keptReadWork({
           store: db.keptDocuments,
           blobs: uploadBlobs,
-          read: (bytes, deadline, signal) =>
+          read: (bytes, deadline, signal, onOutput) =>
             readUpload(
               {
                 blobs: uploadBlobs,
@@ -715,7 +742,10 @@ const keptWork =
               deadline,
               signal,
               Date.now,
+              onOutput,
             ),
+          // Cut by section from the same parts, made in memory and kept nowhere (#1309).
+          parts: uploadParts,
           // Embedded as the organisation, as knowledge jobs are, through the model gate.
           embed: async (tenant, texts, signal) => {
             const runtime = runtimeFor('embed a kept document');
@@ -759,6 +789,8 @@ const keptWork =
         }),
       ]
     : [];
+// The hand-back sends on the platform queue as soon as it opens, before late.jobs is set (issue 1416).
+const platformQueue = queueOnceOpen();
 const workerJobs = db
   ? await openWorkerJobs({
       platform: { owner: db.pool, worker: db.runtimePool },
@@ -771,7 +803,19 @@ const workerJobs = db
       work: [
         ...work,
         ...keptWork,
-        ...(knowledgeHandlers?.platform ?? []),
+        // A worker told to stop hands its ingest job back, and one still starting gives way (issue 1416).
+        ...(knowledgeHandlers?.platform ?? []).map((entry) =>
+          entry.queue.name === knowledgeIngestQueue.name && knowledgeRunRecords
+            ? (handingBack(entry as Parameters<typeof handingBack>[0], {
+                shutdown: shutdown.signal,
+                starting: () => !late.runtime,
+                queue: platformQueue.queue,
+                records: knowledgeRunRecords,
+                handBacks: db.listingPages,
+                log,
+              }) as QueueWork)
+            : entry,
+        ),
         ...(knowledgeServer?.pools.owner
           ? [
               dropWork({
@@ -780,6 +824,7 @@ const workerJobs = db
                 catalog: async (scope, id) =>
                   (await db.configEntries.history('dataset', scope, id)).at(-1),
                 drops: db.datasetDrops,
+                listingPages: db.listingPages,
                 bound: () => knowledgeBinding.knowledgeBound(),
                 log,
               }),
@@ -811,6 +856,7 @@ const workerJobs = db
               conversionRunJobs(jobs, knowledgeConversionsOf(knowledgeWriter)),
           }
         : {}),
+      platformOpened: platformQueue.open,
       onError: jobError,
       log,
     })
@@ -931,6 +977,7 @@ const runtime = await createRuntime({
         configEntries: db.configEntries,
         datasetDrops: db.datasetDrops,
         stateAccounts: db.stateAccounts,
+        stortinget: db.stortinget,
       }
     : {}),
   definitions: (plugins, sharedSkill) =>
@@ -952,6 +999,15 @@ const runtime = await createRuntime({
   log: eventLog,
   tasks,
   prices,
+  ...(db
+    ? {
+        toolCallRefusal: workerToolCallRefusal({
+          clients: db.clients,
+          connections: db.connections,
+          env: process.env,
+        }),
+      }
+    : {}),
   ...(db
     ? {
         wrapStrategy: (strategy) => withBlockSettings(db.configEntries, strategy, blockTexts),
@@ -1133,6 +1189,7 @@ const retention = db
         ? {
             kept: {
               store: db.keptDocuments,
+              blobs: uploadBlobs,
               sendDelete: (job) => openedJobs().platform.send(keptDeleteQueue, job),
             },
           }
@@ -1153,28 +1210,35 @@ const retention = db
       },
       // After every purge, also one that failed, for up to three hours a night.
       afterPurge: () =>
-        deleteSinkTraces({
-          deliveries: db.traceDeliveries,
-          sinkFor: async (tenant, sink) => {
-            const access = await sinkAccess(tenant, sink);
-            return access && langfuseTraceSink(access);
-          },
-          budgetMs: 3 * 60 * 60_000,
-        })
-          .then((deleted) => {
-            log('trace sink deletes', { deleted: deleted.deleted, failed: deleted.failed });
-            if (deleted.failing.length > 0)
-              log('trace sink deletes keep failing', {
-                failing: deleted.failing.map((d) => ({
-                  tenant: d.tenant,
-                  sink: d.sink,
-                  trace: d.trace,
-                  attempts: d.attempts,
-                  error: d.lastError,
-                })),
-              });
+        Promise.all([
+          // A run's kept listing pages are gone two days on at the latest (issue 1416).
+          db.listingPages
+            .sweep(new Date(Date.now() - listingPagesKeptMs))
+            .then((deleted) => log('listing pages swept', { deleted }))
+            .catch((error: unknown) => log('listing page sweep failed', { error: String(error) })),
+          deleteSinkTraces({
+            deliveries: db.traceDeliveries,
+            sinkFor: async (tenant, sink) => {
+              const access = await sinkAccess(tenant, sink);
+              return access && langfuseTraceSink(access);
+            },
+            budgetMs: 3 * 60 * 60_000,
           })
-          .catch((error: unknown) => log('trace sink deletes failed', { error: String(error) })),
+            .then((deleted) => {
+              log('trace sink deletes', { deleted: deleted.deleted, failed: deleted.failed });
+              if (deleted.failing.length > 0)
+                log('trace sink deletes keep failing', {
+                  failing: deleted.failing.map((d) => ({
+                    tenant: d.tenant,
+                    sink: d.sink,
+                    trace: d.trace,
+                    attempts: d.attempts,
+                    error: d.lastError,
+                  })),
+                });
+            })
+            .catch((error: unknown) => log('trace sink deletes failed', { error: String(error) })),
+        ]).then(() => undefined),
       onError: (error) => log('retention purge failed', { error: String(error) }),
     })
   : undefined;
@@ -1238,6 +1302,38 @@ if (stateJob)
         }
       : {}),
   }).catch((error: unknown) => log('state register sync failed', { error: String(error) }));
+
+// Stortinget's cases and written questions (ADR 0082): data.stortinget.no nightly, on one replica.
+const stortingetLease = leases?.lease('genai-worker-stortinget');
+const stortinget = db
+  ? stortingetJob({
+      configEntries: db.configEntries,
+      store: db.stortinget,
+      guard: stateRegisterGuard(),
+      log,
+      ...(stortingetLease ? { lease: stortingetLease } : {}),
+    })
+  : undefined;
+const stortingetNightly = stortinget
+  ? schedule(
+      '10 3 * * *',
+      async () => {
+        if (stortingetLease && !(await stortingetLease.tryAcquire())) return;
+        await stortinget.nightly();
+      },
+      {
+        timeZone: 'Europe/Oslo',
+        onError: (error) => log('stortinget sync failed', { error: String(error) }),
+      },
+    )
+  : undefined;
+if (stortinget)
+  void stortinget
+    .atStart(stortingetLease, {
+      times: 12,
+      wait: () => new Promise<void>((done) => setTimeout(done, 5 * 60_000).unref()),
+    })
+    .catch((error: unknown) => log('stortinget sync failed', { error: String(error) }));
 
 const sweepLease = leases?.lease('genai-worker-provider-objects');
 const providerObjectSweep = db
@@ -1370,11 +1466,13 @@ const knowledgeReconciler = knowledgeRunRecords
   : undefined;
 
 const stop = () => {
+  shutdown.abort();
   queueStats?.stop();
   knowledgeProgress.stop();
   retention?.stop();
   exchangeRate?.stop();
   stateRegister?.stop();
+  stortingetNightly?.stop();
   providerObjectSweep?.stop();
   hostnameDns?.stop();
   if (stoppedRunSweep) clearInterval(stoppedRunSweep);

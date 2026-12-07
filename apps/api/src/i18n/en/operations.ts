@@ -45,8 +45,10 @@ export const operations = {
   switchKnowledgeOnePipeline:
     'A dataset on the knowledge database is filled by one pipeline until co-owners are built; this one has {pipelines}.',
   switchKnowledgePhrases:
-    'Search phrases cannot fill a dataset on the knowledge database until recipes hold them ({pipeline}).',
+    'Search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them ({pipeline}).',
   switchPartsPipeline:
     'The ingestion {pipeline} chunks by its conversion parts, which only the knowledge database has.',
+  switchCellarPipeline:
+    'The ingestion {pipeline} reads from CELLAR, which only the knowledge database can be filled from.',
   switchRunCancelled: 'The run {run} was cancelled.',
 } satisfies Translation<typeof source>;

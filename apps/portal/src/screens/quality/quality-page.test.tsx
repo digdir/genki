@@ -102,6 +102,8 @@ const runningRuns = (startedBy?: string) => {
 const rowOf = (within_: HTMLElement, text: string) =>
   within(within_).getByText(text).closest('li, tr') as HTMLElement;
 
+const needsManage = 'Du trenger rettigheten «Administrere tjenester».';
+
 const useServices: Organisation[] = [
   { orgNumber: '999888777', name: 'Testetaten', actions: ['use-services'] },
 ];
@@ -252,11 +254,8 @@ describe('testing the draft again', () => {
 
   it('says which right is missing instead of offering a run to a reader', async () => {
     const { writes } = await open('', example, {}, undefined, reader);
-    const now_ = await qualityNow();
-    expect(
-      await within(now_).findByText(/Du trenger rettigheten «Administrere tjenester»\.$/),
-    ).toBeTruthy();
-    expect(within(now_).queryByRole('button', { name: 'Test utkastet på nytt' })).toBeNull();
+    expect(await screen.findByText(needsManage)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Test utkastet på nytt' })).toBeNull();
     expect(writes()).toEqual([]);
   });
 });
@@ -383,15 +382,14 @@ describe('a test run that is going', () => {
       undefined,
       useServices,
     );
-    const run = await section('Tester utkastet');
-    expect(within(run).getByText(/av Ola Nordmann$/)).toBeTruthy();
-    expect(within(run).queryByRole('button', { name: 'Avbryt kjøringen' })).toBeNull();
+    expect(await screen.findByText(needsManage)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Avbryt kjøringen' })).toBeNull();
   });
 
-  it('lets the one who started a run cancel it without the right to manage services', async () => {
+  it('shows the one who started a run, without the right to manage services, which right the page needs instead of the run', async () => {
     await open('', { runs: runningRuns(), example: true }, {}, undefined, useServices);
-    const run = await section('Tester utkastet');
-    expect(within(run).getByRole('button', { name: 'Avbryt kjøringen' })).toBeTruthy();
+    expect(await screen.findByText(needsManage)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Tester utkastet' })).toBeNull();
   });
 });
 
@@ -611,7 +609,9 @@ describe('use of the service', () => {
   });
 
   it('is left out for someone without the right to see usage', async () => {
-    await open('', {}, {}, undefined, useServices);
+    await open('', {}, {}, undefined, [
+      { orgNumber: '999888777', name: 'Testetaten', actions: ['manage-services'] },
+    ]);
     await section('Testsett');
     expect(screen.queryByRole('heading', { level: 2, name: 'Bruk av tjenesten' })).toBeNull();
   });
@@ -630,16 +630,11 @@ describe('improvement proposals', () => {
     });
   });
 
-  it('lets a reader read the proposals and says which right approving needs', async () => {
+  it('shows a reader without the right to manage services neither the proposals nor a way to approve them', async () => {
     await open('?view=feedback', { improvements: [ready] }, {}, undefined, reader);
-    const card = await screen.findByRole('region', { name: /^Forslag fra/ });
-    expect(within(card).queryByRole('button', { name: 'Godkjenn' })).toBeNull();
-    expect(within(card).queryByRole('button', { name: 'Avvis' })).toBeNull();
-    expect(
-      screen.getByText(
-        'Du kan lese forslagene. For å godkjenne eller avvise dem trenger du rettigheten «Administrere tjenester».',
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText(needsManage)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /^Forslag fra/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Godkjenn' })).toBeNull();
   });
 });
 

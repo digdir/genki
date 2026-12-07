@@ -9,7 +9,15 @@ import {
   type Part,
   type Principal,
 } from '@genai/contracts';
-import { KernelError, quotaExhaustedProblem, type Kernel, type Run } from '@genai/kernel';
+import {
+  KernelError,
+  readModeId,
+  type ModeLookup,
+  quotaExhaustedProblem,
+  type Kernel,
+  type Run,
+  type UserContext,
+} from '@genai/kernel';
 import { progressTracker } from './progress.js';
 import {
   discoverTtlMs,
@@ -80,13 +88,14 @@ export type OpenedConversation =
       history: History[];
       /** The goal of the caller's own project the thread is in, read on the server. */
       instructions?: string;
+      context?: UserContext;
     }
   | { ok: false; code: string; message: string };
 
 export interface McpConversations {
   open(
     request: Request,
-    input: { conversationId?: string; agentId: string },
+    input: { conversationId?: string; agentId: string; capability?: string },
   ): Promise<OpenedConversation>;
   append(request: Request, conversationId: string, turn: ConversationTurn): Promise<void>;
   discard?(request: Request, conversationId: string): Promise<void>;
@@ -113,6 +122,7 @@ export interface McpAppOptions {
   heartbeatMs?: number;
   overridePolicy?: OverridePolicy;
   modelsOf?: (task: string) => Promise<string[]>;
+  mode?: ModeLookup;
 }
 
 type Response = JsonRpcResult | JsonRpcError;
@@ -352,20 +362,38 @@ export const createMcpApp = (options: McpAppOptions) => {
       });
       if (allowed && !allowed.ok)
         return outcomeOf(invalidParams(id, allowed.message, { code: 'invalid_overrides' }));
+      const askedMode = readModeId(args.genai_mode);
+      if ('error' in askedMode)
+        return outcomeOf(invalidParams(id, askedMode.error, { code: 'invalid_mode' }));
+      let capability = entry.capability;
+      if (askedMode.mode) {
+        const granted = options.mode
+          ? await options.mode(principal, entry, askedMode.mode)
+          : { refused: 'mode_off', message: 'This service has no such mode.' };
+        if ('refused' in granted)
+          return outcomeOf(result(id, toolError(granted.message, granted.refused)));
+        capability = granted.capability;
+      }
+      const asked = Object.fromEntries(
+        Object.entries(args).filter(([key]) => key !== 'genai_mode'),
+      );
 
       const requested = nonEmpty(args.conversation_id);
       let conversationId: string;
       let userInstructions: string | undefined;
+      let userContext: UserContext | undefined;
       let history: History[] = [];
       if (options.conversations) {
         const opened = await options.conversations.open(hooks.request, {
           ...(requested ? { conversationId: requested } : {}),
           agentId: entry.agentId ?? entry.id,
+          capability: entry.capability,
         });
         if (!opened.ok) return outcomeOf(result(id, toolError(opened.message, opened.code)));
         conversationId = opened.id;
         history = opened.history;
         userInstructions = opened.instructions;
+        userContext = opened.context;
       } else {
         conversationId = requested ?? newConversation();
         if (requested) history = await loadHistory(principal, requested);
@@ -386,15 +414,17 @@ export const createMcpApp = (options: McpAppOptions) => {
       try {
         run = await kernel.invoke(
           principal,
-          entry.capability,
+          capability,
           markForm(
-            mapInput(entry, { ...args, ...values }, query, history),
+            mapInput(entry, { ...asked, ...values }, query, history),
             !!entry.inputFields?.length,
           ),
           {
             thread: conversationId,
             entryPoint: 'mcp',
+            ...(askedMode.mode ? { steering: { mode: askedMode.mode } } : {}),
             ...(userInstructions ? { userInstructions } : {}),
+            ...(userContext ? { userContext } : {}),
             ...(entry.environment ? { environment: entry.environment } : {}),
           },
         );

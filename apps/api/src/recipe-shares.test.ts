@@ -90,13 +90,18 @@ const boot = async () => {
   const recipes = async (who: string) =>
     (
       (await (
-        await booted.send(`/tenants/${who === 'ola' ? other : digdir}/step-flows/recipes`, who)
+        await booted.send(`/tenants/${who === 'ola' ? other : digdir}/step-flows/techniques`, who)
       ).json()) as {
         recipes: { ref: string; origin: string; shared?: boolean; version: number }[];
       }
     ).recipes;
-  const share = (method: 'PUT' | 'DELETE', who = 'drift', withReason = reason) =>
-    booted.send('/operator/recipes/shares/answer-briefly-with-sources', who, {
+  const share = (
+    method: 'PUT' | 'DELETE',
+    who = 'drift',
+    withReason = reason,
+    base = '/operator/techniques/shares',
+  ) =>
+    booted.send(`${base}/answer-briefly-with-sources`, who, {
       method,
       ...(withReason ? { reason: withReason } : {}),
     });
@@ -181,7 +186,7 @@ describe('recipes shared across organisations', () => {
     expect(JSON.stringify(stored?.definition)).toContain('answer-briefly-with-sources@1');
     expect((await recipes('ola')).map((r) => r.ref)).toEqual(['answer-briefly-with-sources@2']);
     const pinned = await send(
-      `/tenants/${other}/step-flows/recipes/answer-briefly-with-sources/versions/1`,
+      `/tenants/${other}/step-flows/techniques/answer-briefly-with-sources/versions/1`,
       'ola',
     );
     expect(pinned.status).toBe(200);
@@ -206,9 +211,30 @@ describe('recipes shared across organisations', () => {
     const { send } = await boot();
 
     const res = await send(
-      `/tenants/${other}/step-flows/recipes/answer-briefly-with-sources/versions/1`,
+      `/tenants/${other}/step-flows/techniques/answer-briefly-with-sources/versions/1`,
       'ola',
     );
     expect(res.status).toBe(404);
+  });
+
+  it('the old recipe routes still answer as the technique routes do', async () => {
+    const { send, share } = await boot();
+    expect((await share('PUT', 'drift', reason, '/operator/recipes/shares')).status).toBe(200);
+
+    for (const [now, old, who] of [
+      [`/tenants/${other}/step-flows/techniques`, `/tenants/${other}/step-flows/recipes`, 'ola'],
+      [
+        `/tenants/${other}/step-flows/techniques/answer-briefly-with-sources/versions/1`,
+        `/tenants/${other}/step-flows/recipes/answer-briefly-with-sources/versions/1`,
+        'ola',
+      ],
+      ['/operator/techniques/shares', '/operator/recipes/shares', 'drift'],
+    ] as const) {
+      const [a, b] = await Promise.all([send(now, who), send(old, who)]);
+      expect(a.status).toBe(200);
+      expect(b.status).toBe(200);
+      expect(await b.json()).toEqual(await a.json());
+    }
+    expect((await share('DELETE', 'drift', reason, '/operator/recipes/shares')).status).toBe(200);
   });
 });

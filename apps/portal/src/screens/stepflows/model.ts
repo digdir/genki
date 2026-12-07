@@ -1,3 +1,4 @@
+import { alwaysProvidedInputs } from '@genai/definitions/flow-inputs';
 import {
   blocks,
   type BlockStep,
@@ -123,7 +124,7 @@ const whole = /^\{\{\s*([^}]+?)\s*\}\}$/;
 const template = /\{\{\s*([^}]+?)\s*\}\}/g;
 const literal = /^(true|false|null|-?\d+(\.\d+)?|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")$/;
 const scopes = new Set(['input', 'config', 'vars', 'steps']);
-const alwaysInput = new Set(['query', 'text', 'history', 'parts']);
+const alwaysInput: ReadonlySet<string> = new Set(alwaysProvidedInputs);
 
 export const refParts = (expression: string) =>
   expression
@@ -715,6 +716,7 @@ export const fromDefinition = (raw: unknown, base?: Partial<Flow>, t: T = nbT): 
   const steps = stepsFrom(rawSteps, 'steps', t);
   assertUniqueIds(steps, t);
   const input = pick(spec, 'input', 'inn');
+  const listing = spec.listing ?? spec.recipe;
   return {
     id: str(meta.id) || base?.id || 'ny-flyt',
     name: str(pick(meta, 'name', 'navn')) || base?.name || str(meta.id),
@@ -723,7 +725,7 @@ export const fromDefinition = (raw: unknown, base?: Partial<Flow>, t: T = nbT): 
     changed: base?.changed ?? '',
     usedBy: base?.usedBy ?? [],
     input: isRaw(input) ? Object.entries(input).map(([k, v]) => [k, str(v)]) : (base?.input ?? []),
-    ...(isRaw(spec.recipe) ? { recipe: spec.recipe } : {}),
+    ...(isRaw(listing) ? { recipe: listing } : {}),
     ...(isRaw(spec.settings) ? { settings: spec.settings } : {}),
     steps,
     ...(base?.draft ? { draft: true } : {}),

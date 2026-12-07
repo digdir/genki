@@ -3,11 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-research-assistant
-  name: Research Assistant
+  name: Oversikt over kildene
 spec:
-  purpose:
-    Breadth-first retrieval with a synthesis-heavy answer, for questions that want a survey of
-    the sources rather than a single fact.
+  purpose: 'Søker bredt og samler det kildene sier, for spørsmål som trenger en oversikt.'
   technique:
     origin: research-assistant@1
     purpose: answer

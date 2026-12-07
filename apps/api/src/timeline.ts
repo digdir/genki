@@ -2,6 +2,7 @@ import type { Event, Task } from '@genai/contracts';
 import { KernelError, type Kernel, type TaskErasure, type TaskStore } from '@genai/kernel';
 import type { Principal } from '@genai/contracts';
 import { mapRun, type EvidenceEntry, type RunStats, type TimelineStep } from './run-steps.js';
+import { modeServiceOf } from './research-turns.js';
 
 export {
   warningText,
@@ -116,6 +117,7 @@ export const toTimeline = (
     usage,
     startedAt: task.createdAt,
     erased: options.erasure !== undefined,
+    mode: modeServiceOf(task.service.capability.id)?.mode,
   });
   const {
     inputTokens,

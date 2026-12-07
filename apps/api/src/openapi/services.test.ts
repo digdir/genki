@@ -20,7 +20,7 @@ const people: Record<string, Principal> = {
 const area = [
   /^\/tenants\/\{tenant\}\/(services|definitions|proposals|playground|step-flows|skills|skill-tools|pins|export|import)(\/|$)/,
   /^\/(definitions|services|shared-services)(\/|$)/,
-  /^\/operator\/(proposals|skills\/shares|recipes\/shares|shared-services|definitions\/drift|definitions\/quarantine)/,
+  /^\/operator\/(proposals|skills\/shares|recipes\/shares|techniques\/shares|shared-services|definitions\/drift|definitions\/quarantine)/,
 ];
 
 const withoutBody = new Set([
@@ -30,8 +30,11 @@ const withoutBody = new Set([
   'delete /tenants/{tenant}/skills/{id}/share',
   'delete /tenants/{tenant}/services/{id}/environments/{environment}',
   'put /operator/recipes/shares/{flow}',
+  'put /operator/techniques/shares/{flow}',
+  'delete /operator/techniques/shares/{flow}',
   'delete /tenants/{tenant}/step-flows/{id}',
   'delete /tenants/{tenant}/services/{id}',
+  'delete /tenants/{tenant}/services/{id}/memory',
   'delete /operator/recipes/shares/{flow}',
   'post /tenants/{tenant}/services/{service}/address-requests',
 ]);

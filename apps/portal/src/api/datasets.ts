@@ -3,7 +3,15 @@ import { ApiError } from './error';
 import type { Problem, Residency } from '../types';
 
 export type DatasetSourceKind =
-  'website' | 'upload' | 'kudos' | 'folder' | 'database' | 'parquet' | 'endpoint' | 'none';
+  | 'website'
+  | 'upload'
+  | 'kudos'
+  | 'folder'
+  | 'database'
+  | 'parquet'
+  | 'cellar'
+  | 'endpoint'
+  | 'none';
 export type SearchScope = 'tenant' | 'all';
 export type Schedule = 'none' | 'daily' | 'weekly';
 export type SkipReason =
@@ -14,6 +22,7 @@ export type SkipReason =
   | 'outside_access'
   | 'too_large'
   | 'unreachable'
+  | 'not_consolidated'
   | (string & {});
 
 export interface SkippedDocument {
@@ -119,6 +128,8 @@ export type PipelineSource =
       include: string[];
       exclude: string[];
       baseUrl?: string;
+      /** Seconds between requests to the site, 1 to 60; left out, one a second. */
+      pace?: number;
     }
   | { kind: 'upload' }
   | { kind: 'kudos'; types: string[]; since?: string; orgs?: string[] };
@@ -259,6 +270,8 @@ export interface DocumentChunk {
   position?: number;
   page?: number;
   pageEnd?: number;
+  /** The section's heading, for a file read by section, which has no pages. */
+  heading?: string;
   text: string;
 }
 

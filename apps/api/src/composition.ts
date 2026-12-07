@@ -20,10 +20,16 @@ import {
   type DatasetDrops,
   type KnowledgeOrphans,
   type StateAccountsStore,
+  type StortingetStore,
 } from '@genai/composition';
 import type { FlagKey } from '@genai/contracts/flags';
 import {
   inputFieldsSchema,
+  isPerThousandPrice,
+  pricedUsage,
+  unitPricesFor,
+  type Event,
+  type ModelPrices,
   type PriceSpec,
   type Principal,
   type Task,
@@ -45,12 +51,19 @@ import {
   conversationRoutes,
   conversationTurns,
   InMemoryConversationStore,
+  InMemoryUserMemoryStore,
   InMemoryUserProjectStore,
   nanoId as conversationId,
+  readMemory,
   userKey,
   userProjectRoutes,
+  type AgentSelector,
+  type ConversationCaller,
   type ConversationStore,
   type UserProjectDocuments,
+  type MemoryEvent,
+  type TurnMemory,
+  type UserMemoryStore,
   type UserProjectStore,
 } from '@genai/conversations';
 import {
@@ -63,6 +76,8 @@ import {
   SettingsRegistry,
   strategyKey,
   toCapabilities,
+  modeCapabilityOf,
+  type PromptFiles,
   serviceDataLocation,
   validateDefinition,
   variantId,
@@ -76,6 +91,8 @@ import {
   type SkillFinder,
   flowSearchesFiles,
   flowSubflows,
+  keepsOwnDocuments,
+  projectDocumentsOn,
   strategySearchesFiles,
   takesConversationFiles,
 } from '@genai/definitions';
@@ -93,6 +110,9 @@ import {
   retrievalRecall,
   trajectoryChecks,
   trajectoryId,
+  researchChecks,
+  researchChecksId,
+  researchGates,
   type CandidateStore,
   type EvalRunStore,
   type Evaluator,
@@ -160,7 +180,39 @@ import {
   type Authenticated,
   type ClientStore,
   type WebhookDeliveryStore,
+  guestModes,
+  loginModeOf,
+  type LoginMode,
 } from '@genai/identity';
+import {
+  addGuestCost,
+  guestOfTask,
+  guestQuota,
+  endGuestsOnModeChange,
+  eraseGuest,
+  guestRunEnded,
+  guestRunNotStarted,
+  GuestRunSlots,
+  InMemoryAppGuests,
+  sweepGuests,
+  type AppGuestStore,
+  type GuestRunRef,
+  guestOwnHostCall,
+  guestOwnHostProblems,
+  guestPublishProblems,
+  guestUnfitness,
+  type OwnHostDeps,
+} from './app-guests.js';
+import {
+  InMemoryResearchSpend,
+  researchMonth,
+  researchPersonOfTask,
+  modeServiceOf,
+  modeSpendKey,
+  modeTurn,
+  type ResearchSpendStore,
+} from './research-turns.js';
+import { guestAdminHandlers, registerGuestRoutes } from './app-guest-routes.js';
 import {
   admitConfined,
   clientCors,
@@ -204,6 +256,7 @@ import { describeEngines } from './knowledge-engines.js';
 import {
   InMemoryEventLog,
   InMemoryTaskStore,
+  InMemoryTaskContentErasure,
   InMemoryThreadErasure,
   type Capability as KernelCapability,
   type EventLog,
@@ -215,6 +268,7 @@ import {
   type StateStore,
   type Strategy,
   type TaskStore,
+  type TaskContentErasure,
   type ThreadErasure,
   type FederatedTokens,
   type TokenProviders,
@@ -267,12 +321,15 @@ import {
   InMemoryTenantApiKeys,
   portalAdminHandlers,
   registerPortalRoutes,
+  tallyOf,
   type KeyPolicyStore,
   type TenantApiKeys,
 } from './routes/portal-routes.js';
 import { tenantAccess } from './access.js';
 import { actorNames } from './actor-names.js';
 import { platformScope, serialized } from './config-store.js';
+import { serviceLock } from './service-lock.js';
+import { serviceCostCapModule, serviceCostCapQuota } from './service-cost-cap.js';
 import {
   forTenant,
   operationsOverview,
@@ -319,7 +376,7 @@ import {
 import { trackedWork } from './tracked-work.js';
 import { tenantGate } from './tenant-gate.js';
 import { platformOperator, testRunnerView } from './test-runner.js';
-import { isOperator } from './rights.js';
+import { datasetContentReaders, holdsAnyRight, isOperator } from './rights.js';
 import { compiledCapabilityCache } from './compiled-capabilities.js';
 import {
   hidingInternalServices,
@@ -327,6 +384,7 @@ import {
   hidingInternalTasks,
   hidingInternalTestSets,
   isHiddenService,
+  seeingInternalServices,
 } from './internal-services.js';
 import { defaultMonthlyTokens, quotaSettingKey } from './playground.js';
 import { evalCapabilityId, originOf } from './draft-runner.js';
@@ -356,7 +414,15 @@ import {
 } from './building-blocks.js';
 import { publicPrice, recommendedModels, unavailableReason } from './public-models.js';
 import { engineSwitchesModule } from './engine-switches.js';
-import { definitionSubject } from './definition-subject.js';
+import {
+  abandonedSince,
+  answerSubject,
+  definitionSubject,
+  ranOn,
+  ranOnModel,
+  startedAfter,
+} from './definition-subject.js';
+import { answeringModel } from './service-eval.js';
 import { runJudges } from './eval-judges.js';
 import { sinkLabels } from './sink-labels.js';
 import { knowledgeEndpointsModule } from './knowledge-endpoints.js';
@@ -392,11 +458,13 @@ import { recipesModule } from './recipes.js';
 import { stepBlocksModule } from './step-blocks.js';
 import { stepOperationsModule } from './step-operations.js';
 import { strategyCatalogueModule } from './strategy-catalogue.js';
+import { toolCatalogueModule } from './tool-catalogue.js';
 import { definitionCompletionModule } from './definition-completion.js';
 import { skillsModule } from './skills.js';
 import { createKeyPoliciesModule } from './key-policies.js';
 import { maskinportenClientsModule } from './maskinporten-clients.js';
 import { defaultReservedDomains, registerHostRoutes, type HostingRules } from './hosts.js';
+import { demoServiceApps, type DemoServiceApps } from './demo-service-apps.js';
 import { themeChecks, themesModule } from './themes.js';
 import {
   defaultHostnameLimit,
@@ -428,7 +496,10 @@ import { archivedPublishRefusal } from './archived-services.js';
 import {
   allowedEnvironments,
   chooseEnvironment,
+  environmentEvents,
+  environmentsOf,
   productionEnvironment,
+  serviceEnvironmentsKind,
   serviceEnvironmentsModule,
   type EnvironmentChoice,
 } from './service-environments.js';
@@ -436,6 +507,15 @@ import { environmentBlocksModule } from './environment-blocks.js';
 import { onboardingModule } from './onboarding.js';
 import { documentAccessRoutes } from './openapi/access.js';
 import { modelChoice } from './model-choice.js';
+import {
+  createServiceMemoryModule,
+  serviceMemoryInUse,
+  serviceMemoryOf,
+  userMemoryRoutes,
+} from './memory-routes.js';
+import { scheduleMemoryRetention } from './memory-retention.js';
+import { memoryWriter } from './memory-writer.js';
+import { PROVENANCE_MIME } from '@genai/guardrails';
 import { modelMatrixModule, releaseGate } from './model-matrix.js';
 import { operatorModelsModule } from './operator-models.js';
 import { platformSecretsModule } from './platform-secrets.js';
@@ -515,6 +595,7 @@ export const platformModules: PlatformModuleFactory[] = [
   recipesModule,
   traceConnectionsModule,
   strategyCatalogueModule,
+  toolCatalogueModule,
   definitionCompletionModule,
   datasetUploadsModule,
   keptDocumentsModule,
@@ -539,6 +620,7 @@ export const platformModules: PlatformModuleFactory[] = [
   stepFlowArchiveModule,
   techniquesModule,
   serviceEnvironmentsModule,
+  serviceCostCapModule,
   environmentBlocksModule,
   operatorModelsModule,
   platformSecretsModule,
@@ -621,9 +703,12 @@ export interface PlatformInput {
   conversations?: ConversationStore;
   /** A login's own projects in the hosted assistant (#1172). */
   userProjects?: UserProjectStore;
+  /** A login's memory in a service and «Om deg» (ADR 0088). */
+  userMemory?: UserMemoryStore;
   /** The audit log the portal's «Logg» reads, for events of a user's own projects. */
   audit?: (entry: AuditEntry) => Promise<void>;
   threadErasure?: ThreadErasure;
+  taskErasure?: TaskContentErasure;
   modelClassifications?: ModelClassificationStore;
   discoveredModels?: DiscoveredModelStore;
   modelDiscovery?: ModelDiscoverySettings;
@@ -639,6 +724,7 @@ export interface PlatformInput {
   blockDrafts?: BlockDraftStore;
   mediaOutput?: MediaOutputConfig;
   egress?: EgressOptions;
+  ownHosts?: readonly string[];
   catalogSkips?: string[];
   evaluators?: Map<string, Evaluator>;
   gates?: Map<string, Gate>;
@@ -649,6 +735,8 @@ export interface PlatformInput {
   demoRecorder?: 'scheduled';
   demoRecorderTrust?: WorkloadTrust;
   demoRecorderJob?: (recording: string) => Promise<void>;
+  /** Signs the recorder in to a service's hosted app; only on the test tier with a recorder (ADR 0059). */
+  demoRecorderSignIn?: DemoServiceApps['signIn'];
   /** Tenants' Langfuse connections: Digdir's instance and whether it may receive content. */
   tracing?: TracingOptions;
   /** Every trace sent to a tenant's sink, until its delete is confirmed. */
@@ -666,6 +754,8 @@ export interface PlatformInput {
   organizationRegistry?: { url: string; fetch?: typeof fetch };
   serviceRequirement?: (tenant: string, service: string) => ServiceRequirementShape;
   clients?: ClientStore;
+  appGuests?: AppGuestStore;
+  researchSpend?: ResearchSpendStore;
   reservedClientIds?: string[];
   hosting?: HostingRules;
   blockOrigin?: string | undefined;
@@ -697,6 +787,8 @@ export interface PlatformInput {
   datasetDrops?: DatasetDrops;
   /** The stored copy of DFØ's state accounts that state-accounts@1 sums (ADR 0082); in memory when left out. */
   stateAccounts?: StateAccountsStore;
+  /** The stored copy of Stortinget's cases and written questions that stortinget@1 reads (ADR 0082); in memory when left out. */
+  stortinget?: StortingetStore;
   /** Data on the knowledge server the catalog has never known, as the nightly check lists it (issue 250). */
   knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
   knowledgeServer?: KnowledgePools;
@@ -803,6 +895,7 @@ export const defaultGates = new Map<string, Gate>([
       mode: 'report',
     } as Gate,
   ]),
+  ...researchGates,
 ]);
 
 export { definitionSubject } from './definition-subject.js';
@@ -866,6 +959,7 @@ export interface ResolverHooks {
   pauseReason?(compiled: CompiledCapability): string | undefined | Promise<string | undefined>;
   pausedByTenant?(compiled: CompiledCapability): Promise<string | undefined>;
   archived?(compiled: CompiledCapability): Promise<boolean>;
+  unfitForGuests?(compiled: CompiledCapability): Promise<boolean>;
   datasets?(compiled: CompiledCapability): string[];
   searches?(principal: Principal, compiled: CompiledCapability): ServiceDataset[];
   chat?(compiled: CompiledCapability): Promise<boolean>;
@@ -1062,6 +1156,8 @@ export const capabilityResolver = (
           code: 'version_not_found',
           message: t('services.environmentNoVersion', { version: wanted ?? '' }),
         };
+      if (principal.kind === 'guest' && (await hooks.unfitForGuests?.(chosen)))
+        return { ok: false, code: 'agent_not_authorized', message: t('services.notForGuests') };
       if (await hooks.paused?.(chosen))
         return {
           ok: false,
@@ -1227,6 +1323,20 @@ export const askFilterIssues = (
         ],
   );
 };
+
+export interface EarlierPass {
+  sameAnswersAs: number;
+  subject: string;
+  runs: { testSet: string; run: string }[];
+  gates: { gate: string; testSet: string; pass: boolean }[];
+}
+
+const earlierPassReason = (pass: EarlierPass) =>
+  `no new quality run: same answers as version ${pass.sameAnswersAs}; runs ${pass.runs
+    .map((r) => `${r.run} (${r.testSet})`)
+    .join(', ')}; gates ${pass.gates
+    .map((g) => `${g.gate} on ${g.testSet}: ${g.pass ? 'pass' : 'fail'}`)
+    .join(', ')}`;
 
 /** A Langfuse judge is advisory (ADR 0040): no gate may read its metric. */
 const advisoryGate = (gate: string, metric: string | undefined) => {
@@ -1413,6 +1523,11 @@ export const createPlatform = async (input: PlatformInput) => {
     (eventLog instanceof InMemoryEventLog && taskStore instanceof InMemoryTaskStore
       ? new InMemoryThreadErasure(eventLog, taskStore)
       : undefined);
+  const taskErasure =
+    input.taskErasure ??
+    (eventLog instanceof InMemoryEventLog && taskStore instanceof InMemoryTaskStore
+      ? new InMemoryTaskContentErasure(eventLog, taskStore)
+      : undefined);
   const tracker = trackTasks(webhooks.observe(eventLog, taskStore));
   const taskIndex = input.taskIndex ?? tracker;
   const baseEvalStores = input.evalStores ?? {
@@ -1449,6 +1564,7 @@ export const createPlatform = async (input: PlatformInput) => {
       ['contract', contractAssertions()],
       ['retrieval', retrievalRecall()],
       [trajectoryId, trajectoryChecks()],
+      [researchChecksId, researchChecks()],
       ['claim-coverage', claimCoverageMetric()],
       ['klarsprak-checklist', klarsprakChecklist()],
       ['nynorsk-reference', nynorskReference()],
@@ -1487,6 +1603,12 @@ export const createPlatform = async (input: PlatformInput) => {
   let modules: PlatformModule[] = [];
   const decorate = decorateWith(() => modules);
   const sharedTools = new Map<string, string>();
+  const ownHostDeps = (): OwnHostDeps => ({
+    clients,
+    connection: async (tenant, id) => (await runtime.connections.get(tenant, id))?.connection,
+    ownHosts: input.ownHosts ?? [],
+    sharedFrom: (connection) => sharedTools.get(connection),
+  });
   const agentPlugins = new Map<string, RegisteredAgent>();
   const pluginHosts = new Map<string, AllowedHost[]>();
   const pluginEgress = new EgressGuard(input.egress ?? {});
@@ -1509,6 +1631,44 @@ export const createPlatform = async (input: PlatformInput) => {
     usageCache.set(tenant, { at: at.getTime(), month, tokens });
     return tokens;
   };
+  const serviceSpend = async (tenant: string, service: string, since: string) => {
+    const envelopes = taskIndex.envelopes
+      ? await taskIndex.envelopes(tenant, { since, limit: 100_000 })
+      : (
+          await Promise.all(
+            (await taskIndex.all(tenant)).map(
+              async (tracked) => (await taskStore.get(tracked.task))?.task,
+            ),
+          )
+        ).filter((task): task is Task => task !== undefined);
+    const ids = envelopes
+      .filter((task) => {
+        const [owner, id] = task.service.capability.id.split('/');
+        return task.createdAt >= since && owner === tenant && id === service;
+      })
+      .map((task) => task.id);
+    if (ids.length === 0) return 0;
+    const events = taskIndex.usageEvents
+      ? await taskIndex.usageEvents(ids)
+      : (
+          await Promise.all(
+            ids.map(async (task) => {
+              const found: { task: string; data: unknown }[] = [];
+              for await (const event of tracker.log.read(task, 0, () => false))
+                if (event.type === 'kernel.usage') found.push({ task, data: event.data });
+              return found;
+            }),
+          )
+        ).flat();
+    let microNok = 0;
+    for (const event of events) {
+      const data = (event.data ?? {}) as { usage?: Usage; model?: { id?: string } | string };
+      const model = typeof data.model === 'string' ? data.model : data.model?.id;
+      if (data.usage)
+        microNok += tallyOf(data.usage, model ? prices[model] : undefined).pricedMicroNok;
+    }
+    return microNok;
+  };
   const numberSetting = (tenant: string, key: string, fallback: number) => {
     const value = settings.effective(tenant)[key]?.value;
     return typeof value === 'number' && value > 0 ? value : fallback;
@@ -1525,14 +1685,103 @@ export const createPlatform = async (input: PlatformInput) => {
   };
 
   const ended = new Set(['completed', 'failed', 'cancelled']);
+  const appGuests = input.appGuests ?? new InMemoryAppGuests();
+  const guestLimitOf = async (tenant: string, client: string) => {
+    const found = await clients.get(tenant, client);
+    return found && guestModes.includes(loginModeOf(found.definition))
+      ? found.definition.spec.login?.guestLimit
+      : undefined;
+  };
+  const guestSlots = new GuestRunSlots();
+  const guestRuns = new Map<string, GuestRunRef | null>();
+  const guestOfRun = async (task: string) => {
+    if (guestRuns.has(task)) return guestRuns.get(task) ?? undefined;
+    const found = (await taskStore.get(task))?.task;
+    const guest = found ? guestOfTask(found) : undefined;
+    if (guestRuns.size > 10_000) guestRuns.clear();
+    guestRuns.set(task, guest ?? null);
+    return guest;
+  };
+  const usageCostOf = (event: Pick<Event, 'data'>) => {
+    const data = event.data as { usage?: Usage; model?: { id?: string } | string };
+    const model = typeof data.model === 'string' ? data.model : data.model?.id;
+    if (!data.usage || !model) return undefined;
+    const spec = prices[model];
+    const units =
+      unitPricesFor(spec, 'chat') ??
+      (spec && !isPerThousandPrice(spec) ? Object.values(spec as ModelPrices)[0] : undefined);
+    return pricedUsage(data.usage, units).costMicroNok ?? 0;
+  };
+  const meterGuest = async (event: Pick<Event, 'task' | 'data'>) => {
+    const cost = usageCostOf(event);
+    if (cost === undefined) return;
+    const guest = await guestOfRun(event.task);
+    if (!guest) return;
+    await addGuestCost(appGuests, guest, cost, new Date());
+  };
+  const researchSpend = input.researchSpend ?? new InMemoryResearchSpend();
+  const meterMode = async (event: Pick<Event, 'task' | 'data'>) => {
+    const cost = usageCostOf(event);
+    if (!cost) return;
+    let task = (await taskStore.get(event.task))?.task;
+    for (let depth = 0; task?.parent && depth < 8; depth += 1)
+      task = (await taskStore.get(task.parent))?.task;
+    const metered = task ? modeServiceOf(task.service.capability.id) : undefined;
+    const person = task ? researchPersonOfTask(task.principal) : undefined;
+    if (!task || !metered || !person || metered.tenant !== task.owner) return;
+    await researchSpend.add(
+      metered.tenant,
+      modeSpendKey(metered.service, metered.mode),
+      person,
+      researchMonth(input.now ? new Date(input.now()) : new Date()),
+      cost,
+    );
+  };
+  const costCapQuota = serviceCostCapQuota(
+    guestQuota(
+      gateQuota(async (tenant) => (await quota(tenant)).exhausted),
+      {
+        store: appGuests,
+        limitOf: guestLimitOf,
+        priced: (model) => prices[model] !== undefined,
+        slots: guestSlots,
+      },
+    ),
+    {
+      entries: configEntries,
+      spentMicroNok: serviceSpend,
+      ...(input.audit ? { audit: input.audit } : {}),
+      ...(input.logger ? { logger: input.logger } : {}),
+      ...(input.now ? { now: () => new Date(input.now?.() ?? 0) } : {}),
+    },
+  );
   const usageLog: EventLog = {
     append: async (event, scope) => {
       const stored = await tracker.log.append(event, scope);
+      if (event.type === 'kernel.usage') {
+        await meterGuest(event).catch((error: unknown) =>
+          input.logger?.('guest usage not counted', { error: String(error) }),
+        );
+        await meterMode(event).catch((error: unknown) =>
+          input.logger?.('mode usage not counted', { error: String(error) }),
+        );
+      }
       if (
         event.type === 'kernel.task.status' &&
         ended.has(String((event.data as { status?: unknown }).status))
-      )
+      ) {
+        const guest = await guestOfRun(event.task).catch(() => undefined);
+        const endedTask = guest ? (await taskStore.get(event.task))?.task : undefined;
+        if (endedTask) guestRunEnded(guestSlots, endedTask, guest);
+        guestRuns.delete(event.task);
+      }
+      if (
+        event.type === 'kernel.task.status' &&
+        ended.has(String((event.data as { status?: unknown }).status))
+      ) {
         usageCache.delete(scope.tenant);
+        costCapQuota.forget(scope.tenant);
+      }
       return stored;
     },
     read: (task, fromSeq, isLive) => tracker.log.read(task, fromSeq, isLive),
@@ -1546,7 +1795,8 @@ export const createPlatform = async (input: PlatformInput) => {
       const item = runtime.catalog.get('dataset', dataset);
       return item ? lastImportAt(config.ingestion, item) : undefined;
     },
-    modelQuota: gateQuota(async (tenant) => (await quota(tenant)).exhausted),
+    modelQuota: costCapQuota,
+    modelQuotaReturned: (run) => guestRunNotStarted(guestSlots, run),
     platformTenant,
     catalogs: input.catalogs,
     secrets: input.secrets,
@@ -1554,6 +1804,7 @@ export const createPlatform = async (input: PlatformInput) => {
     configEntries,
     ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     ...(input.stateAccounts ? { stateAccounts: input.stateAccounts } : {}),
+    ...(input.stortinget ? { stortinget: input.stortinget } : {}),
     settings,
     definitions: input.definitions,
     policy: ({ namesOf, catalog }) =>
@@ -1667,6 +1918,7 @@ export const createPlatform = async (input: PlatformInput) => {
       return allow ? pluginEgress.fetch(allow) : undefined;
     },
     sharedTools: (connection) => sharedTools.get(connection),
+    toolCallRefusal: (ctx, connection) => guestOwnHostCall(ownHostDeps())(ctx, connection),
   });
   const {
     models,
@@ -1882,10 +2134,45 @@ export const createPlatform = async (input: PlatformInput) => {
   };
 
   const sideEffectModules: ReadonlySet<string> = new Set(['hooks']);
+  const publishAttempts = 3;
+  const environmentsMovedDuringPublish =
+    'the environments of the service changed while it was checked for publishing; publish again';
+  const publishedService = (definition: unknown) => {
+    const d = definition as { kind?: unknown; metadata?: { tenant?: unknown; id?: unknown } };
+    return d?.kind === 'Service' &&
+      typeof d.metadata?.tenant === 'string' &&
+      typeof d.metadata.id === 'string'
+      ? { tenant: d.metadata.tenant, id: d.metadata.id }
+      : undefined;
+  };
+  const publishedAnswers = async (tenant: string, service: string) => {
+    const published = (await store.versions('Service', tenant, service)).map((v) => {
+      const validated = validateDefinition(v.definition, plugins);
+      const spec = validated.ok ? validated.definition.spec : v.definition.spec;
+      return {
+        version: v.version,
+        publishedAt: v.publishedAt,
+        subject: definitionSubject(spec),
+        answers: answerSubject(spec, v.files ?? {}),
+      };
+    });
+    const leftBehind = environmentEvents(
+      await configEntries.history(serviceEnvironmentsKind, tenant, service),
+    ).flatMap((e) =>
+      e.action !== 'removed' &&
+      e.previousVersion !== null &&
+      (e.action === 'rolled-back' || (e.version !== null && e.version < e.previousVersion))
+        ? [{ version: e.previousVersion, at: e.at }]
+        : [],
+    );
+    return { published, abandoned: abandonedSince(published, leftBehind) };
+  };
   const checkBeforePublish = async (
     definition: unknown,
     publisher: string,
     skipped: ReadonlySet<string> = new Set(),
+    files: Record<string, string> = {},
+    onEarlierPass?: (pass: EarlierPass) => void,
   ) => {
     const validated = validateDefinition(definition, plugins);
     if (!validated.ok) return undefined;
@@ -1900,6 +2187,10 @@ export const createPlatform = async (input: PlatformInput) => {
       return problems.length > 0 ? problems : undefined;
     }
     if (d.kind === 'Service') {
+      const unfit = await guestPublishProblems(clients, d);
+      if (unfit.length > 0) return unfit;
+      const ownHost = await guestOwnHostProblems(ownHostDeps(), d);
+      if (ownHost.length > 0) return ownHost;
       const blockProblems = [
         ...interfaceCatalogueProblems(
           d,
@@ -1964,19 +2255,40 @@ export const createPlatform = async (input: PlatformInput) => {
     const current = await store.get('Service', d.metadata.tenant, d.metadata.id);
     if (!current) return undefined;
     const candidate = definitionSubject(d.spec);
-    const decision = await publishGate({
-      tenant: d.metadata.tenant,
-      service: d.metadata.id,
-      candidate,
-      ...(current
-        ? { baseline: definitionSubject((current.definition as { spec: unknown }).spec) }
-        : {}),
-      evaluation: { testSets: evaluation?.testSets ?? [], gates: listed },
-      runs: evalStores.runs,
-      registry: gates,
-      advisoryJudge: (judge) => judge.startsWith('langfuse:'),
-    });
+    const { published, abandoned } = await publishedAnswers(d.metadata.tenant, d.metadata.id);
+    const answers = answerSubject(d.spec, files);
+    const leftAfter = startedAfter(abandoned.get(answers));
+    const onAnswers = ranOn(answers, Object.keys(files).length > 0);
+    const model = answeringModel({ definition: d as unknown as Record<string, unknown> });
+    const onModel = model ? ranOnModel(model) : () => true;
+    const gateOn = (subject: string) =>
+      publishGate({
+        tenant: d.metadata.tenant,
+        service: d.metadata.id,
+        candidate: subject,
+        baseline: definitionSubject((current.definition as { spec: unknown }).spec),
+        evaluation: { testSets: evaluation?.testSets ?? [], gates: listed },
+        runs: evalStores.runs,
+        registry: gates,
+        advisoryJudge: (judge) => judge.startsWith('langfuse:'),
+        countsCandidateRun: (run) => leftAfter(run) && onAnswers(run) && onModel(run),
+      });
+    const decision = await gateOn(candidate);
     if (decision.allow) return undefined;
+    const tried = new Set([candidate]);
+    for (const match of [...published].sort((a, b) => b.version - a.version)) {
+      if (match.answers !== answers || tried.has(match.subject)) continue;
+      tried.add(match.subject);
+      const earlier = await gateOn(match.subject);
+      if (!earlier.allow) continue;
+      onEarlierPass?.({
+        sameAnswersAs: match.version,
+        subject: match.subject,
+        runs: earlier.runs,
+        gates: earlier.results.map((g) => ({ gate: g.gate, testSet: g.testSet, pass: g.pass })),
+      });
+      return undefined;
+    }
     return [
       {
         path: 'spec.evaluation',
@@ -2007,14 +2319,63 @@ export const createPlatform = async (input: PlatformInput) => {
       publish: async (...args) => {
         const archived = await archivedPublishRefusal(args[0], serviceLifecycle);
         if (archived) return archived;
-        const problems = await checkBeforePublish(args[0], args[1]);
-        if (problems) return { ok: false, errors: problems };
-        const code = codeBlockProblems(args[0], args[3] ?? {}, input.blockOrigin);
-        if (code.length > 0) return { ok: false, errors: code };
-        const result = await store.publish(...args);
+        let earlierPass: EarlierPass | undefined;
+        const service = publishedService(args[0]);
+        const environmentsAt = async () =>
+          service
+            ? ((
+                await configEntries.history(serviceEnvironmentsKind, service.tenant, service.id)
+              ).at(-1)?.version ?? 0)
+            : 0;
+        const checkedAndStored = async () => {
+          for (let attempt = 0; attempt < publishAttempts; attempt += 1) {
+            earlierPass = undefined;
+            const before = await environmentsAt();
+            const problems = await checkBeforePublish(
+              args[0],
+              args[1],
+              undefined,
+              args[3] ?? {},
+              (pass) => (earlierPass = pass),
+            );
+            if (problems) return { ok: false as const, errors: problems };
+            const code = codeBlockProblems(args[0], args[3] ?? {}, input.blockOrigin);
+            if (code.length > 0) return { ok: false as const, errors: code };
+            if ((await environmentsAt()) === before) return store.publish(...args);
+          }
+          return {
+            ok: false as const,
+            stale: true as const,
+            errors: [{ path: 'spec', message: environmentsMovedDuringPublish }],
+          };
+        };
+        const result = service
+          ? await serviceLock(configEntries)(service.tenant, service.id, checkedAndStored)
+          : await checkedAndStored();
         if (result.ok) {
           await resync();
           await addressOnPublish(result.version.definition, args[1], args[4]?.publisher);
+        }
+        if (result.ok && earlierPass) {
+          const { kind, metadata } = result.version.definition;
+          const target = `${kind}:${metadata.id}@${result.version.version}`;
+          try {
+            await input.audit?.({
+              task: `publish-${crypto.randomUUID()}`,
+              tenant: metadata.tenant,
+              action: 'platform.service.publish.earlier-run',
+              actor: args[1],
+              at: (input.now ? new Date(input.now()) : new Date()).toISOString(),
+              outcome: 'applied',
+              target,
+              reason: earlierPassReason(earlierPass),
+            });
+          } catch (error) {
+            input.logger?.('earlier-run publish audit not written', {
+              target,
+              error: String(error),
+            });
+          }
         }
         return result;
       },
@@ -2130,6 +2491,45 @@ export const createPlatform = async (input: PlatformInput) => {
     }
     return pinned;
   };
+  const registerMode = async (
+    found: { definition: ServiceDefinition; version: number; files?: PromptFiles },
+    base: string,
+    mode: string,
+  ) => {
+    const compiled = (await definitions.capabilities()).find(
+      (c) => c.capability.descriptor.id === base,
+    );
+    const own = modeCapabilityOf(found.definition, found.version, base, mode, found.files);
+    if (!own || !compiled) return undefined;
+    const shared = compiled.capability.descriptor.availableTo;
+    const descriptor = { ...own.descriptor };
+    if (shared === undefined) delete descriptor.availableTo;
+    else descriptor.availableTo = shared;
+    const capability = { ...own, descriptor };
+    const id = descriptor.id;
+    if (!registry.all().some((c) => c.descriptor.id === id)) {
+      const decorated = limited(
+        await decorate(capability, {
+          compiled: { ...compiled, capability, variant: mode, chat: false },
+          definition: found.definition,
+          origin: 'service',
+        }),
+      );
+      registry.replace((c) => c.descriptor.id === id, [decorated]);
+    }
+    return id;
+  };
+  const modeLookup = modeTurn({
+    definition: async (tenant, service, version) => {
+      const found = await definitions.get('Service', tenant, service, version);
+      return found?.definition.kind === 'Service' && found.definition.metadata.tenant === tenant
+        ? { definition: found.definition, version: found.version, files: found.files }
+        : undefined;
+    },
+    register: registerMode,
+    spend: researchSpend,
+    ...(input.now ? { now: () => new Date(input.now?.() ?? 0) } : {}),
+  });
   const healthOf = (compiled: CompiledCapability) =>
     serviceHealth(
       (compiled.capability.config as { model?: ServiceModels } | undefined)?.model,
@@ -2159,13 +2559,26 @@ export const createPlatform = async (input: PlatformInput) => {
   const resolver = capabilityResolver(definitions, kernel, {
     pin,
     environment: async (principal, compiled, requested, version) =>
-      chooseEnvironment(
-        configEntries,
-        compiled.service,
-        requested,
-        await allowedEnvironments(principal, clients),
-        version === undefined ? undefined : { version, latest: compiled.service.version },
-      ),
+      principal.kind === 'guest' && version !== undefined
+        ? {
+            ok: false,
+            code: 'environment_not_authorized',
+            message: t('services.environmentPinNotAllowed', { version }),
+          }
+        : chooseEnvironment(
+            configEntries,
+            compiled.service,
+            requested,
+            await allowedEnvironments(principal, clients),
+            version === undefined ? undefined : { version, latest: compiled.service.version },
+          ),
+    unfitForGuests: async (compiled) => {
+      const { tenant, id, version } = compiled.service;
+      const found = await seeingInternalServices(() =>
+        definitions.get('Service', tenant, id, version),
+      );
+      return !found || guestUnfitness(found.definition).length > 0;
+    },
     fieldOptions: (principal, tenant, from) =>
       facetOptions(knowledge, optionCache, principal, tenant, from),
     paused: async (compiled) =>
@@ -2294,6 +2707,57 @@ export const createPlatform = async (input: PlatformInput) => {
   };
   const conversations = input.conversations ?? new InMemoryConversationStore();
   const userProjects = input.userProjects ?? new InMemoryUserProjectStore();
+  const userMemory = input.userMemory ?? new InMemoryUserMemoryStore();
+  const memoryEnvironments = (tenant: string, service: string) =>
+    environmentsOf(configEntries, tenant, service);
+  const memorySettingOf = serviceMemoryOf(definitions, memoryEnvironments);
+  const memoryPlace = async (caller: ConversationCaller, request: Request, service: string) => {
+    const tenant = caller.principal.tenant ?? '';
+    const asked = Number(request.headers.get('genai-version'));
+    const latest = (await seeingInternalServices(() => definitions.get('Service', tenant, service)))
+      ?.version;
+    const choice = await chooseEnvironment(
+      configEntries,
+      { tenant, id: service },
+      request.headers.get('genai-environment') ?? undefined,
+      await allowedEnvironments(caller.principal, clients),
+      Number.isInteger(asked) && asked > 0 && latest !== undefined
+        ? { version: asked, latest }
+        : undefined,
+    );
+    // A pinned version no environment runs has no setting of its own: memory is off for it.
+    return choice.ok && choice.name ? { ok: true, name: choice.name } : { ok: false };
+  };
+  // Ids and counts, never the text: a memory is what a person said about themselves.
+  const recordMemory = async (event: MemoryEvent) => {
+    await input.audit?.({
+      task: conversationId(),
+      tenant: event.tenant,
+      action: `assistant.memory.${event.action}`,
+      actor: actorOf(event.principal),
+      at: (input.now ? new Date(input.now()) : new Date()).toISOString(),
+      outcome: 'applied',
+      target: event.memory
+        ? `user-memory:${event.service}/${event.memory}`
+        : `user-memory:${event.service}`,
+      reason: event.count === undefined ? '' : `count:${event.count}`,
+    });
+  };
+  const conversationDeleted = async (owner: { tenant: string }, id: string) => {
+    await threadErasure?.erase(owner.tenant, id);
+    // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
+    if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
+    if (blobStore) await deleteConversationDocuments(blobStore, owner.tenant, id);
+  };
+  const guestErasure = {
+    conversations,
+    conversationDeleted,
+    projects: userProjects,
+    warn: (message: string, fields?: Record<string, string>) =>
+      input.logger?.(message, fields ?? {}),
+  };
+  const guestsLeft = (tenant: string, client: string, before: LoginMode, after?: LoginMode) =>
+    endGuestsOnModeChange({ ...guestErasure, store: appGuests }, tenant, client, before, after);
   /** Whether the caller owns the project, owned as its threads are: another user's is not found. */
   const ownProject = async (principal: Principal, project: string) =>
     principal.tenant !== undefined &&
@@ -2361,6 +2825,7 @@ export const createPlatform = async (input: PlatformInput) => {
   const caseSlots = evalSlots(input.evalSlots);
 
   const limiter = input.rateLimits?.limiter ?? new SlidingWindowLimiter();
+  const guestCallsPerMinute = 30;
   const headlessRagLimited = (c: { req: { method: string; path: string } }) =>
     c.req.method === 'POST' &&
     (c.req.path === '/api/mcp' ||
@@ -2376,6 +2841,21 @@ export const createPlatform = async (input: PlatformInput) => {
     const caller = await callerOf(c.req.raw);
     const tenant = caller?.principal.tenant;
     if (!caller || !tenant) return next();
+    if (caller.principal.kind === 'guest') {
+      const guest = caller.principal;
+      const decision = await limiter.take(
+        `guest:${tenant}:${guest.confinedTo?.client ?? ''}:${guest.subject}`,
+        guestCallsPerMinute,
+      );
+      if (!decision.ok)
+        return tooManyRequests(
+          c,
+          decision.retryAfterSeconds,
+          'urn:genai:problem:rate-limited',
+          'Too many requests',
+          `A guest of this app may make ${guestCallsPerMinute} calls per minute.`,
+        );
+    }
     const headlessRag = headlessRagLimited(c);
     if (caller.key && (headlessRag || c.req.path.startsWith('/a2a'))) {
       const perMinute = caller.key.callsPerMinute ?? defaultKeyCallsPerMinute;
@@ -2558,6 +3038,7 @@ export const createPlatform = async (input: PlatformInput) => {
       : undefined;
   const moduleDeps: ModuleDeps = {
     platformTenant,
+    clients,
     ...(input.blockOrigin ? { blockOrigin: input.blockOrigin } : {}),
     ...(input.assembly ? { assembly: input.assembly } : {}),
     ...(input.logger ? { logger: input.logger } : {}),
@@ -2587,6 +3068,17 @@ export const createPlatform = async (input: PlatformInput) => {
     ...(input.demoRecorder ? { demoRecorder: input.demoRecorder } : {}),
     ...(input.demoRecorderTrust ? { demoRecorderTrust: input.demoRecorderTrust } : {}),
     ...(input.demoRecorderJob ? { demoRecorderJob: input.demoRecorderJob } : {}),
+    demoServiceApps: demoServiceApps(
+      {
+        clients,
+        definitions,
+        configEntries,
+        rules: hosting,
+        issuer: input.endpoints?.issuer,
+        platformLogin: input.platformLogin,
+      },
+      input.demoRecorderSignIn,
+    ),
     tenantSecrets,
     traceSinks,
     sinkLabels: sinkLabelService,
@@ -2600,6 +3092,8 @@ export const createPlatform = async (input: PlatformInput) => {
     ownProject,
     prices,
     quota,
+    serviceSpend,
+    ...(input.now ? { costCapClock: () => new Date(input.now?.() ?? 0) } : {}),
     tenantOperations,
     drafts,
     evalSlots: caseSlots,
@@ -2623,12 +3117,14 @@ export const createPlatform = async (input: PlatformInput) => {
     },
     enrichmentTask: enrichmentWork.run(() => kernel),
     datasetSearchTask: datasetSearchWork.run(() => kernel),
-    publishCheck: async (definition, publisher) => {
+    publishCheck: async (definition, publisher, files) => {
       const validated = validateDefinition(definition, plugins);
       if (!validated.ok) return validated.errors;
       const archived = await archivedPublishRefusal(definition, serviceLifecycle);
       if (archived) return archived.errors;
-      return (await checkBeforePublish(definition, publisher, sideEffectModules)) ?? [];
+      return (
+        (await checkBeforePublish(definition, publisher, sideEffectModules, files ?? {})) ?? []
+      );
     },
     tasks: taskIndex,
     inbox: (viewer) => collectInbox(modules, viewer),
@@ -2679,6 +3175,66 @@ export const createPlatform = async (input: PlatformInput) => {
       tools: { source: mcp, changed: refreshTools },
     },
   };
+  const memoryModels = modelChoice(moduleDeps);
+  const turnMemory: TurnMemory = {
+    read: async (owner, project, environment) => {
+      const setting = await memorySettingOf(owner.tenant, owner.service, environment);
+      return setting ? readMemory(userMemory, owner, setting, project) : undefined;
+    },
+    environment: memoryPlace,
+    learn: async (turn) => {
+      const run = await kernel.task(turn.principal, turn.task).catch(() => undefined);
+      const refused = (run?.result ?? []).some(
+        (part) =>
+          part.mime === PROVENANCE_MIME &&
+          (part.body as { json?: { refused?: unknown } }).json?.refused === true,
+      );
+      if (run && !refused) await writeMemory(turn);
+    },
+  };
+  const writeMemory = memoryWriter({
+    store: userMemory,
+    settingOf: memorySettingOf,
+    modelFor: async (tenant, setting) => {
+      const usable = (await memoryModels.usable(tenant)).filter(
+        (m) => !setting.residency || m.residency === setting.residency,
+      );
+      return setting.model ? usable.find((m) => m.id === setting.model)?.id : usable[0]?.id;
+    },
+    complete: async (principal, tenant, service, model, system, user) => {
+      let task: string | undefined;
+      try {
+        const outcome = await moduleDeps.drafts.run({
+          principal,
+          tenant,
+          definition: memoryModels.ephemeralService(tenant, service, 'Minne', system, model, {
+            kind: 'answer',
+          }),
+          parts: [{ kind: 'text', text: user }],
+          origin: 'memory',
+        });
+        task = outcome.task;
+        if (!outcome.ok) throw new Error(outcome.errors.map((e) => e.message).join('; '));
+        return outcome.answer;
+      } finally {
+        const erased = task;
+        if (erased)
+          await taskErasure
+            ?.erase(tenant, erased)
+            .catch(() => input.onWarning?.(`memory writer run ${erased} was not erased`));
+      }
+    },
+    onEvent: recordMemory,
+  });
+  if (input.userMemory)
+    scheduleMemoryRetention({
+      store: input.userMemory,
+      settingOf: serviceMemoryInUse(definitions, memoryEnvironments),
+      onError: (error) =>
+        input.onWarning?.(
+          `memory retention failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+        ),
+    });
   const configuredBlocks = createBuildingBlocksModule({
     guard: new EgressGuard(input.egress ?? {}),
     secrets: catalogSecrets,
@@ -2717,6 +3273,7 @@ export const createPlatform = async (input: PlatformInput) => {
       clients,
       ...(clock ? { now: () => new Date(clock()) } : {}),
     })(moduleDeps),
+    createServiceMemoryModule({ store: userMemory })(moduleDeps),
     createServiceDeleteModule({
       clients,
       apiKeys,
@@ -2731,6 +3288,9 @@ export const createPlatform = async (input: PlatformInput) => {
             })
           )?.ok,
         ),
+      onDeleted: async (tenant, id) => {
+        await userMemory.clearService(tenant, id);
+      },
       ...(input.now ? { now: input.now } : {}),
     })(moduleDeps),
   );
@@ -2756,10 +3316,21 @@ export const createPlatform = async (input: PlatformInput) => {
       ...(testRunnerOperator ? { isOperator: testRunnerOperator } : {}),
     }),
     ...hostnameAdminHandlers(claimDeps()),
+    ...guestAdminHandlers({
+      clients,
+      definitions,
+      hosting,
+      environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
+      guests: appGuests,
+      erasure: guestErasure,
+      loginChanged: guestsLeft,
+    }),
     ...frontendAdminHandlers({
       clients,
       definitions,
       hosting,
+      environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
+      loginChanged: guestsLeft,
       locked: input.lockdown !== undefined,
       ...(input.reservedClientIds ? { reservedClientIds: input.reservedClientIds } : {}),
     }),
@@ -2810,6 +3381,8 @@ export const createPlatform = async (input: PlatformInput) => {
       '/api/conversations/*',
       '/api/projects',
       '/api/projects/*',
+      '/api/memory',
+      '/api/memory/*',
       '/tenants/:tenant/datasets/:id/enrichment/hypothetical-questions/proposals',
     ])
       app.use(path, serviceLimitsGate);
@@ -2915,6 +3488,8 @@ export const createPlatform = async (input: PlatformInput) => {
         drafts,
         convertsUploads: Boolean(input.uploadConvert),
         names: actorNames(configEntries),
+        guestName: async (tenant, client, personKey) =>
+          (await appGuests.guest(tenant, client, personKey))?.name,
         batchTasks: (tenant) => batchTasksOf(configurables.store, tenant),
         ...(input.lockdown ? { lockdown: input.lockdown } : {}),
         lifecycle: (tenant, service) => lifecycleOf(configEntries, tenant, service),
@@ -2935,6 +3510,17 @@ export const createPlatform = async (input: PlatformInput) => {
         names: actorNames(configEntries),
         ...(input.lockdown ? { lockdown: input.lockdown } : {}),
         ...(input.endpoints ? { endpoints: input.endpoints } : {}),
+        ...(input.logger ? { logger: input.logger } : {}),
+      });
+      registerGuestRoutes(app, {
+        admin,
+        authenticate,
+        clients,
+        definitions,
+        hosting,
+        guests: appGuests,
+        erasure: guestErasure,
+        claims: hostnameSetup.claims,
       });
       registerHostnameRoutes(app, {
         ...claimDeps(),
@@ -3052,7 +3638,14 @@ export const createPlatform = async (input: PlatformInput) => {
         auth: principalAuth,
         overridePolicy,
         modelsOf,
-        conversations: conversationTurns(conversations, callerOf, conversationId, userProjects),
+        mode: modeLookup,
+        conversations: conversationTurns(
+          conversations,
+          callerOf,
+          conversationId,
+          userProjects,
+          turnMemory,
+        ),
       }),
     );
     app.route(
@@ -3063,7 +3656,13 @@ export const createPlatform = async (input: PlatformInput) => {
         auth: principalAuth,
         overridePolicy,
         modelsOf,
-        conversations: conversationTurns(conversations, callerOf, conversationId, userProjects),
+        conversations: conversationTurns(
+          conversations,
+          callerOf,
+          conversationId,
+          userProjects,
+          turnMemory,
+        ),
         ...(blobStore ? { documents: uploads } : {}),
         media: {
           get: async (tenant, path) => {
@@ -3073,6 +3672,7 @@ export const createPlatform = async (input: PlatformInput) => {
         },
         filterIssues: async (principal, entry, filters) =>
           askFilterIssues(knowledge, principal, entry, filters),
+        mode: modeLookup,
         serviceInterface: async (entry) => {
           const [tenant, service] = entry.capability.split('/');
           const found =
@@ -3102,15 +3702,21 @@ export const createPlatform = async (input: PlatformInput) => {
             entry.environment ?? productionEnvironment,
           );
           const spec = (found?.definition as Pick<ServiceDefinition, 'spec'> | undefined)?.spec;
+          const keptSearched = strategySearchesFiles(spec?.strategy.id);
           return {
             ...shown,
             theme,
             blocks,
             looks,
             ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
-            // «Egne dokumenter» in a project only where the service searches them (#1188, ADR 0053).
-            ...(input.kept && spec?.uploads?.kept
+            // «Dine dokumenter» only where the service keeps them (`uploads.kept`), and «Egne
+            // dokumenter» in a project only where it searches them (#1188, #1374, ADR 0053); neither
+            // where the technique searches nothing, as the portal shows them off there (#1374 Q2).
+            ...(input.kept && keptSearched && keepsOwnDocuments(spec)
               ? { ownDocuments: { maxBytes: uploadLimits.maxBytes } }
+              : {}),
+            ...(input.kept && keptSearched && projectDocumentsOn(spec)
+              ? { projectDocuments: { maxBytes: uploadLimits.maxBytes } }
               : {}),
           };
         },
@@ -3159,6 +3765,7 @@ export const createPlatform = async (input: PlatformInput) => {
         resolver,
         auth: principalAuth,
         modelsOf,
+        mode: modeLookup,
         taskIds: async (principal) => (await taskIndex.all(principal.tenant)).map((t) => t.task),
         exposed: async (entry) => (await a2aExposure(entry.capability))?.a2a === true,
         publicDiscovery: {
@@ -3201,6 +3808,15 @@ export const createPlatform = async (input: PlatformInput) => {
             (await boundServiceReads(principal, names))
           );
         },
+        mayOpenDocuments: (principal, dataset) =>
+          principal.kind !== 'guest' &&
+          (principal.confinedTo !== undefined ||
+            (principal.kind !== 'employee' && principal.kind !== 'operator') ||
+            holdsAnyRight(
+              principal,
+              principal.tenant ?? config.catalog.get('dataset', dataset)?.scope ?? '',
+              datasetContentReaders,
+            )),
         remoteFile: { origins: input.documentFileOrigins ?? [] },
         originalFile: documentOriginals(
           blobStore,
@@ -3226,6 +3842,67 @@ export const createPlatform = async (input: PlatformInput) => {
             typeof engine === 'string' && !builtin,
           );
         },
+      }),
+    );
+    const selectAgent: AgentSelector = async (caller, requested) => {
+      const entries = await resolver.list(caller.principal);
+      if (requested) {
+        const chosen = entries.find((e) => e.id === requested || e.agentId === requested);
+        if (chosen?.status === 'paused')
+          return { ok: false, status: 403, error: `Agent is disabled: ${requested}` };
+        if (chosen) return { ok: true, agentId: requested };
+        const owners = (await definitions.capabilities()).filter((c) =>
+          [c.publicName, ...c.aliases].some((name) => {
+            const entry = entryOf(c, name);
+            return entry.id === requested || entry.agentId === requested;
+          }),
+        );
+        const own = owners.find((c) =>
+          entries.some((e) => e.capability === c.capability.descriptor.id && e.status !== 'paused'),
+        );
+        if (own) return { ok: true, agentId: requested };
+        return owners.length > 0
+          ? {
+              ok: false,
+              status: 403,
+              error: 'API key is not allowed to access the selected agent',
+            }
+          : { ok: false, status: 404, error: `Agent not found: ${requested}` };
+      }
+      const candidates = new Map<string, ModelEntry>();
+      for (const entry of entries) {
+        if (entry.status === 'paused') continue;
+        const service = entry.capability.split('/').slice(0, 2).join('/');
+        const seen = candidates.get(service);
+        if (!seen || (entry.default && !seen.default)) candidates.set(service, entry);
+      }
+      const [only, ...more] = [...candidates.values()];
+      if (only && more.length === 0) return { ok: true, agentId: only.agentId ?? only.id };
+      if (only)
+        return {
+          ok: false,
+          status: 400,
+          error: 'Multiple agents are available; specify agent-id',
+          available: entries.map((e) => e.id),
+        };
+      return {
+        ok: false,
+        status: 503,
+        error: grantsOf(caller.principal)
+          ? "None of this API key's granted agents are available"
+          : 'No agents are available',
+      };
+    };
+    app.route(
+      '/',
+      userMemoryRoutes({
+        store: userMemory,
+        auth: { authenticate: (request) => callerOf(request) },
+        settingOf: memorySettingOf,
+        environmentFor: memoryPlace,
+        mayUse: async (caller, service) =>
+          !isBoundToServices(caller.principal) || (await selectAgent(caller, service)).ok,
+        onEvent: recordMemory,
       }),
     );
     app.route(
@@ -3268,68 +3945,25 @@ export const createPlatform = async (input: PlatformInput) => {
           };
         },
         ...(input.now ? { now: input.now } : {}),
-        onDeleted: async (owner, id) => {
-          await threadErasure?.erase(owner.tenant, id);
-          // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
-          if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
-          if (blobStore) await deleteConversationDocuments(blobStore, owner.tenant, id);
-        },
-        selectAgent: async (caller, requested) => {
-          const entries = await resolver.list(caller.principal);
-          if (requested) {
-            const chosen = entries.find((e) => e.id === requested || e.agentId === requested);
-            if (chosen?.status === 'paused')
-              return { ok: false, status: 403, error: `Agent is disabled: ${requested}` };
-            if (chosen) return { ok: true, agentId: requested };
-            const owners = (await definitions.capabilities()).filter((c) =>
-              [c.publicName, ...c.aliases].some((name) => {
-                const entry = entryOf(c, name);
-                return entry.id === requested || entry.agentId === requested;
-              }),
-            );
-            const own = owners.find((c) =>
-              entries.some(
-                (e) => e.capability === c.capability.descriptor.id && e.status !== 'paused',
-              ),
-            );
-            if (own) return { ok: true, agentId: requested };
-            return owners.length > 0
-              ? {
-                  ok: false,
-                  status: 403,
-                  error: 'API key is not allowed to access the selected agent',
-                }
-              : { ok: false, status: 404, error: `Agent not found: ${requested}` };
-          }
-          const candidates = new Map<string, ModelEntry>();
-          for (const entry of entries) {
-            if (entry.status === 'paused') continue;
-            const service = entry.capability.split('/').slice(0, 2).join('/');
-            const seen = candidates.get(service);
-            if (!seen || (entry.default && !seen.default)) candidates.set(service, entry);
-          }
-          const [only, ...more] = [...candidates.values()];
-          if (only && more.length === 0) return { ok: true, agentId: only.agentId ?? only.id };
-          if (only)
-            return {
-              ok: false,
-              status: 400,
-              error: 'Multiple agents are available; specify agent-id',
-              available: entries.map((e) => e.id),
-            };
-          return {
-            ok: false,
-            status: 503,
-            error: grantsOf(caller.principal)
-              ? "None of this API key's granted agents are available"
-              : 'No agents are available',
-          };
-        },
+        onDeleted: conversationDeleted,
+        selectAgent,
       }),
     );
   };
 
   return {
+    sweepGuests: () =>
+      sweepGuests({ ...guestErasure, store: appGuests }, new Date(), async () =>
+        (await clients.list())
+          .filter((c) => c.definition.spec.hosted === true)
+          .map((c) => ({
+            tenant: c.definition.metadata.tenant,
+            client: c.definition.metadata.id,
+            mode: loginModeOf(c.definition),
+          })),
+      ),
+    eraseGuest: (guest: { tenant: string; client: string; id: string }) =>
+      eraseGuest({ ...guestErasure, store: appGuests }, guest.tenant, guest.client, guest.id),
     kernel,
     settings,
     registry,

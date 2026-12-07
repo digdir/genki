@@ -1,8 +1,10 @@
 import { apiErrorFrom, ApiError } from './errors.js';
-import { dataFrames } from './sse.js';
+import { sseFrames } from './sse.js';
 import type {
   Answer,
   AnswerFigure,
+  AnswerPlan,
+  AnswerScope,
   AnswerMarker,
   TextQuote,
   AskHandlers,
@@ -202,6 +204,81 @@ const figuresOf = (raw: unknown): AnswerFigure[] | undefined => {
   return figures.length ? figures : undefined;
 };
 
+const texts = (raw: unknown) =>
+  Array.isArray(raw)
+    ? raw.filter((t): t is string => typeof t === 'string' && t.trim() !== '')
+    : [];
+
+const yearOf = (v: unknown) => (Number.isInteger(v) ? (v as number) : undefined);
+
+const scopeOf = (raw: unknown, subQuestions: string[]): AnswerScope | undefined => {
+  if (!isRecord(raw) || typeof raw.brief !== 'string' || !raw.brief.trim()) return undefined;
+  const filters = isRecord(raw.filters) ? raw.filters : {};
+  const types = texts(filters.types);
+  const orgs = texts(filters.orgs);
+  const range = isRecord(filters.years) ? filters.years : {};
+  const from = yearOf(range.from);
+  const to = yearOf(range.to);
+  const estimate = isRecord(raw.estimate) ? raw.estimate : {};
+  const amount = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  const ambiguity = isRecord(raw.ambiguity) ? raw.ambiguity : {};
+  const options = texts(ambiguity.options);
+  return {
+    ...(typeof raw.question === 'string' && raw.question.trim() ? { question: raw.question } : {}),
+    brief: raw.brief,
+    ...(typeof raw.term === 'string' && raw.term.trim() ? { term: raw.term } : {}),
+    include: texts(raw.include),
+    exclude: texts(raw.exclude),
+    subQuestions,
+    filters: {
+      ...(types.length ? { types } : {}),
+      ...(from !== undefined || to !== undefined
+        ? {
+            years: {
+              ...(from === undefined ? {} : { from }),
+              ...(to === undefined ? {} : { to }),
+            },
+          }
+        : {}),
+      ...(orgs.length ? { orgs } : {}),
+    },
+    format: raw.format === 'report' || raw.format === 'answer' ? raw.format : 'answer-table',
+    estimate: { kr: amount(estimate.kr), seconds: amount(estimate.seconds) },
+    ...(typeof ambiguity.question === 'string' && options.length >= 2
+      ? { ambiguity: { question: ambiguity.question, options } }
+      : {}),
+  };
+};
+
+/** `plan`: one with at least a question; unknown fields are left out. */
+export const planOf = (raw: unknown): AnswerPlan | undefined => {
+  if (!isRecord(raw)) return undefined;
+  const questions = texts(raw.questions);
+  if (questions.length === 0) return undefined;
+  const scope = isRecord(raw.scope) ? raw.scope : {};
+  const types = texts(scope.types);
+  const bodies = texts(scope.bodies);
+  const years = Array.isArray(scope.years)
+    ? scope.years.filter((y): y is number => Number.isInteger(y))
+    : [];
+  const columns = texts(raw.columns);
+  const estimate = raw.estimateSeconds;
+  const research = scopeOf(raw.research, questions);
+  return {
+    questions,
+    scope: {
+      ...(types.length ? { types } : {}),
+      ...(bodies.length ? { bodies } : {}),
+      ...(years.length ? { years } : {}),
+    },
+    ...(columns.length ? { columns } : {}),
+    format: raw.format === 'bullets' || raw.format === 'table' ? raw.format : 'answer',
+    depth: raw.depth === 'fast' ? 'fast' : 'thorough',
+    ...(typeof estimate === 'number' && estimate > 0 ? { estimateSeconds: estimate } : {}),
+    ...(research ? { research } : {}),
+  };
+};
+
 /** `searched_documents`: each file's name and state; anything else in it is left out. */
 const searchedOf = (raw: unknown): SearchedDocument[] | undefined =>
   Array.isArray(raw)
@@ -213,6 +290,12 @@ const searchedOf = (raw: unknown): SearchedDocument[] | undefined =>
           : [],
       )
     : undefined;
+
+const followUpsOf = (raw: unknown): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const questions = raw.filter((q): q is string => typeof q === 'string' && q.trim() !== '');
+  return questions.length ? questions : undefined;
+};
 
 class Accumulator {
   id = '';
@@ -226,9 +309,11 @@ class Accumulator {
   table: unknown;
   csv: string | undefined;
   figures: AnswerFigure[] | undefined;
+  plan: AnswerPlan | undefined;
   searchedDocuments: SearchedDocument[] | undefined;
+  followUps: string[] | undefined;
   constructor(
-    readonly taskId: string | undefined,
+    public taskId: string | undefined,
     readonly serviceVersion: number | undefined,
   ) {}
 
@@ -247,9 +332,11 @@ class Accumulator {
       ...(this.table === undefined ? {} : { table: this.table }),
       ...(this.csv === undefined ? {} : { csv: this.csv }),
       ...(this.figures === undefined ? {} : { figures: this.figures }),
+      ...(this.plan === undefined ? {} : { plan: this.plan }),
       ...(this.searchedDocuments === undefined
         ? {}
         : { searchedDocuments: this.searchedDocuments }),
+      ...(this.followUps === undefined ? {} : { followUps: this.followUps }),
     };
   }
 }
@@ -322,6 +409,12 @@ export const createClient = (options: ClientOptions) => {
           })),
         }
       : {}),
+    ...(request.plan ? { genai_plan: request.plan } : {}),
+    ...(request.refine ? { genai_refine: request.refine } : {}),
+    ...(request.followUps ? { genai_follow_ups: true } : {}),
+    ...(request.research ? { genai_research: true } : {}),
+    ...(request.mode ? { genai_mode: request.mode } : {}),
+    ...(request.keep?.length ? { genai_keep: request.keep } : {}),
     ...extra,
   });
 
@@ -346,11 +439,68 @@ export const createClient = (options: ClientOptions) => {
       streamOptions.signal ? { signal: streamOptions.signal } : {},
       'text/event-stream',
     );
-    if (!response.body) throw new ApiError(502, 'The response has no body.');
     const acc = new Accumulator(taskOf(response), versionOf(response));
     if (acc.taskId !== undefined) yield { type: 'task', taskId: acc.taskId };
     let failure: ApiError | undefined;
-    for await (const frame of dataFrames(response.body)) {
+    let lastId: string | undefined;
+    const resumeDelays = streamOptions.resumeDelaysMs ?? [1_000, 2_000, 4_000];
+    let attempt = 0;
+    const pause = (ms: number, signal?: AbortSignal) =>
+      new Promise<void>((resolve, reject) => {
+        signal?.throwIfAborted();
+        const timer = setTimeout(resolve, ms);
+        signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(signal.reason as Error);
+          },
+          { once: true },
+        );
+      });
+    const resumed = async (cut: unknown): Promise<Response> => {
+      for (;;) {
+        const delay = resumeDelays[attempt];
+        attempt += 1;
+        if (acc.taskId === undefined || delay === undefined) throw cut;
+        await pause(delay, streamOptions.signal);
+        const params = query({
+          after: lastId,
+          live: String(streamOptions.live ?? true),
+          steps: String(streamOptions.steps ?? false),
+        });
+        try {
+          return await send(
+            'GET',
+            `/v1/tasks/${encodeURIComponent(acc.taskId)}/stream${params}`,
+            undefined,
+            streamOptions.signal ? { signal: streamOptions.signal } : {},
+            'text/event-stream',
+          );
+        } catch (error) {
+          if (streamOptions.signal?.aborted) throw error;
+          if (!(error instanceof TypeError)) throw cut;
+        }
+      }
+    };
+    const frames = async function* (): AsyncGenerator<string> {
+      let current: Response = response;
+      for (;;) {
+        if (!current.body) throw new ApiError(502, 'The response has no body.');
+        try {
+          for await (const frame of sseFrames(current.body)) {
+            if (frame.id !== undefined) lastId = frame.id;
+            yield frame.data;
+          }
+          return;
+        } catch (cut) {
+          streamOptions.signal?.throwIfAborted();
+          if (!(cut instanceof TypeError)) throw cut;
+          current = await resumed(cut);
+        }
+      }
+    };
+    for await (const frame of frames()) {
       if (frame === '[DONE]') break;
       let chunk: Json;
       try {
@@ -379,6 +529,12 @@ export const createClient = (options: ClientOptions) => {
       const reasoning = str(delta.reasoning_content);
       if (reasoning) yield { type: 'reasoning', text: reasoning };
       if (isRecord(chunk.genai_step)) yield { type: 'step', step: stepOf(chunk.genai_step) };
+      // A stream that read its files first sends the run's task once it starts (#1316).
+      const startedTask = str(chunk.genai_task);
+      if (startedTask && acc.taskId === undefined) {
+        acc.taskId = startedTask;
+        yield { type: 'task', taskId: startedTask };
+      }
       if (isRecord(chunk.genai_reading) && Array.isArray(chunk.genai_reading.documents)) {
         const documents = chunk.genai_reading.documents.filter(
           (name): name is string => typeof name === 'string',
@@ -409,6 +565,13 @@ export const createClient = (options: ClientOptions) => {
       if (typeof chunk.csv === 'string') acc.csv = chunk.csv;
       const figures = figuresOf(chunk.figures);
       if (figures) acc.figures = figures;
+      const plan = planOf(chunk.plan);
+      if (plan) acc.plan = plan;
+      const followUps = followUpsOf(chunk.follow_ups);
+      if (followUps) {
+        acc.followUps = followUps;
+        yield { type: 'follow-ups', questions: followUps };
+      }
       if (finish === 'error') {
         const error = isRecord(chunk.error) ? chunk.error : {};
         failure = new ApiError(
@@ -437,6 +600,8 @@ export const createClient = (options: ClientOptions) => {
       const markers = markersOf(body.markers);
       const searchedDocuments = searchedOf(body.searched_documents);
       const figures = figuresOf(body.figures);
+      const plan = planOf(body.plan);
+      const followUps = followUpsOf(body.follow_ups);
       return {
         id: str(body.id) ?? '',
         text: str(message.content) ?? '',
@@ -460,7 +625,9 @@ export const createClient = (options: ClientOptions) => {
         ...(body.table === undefined ? {} : { table: body.table }),
         ...(csv === undefined ? {} : { csv }),
         ...(figures === undefined ? {} : { figures }),
+        ...(plan === undefined ? {} : { plan }),
         ...(searchedDocuments === undefined ? {} : { searchedDocuments }),
+        ...(followUps === undefined ? {} : { followUps }),
       };
     }
     let answer: Answer | undefined;

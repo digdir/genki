@@ -149,3 +149,21 @@ describe('a row whose title is cut off', () => {
     expect(overlay()).toBeTruthy();
   });
 });
+
+describe('a row whose answer is done', () => {
+  it('shows «Ferdig» and is described by it, still named by its title alone', () => {
+    render(
+      <Threads threads={[{ ...thread, done: true }]} threadHref={(t) => `/threads/${t.id}`} />,
+    );
+    expect(link().textContent).toContain('Ferdig');
+    expect(link().getAttribute('aria-describedby')).toBe(
+      screen.getByText('Ferdig').closest('[id]')?.id,
+    );
+  });
+
+  it('shows nothing extra for a row that is not done', () => {
+    render(view());
+    expect(link().textContent).not.toContain('Ferdig');
+    expect(link().getAttribute('aria-describedby')).toBeNull();
+  });
+});

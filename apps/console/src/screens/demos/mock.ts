@@ -1070,7 +1070,13 @@ export const demosMock = (
         .filter(Boolean)
         .slice(0, 50);
       const title = (lines[0] ?? description).replace(/[.!?]$/, '').slice(0, 80);
-      const app = /konsoll/i.test(description) ? 'console' : 'portal';
+      const asked = body().app;
+      const app =
+        asked === 'service-app' || asked === 'console' || asked === 'portal'
+          ? asked
+          : /konsoll/i.test(description)
+            ? 'console'
+            : 'portal';
       const current = demos.find((d) => d.id === body().demo);
       if (current && drafter === 'model')
         return json({
@@ -1101,6 +1107,8 @@ export const demosMock = (
             voice: settings.voice,
             viewport: settings.viewport,
             app,
+            ...(app === 'service-app' ? { service: String(body().service ?? '') } : {}),
+            ...(app === 'service-app' ? { service: String(body().service ?? '') } : {}),
             path: app === 'portal' ? '/#/' : '/',
             steps: [
               {
@@ -1126,11 +1134,26 @@ export const demosMock = (
           voice: settings.voice,
           viewport: settings.viewport,
           app,
+          ...(app === 'service-app' ? { service: String(body().service ?? '') } : {}),
           path: app === 'portal' ? '/#/' : '/',
           steps: lines.map((say) => ({ say })),
         },
       });
     }
+    if (method === 'GET' && path === '/operator/demo-service-apps')
+      return json({
+        tenant: settings.tenant ?? '991825827',
+        signIn: true,
+        data: [
+          {
+            service: 'kunnskapsassistenten',
+            name: 'Kunnskapsassistenten',
+            hostname: 'kunnskap.apps.genki.digdir.cloud',
+            origin: 'https://kunnskap.apps.genki.digdir.cloud',
+            environment: 'prod',
+          },
+        ],
+      });
     if (method === 'GET' && path === '/operator/demo-voices')
       return json({
         recorder: settings.recorder,

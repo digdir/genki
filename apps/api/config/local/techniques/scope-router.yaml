@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: StepFlow
 metadata: { tenant: '991825827', id: scope-router, name: Sorter spørsmålet }
 spec:
-  purpose: Sorts the question and lets the agent answer only what the sources can cover
+  purpose: 'Svarer bare på det kildene dekker, og sier fra om resten.'
   technique:
     purpose: route
     trigger: question

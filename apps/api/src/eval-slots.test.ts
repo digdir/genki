@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { defaultServiceLimits } from '@genai/composition';
 import {
   defaultEvalSlotLimits,
+  defaultShutdownGraceMs,
   evalSlotLimitsFromEnv,
   evalSlots,
   SlotsDraining,
@@ -70,5 +74,16 @@ describe('case slots for test-set runs', () => {
 
     expect(drained).toBe(true);
     expect(slots.draining()).toBe(true);
+  });
+
+  it('a stopping API waits out the longest run, and Azure waits out the API', () => {
+    const bicep = readFileSync(
+      join(import.meta.dirname, '../../../infra/modules/containerapps.bicep'),
+      'utf8',
+    );
+    const api = /resource api '[^']+' = \{[\s\S]*?\n\}\n/.exec(bicep)?.[0] ?? '';
+    const grace = Number(/terminationGracePeriodSeconds: (\d+)/.exec(api)?.[1]);
+    expect(defaultShutdownGraceMs).toBeGreaterThanOrEqual(defaultServiceLimits.deadlineMs);
+    expect(defaultShutdownGraceMs).toBeLessThan(grace * 1000);
   });
 });

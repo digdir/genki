@@ -978,6 +978,7 @@ export const batchRuns = (deps: ModuleDeps, leaseOptions: LeaseOptions = {}) => 
   };
 
   const quotaMessage = 'Stoppet fordi månedskvoten for tokens er brukt opp';
+  const serviceCapMessage = 'Stoppet fordi tjenesten har brukt kostnadstaket for måneden';
 
   const capMessage = (cap: BatchCap) =>
     cap.costMicroNok !== undefined
@@ -1008,6 +1009,7 @@ export const batchRuns = (deps: ModuleDeps, leaseOptions: LeaseOptions = {}) => 
     const price = first.model ? deps.prices[first.model] : undefined;
     const rule = linkRuleOf(first.dataset);
     let quotaSpent = 0;
+    let serviceCapReached = false;
     let quotaAtStart: { usedTokens: number; monthlyTokens: number } | undefined;
     const output = first.maxOutputTokens ?? first.perItem.outputTokens.high;
     let largestInput = 0;
@@ -1091,6 +1093,7 @@ export const batchRuns = (deps: ModuleDeps, leaseOptions: LeaseOptions = {}) => 
         spent.micro += costMicroNok;
         spent.tokens += tokens.input + tokens.output;
         quotaSpent += tokens.input + tokens.output;
+        if (outcome.code === 'service_cost_cap_reached') serviceCapReached = true;
         await saveItem(
           actor,
           tenant,
@@ -1149,12 +1152,13 @@ export const batchRuns = (deps: ModuleDeps, leaseOptions: LeaseOptions = {}) => 
     };
 
     const done = (async () => {
-      let stop: 'cancelled' | 'cap' | 'quota' | undefined;
+      let stop: 'cancelled' | 'cap' | 'quota' | 'service-cap' | undefined;
       try {
         await lease.update((run) => ({ ...run, status: 'running' }), 'Kjører');
         const queue = [...indexes];
         const worker = async () => {
           for (;;) {
+            if (serviceCapReached) stop ??= 'service-cap';
             if (stop || queue.length === 0) return;
             if (await cancelRequested()) {
               stop = 'cancelled';
@@ -1192,12 +1196,15 @@ export const batchRuns = (deps: ModuleDeps, leaseOptions: LeaseOptions = {}) => 
             status:
               stop === 'cancelled'
                 ? 'cancelled'
-                : stop === 'cap' || stop === 'quota'
+                : stop === 'cap' || stop === 'quota' || stop === 'service-cap'
                   ? 'stopped'
                   : 'succeeded',
             endedAt: leases.now().toISOString(),
             ...(stop === 'cap' ? { error: capMessage(run.cap), errorCode: 'cap_reached' } : {}),
             ...(stop === 'quota' ? { error: quotaMessage, errorCode: 'quota_exhausted' } : {}),
+            ...(stop === 'service-cap'
+              ? { error: serviceCapMessage, errorCode: 'service_cost_cap_reached' }
+              : {}),
           }),
           stop === 'cancelled'
             ? 'Avbrutt'
@@ -1205,7 +1212,9 @@ export const batchRuns = (deps: ModuleDeps, leaseOptions: LeaseOptions = {}) => 
               ? 'Stoppet ved kostnadstaket'
               : stop === 'quota'
                 ? 'Stoppet ved månedskvoten'
-                : 'Ferdig',
+                : stop === 'service-cap'
+                  ? 'Stoppet ved tjenestens kostnadstak'
+                  : 'Ferdig',
         );
       } catch (error) {
         await lease

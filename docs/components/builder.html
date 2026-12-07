@@ -205,14 +205,14 @@
                     <td><code>service:chat</code></td>
                     <td>
                       <code>footnotes</code> (needs <code>component:sources|document-view</code>),
-                      <code>suggestions</code>, <code>followUps</code> (the current look only),
-                      <code>disclaimer</code>, <code>copy</code>, <code>feedback</code> (off; needs
-                      <code>channel:feedback</code>), <code>variantPicker</code> (needs
-                      <code>service:variants</code>), <code>attachments</code> («Filer i samtalen»:
-                      not a layout setting but the definition's
-                      <code>spec.uploads.conversation</code>, offered where the strategy searches:
-                      <code>agent-loop</code>, <code>rag-single-shot</code> and
-                      <code>step-flow</code>)
+                      <code>suggestions</code>, <code>followUps</code> (off; questions written for
+                      each answer), <code>disclaimer</code>, <code>copy</code>,
+                      <code>feedback</code> (off; needs <code>channel:feedback</code>),
+                      <code>variantPicker</code> (needs <code>service:variants</code>),
+                      <code>attachments</code> («Filer i samtalen»: not a layout setting but the
+                      definition's <code>spec.uploads.conversation</code>, offered for every
+                      strategy but <code>remote-agent</code>; where the strategy does not search, a
+                      file too long to read whole is refused)
                     </td>
                   </tr>
                   <tr>
@@ -298,11 +298,11 @@
               A template may also set a look and options that differ from the defaults,
               <code>templateSetups</code>, which <code>fromTemplate</code> writes into the layout.
               <code>knowledge-assistant-next</code> sets the look <code>next</code>, Chat's
-              <code>feedback</code> on and <code>followUps</code> off, as Kunnskapsassistenten's
-              next client runs. Fremgangsmåte keeps the <code>standard</code> level there: in the
-              secondary panel it is the detailed tool by its place. The other templates set nothing,
-              so they draw what they draw today. <code>changeTemplate</code> replaces the blocks and
-              keeps the look the layout had, unless the new template sets its own.
+              <code>feedback</code> on, as Kunnskapsassistenten's next client runs. Fremgangsmåte
+              keeps the <code>standard</code> level there: in the secondary panel it is the detailed
+              tool by its place. The other templates set nothing, so they draw what they draw today.
+              <code>changeTemplate</code> replaces the blocks and keeps the look the layout had,
+              unless the new template sets its own.
             </p>
             <div class="table-wrap">
               <table>
@@ -447,8 +447,7 @@
               <li>
                 <code>optionInForce</code>: an option is in force when it is on, drawn in the
                 layout's look, its blocks are placed and its needs are met. Fotnoter is off while
-                both Kilder and Dokumentvisning are, whatever the switch says, and follow-ups are
-                off in the next look.
+                both Kilder and Dokumentvisning are, whatever the switch says.
               </li>
               <li>
                 <code>layoutProblems</code> lists every rule a layout breaks, by name:
@@ -507,8 +506,24 @@
                 under «Valg for Samtale», on with <code>uploads.conversation</code> or the old
                 <code>knowledge.runtimeDocuments</code> (<code>takesConversationFiles</code> in
                 <code>@genai/definitions</code>), and writes <code>uploads.conversation</code>;
-                turned off, it turns the old field off too. Where the strategy cannot search, it
-                says so instead of a switch.
+                turned off, it turns the old field off too. Every strategy but
+                <code>remote-agent</code> gets the switch; where the strategy cannot search, its
+                description says a file too long to read whole is refused, and for a remote agent it
+                says why there is no switch.
+              </li>
+              <li>
+                Beside it, «Valg for Samtale» has «Brukernes egne dokumenter», which writes
+                <code>uploads.kept</code>, and «Dokumenter i prosjekter», which writes
+                <code>uploads.projectDocuments</code> (genki#1374). Either switch writes both fields
+                and never <code>uploads.keptTurns</code>; a draft without
+                <code>projectDocuments</code> reads it as <code>kept</code> (<code
+                  >projectDocumentsOn</code
+                >
+                in <code>@genai/definitions</code>). Only agent-loop, rag-single-shot and step-flow
+                get them, since only those search; for the others a line says why not. While
+                «Dokumenter i prosjekter» is off, Prosjekter's description says the projects get
+                «Egne dokumenter» only with it on. The new Oppsett's «Flere innstillinger» has the
+                same two switches beside «Filer i samtalen»; the old Oppsett does not.
               </li>
             </ul>
           </div>
@@ -540,11 +555,11 @@
               </li>
               <li>
                 The preview offers «+» too, from the draft's own
-                <code>uploads.conversation</code> and <code>input.accepts</code>, and the playground
-                reads its files through the same intake as a question's. It keeps no conversation,
-                so it reads every file whole, sends a thread's files again with each question, and
-                refuses one too long to read whole with <code>document_too_long</code> instead of
-                searching it (#1170).
+                <code>uploads.conversation</code>, with every document type genki reads (#1312), and
+                the playground reads its files through the same intake as a question's. It keeps no
+                conversation, so it reads every file whole, sends a thread's files again with each
+                question, and refuses one too long to read whole with
+                <code>document_too_long</code> instead of searching it (#1170).
               </li>
             </ul>
           </div>

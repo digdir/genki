@@ -1,0 +1,352 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata:
+  tenant: '991825827'
+  id: deep-research
+  name: Dyp research
+spec:
+  purpose: Leser mange dokumenter og setter funnene i en tabell med kilde i hver celle.
+  settings:
+    type: object
+    properties:
+      maxDocuments:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+        x-label:
+          nb: Høyst antall dokumenter
+          en: Most documents
+        x-help:
+          nb: Nevner spørsmålet dokumenttype, år eller virksomhet, leses bare de dokumentene.
+          en: When the question names a document type, years or organisations, only those documents are read.
+        x-order: 1
+      columns:
+        type: array
+        maxItems: 8
+        items:
+          type: string
+        x-label:
+          nb: Kolonner
+          en: Columns
+        x-help:
+          nb: Tomt betyr at kolonnene velges ut fra spørsmålet.
+          en: Empty means the columns are chosen from the question.
+        x-order: 2
+      columnsEn:
+        type: array
+        maxItems: 8
+        items:
+          type: string
+        x-label:
+          nb: Kolonnene på engelsk
+          en: Columns in English
+        x-help:
+          nb: Samme rekkefølge som Kolonner. Vises på engelske skjermer.
+          en: Same order as Columns. Shown on English screens.
+        x-order: 3
+        x-advanced: true
+      format:
+        type: string
+        enum: [auto, answer-table, report, answer]
+        default: auto
+        x-label:
+          nb: Svarform
+          en: Answer format
+        x-enumLabels:
+          auto: { nb: Etter spørsmålet, en: From the question }
+          answer-table: { nb: Tabell, en: Table }
+          report: { nb: Rapport, en: Report }
+          answer: { nb: Kort svar, en: Short answer }
+        x-help:
+          nb: Ber brukeren om en annen form, får brukeren den.
+          en: A format the user asks for wins.
+        x-order: 4
+  technique:
+    origin: deep-research@1
+    purpose: documents
+    trigger: question
+    output: answer
+    presets:
+      - id: standard
+        title: { nb: Standard, en: Standard }
+        default: true
+        settings: { maxDocuments: 20 }
+        models: { verifier: foundry-openai/gpt-5.4-mini }
+        budget: { kr: 10 }
+      - id: bred
+        title: { nb: Bred, en: Broad }
+        settings: { maxDocuments: 50 }
+        models: { verifier: foundry-openai/gpt-5.4-mini }
+        budget: { kr: 25 }
+  steps:
+    - id: scope
+      name: Avgrens spørsmålet
+      block: scope@1
+      input:
+        query: '{{input.query}}'
+        history: '{{input.history}}'
+        plan: '{{input.plan}}'
+      params:
+        maxDocuments: '{{settings.maxDocuments}}'
+        format: '{{settings.format}}'
+    - id: by-scope
+      switchOn: scope.next
+      cases:
+        - when: plan
+          steps:
+            - id: shown
+              name: Vis planen
+              block: answer@1
+              input: { text: '{{scope.text}}' }
+      else:
+        - id: search
+          name: Søk etter dokumentene
+          block: retrieve@1
+          input:
+            query: '{{scope.query}}'
+            history: '{{input.history}}'
+            scope: '{{scope.scope}}'
+          params:
+            scopeFromQuestion: true
+            typeField: type
+            yearField: concerned_years
+            organisationFields: [orgs_long, orgs_short]
+        - id: ranked
+          name: Ranger treffene
+          block: rerank@1
+          input:
+            query: '{{scope.query}}'
+            chunks: '{{search.chunks}}'
+        - id: find
+          name: Velg dokumentene
+          block: documents@1
+          input:
+            chunks: '{{ranked.chunks}}'
+            detections: '{{search.attribution.detections}}'
+            query: '{{scope.query}}'
+            scope: '{{search.scope}}'
+          params:
+            limit: '{{settings.maxDocuments}}'
+            typeField: type
+            yearField: concerned_years
+            organisationFields: [orgs_long, orgs_short]
+        - id: by-format
+          name: Velg svarformen
+          switchOn: scope.format
+          cases:
+            - when: answer
+              steps:
+                - id: brief
+                  name: Skriv svaret
+                  block: synthesize@1
+                  input:
+                    query: '{{scope.query}}'
+                    contextDocs: '{{ranked.contextDocs}}'
+                  params:
+                    answerLength: short
+                - id: short
+                  name: Svar
+                  block: answer@1
+                  input:
+                    text: '{{brief.response}}'
+                    chunks: '{{ranked.contextChunks}}'
+                    citations: '{{brief.citations}}'
+            - when: report
+              steps:
+                - id: reading
+                  name: Les hvert dokument
+                  onError: skip
+                  forEach:
+                    in: find.documents
+                    as: doc
+                    steps:
+                      - id: part
+                        name: Les dokumentet
+                        block: read-document@1
+                        input:
+                          document: '{{doc.id}}'
+                          query: '{{scope.query}}'
+                        params:
+                          topK: 6
+                - id: excerpts
+                  name: Samle utdragene
+                  block: rerank@1
+                  input:
+                    query: '{{scope.query}}'
+                    chunks: '{{reading.*.chunks}}'
+                  params:
+                    keepOrder: true
+                    contextTopK: 300
+                    maxContextLength: 160000
+                - id: report
+                  name: Skriv rapporten
+                  block: synthesize@1
+                  input:
+                    query: '{{scope.query}}'
+                    contextDocs: '{{excerpts.contextDocs}}'
+                  params:
+                    answerLength: long
+                    maxTokens: 4000
+                    generationPrompt: >-
+                      Write a report that answers the question from the numbered excerpts, in the
+                      language of the question. Give each document that says something about the
+                      question a section of its own, headed with its title, and end with a short
+                      section on what the documents say together. Cite the excerpts with [N] after
+                      each claim. Leave out a document whose excerpts say nothing about the
+                      question. If the search note below is not empty, start with what it says.
+
+
+                      Search note: {{find.note}}
+
+
+                      Excerpts:
+
+                      {context}
+
+
+                      Question: {question}
+                - id: written
+                  name: Svar
+                  block: answer@1
+                  input:
+                    text: '{{report.response}}'
+                    chunks: '{{excerpts.contextChunks}}'
+                    citations: '{{report.citations}}'
+          else:
+            - id: propose
+              name: Velg kolonnene
+              switchOn: settings.columns.0 ?? ''
+              cases:
+                - when: ''
+                  steps:
+                    - id: proposed
+                      name: Foreslå kolonnene
+                      block: extract@1
+                      input:
+                        prompt: >-
+                          Choose the columns of a table that answers the question below, one row per
+                          document. Give two to five short column names, each in Norwegian bokmål (nb)
+                          and English (en), without a column for the document itself. Use the names the
+                          question gives, if it gives any.
+
+
+                          Question: {{scope.query}}
+                      params:
+                        name: columns
+                        temperature: 0
+                        schema:
+                          type: object
+                          properties:
+                            columns:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  nb: { type: string }
+                                  en: { type: string }
+                                required: [nb, en]
+                                additionalProperties: false
+                          required: [columns]
+                          additionalProperties: false
+            - id: each
+              name: Les hvert dokument
+              onError: skip
+              forEach:
+                in: find.documents
+                as: doc
+                steps:
+                  - id: read
+                    name: Les dokumentet
+                    block: read-document@1
+                    input:
+                      document: '{{doc.id}}'
+                      query: '{{scope.query}}'
+                    params:
+                      topK: 8
+                  - id: row
+                    name: Hent ut én rad
+                    block: extract@1
+                    input:
+                      prompt: >-
+                        Fill one row of a table for the document «{{doc.title}}». The columns are, in
+                        this order: {{proposed.columns ?? settings.columns}}. Give exactly one short
+                        value per column, in the same order, in the language of the question. Leave a
+                        value empty when the excerpts do not say it.
+
+
+                        Question: {{scope.query}}
+                      chunks: '{{read.chunks}}'
+                    params:
+                      name: row
+                      role: verifier
+                      temperature: 0
+                      schema:
+                        type: object
+                        properties:
+                          values:
+                            type: array
+                            items: { type: string }
+                        required: [values]
+                        additionalProperties: false
+                  - id: check
+                    name: Sjekk cellene mot kildene
+                    block: cell-check@1
+                    input:
+                      row: '{{row}}'
+                      chunks: '{{read.chunks}}'
+                      labels: '{{proposed.columns ?? settings.columns}}'
+                      document: '{{doc.title}}'
+                      query: '{{scope.query}}'
+            - id: table
+              name: Sett opp tabellen
+              block: table@1
+              input:
+                items: '{{each}}'
+                documents: '{{find.documents}}'
+                labels: '{{proposed.columns ?? settings.columns}}'
+                labelsEn: '{{settings.columnsEn}}'
+              params:
+                context: true
+                columns:
+                  - { key: document, label: { nb: Dokument, en: Document }, from: document.title }
+            - id: summary
+              name: Skriv oppsummeringen
+              block: synthesize@1
+              input:
+                query: '{{scope.query}}'
+                contextDocs: '{{table.contextDocs}}'
+              params:
+                answerLength: short
+                generationPrompt: >-
+                  A table under your answer shows what each document says, with a source for every
+                  cell. Write a short summary of what the documents say together about the question, in
+                  two to four sentences, in the language of the question. Cite the numbered excerpts with
+                  [N]. Do not repeat the table row by row; refer to it as «(figur 1)». If the search note
+                  below is not empty, start with what it says.
+
+
+                  Search note: {{find.note}}
+
+
+                  Excerpts:
+
+                  {context}
+
+
+                  Question: {question}
+            - id: figure
+              name: Lag figuren
+              block: research-figure@1
+              input:
+                table: '{{table}}'
+                text: '{{summary.response}}'
+                citations: '{{summary.citations}}'
+            - id: answer
+              name: Svar
+              block: answer@1
+              input:
+                text: '{{figure.text}}'
+                chunks: '{{figure.chunks}}'
+                citations: '{{figure.citations}}'
+                meta: { citeBy: excerpt }

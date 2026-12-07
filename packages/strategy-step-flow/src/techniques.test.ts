@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { textPart, type Part } from '@genai/contracts';
+import { textPart, type Input, type Part } from '@genai/contracts';
 import type { Strategy } from '@genai/kernel';
 import { verdictSchemaName } from '@genai/strategy-agent-loop';
 import { chunk, fakeModels, flowFrom, notices, run, steps, tenant } from './harness.test-utils.js';
 
 const recordingAgent = () => {
   const configs: Record<string, unknown>[] = [];
+  const inputs: Input[] = [];
   const agent: Strategy<unknown> = {
     id: 'agent-loop',
     version: '1',
     requires: { kernel: 1, ports: ['model'], features: [] },
-    run: async function* (_ctx, _input, config) {
+    run: async function* (_ctx, input, config) {
       configs.push(config as Record<string, unknown>);
+      inputs.push(input);
       yield { type: 'kernel.notice', data: { kind: 'read', chunks: [{ id: 'c1' }, { id: 'c2' }] } };
       yield {
         type: 'kernel.notice',
@@ -29,7 +31,7 @@ const recordingAgent = () => {
       };
     },
   };
-  return { agent, configs };
+  return { agent, configs, inputs };
 };
 
 const agentTechnique = (fills?: Record<string, string>) =>
@@ -100,6 +102,100 @@ describe('techniques in the step-flow runtime', () => {
     expect(configs[0]?.model).toMatchObject({ primary: 'mini', roles: { judge: 'judge' } });
   });
 
+  it('agent@2 searches with the filters the person chose in the app', async () => {
+    const { agent, inputs } = recordingAgent();
+    const overrides = {
+      'retrieve-filter-by': { fields: [{ field: 'type', 'selected-options': ['Årsrapport'] }] },
+    };
+    await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent },
+      { data: { query: 'Hva er fristen?', overrides } },
+    );
+    expect(inputs[0]?.data).toMatchObject({ query: 'Hva er fristen?', overrides });
+  });
+
+  it('agent@2 reads the files sent with the question, and only those parts', async () => {
+    const { agent, inputs } = recordingAgent();
+    const attached: Part = {
+      ...textPart('Vedlagt rapport'),
+      meta: { attached: true, name: 'rapport.txt', sha256: 'abc' },
+    };
+    const searched: Part = { ...textPart(''), meta: { searched: true, name: 'stor.pdf' } };
+    await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent },
+      {
+        data: { query: 'Hva sier rapporten?' },
+        parts: [textPart('Hva sier rapporten?'), attached, searched],
+      },
+    );
+    expect(inputs[0]?.parts).toEqual([textPart('Hva sier rapporten?'), attached, searched]);
+  });
+
+  it("agent@2 with no-reranker searches without the service's reranker", async () => {
+    const kept = recordingAgent();
+    const dropped = recordingAgent();
+    const config = {
+      knowledge: { datasets: [{ dataset: 'digdir/kudos' }], reranker: 'cohere' },
+    };
+    await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent: kept.agent, config },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    await run(
+      {
+        flows: [agentTechnique({ reranker: 'no-reranker@1' })],
+        entry: 'agent@1',
+        agent: dropped.agent,
+        config,
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(kept.configs[0]?.knowledge).toMatchObject({ reranker: 'cohere' });
+    expect(dropped.configs[0]?.knowledge).toEqual({ datasets: [{ dataset: 'digdir/kudos' }] });
+    expect(dropped.configs[0]?.strategy).toEqual(kept.configs[0]?.strategy);
+  });
+
+  it('a service binding gives every agent turn its instructions, answer settings and model roles', async () => {
+    const { agent, configs } = recordingAgent();
+    const flow = agentTechnique();
+    if (flow.spec.technique) flow.spec.technique.limits = { maxTokens: 12000, sayWhenCut: true };
+    await run(
+      {
+        flows: [flow],
+        entry: 'agent@1',
+        agent,
+        strategy: {
+          serviceInstructions: 'Svar som Kunnskapsassistenten.',
+          answer: { maxTokens: 12000, sayWhenCut: true },
+          models: { verifier: 'mini' },
+        },
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(configs[0]?.strategy).toMatchObject({
+      instructions: 'Svar som Kunnskapsassistenten.',
+      instructionsInAnswer: true,
+      synthesisMaxTokens: 12000,
+      strictAnswers: true,
+    });
+    expect(configs[0]?.model).toMatchObject({ roles: { verifier: 'mini' } });
+  });
+
+  it('a service binding over the technique limits refuses the run', async () => {
+    const { agent, configs } = recordingAgent();
+    const { result } = await run(
+      {
+        flows: [agentTechnique()],
+        entry: 'agent@1',
+        agent,
+        strategy: { answer: { maxTokens: 12000 } },
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(result).toBeInstanceOf(Error);
+    expect(configs).toHaveLength(0);
+  });
+
   it('agent@2 reports what it read, cited and checked as evidence', async () => {
     const { agent } = recordingAgent();
     const { events } = await run(
@@ -160,6 +256,37 @@ describe('techniques in the step-flow runtime', () => {
     ]);
   });
 
+  it('says which technique ran and names each step by the name the technique gives it', async () => {
+    const named = flowFrom({
+      metadata: { tenant, id: 'named', name: 'Dyp research' },
+      spec: {
+        purpose: 'Named',
+        technique: {
+          purpose: 'answer',
+          presets: [{ id: 'kort', default: true, off: ['extra'] }],
+        },
+        steps: [
+          { id: 'say', name: 'Si hei', block: 'template@1', input: { text: 'Hei' } },
+          { id: 'extra', name: 'Si mer', block: 'template@1', input: { text: 'Mer' } },
+        ],
+      },
+    });
+    const { events } = await run({ flows: [named], entry: 'named@1' });
+    expect(notices(events)).toEqual([
+      { kind: 'technique', technique: 'named@1', name: 'Dyp research', preset: 'kort' },
+      {
+        kind: 'step',
+        step: 'extra',
+        name: 'Si mer',
+        path: 'extra',
+        status: 'skipped',
+        reason: 'preset',
+      },
+      expect.objectContaining({ step: 'say', name: 'Si hei', status: 'started' }),
+      expect.objectContaining({ step: 'say', name: 'Si hei', status: 'done' }),
+    ]);
+  });
+
   it('a technique used as a subflow runs with the fills of the calling step', async () => {
     const { agent, configs } = recordingAgent();
     const outer = flowFrom({
@@ -177,6 +304,42 @@ describe('techniques in the step-flow runtime', () => {
       { data: { query: 'Hva er fristen?' } },
     );
     expect(configs[0]?.strategy).toMatchObject({ verification: 'final' });
+  });
+
+  it('a service binding reaches the agent turns of a technique run as a subflow, within its limits', async () => {
+    const { agent, configs } = recordingAgent();
+    const inner = agentTechnique();
+    if (inner.spec.technique) inner.spec.technique.limits = { maxTokens: 8000 };
+    const outer = flowFrom({
+      metadata: { tenant, id: 'outer' },
+      spec: {
+        purpose: 'Outer',
+        technique: {
+          purpose: 'answer',
+          presets: [{ id: 'standard' }],
+          limits: { maxTokens: 12000, sayWhenCut: true },
+        },
+        steps: [{ id: 'research', subflow: 'agent@1' }],
+      },
+    });
+    await run(
+      {
+        flows: [outer, inner],
+        entry: 'outer@1',
+        agent,
+        strategy: {
+          serviceInstructions: 'Svar som Kunnskapsassistenten.',
+          answer: { maxTokens: 12000, sayWhenCut: true },
+        },
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(configs[0]?.strategy).toMatchObject({
+      instructions: 'Svar som Kunnskapsassistenten.',
+      instructionsInAnswer: true,
+      synthesisMaxTokens: 8000,
+    });
+    expect(configs[0]?.strategy).not.toHaveProperty('strictAnswers', true);
   });
 
   it('a plain flow cannot run a technique as a subflow, where its guarantees would not hold', async () => {

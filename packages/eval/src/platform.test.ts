@@ -596,6 +596,28 @@ describe('feedback', () => {
       }),
     ).rejects.toThrow();
   });
+
+  it('refuses a guest feedback on a run of someone else in the same organisation', async () => {
+    const { kernel } = await boot();
+    const run = await kernel.invoke(kari, 'answer', {
+      parts: [{ mime: 'text/plain', body: { kind: 'text', text: 'x' } }],
+    });
+    await run.result;
+    const guest: Principal = {
+      kind: 'guest',
+      issuer: 'test',
+      subject: 'guest-key',
+      tenant,
+      confinedTo: { tenant, service: 'answer', client: 'app' },
+    };
+
+    await expect(
+      recordFeedback({ kernel, store: new InMemoryFeedbackStore() }, guest, {
+        task: run.task,
+        rating: 'up',
+      }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
 });
 
 describe('personal data', () => {

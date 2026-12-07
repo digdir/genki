@@ -242,7 +242,7 @@ describe('an own domain', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Eget domene' }), {
       target: { value: 'test.klarsprak.no' },
     });
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Testutgave eller i bruk' }), {
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Utgave' }), {
       target: { value: 'test' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Legg til' }));

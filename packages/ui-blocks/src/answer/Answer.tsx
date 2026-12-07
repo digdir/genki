@@ -9,12 +9,12 @@ import {
   type MarkdownHighlight,
   type TableFacts,
 } from '../markdown/Markdown.js';
-import { AnswerFigure } from '../figure/Figure.js';
+import { AnswerFigure, type FigureCellSources } from '../figure/Figure.js';
 import { documentKeys, readingOrder } from '../sources/pairing.js';
 import { distinctNames, isOwn } from '../sources/Sources.js';
 import type { SourceDocument, SourceTarget } from '../sources/types.js';
 import { documentNumbers, readFootnotes, type AnswerMarker } from './citations.js';
-import { figurePlaces } from './figurePlaces.js';
+import { cellNumbers, figurePlaces, withFigureCitations } from './figurePlaces.js';
 import { useT } from './i18n.js';
 import { references } from './referenceList.js';
 import { References } from './References.js';
@@ -36,6 +36,8 @@ export type AnswerFailureKind =
   | 'timeout'
   | 'access'
   | 'busy'
+  | 'researchSpent'
+  | 'modeSpent'
   | 'tooLong'
   | 'filter'
   | 'threadGone'
@@ -64,6 +66,12 @@ const retryPrompt = /(?:Prøv igjen(?: om litt)?|Please try again|Try again)\s*(
  * a title, by the document. Sources' `onReturn` leads back to whichever the reader followed.
  */
 export type AnswerTarget = { citation: number } | { document: SourceTarget };
+
+/** The files genki reads before the run starts, and since when, in milliseconds (#1316). */
+export interface AnswerReading {
+  documents: readonly string[];
+  since: number;
+}
 
 export interface AnswerProps {
   /** The answer as the service wrote it: Markdown, with `[N]` footnotes. */
@@ -110,6 +118,12 @@ export interface AnswerProps {
    * again only when that can help. Keep it with the turn, so a reload says the same.
    */
   failure?: AnswerFailure | undefined;
+  /**
+   * The files sent with the question that genki still reads: «Leser rapport.pdf · 23 s» in place
+   * of the skeleton, counting up, until the run starts (#1316). Conversation says it once to a
+   * screen reader.
+   */
+  reading?: AnswerReading | undefined;
   /** The row under a finished answer, such as copying and feedback. */
   actions?: ReactNode;
   /** Who answered, for a screen reader. Without it, the AI assistant. */
@@ -146,6 +160,14 @@ const failureText = (t: T, { kind, message }: AnswerFailure, name: string) => {
         ];
       case 'busy':
         return [t('answer.busyTitle'), t('answer.busyWhat'), t('answer.busyAdvice')];
+      case 'researchSpent':
+        return [
+          t('answer.researchSpentTitle'),
+          t('answer.researchSpentWhat'),
+          t('answer.researchSpentAdvice'),
+        ];
+      case 'modeSpent':
+        return [t('answer.modeSpentTitle'), t('answer.modeSpentWhat'), t('answer.modeSpentAdvice')];
       case 'tooLong':
         return [t('answer.tooLongTitle'), t('answer.tooLongWhat'), t('answer.tooLongAdvice')];
       case 'filter':
@@ -246,6 +268,26 @@ const Lost = ({ n }: { n: number }) => {
   );
 };
 
+/** «Leser rapport.pdf · 23 s»: the seconds count up while the files are read (#1316). */
+const ReadingLine = ({ reading }: { reading: AnswerReading }) => {
+  const t = useT();
+  const f = useFormat();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  const names = f.list([...reading.documents]);
+  const seconds = Math.max(0, Math.floor((now - reading.since) / 1000));
+  return (
+    // For the eye: the conversation's polite region says «Leser rapport.pdf» once.
+    <p aria-hidden="true" className="uib-answer-reading">
+      <Spinner aria-hidden="true" data-size="xs" />
+      {t('answer.readingSeconds', { names, seconds })}
+    </p>
+  );
+};
+
 export const AnswerSkeleton = () => (
   <div aria-hidden="true" className="uib-answer-skeleton">
     {skeletonLines.map((characters) => (
@@ -284,6 +326,7 @@ export const Answer = ({
   closingQuestion = false,
   onRegenerate,
   failure,
+  reading,
   actions,
   assistantName,
   headingLevel = 3,
@@ -475,6 +518,56 @@ export const Answer = ({
     () => (figures?.length ? figurePlaces(text, figures.length) : undefined),
     [text, figures],
   );
+  const cellSources = useMemo((): FigureCellSources | undefined => {
+    if (!figures?.some((f) => f.origin === 'extracted')) return undefined;
+    const documentOfChunk = (chunkId: string) =>
+      sources?.find((s) => s.excerpts.some((e) => e.chunkId === chunkId));
+    // Each footnote numbered: a cell reuses the excerpt's first footnote, or goes after the last.
+    const each = byExcerpt && numberEachFootnote;
+    const firstUse = (id: string) => {
+      const at = pairing.uses.get(id)?.[0];
+      return at === undefined ? undefined : at + 1;
+    };
+    const used = each
+      ? read.citations.length
+      : Math.max(0, ...pairing.numbers.values(), ...byDocument.values());
+    const cited = withFigureCitations(read.citations, figures, sources);
+    const numbers = cellNumbers(
+      figures,
+      (id) =>
+        each ? firstUse(id) : byExcerpt ? pairing.numbers.get(id) : documentOfChunk(id)?.index,
+      used,
+    );
+    return {
+      number: (id) => numbers.get(id),
+      label: (id, n) =>
+        t(numberEachFootnote ? 'answer.footnoteEach' : 'answer.footnote', {
+          n,
+          title: documentOfChunk(id)?.title ?? t('sources.untitled'),
+        }),
+      onOpen: onOpenCitation
+        ? (id) => {
+            const source = documentOfChunk(id);
+            const own = pairing.uses.get(id)?.[0] ?? cited.findIndex((c) => c.chunkId === id);
+            onOpenCitation(own, {
+              chunkId: id,
+              ...(source?.documentId === undefined ? {} : { documentId: source.documentId }),
+              ...(source?.index === undefined ? {} : { index: source.index }),
+            });
+          }
+        : undefined,
+    };
+  }, [
+    figures,
+    sources,
+    read,
+    pairing,
+    byExcerpt,
+    byDocument,
+    numberEachFootnote,
+    onOpenCitation,
+    t,
+  ]);
   const after = places
     ? (index: number) =>
         places.get(index)?.map((n) => {
@@ -485,6 +578,7 @@ export const Answer = ({
               figure={figure}
               number={n}
               headingLevel={headingLevel}
+              cellSources={cellSources}
             />
           ) : null;
         })
@@ -521,7 +615,15 @@ export const Answer = ({
         <span className="ds-sr-only">
           {assistantName ? t('answer.said', { name: assistantName }) : t('answer.saidUnnamed')}
         </span>
-        {empty && streaming ? <AnswerSkeleton /> : null}
+        {empty && streaming ? (
+          figures?.[0] ? (
+            <AnswerFigure figure={figures[0]} number={1} headingLevel={headingLevel} />
+          ) : reading?.documents.length ? (
+            <ReadingLine reading={reading} />
+          ) : (
+            <AnswerSkeleton />
+          )
+        ) : null}
         {unsourced ? (
           <Paragraph data-size="sm" className="uib-answer-note">
             <InformationSquareIcon aria-hidden className="uib-answer-note-icon" />

@@ -30,6 +30,15 @@ import { z } from 'zod';
 import { runtimeSkills } from '@genai/strategy-single-call';
 import { inferQueryIntent } from './intent.js';
 import {
+  maxPlanNudges,
+  planNote,
+  planNudge,
+  planOfTurn,
+  stopRules,
+  uncoveredNote,
+  uncoveredQuestions,
+} from './plan-coverage.js';
+import {
   activeFiltersInstruction,
   agentToolsFor,
   cutOffToolCallNudge,
@@ -64,6 +73,7 @@ import {
   soundsLikeRefusal,
 } from './citation-backfill.js';
 import { attachedChunks, attachedNote } from './attached.js';
+import { isLookup, lookupRecord, lookupLabel, uncitedLookups } from './lookups.js';
 import {
   chunkIdsToMarkers,
   documentKey,
@@ -94,6 +104,17 @@ import { citeGaps } from './citation-gaps.js';
 import { endsAsCut } from './truncation.js';
 import { skillCatalog, useSkill, useSkillTool, withLoadedSkills } from './skills.js';
 import { sourcesPart, type SourceRecord } from './sources.js';
+import {
+  claimsToolId,
+  citesTools,
+  citeToolSources,
+  informative,
+  dropUnknownToolMarkers,
+  plainToolMarkers,
+  toolCiteNote,
+  toolSource,
+  toolSourceId,
+} from './tool-sources.js';
 import type { Evaluator } from './structured.js';
 import {
   buildEvidenceSummary,
@@ -140,13 +161,16 @@ import {
 } from './workspace.js';
 
 export * from './attached.js';
+export * from './lookups.js';
 export * from './citation-backfill.js';
 export * from './citations.js';
 export * from './execution.js';
 export * from './intent.js';
 export * from './phases.js';
+export * from './plan-coverage.js';
 export * from './prompts.js';
 export * from './service-card.js';
+export * from './tool-sources.js';
 export * from './read-signals.js';
 export * from './skills.js';
 export * from './service-facts.js';
@@ -247,6 +271,7 @@ export const agentLoopConfig = z.strictObject({
   ablate: z.array(z.enum(ablatableStages)).optional(),
   verification: z.enum(verificationModes).optional(),
   abstain: z.strictObject({ partial: z.enum(partialPolicies).optional() }).optional(),
+  stopRule: z.enum(stopRules).optional(),
 });
 
 export type AgentLoopConfig = z.infer<typeof agentLoopConfig>;
@@ -460,6 +485,7 @@ export const sourceRecord = (c: Chunk): SourceRecord => ({
   ...(c.publishedAt === undefined ? {} : { publishedAt: c.publishedAt }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
+  ...(c.own === undefined ? {} : { own: c.own }),
 });
 
 const blank = (text: string | undefined) => !text || text.trim().length === 0;
@@ -472,9 +498,10 @@ const onlySaysNothingFound = (text: string) =>
     .split(/(?<=[.!?])\s+/)
     .filter((s) => s.length > 0).length <= 1;
 
-export const answersFromSnippets = (workspace: Workspace, text: string) => {
+/** `citesTool`: the answer cites a tool source, so it does not rest on the snippets alone (#758). */
+export const answersFromSnippets = (workspace: Workspace, text: string, citesTool = false) => {
   if (blank(text) || soundsLikeRefusal(text)) return false;
-  if (workspace.attached.length || workspace.sourceFactsRead) return false;
+  if (workspace.attached.length || citesTool || workspace.sourceFactsRead) return false;
   if (workspace.searches.length === 0 || workspace.readChunkIds().size > 0) return false;
   const budget = workspace.budget();
   return (
@@ -514,6 +541,7 @@ export const citedExcerpts = (
 interface ExtraTool {
   spec: ToolSpec;
   port: ToolPort;
+  citable: boolean;
 }
 
 const openExtraTools = async (
@@ -540,6 +568,7 @@ const openExtraTools = async (
       throw new Error(`tool ${ref} collides with the built-in tool ${definition.name}`);
     tools.push({
       port,
+      citable: definition.origin === 'builtin' || definition.citable === true,
       spec: {
         name: definition.name,
         description: definition.description,
@@ -597,6 +626,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const strict = settings.strictAnswers === true;
     const ablated = new Set(settings.ablate ?? []);
     const { query, history } = readInput(input);
+    const plan = planOfTurn(ctx);
+    const planStop = settings.stopRule === 'plan-covered' && plan !== undefined;
     const workspace = new Workspace({
       searches: settings.budget?.searches ?? 4,
       reads: settings.budget?.reads ?? 6,
@@ -692,6 +723,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           skillCatalog(skills) +
           (activeFilters.length ? `\n\n${activeFiltersInstruction(activeFilters)}` : '') +
           attachedNote(workspace.attached, Boolean(searchable), input) +
+          (plan ? `\n\n${planNote(plan)}` : '') +
           `\n\n${untrustedDataNote(config.languages)}`,
       },
       ...history.map((h) => ({ role: h.role, content: h.text })),
@@ -701,6 +733,20 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const extraSources: SourceRecord[] = [];
     const figures: Figure[] = [];
     const toolEvidence: Evidence[] = [];
+    const toolSources: SourceRecord[] = [];
+    const isExcerpt = (n: number) => workspace.citationIndex.has(n);
+    // A plain [n] stands for a tool only in an answer the model wrote itself with no excerpt read,
+    // where it cannot name a document (#758); a written answer numbers excerpts alone.
+    // `written`: the raw answer is generate_response's, before its markers were normalised.
+    const toolMarked = (text: string, written: boolean) =>
+      written || workspace.readChunkIds().size > 0 || workspace.attached.length > 0
+        ? text
+        : plainToolMarkers(text, toolSources.length, isExcerpt);
+    const citesToolSource = (text: string) =>
+      citesTools(toolMarked(normaliseCitationMarkers(text, isExcerpt), false), toolSources.length);
+    const lookups: SourceRecord[] = [];
+    const toolRun = crypto.randomUUID().slice(0, 8);
+    let toolCalled = false;
     const evaluator: Evaluator = async (system, user) =>
       (
         await judgeSession.chat({
@@ -735,6 +781,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : '') +
         `\n\n${untrustedDataNote(config.languages)}`,
       search: searchSettings,
+      toolSources,
       synthesize: async (system, user, writesAnswer = false) => {
         const shown =
           citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
@@ -773,6 +820,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     let iteration = 0;
     let lastIteration = 0;
     let readNudges = 0;
+    let planNudges = 0;
     let draftRepairs = 0;
     const reactStarted = Date.now();
     const budgetNote = () => {
@@ -788,6 +836,16 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : []),
         ...(seconds === undefined ? [] : ([['seconds', secondsLeft() ?? 0, seconds]] as const)),
       ]);
+    };
+    const readTexts = () =>
+      [...workspace.readChunkIds()].flatMap((id) => {
+        const c = workspace.chunks.get(id);
+        return c ? [`${c.title ?? ''}\n${c.content}`] : [];
+      });
+    const planWaits = () => {
+      if (!planStop || planNudges >= maxPlanNudges || iteration >= toolRounds - 1) return [];
+      if (workspace.budget().searchExhausted) return [];
+      return uncoveredQuestions(plan?.questions ?? [], readTexts());
     };
     const judgesOff = () => {
       const b = workspace.budget();
@@ -892,6 +950,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           Boolean(settings.noToolCallRetry) &&
           Boolean(searchable) &&
           workspace.searches.length === 0 &&
+          !citesToolSource(turn.content) &&
           !workspace.sourceFactsRead &&
           !workspace.serviceFactsRead &&
           (cutOff || !(await isSmallTalk(query)));
@@ -902,11 +961,21 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             : [...messages, assistant, { role: 'system', content: noToolCallNudge }];
           continue;
         }
+        const planOpen = cutOff || guard ? [] : planWaits();
+        if (planOpen.length) {
+          planNudges += 1;
+          messages = [
+            ...messages,
+            assistant,
+            { role: 'system', content: planNudge(planOpen, plan?.questions ?? []) },
+          ];
+          continue;
+        }
         if (
           !cutOff &&
           readNudges < 2 &&
           iteration < toolRounds - 1 &&
-          answersFromSnippets(workspace, turn.content)
+          answersFromSnippets(workspace, turn.content, citesToolSource(turn.content))
         ) {
           readNudges += 1;
           messages = [...messages, assistant, { role: 'system', content: readBeforeAnswerNudge }];
@@ -951,6 +1020,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       let drafted: string | undefined;
       let streamed = false;
       for (const call of turn.toolCalls) {
+        toolCalled = true;
         const args = parseArguments(call.arguments);
         yield {
           type: 'kernel.notice',
@@ -969,6 +1039,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         const started = Date.now();
         let content: string;
         let evidence = false;
+        let returned: string | undefined;
+        let pieces: string[] = [];
+        let lookup: SourceRecord | undefined;
         if (!args.ok) content = `Error: ${args.error}`;
         else if (searchable && isBuiltinTool(call.name)) {
           const outcome: ToolOutcome = yield* withDeltas((push) =>
@@ -1006,6 +1079,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           const facts = await runSourceFacts(retrieval, args.value, ctx.signal);
           content = facts.content;
           evidence = facts.ok;
+          returned = facts.text;
+          pieces = facts.text === undefined ? [] : [facts.text];
           if (facts.ok) workspace.sourceFactsRead = true;
         } else if (serviceFactsLookup && serviceFactsOn && call.name === serviceFactsTool.name) {
           const facts = await runServiceFacts(ctx, serviceFactsLookup, {
@@ -1014,6 +1089,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           });
           content = facts.content;
           evidence = facts.ok;
+          returned = facts.text;
+          pieces = facts.text === undefined ? [] : [facts.text];
           if (facts.ok) workspace.serviceFactsRead = true;
         } else if (skills.length && call.name === useSkillTool.name) {
           content = useSkill(skills, args.value, workspace.loadedSkills);
@@ -1023,16 +1100,33 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             content = `Unknown tool: ${call.name}. Available tools: ${toolSpecs.map((t) => t.name).join(', ')}`;
           else {
             const result = await tool.port.call(args.value);
-            content = result.parts.some((part) => part.meta?.untrusted === true)
-              ? untrustedData(`tool:${call.name}`, textOf(result))
-              : textOf(result);
+            const fetched = result.parts.some((part) => part.meta?.untrusted === true);
+            if (tool.citable && result.isError !== true) {
+              const kept = result.parts.filter((part) => part.meta?.taskState !== true);
+              returned = textOf({ ...result, parts: kept });
+              pieces = kept.map((part) => textOf({ parts: [part] }));
+            }
+            content = fetched ? untrustedData(`tool:${call.name}`, textOf(result)) : textOf(result);
             for (const figure of result.figures ?? []) {
               if (figures.length >= maxFiguresPerAnswer) break;
               figures.push(figure);
               content = `${content}\n\n${figureNote(figures.length)}`;
             }
             evidence = true;
-            for (const s of result.sources ?? [])
+            const found = tool.citable ? (result.sources ?? []).filter(isLookup) : [];
+            if (found[0]) {
+              lookup = lookupRecord(found[0], language);
+              yield {
+                type: 'kernel.notice',
+                data: {
+                  event: 'tool/looked-up',
+                  tool: call.name,
+                  iteration,
+                  label: lookupLabel(language, found[0].lookup.source),
+                },
+              };
+            }
+            for (const s of (result.sources ?? []).filter((s) => !claimsToolId(s) && !isLookup(s)))
               extraSources.push({
                 chunkId: s.id,
                 ...(s.title === undefined ? {} : { title: s.title }),
@@ -1043,7 +1137,26 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               });
           }
         }
-        results.push({ name: call.name, callId: call.id, content });
+        const cited =
+          returned !== undefined && informative(pieces, args.ok ? args.value : {}, query)
+            ? `\n\n${toolCiteNote(toolSources.length + 1)}`
+            : '';
+        if (cited) {
+          const id = toolSourceId(toolRun, toolSources.length + 1);
+          // A data tool's lookup is its tool source: what was looked up, its table and its credit (#758).
+          const source = lookup
+            ? { ...lookup, chunkId: id, document: id, tool: call.name }
+            : toolSource(
+                id,
+                call.name,
+                args.ok ? args.value : {},
+                returned ?? '',
+                language === 'en' ? 'en' : 'nb',
+              );
+          toolSources.push(source);
+          if (lookup) lookups.push(source);
+        } else if (lookup) lookups.push({ ...lookup, tool: call.name });
+        results.push({ name: call.name, callId: call.id, content: `${content}${cited}` });
         if (finalCheck && evidence)
           toolEvidence.push({
             id: `tool-${toolEvidence.length + 1}`,
@@ -1219,10 +1332,21 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       if (rejected && streamed)
         yield { type: 'kernel.notice', data: { stage: 'answer-discarded', iteration } };
 
+      const planOpen =
+        (generated && !needsRetry) || active?.suggestedStrategy === 'finalize' ? planWaits() : [];
       if (active?.suggestedStrategy === 'ask-clarification') {
         clarification = clarificationRequest(active);
         answer = clarification.question;
         finalized = true;
+      } else if (planOpen.length) {
+        planNudges += 1;
+        if (streamed && !rejected)
+          yield { type: 'kernel.notice', data: { stage: 'answer-discarded', iteration } };
+        messages = [
+          ...messages,
+          { role: 'system', content: planNudge(planOpen, plan?.questions ?? []) },
+        ];
+        phase = 'default';
       } else if (generated && !active && !needsRetry && !blank(generatedResponse)) {
         answer = generatedResponse;
         finalized = true;
@@ -1325,7 +1449,13 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     }
 
     if (!clarification && answer !== undefined)
-      answer = normaliseCitationMarkers(answer, (n) => workspace.citationIndex.has(n));
+      answer = dropUnknownToolMarkers(
+        toolMarked(
+          normaliseCitationMarkers(answer, isExcerpt),
+          answer === workspace.lastGeneratedResponse,
+        ),
+        toolSources.length,
+      );
 
     let deadMarkers = 0;
     if (strict && !clarification && answer !== undefined) {
@@ -1366,7 +1496,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       answer !== undefined &&
       !(refusal && answer === modelRefusals[language])
     ) {
-      const settlement = settleCitations(answer, workspace);
+      const settlement: ReturnType<typeof settleCitations> = citesTools(answer, toolSources.length)
+        ? { action: 'keep', reason: 'tool-cited' }
+        : settleCitations(answer, workspace);
       let settled: string | undefined;
       let uncited = 0;
       if (settlement.action === 'carry-through') settled = workspace.lastGeneratedResponse;
@@ -1569,6 +1701,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       verifiedOutcome === 'not-covered' ||
       (!clarification &&
         workspace.citations.length === 0 &&
+        !citesTools(answer ?? '', toolSources.length) &&
         (soundsLikeRefusal(answer ?? '') ||
           (settings.noAnswerText !== undefined && answer === settings.noAnswerText)));
     // Only a plain miss in the sources gets the service's own words.
@@ -1600,6 +1733,23 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       const note = `\n\n${truncatedNotes[language]}`;
       yield { type: 'kernel.part.delta', data: { text: note } };
       answer = `${answer ?? ''}${note}`;
+    }
+
+    if (planStop && !clarification && !foundNothing && !blank(answer)) {
+      const cited = workspace.citations.flatMap((c) => {
+        const chunk = workspace.chunks.get(c.chunkId);
+        return chunk ? [`${chunk.title ?? ''}\n${chunk.content}`] : [];
+      });
+      const open = uncoveredQuestions(plan?.questions ?? [], cited.length ? cited : readTexts());
+      yield {
+        type: 'kernel.notice',
+        data: { stage: 'plan-coverage', questions: plan?.questions.length ?? 0, uncovered: open },
+      };
+      if (open.length) {
+        const note = `\n\n${uncoveredNote(open, language === 'en' ? 'en' : 'nb')}`;
+        yield { type: 'kernel.part.delta', data: { text: note } };
+        answer = `${answer ?? ''}${note}`;
+      }
     }
 
     const outputChunks = () =>
@@ -1650,6 +1800,26 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         answer = numbered.text;
       }
     }
+    const tooled = clarification
+      ? { text: answer ?? '', citations: [], cited: [] }
+      : citeToolSources(answer ?? '', toolSources, workspace.citationIndex, workspace.citations);
+    if (answer !== undefined && tooled.text !== answer) {
+      yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'renumbered' } };
+      yield { type: 'kernel.part.delta', data: { text: tooled.text } };
+      answer = tooled.text;
+    }
+    const smallTalkReply =
+      !clarification &&
+      !foundNothing &&
+      !refusal &&
+      !toolCalled &&
+      !blank(answer) &&
+      workspace.citations.length === 0 &&
+      workspace.searches.length === 0 &&
+      workspace.reads.length === 0 &&
+      workspace.attached.length === 0 &&
+      smallTalk !== undefined &&
+      (await smallTalk);
     const published = publishedChunks.map(sourceRecord);
     yield {
       type: 'kernel.notice',
@@ -1668,23 +1838,38 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           meta: {
             citations: clarification
               ? []
-              : workspace.citations.map((c) => {
-                  const chunk = workspace.chunks.get(c.chunkId);
-                  const quote = workspace.citationQuotes.get(c.index);
-                  return {
-                    index: c.index,
-                    chunkId: c.chunkId,
-                    ...(citeBy === 'excerpt' && chunk ? { document: documentKey(chunk) } : {}),
-                    ...(citeBy === 'excerpt' && quote ? { quote } : {}),
-                  };
-                }),
+              : [
+                  ...workspace.citations.map((c) => {
+                    const chunk = workspace.chunks.get(c.chunkId);
+                    const quote = workspace.citationQuotes.get(c.index);
+                    return {
+                      index: c.index,
+                      chunkId: c.chunkId,
+                      ...(citeBy === 'excerpt' && chunk ? { document: documentKey(chunk) } : {}),
+                      ...(citeBy === 'excerpt' && quote ? { quote } : {}),
+                    };
+                  }),
+                  ...tooled.citations.map((c) => ({
+                    ...c,
+                    ...(citeBy === 'excerpt' ? { document: c.chunkId } : {}),
+                  })),
+                ],
             ...(citeBy === 'excerpt' ? { citeBy } : {}),
             ...(foundNothing ? { noAnswer: true } : {}),
+            ...(smallTalkReply ? { smallTalk: true } : {}),
             ...(cut ? { truncated: true } : {}),
           },
         },
         sourcesPart(
-          verifiedOutcome === 'not-covered' ? [] : [...published, ...extraSources],
+          verifiedOutcome === 'not-covered'
+            ? []
+            : [
+                ...[...published, ...extraSources].filter(
+                  (s) => !claimsToolId({ id: s.chunkId, document: s.document }),
+                ),
+                ...tooled.cited,
+                ...uncitedLookups(lookups, tooled.cited),
+              ],
           clarification,
           {
             filtersApplied: filtersApplied(workspace.searches),

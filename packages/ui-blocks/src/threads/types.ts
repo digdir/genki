@@ -7,4 +7,5 @@ export interface ThreadItem {
   updatedAt: string | number | Date;
   /** The dataset the thread was asked of. Pass it only when the list mixes several. */
   dataset?: string | undefined;
+  done?: boolean | undefined;
 }

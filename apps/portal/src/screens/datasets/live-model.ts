@@ -18,8 +18,8 @@ import { needsAttention, type DatasetListItem } from './DatasetList';
 export const platformEngine = 'kunnskapsserveren';
 
 export const maxUploadBytes = 50 * 1024 * 1024;
-export const uploadAccept = '.pdf,.docx,.txt,.md,.html';
-const uploadPattern = /\.(pdf|docx|txt|md|html?)$/i;
+export const uploadAccept = '.pdf,.docx,.txt,.md,.html,.htm,.xhtml';
+const uploadPattern = /\.(pdf|docx|txt|md|html?|xhtml)$/i;
 
 export const skipReasonText: Record<string, PlainKey> = {
   no_text: 'datasets.skipNoText',
@@ -29,6 +29,7 @@ export const skipReasonText: Record<string, PlainKey> = {
   outside_access: 'datasets.skipOutsideAccess',
   too_large: 'datasets.skipTooLarge',
   unreachable: 'datasets.skipUnreachable',
+  not_consolidated: 'datasets.skipNotConsolidated',
 };
 
 export const reasonText = (t: T, reason: SkipReason) =>
@@ -41,6 +42,7 @@ export const sourceText: Record<DatasetSourceKind, PlainKey> = {
   folder: 'datasets.sourceFolder',
   database: 'datasets.sourceDatabase',
   parquet: 'datasets.sourceParquet',
+  cellar: 'datasets.sourceCellar',
   endpoint: 'datasets.sourceEndpoint',
   none: 'datasets.sourceNone',
 };

@@ -133,6 +133,9 @@
     font-variant-numeric: tabular-nums;
     text-align: end;
   }
+  .uib-figure-missing {
+    color: var(--genai-figure-missing-color, var(--ds-color-neutral-text-subtle));
+  }
 
   /* Designsystemet has no charts: one bar per row, its label and value beside it. */
   .uib-figure-chart {

@@ -1,6 +1,7 @@
 import type { Locale } from '@genai/i18n';
 import type { RefBlockPayload, ShellSizes } from '@genai/ui-assembly';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
+import type { Decorations } from '@genai/ui-blocks/seasonal';
 import type { ComponentType, ReactNode } from 'react';
 import type { InterfaceLooks } from './looks.js';
 
@@ -43,6 +44,7 @@ export interface HostTheme {
   css: string | null;
   colorScheme: 'light' | 'dark' | 'auto';
   shell?: ShellSizes | undefined;
+  decorations?: Decorations | undefined;
 }
 
 export const themeStylesheet = (css: string) =>
@@ -70,9 +72,10 @@ export const showTheme = (
 
 export const choosesLanguage = (view: HostView) => (view.languages ?? []).length !== 1;
 
-export const lockedLanguage = (view: HostView, locale: Locale): Locale | undefined => {
+export const languageOf = (view: HostView, preference: Locale | null, locale: Locale): Locale => {
   const languages = view.languages ?? [];
-  return languages.length === 0 || languages.includes(locale) ? undefined : languages[0];
+  if (preference && (languages.length === 0 || languages.includes(preference))) return preference;
+  return languages[0] ?? locale;
 };
 
 export const textIn = (text: Text, locale: Locale) =>
@@ -136,11 +139,13 @@ export interface ShownInterface {
   layout: AssistantLayout;
   blocks: Record<string, RefBlockPayload>;
   LookScope?: ComponentType<{ children: ReactNode }> | undefined;
-  /** «Egne dokumenter» in projects: only where the service has `uploads.kept` and genki keeps them. */
+  /** «Dine dokumenter»: only where the service has `uploads.kept` and genki keeps them. */
   ownDocuments?: { maxBytes: number } | undefined;
+  /** «Egne dokumenter» in projects: only where the service has project documents on (#1374). */
+  projectDocuments?: { maxBytes: number } | undefined;
 }
 
-const ownDocumentsOf = (given: unknown) => {
+const limitOf = (given: unknown) => {
   const maxBytes = (given as { maxBytes?: unknown } | null | undefined)?.maxBytes;
   return typeof maxBytes === 'number' && maxBytes > 0 ? { maxBytes } : undefined;
 };
@@ -162,16 +167,38 @@ export const loadLayout = async (
     blocks?: Record<string, RefBlockPayload>;
     looks?: InterfaceLooks | null;
     ownDocuments?: unknown;
+    projectDocuments?: unknown;
   }>(await fetcher(`/api/v1/models/${encodeURIComponent(model)}/interface`, { headers }));
   if (!shown?.layout) return undefined;
   const LookScope = shown.looks
     ? await (await import('./looks.js')).loadLook(shown.looks, document)
     : undefined;
-  const ownDocuments = ownDocumentsOf(shown.ownDocuments);
+  const ownDocuments = limitOf(shown.ownDocuments);
+  const projectDocuments = limitOf(shown.projectDocuments);
   return {
     layout: shown.layout,
     blocks: shown.blocks ?? {},
     LookScope,
     ...(ownDocuments ? { ownDocuments } : {}),
+    ...(projectDocuments ? { projectDocuments } : {}),
   };
 };
+
+/**
+ * Where the hosted app keeps a person's documents, each from its own key in the interface (#1374):
+ * «Egne dokumenter» rides on the projects only with `projectDocuments`, and «Dine dokumenter» shows
+ * only with `ownDocuments`, where the service keeps them (#1171).
+ */
+export const keptPlacesOf = <P extends object, D, K>(
+  api: {
+    projects: P;
+    projectDocuments: (limit: { maxBytes: number }) => D;
+    keptDocuments: (limit: { maxBytes: number }) => K;
+  },
+  shown: Pick<ShownInterface, 'ownDocuments' | 'projectDocuments'>,
+): { projects: P | (P & { documents: D }); keptDocuments: K | undefined } => ({
+  projects: shown.projectDocuments
+    ? { ...api.projects, documents: api.projectDocuments(shown.projectDocuments) }
+    : api.projects,
+  keptDocuments: shown.ownDocuments ? api.keptDocuments(shown.ownDocuments) : undefined,
+});

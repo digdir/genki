@@ -24,6 +24,7 @@ interface Chunk {
   document: string;
   position: number;
   page?: number;
+  headingPath?: string[];
   text: string;
 }
 
@@ -38,17 +39,20 @@ const privateSpace = (chunks: Chunk[]) => {
     document: c.document,
     position: c.position,
     ...(c.page === undefined ? {} : { page: c.page }),
+    ...(c.headingPath ? { headingPath: c.headingPath } : {}),
     text: c.text,
     score: 1,
   });
   return {
     reads,
     space: {
-      search: async (reach: PrivateReach, request: { query: string }) => {
+      // As kn_private_search: at most `limit` hits, 10 when none is asked for, never over 50.
+      search: async (reach: PrivateReach, request: { query: string; limit?: number }) => {
         reads.push(`search:${reach.tenant}:${reach.scopes.join(',')}`);
         const words = request.query.toLowerCase().split(/\s+/);
         return within(reach)
           .filter((c) => words.some((w) => c.text.toLowerCase().includes(w)))
+          .slice(0, Math.min(Math.max(request.limit ?? 10, 1), 50))
           .map(hit);
       },
       fetch: async (reach: PrivateReach, ids: string[]) =>
@@ -84,6 +88,7 @@ const setUp = async () => {
       document: kariDoc.id,
       position: 0,
       page: 3,
+      headingPath: ['2 Sommer', '2.1 Juli'],
       text: 'Ferieplanen for juli',
     },
     {
@@ -108,6 +113,7 @@ const setUp = async () => {
     store: {
       userOf: (login, create) => store.userOf(login, create),
       touch: (...args) => store.touch(...args),
+      deleting: (tenant) => store.deleting(tenant),
       markTurn: async (tenant, task, thread) => {
         marked.push(task);
         await store.markTurn(tenant, task, thread);
@@ -167,6 +173,15 @@ describe('searching kept documents in a run', () => {
     expect(await searchFor(context(kari), deps, { uploads: { kept: false } })).toEqual([]);
     expect(reads).toEqual([]);
     expect(searchesAnything({})).toBe(false);
+  });
+
+  it("searches a person's own documents only with uploads.kept on", async () => {
+    const { deps, reads } = await setUp();
+    const projectsOnly = { uploads: { kept: false, projectDocuments: true } };
+
+    expect(await keptKnowledge(context(kari), projectsOnly, deps)).toBeUndefined();
+    expect(reads).toEqual([]);
+    expect(searchesAnything(projectsOnly)).toBe(true);
   });
 
   it('a service with kept documents and no dataset searches them', async () => {
@@ -263,6 +278,45 @@ describe('searching kept documents in a run', () => {
     ]);
   });
 
+  it('a document marked for deletion is never found by the next search', async () => {
+    const { deps, store, kariDoc } = await setUp();
+    const kariUser = (await store.userOf({ tenant: digdir, issuer, subject: 'kari' }, false)) ?? '';
+    expect(await store.markDeleting(digdir, kariUser, kariDoc.id)).toBe(true);
+    const port = await keptKnowledge(context(kari), kept, deps);
+
+    // Its chunks are still in the private space until the delete job has run.
+    expect((await port?.search({ query: 'ferieplan' }))?.hits).toEqual([]);
+    expect(await port?.fetch([`${kariDoc.id}#0`])).toEqual([]);
+    expect(await port?.range(kariDoc.id, 0, 10)).toEqual([]);
+  });
+
+  it('a document marked for deletion leaves room for the other hits within the limit', async () => {
+    const { deps, store, kariDoc } = await setUp();
+    const kariUser = (await store.userOf({ tenant: digdir, issuer, subject: 'kari' }, false)) ?? '';
+    const other = '44444444-4444-4444-8444-444444444444';
+    const { space } = privateSpace([
+      ...[0, 1, 2].map((position) => ({
+        tenant: digdir,
+        scope: `user:${kariUser}`,
+        document: kariDoc.id,
+        position,
+        text: `Ferieplanen for juli, del ${position}`,
+      })),
+      {
+        tenant: digdir,
+        scope: `user:${kariUser}`,
+        document: other,
+        position: 0,
+        text: 'Ferieplan',
+      },
+    ]);
+    expect(await store.markDeleting(digdir, kariUser, kariDoc.id)).toBe(true);
+    const port = await keptKnowledge(context(kari), kept, { ...deps, reads: space });
+
+    const found = await port?.search({ query: 'ferieplan', limit: 2 });
+    expect(found?.hits.map((h) => h.id)).toEqual([`${other}#0`]);
+  });
+
   it('cites a kept document by its id and page, and a hit carries no file name', async () => {
     const { deps, kariDoc } = await setUp();
     const [hit] = await searchFor(context(kari), deps);
@@ -274,6 +328,35 @@ describe('searching kept documents in a run', () => {
       fields: { kept: true, keptDocument: kariDoc.id, page: 3 },
     });
     expect(JSON.stringify(hit)).not.toContain('sykemelding');
+  });
+
+  it('a kept piece keeps its heading path to the card (#1377)', async () => {
+    const { deps } = await setUp();
+    const [hit] = await searchFor(context(kari), deps);
+
+    expect(hit?.fields.headingPath).toEqual(['2 Sommer', '2.1 Juli']);
+  });
+
+  it("a source of a conversation file or a kept document says it is the person's own: a kept one (#1377)", async () => {
+    const { deps } = await setUp();
+    const [hit] = await searchFor(context(kari), deps);
+
+    expect(hit?.fields.own).toBe('kept');
+  });
+
+  it('a kept document is still cited as «Eget dokument» by the API (#1377)', async () => {
+    const { deps, kariDoc } = await setUp();
+    const port = await keptKnowledge(context(kari), kept, deps);
+
+    const hits = [
+      ...((await port?.search({ query: 'ferieplan' }))?.hits ?? []),
+      ...((await port?.fetch([`${kariDoc.id}#0`])) ?? []),
+      ...((await port?.range?.(kariDoc.id, 0, 9)) ?? []),
+    ];
+
+    expect(hits.length).toBe(3);
+    for (const hit of hits) expect(hit.title).toBe(keptTitle);
+    expect(JSON.stringify(hits)).not.toContain('sykemelding');
   });
 
   it('reading a kept document into a turn restarts its idle clock, and marks the turn once', async () => {
@@ -378,7 +461,12 @@ describe("searching a project's documents in a run (#1188)", () => {
         title: keptTitle,
         document: '44444444-4444-4444-8444-444444444444',
         position: 2,
-        fields: { kept: true, keptDocument: '44444444-4444-4444-8444-444444444444', page: 4 },
+        fields: {
+          kept: true,
+          keptDocument: '44444444-4444-4444-8444-444444444444',
+          own: 'kept',
+          page: 4,
+        },
       },
     ]);
     expect(reads.at(-1)).toMatch(new RegExp(`,project:${project}$`));
@@ -417,6 +505,22 @@ describe("searching a project's documents in a run (#1188)", () => {
     expect(await store.keptTurns(digdir, [{ id: 'task-7', thread: 'thread-1' }])).toEqual(
       new Set(['task-7']),
     );
+  });
+
+  it("searches a project's documents only in its threads, only with project documents on", async () => {
+    const { deps, reads } = await withProject();
+    const inProject = context(kari, { thread: 'thread-1', project });
+    const projectsOnly = { uploads: { kept: false, projectDocuments: true } };
+
+    expect(await searchFor(inProject, deps, projectsOnly, 'mandatet')).toHaveLength(1);
+    expect(reads.at(-1)).toBe(`search:${digdir}:project:${project}`);
+    // Outside a project the same service searches nothing of the person's.
+    expect(await keptKnowledge(context(kari, { thread: 'thread-2' }), projectsOnly, deps)).toBe(
+      undefined,
+    );
+    // Project documents off: a project thread searches only the person's own.
+    await searchFor(inProject, deps, { uploads: { kept: true, projectDocuments: false } });
+    expect(reads.at(-1)).not.toContain('project:');
   });
 
   it('a service without uploads.kept neither shows nor searches project documents', async () => {

@@ -102,6 +102,34 @@
                 questions under it.
               </li>
               <li>
+                <strong>Suggested follow-up questions</strong> (built, 5 December 2026): with
+                <code>followUps</code> on, genki writes two or three questions for each answer and
+                the hosted assistant draws them as chips under the latest answer, in both looks (<a
+                  href="answer-actions.html"
+                  >Answer actions</a
+                >' <code>FollowUpChips</code>, ADR 0090). The profile's fixed list stays over the
+                field in the current look when no question was written.
+              </li>
+              <li>
+                <strong>Modes</strong> (built, 6 December 2026, ADR 0091): the owner lists modes on
+                the chat block (<code
+                  >modes: [{ id, label: { nb, en }, technique, preset, monthlyKr, agentMaySuggest
+                  }]</code
+                >
+                in the layout), and the composer shows one chip per mode, labelled from the config
+                in the reader's language. A chip is on for the next question only and sends
+                <code>genai_mode</code>; the server runs the mode's technique and preset from the
+                definition, never from the caller, and refuses once the login has spent the mode's
+                <code>monthlyKr</code> this month. The older
+                <code>research: { technique, preset, monthlyKr }</code> still works and is read as
+                the mode <code>research</code>, «Dyp research». A mode's technique may answer with a
+                <a href="plan.html">Plan</a> card first; its «Start» sends the same mode again with
+                the plan. A declarative block's <code>ask</code> button may name a mode too: it
+                fills the field and turns that chip on, and the person sends it; a mode the chat
+                block does not offer does nothing. Open: the builder has no field for modes yet, so
+                the owner sets them in the definition.
+              </li>
+              <li>
                 <strong>Attachments</strong> (built, in the hosted assistant since #1170): «+»
                 (Aksel <code>Plus</code>), named and titled «Last opp dokumenter», and drop on the
                 field where the service takes files; «+» switched off with «Kommer snart» where
@@ -111,7 +139,9 @@
                 the question is sent, go with it as <code>genai_documents</code>, and their names
                 then stand under the question, also after a reload. Under the answer, each file too
                 long to read whole says «Søkte i rapport.pdf: for lang til å leses hel.», or
-                «rapport.pdf leses fortsatt» while it is still being read.
+                «rapport.pdf leses fortsatt» while it is still being read. The picker's
+                <code>accept</code> is the row's <code>_documents.accepts</code>: every document
+                type genki reads, not the service's <code>input.accepts</code> (#1312).
               </li>
             </ul>
           </div>
@@ -138,12 +168,14 @@
                 moved. Uploading is the host's; the block draws and refuses.
               </li>
               <li>
-                <code>followUps</code>, <code>onScrollToBottom</code>, <code>actions</code> (a slot
-                beside the send button, for the variant picker), <code>assistantName</code>,
-                <code>placeholder</code>, <code>showDisclaimer</code>, <code>shortcut</code> and
-                <code>sticky</code>. Docked with <code>sticky</code>, the block keeps its own height
-                clear under whatever the browser scrolls to in the same column, so the field never
-                hides the focus (WCAG 2.4.11), as kunnskapsassistenten does.
+                <code>modes</code> (each <code>{ id, label, on, onChange }</code>, one chip per mode
+                of the chat block), <code>followUps</code>, <code>onScrollToBottom</code>,
+                <code>actions</code> (a slot beside the send button, for the variant picker),
+                <code>assistantName</code>, <code>placeholder</code>, <code>showDisclaimer</code>,
+                <code>shortcut</code> and <code>sticky</code>. Docked with <code>sticky</code>, the
+                block keeps its own height clear under whatever the browser scrolls to in the same
+                column, so the field never hides the focus (WCAG 2.4.11), as kunnskapsassistenten
+                does.
               </li>
               <li>
                 <code>variant</code>: <code>stacked</code>, the default, puts the field over its
@@ -363,6 +395,11 @@
                   <td>gap between the field and its buttons</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-composer-modes-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>gap between the mode chips</td>
+                </tr>
+                <tr>
                   <td><code>--genai-composer-frame-shadow</code></td>
                   <td><code>--ds-shadow-md</code></td>
                   <td>shadow under the inline frame</td>
@@ -550,6 +587,12 @@
             <h2>What we have learned</h2>
             <ul>
               <li>
+                A chat service's <code>input.accepts</code> says <code>text/plain</code> because the
+                person types. Read as the types a file may have, it gave the picker
+                <code>accept="text/plain"</code>, and macOS greyed out every PDF, Word and CSV file
+                (#1312).
+              </li>
+              <li>
                 Kunnskapsassistenten's question field and welcome were close to generic: its name in
                 two sentences was the only thing tied to it.
               </li>
@@ -573,10 +616,27 @@
               </li>
               <li>Typical answers are long, about one A4 page. Test the layout with that.</li>
               <li>
+                A file sent with a question waited 80 s before its run started on genki-test, 69 of
+                them for Docling to start from zero, while the answer showed only grey lines. The
+                person reloaded and sent it again, so the thread got two answers. A wait needs words
+                and a count, «Leser rapport.pdf · 23 s», and Docling now keeps one replica in
+                working hours (#1316).
+              </li>
+              <li>
                 Files for a conversation (#1170): the hosted assistant reads the file to text with
                 the question, so a chip is ready as soon as it is picked; nothing uploads before the
                 question is sent. A type or size the service does not take is refused on the chip
                 before anything is sent, with the types as a reader knows them (PDF, Word, TXT).
+              </li>
+              <li>
+                The chips (<code>AttachmentList</code> and <code>useAttachmentText</code>, exported
+                from <code>@genai/ui-blocks</code>) are also the portal's: the published Test page
+                of a service whose flow calls an operation shows them under «Last opp dokumenter»
+                (#1311), for files, audio, images and documents as <code>/v1/models</code> says the
+                service takes them. A sixth file is refused on its chip as failed, as the hosted
+                assistant does, and so is a file over a kind's own count; the portal says why in its
+                own words. Files too large to send together (the API takes 32 MiB a request) are
+                refused before sending.
               </li>
               <li>
                 What the sources don't say is a finding in itself. It gets its own section after the
@@ -606,9 +666,10 @@
                 answer lists pages it could not read in <code>skipped_documents</code>. In the
                 portal, Oppsett › Inndata offers text alone or text with PDF and Word, the latter by
                 default. The hosted assistant shows what the answer says of a file too long to read
-                whole under the answer (<code>searched_documents</code>), not on a chip. The chips
-                still have no state for <code>genai_reading</code> or
-                <code>skipped_documents</code>.
+                whole under the answer (<code>searched_documents</code>), not on a chip. While the
+                file is read, the answer shows «Leser rapport.pdf · 23 s» from
+                <code>genai_reading</code>, counting up, until the run starts (#1316). The chips
+                still have no state for <code>skipped_documents</code>.
               </li>
               <li>
                 A file the API refuses after sending (<code>document_too_long</code>,

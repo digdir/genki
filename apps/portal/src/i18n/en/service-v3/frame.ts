@@ -15,7 +15,7 @@ export const v3Frame = defineNamespace({
   editionInUse: 'In use',
   try: 'Try and ask',
   publish: 'Publish',
-  saveRecipe: 'Save as recipe',
+  saveRecipe: 'Save as technique',
   railLabel: 'Try and Ask',
   railResize: 'Width of the panel',
   railClose: 'Close',

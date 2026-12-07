@@ -115,7 +115,7 @@ const copyDataset = async (from: string, to: string, reason: string) => {
     { body: { ...spec, name: `${String(spec.name)} (benchmark)` }, reason },
   );
   console.log(
-    `${created.id} version ${created.version} on ${created.spec.endpoint}. Move it to the knowledge database in the console: Katalog, Datasett, ${created.id}.`,
+    `${created.id} version ${created.version} on ${created.spec.endpoint}. Move it to the knowledge database in the console: Dokumentsamlinger, ${created.id}, Motorbytte.`,
   );
 };
 

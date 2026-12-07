@@ -12,6 +12,7 @@ export type DatasetSource =
   | 'database'
   | 'parquet'
   | 'episerver'
+  | 'cellar'
   | 'endpoint'
   | 'none';
 
@@ -27,6 +28,8 @@ export interface LastExecution {
   endedAt: string | null;
   stored: number | null;
   skipped: number | null;
+  /** Documents the run could not read plus those sent to dead letters, as the runs list counts them. */
+  failed: number | null;
 }
 
 export interface DatasetStatus {
@@ -54,6 +57,9 @@ const lastOf = (execution: Execution): LastExecution => ({
   endedAt: execution.endedAt ?? null,
   stored: execution.report?.stored ?? null,
   skipped: execution.report?.skipped ?? null,
+  failed: execution.report
+    ? execution.report.failed.length + (execution.report.failedDocuments ?? 0)
+    : null,
 });
 
 export const writerCounts = async (

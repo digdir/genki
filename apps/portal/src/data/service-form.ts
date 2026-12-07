@@ -335,6 +335,31 @@ export const withConversationFiles = (
     : {}),
 });
 
+/**
+ * The documents a person keeps (#1374): «Brukernes egne dokumenter» as `uploads.kept` and
+ * «Dokumenter i prosjekter» as `uploads.projectDocuments`. Both are written whenever either changes,
+ * so the draft says what it means; what else `uploads` says, `keptTurns` too, is kept.
+ */
+export const withKeptDocuments = (
+  spec: Pick<ServiceSpec, 'uploads'>,
+  next: { own: boolean; projects: boolean },
+): SpecPatch => ({
+  uploads: { ...spec.uploads, kept: next.own, projectDocuments: next.projects },
+});
+
+export const withMemory = (spec: Pick<ServiceSpec, 'memory'>, on: boolean): SpecPatch => ({
+  memory: on ? (spec.memory ?? {}) : undefined,
+});
+
+export const withMemoryRetention = (
+  spec: Pick<ServiceSpec, 'memory'>,
+  days: number | undefined,
+): SpecPatch => {
+  const rest = { ...spec.memory };
+  delete rest.retentionDays;
+  return { memory: days === undefined ? rest : { ...rest, retentionDays: days } };
+};
+
 export const toolRef = (tool: ToolRef) => (typeof tool === 'string' ? tool : tool.use);
 
 export const toolRefsOf = (spec: ServiceSpec) => (spec.tools ?? []).map(toolRef);

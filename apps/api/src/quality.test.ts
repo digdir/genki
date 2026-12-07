@@ -79,6 +79,13 @@ const people: Record<string, Principal> = {
     tenant,
     authorizedFor: [{ org: tenant, actions: ['use-services'] }],
   },
+  mona: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'mona',
+    tenant,
+    authorizedFor: [{ org: tenant, actions: ['use-services', 'manage-services'] }],
+  },
   kariReader: {
     kind: 'employee',
     issuer: 'test',
@@ -547,6 +554,51 @@ describe('evaluators a test set turns on', () => {
     expect(stored?.run.provenance.judges).toContain(`judge:claim-support@1+${judgeId}`);
   });
 
+  it('runs the research checks on a test set that turns them on, without a judge model', async () => {
+    const env = await boot();
+    await env.platform.evalStores.testSets.put(
+      parseTestSet({
+        ...withEvaluators,
+        spec: {
+          ...withEvaluators.spec,
+          evaluators: [{ id: 'research' }],
+          cases: [
+            {
+              id: 'r',
+              split: 'validation',
+              input: 'Hva sier evalueringene om fristen?',
+              type: 'criteria',
+              expected: {
+                criteria: { criteria: 'Oppgir fristen' },
+                research: {
+                  scope: { types: ['Evaluering'] },
+                  gold: [{ document: 'kudos:a', title: 'Evaluering A', type: 'Evaluering' }],
+                  keyFacts: [{ fact: 'Fristen er 1. mai', pattern: '(?i)1\\. mai' }],
+                },
+              },
+            },
+          ],
+        },
+      }),
+    );
+
+    const started = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-belegg',
+    });
+    await env.settled();
+    const stored = await env.platform.evalStores.runs.get(String(started.body.id));
+    const scores = stored?.run.results[0]?.scores ?? [];
+
+    expect(scores.find((s) => s.metric === 'research.delivered')).toMatchObject({
+      state: 'scored',
+    });
+    expect(scores.find((s) => s.metric === 'research.document-recall')).toMatchObject({
+      state: 'scored',
+      value: 0,
+    });
+    expect(scores.find((s) => s.metric === 'judge.claim-support')).toBeUndefined();
+  });
+
   it('fails claim support when the judge model the test set names is not one the tenant may use', async () => {
     const env = await boot();
     await env.platform.evalStores.testSets.put({
@@ -974,6 +1026,69 @@ describe('eval runs for a service', () => {
     expect(run).toMatchObject({ status: 'completed', variant: 'default' });
   });
 
+  it("runs another service's test set from the same organisation, so a test copy is scored on the same cases", async () => {
+    const env = await boot();
+    const copy = await env.platform.definitions.publish(
+      { ...service, metadata: { ...service.metadata, id: 'svar-kopi' } },
+      'kari',
+      'kopi',
+    );
+    if (!copy.ok) throw new Error(JSON.stringify(copy.errors));
+    await env.platform.evalStores.testSets.put({
+      ...testSet,
+      metadata: { ...testSet.metadata, id: 'borte-frister' },
+      spec: { ...testSet.spec, service: 'borte' },
+    });
+
+    const started = await env.send(
+      'POST',
+      `/tenants/${tenant}/services/svar-kopi/eval-runs`,
+      'kari',
+      {
+        testSet: 'svar-frister',
+        variant: 'default',
+      },
+    );
+    const orphan = await env.send(
+      'POST',
+      `/tenants/${tenant}/services/svar-kopi/eval-runs`,
+      'kari',
+      {
+        testSet: 'borte-frister',
+      },
+    );
+    await env.settled();
+    const run = (await env.send('GET', `/tenants/${tenant}/eval-runs/${String(started.body.id)}`))
+      .body as unknown as ReturnType<typeof runDetail>;
+
+    expect(started.status).toBe(202);
+    expect(run).toMatchObject({ status: 'completed', variant: 'default' });
+    expect(orphan.status).toBe(404);
+  });
+
+  it("refuses to send a run on another service's test set to a trace connection", async () => {
+    const env = await boot();
+    const copy = await env.platform.definitions.publish(
+      { ...service, metadata: { ...service.metadata, id: 'svar-kopi' } },
+      'kari',
+      'kopi',
+    );
+    if (!copy.ok) throw new Error(JSON.stringify(copy.errors));
+
+    const traced = await env.send(
+      'POST',
+      `/tenants/${tenant}/services/svar-kopi/eval-runs`,
+      'kari',
+      {
+        testSet: 'svar-frister',
+        trace: true,
+      },
+    );
+
+    expect(traced.status).toBe(409);
+    expect(traced.body).toMatchObject({ errors: [{ path: 'trace' }] });
+  });
+
   it('records the model that wrote the answers, in the run and in the list', async () => {
     const env = await boot();
 
@@ -1016,8 +1131,8 @@ describe('eval runs for a service', () => {
     });
     const id = await runPublished(env);
 
-    const run = (await env.send('GET', `/tenants/${tenant}/eval-runs/${id}`, 'erik')).body;
-    const list = (await env.send('GET', `${services}/eval-runs`, 'erik')).body.data as Record<
+    const run = (await env.send('GET', `/tenants/${tenant}/eval-runs/${id}`, 'mona')).body;
+    const list = (await env.send('GET', `${services}/eval-runs`, 'mona')).body.data as Record<
       string,
       unknown
     >[];
@@ -1031,15 +1146,26 @@ describe('eval runs for a service', () => {
     expect(withUsage.cost).toBeGreaterThan(0);
     expect(withUsage.answerCost).toBeGreaterThan(0);
     expect(withUsage.answerCost).toBeLessThan(withUsage.cost as number);
-    const all = (await env.send('GET', `/tenants/${tenant}/eval-runs`, 'erik')).body.data as Record<
+    const all = (await env.send('GET', `/tenants/${tenant}/eval-runs`, 'mona')).body.data as Record<
       string,
       unknown
     >[];
-    const raw = (await env.send('GET', `/eval-runs/${id}`, 'erik')).body;
+    const raw = (await env.send('GET', `/eval-runs/${id}`, 'mona')).body;
     const rawWithUsage = (await env.send('GET', `/eval-runs/${id}`, 'kari')).body;
     expect(all[0]).not.toHaveProperty('usage');
     expect(raw.run).not.toHaveProperty('usage');
     expect(rawWithUsage.run).toHaveProperty('usage');
+  });
+
+  it('refuses a member who holds only use-services an eval run by its id and its comparison', async () => {
+    const env = await boot();
+    const id = await runPublished(env);
+
+    expect((await env.send('GET', `/eval-runs/${id}`, 'erik')).status).toBe(403);
+    expect(
+      (await env.send('GET', `/eval-runs/compare?baseline=${id}&candidate=${id}`, 'erik')).status,
+    ).toBe(403);
+    expect((await env.send('GET', `/eval-runs/${id}`, 'mona')).status).toBe(200);
   });
 
   it('compares only completed runs, and finds a run only under its own tenant', async () => {
@@ -2476,7 +2602,7 @@ describe('Langfuse judges on a run', () => {
     const unseen = await env.send(
       'GET',
       `/tenants/${tenant}/eval-runs/${String(started.body.id)}`,
-      'erik',
+      'mona',
     );
 
     // One case is scored, so one judge call; holdout and cases without criteria cost nothing here.
@@ -2882,7 +3008,7 @@ describe('Langfuse judges on a run', () => {
       sinkJudges: [{ name: judgeRule, reported: { inputTokens: 4321, costUsd: 0.0123 } }],
       sinkOthers: { inputTokens: 4321, outputTokens: 987, costUsd: 0.0123, unread: 0 },
     });
-    expect(await summaryFor('erik')).not.toHaveProperty('sinkOthers');
+    expect(await summaryFor('mona')).not.toHaveProperty('sinkOthers');
   });
 
   it('ends a run cancelled while it waits for scores as cancelled, with no error', async () => {
@@ -3848,7 +3974,7 @@ describe('test-set runs on a shared instance', () => {
       ).find((r) => r.id === id);
 
     const byStarter = await listed('kari');
-    const byOther = await listed('erik');
+    const byOther = await listed('mona');
     await cases.finish(env);
     const ended = await listed('kari');
 
@@ -4475,7 +4601,7 @@ describe('improvements', () => {
 
     expect(refused.status).toBe(409);
     expect(refused.body.title).toBe(
-      'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Arbeidsmåte.',
+      'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Teknikk.',
     );
     expect(refused.body.errors).toEqual([expect.objectContaining({ path: 'spec.improve.allow' })]);
   });
@@ -4977,12 +5103,13 @@ describe('comparing two test runs case by case', () => {
     expect([403, 404]).toContain(notMember.status);
   });
 
-  it('lets any member of the tenant compare, and nobody who is not logged in', async () => {
+  it('lets a member who manages services compare, and not one who holds only use-services or is not logged in', async () => {
     const env = await boot();
     await runPublished(env);
     const draft = await runDraft(env);
 
-    expect((await env.send('GET', `${compare}?candidate=${draft}`, 'erik')).status).toBe(200);
+    expect((await env.send('GET', `${compare}?candidate=${draft}`, 'mona')).status).toBe(200);
+    expect((await env.send('GET', `${compare}?candidate=${draft}`, 'erik')).status).toBe(403);
     expect((await env.send('GET', `${compare}?candidate=${draft}`, 'ingen')).status).toBe(401);
   });
 });

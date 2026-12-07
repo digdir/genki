@@ -422,10 +422,16 @@ export const createEngineSwitchesModule =
       return undefined;
     };
 
-    /** A parts chunking reads conversion parts, which only the knowledge database stores (issue 635). */
-    const partsProblem = (pipelines: { id: string; spec: PipelineSpec }[]) => {
+    /**
+     * What keeps a pipeline from filling a dataset off the knowledge database: a parts chunking reads
+     * conversion parts only it stores (issue 635), and a cellar source fills only it (issue 1376).
+     */
+    const offKnowledgeProblem = (pipelines: { id: string; spec: PipelineSpec }[]) => {
       const parts = pipelines.find((p) => isPartsStrategy(p.spec.chunking.strategy));
-      return parts ? t('operations.switchPartsPipeline', { pipeline: parts.id }) : undefined;
+      if (parts) return t('operations.switchPartsPipeline', { pipeline: parts.id });
+      // A cellar source fills only a dataset on the knowledge database (issue 1376).
+      const cellar = pipelines.find((p) => p.spec.source.kind === 'cellar');
+      return cellar ? t('operations.switchCellarPipeline', { pipeline: cellar.id }) : undefined;
     };
 
     const exporterOf = (item: CatalogItem, signal: AbortSignal) => {
@@ -555,7 +561,7 @@ export const createEngineSwitchesModule =
       const pipelines = (await deps.ingestion.list(tenant, item.id)).filter((p) => p.spec.enabled);
       // A parts pipeline reads parts only the knowledge database has: neither a copy nor a
       // re-ingestion off it leaves a dataset its pipeline can fill (issue 635).
-      const parts = knowledge ? undefined : partsProblem(pipelines);
+      const parts = knowledge ? undefined : offKnowledgeProblem(pipelines);
       const copyProblem = knowledge
         ? (missingModel ??
           (embedding && !modelAllowed(item, embedding.model)

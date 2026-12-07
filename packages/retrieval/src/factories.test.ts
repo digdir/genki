@@ -340,6 +340,19 @@ describe('agent retrieval factory', () => {
     );
   });
 
+  it("a source of a conversation file or a kept document says it is the person's own (#1377)", async () => {
+    const s = stub([], { c1: { own: 'conversation' }, c2: { own: 'kept' }, c3: { own: 'other' } });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+
+    expect(read.map((c) => [c.chunkId, c.own])).toEqual([
+      ['c1', 'conversation'],
+      ['c2', 'kept'],
+      ['c3', undefined],
+    ]);
+  });
+
   it("carries a chunk's page, page range, PDF address and heading path into the chunks", async () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
     const s = stub([], {
@@ -415,6 +428,15 @@ describe('agent retrieval factory', () => {
       ],
     });
     expect(await agent.facets(['secret'], 2, signal)).toEqual({});
+  });
+
+  it('gives a step flow the values of a declared filter field and nothing for an undeclared one', async () => {
+    const rag = createRagRetrieval({ knowledge: stub().knowledge });
+
+    const values = await rag.facets(['orgs_short', 'secret'], signal);
+
+    expect(Object.keys(values)).toEqual(['orgs_short']);
+    expect(await rag.facets(['secret'], signal)).toEqual({});
   });
 
   const counted = () => {

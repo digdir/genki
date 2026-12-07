@@ -17,6 +17,8 @@ export interface FlowChunk {
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
   score?: number;
   rerankScore?: number;
 }
@@ -48,11 +50,21 @@ export interface FlowRetrieval {
   ): Promise<{ queries: string[]; userIntent?: string }>;
   retrieve(
     queries: string[],
-    options: { userIntent?: string; filters?: Record<string, (string | number)[]> },
+    options: { userIntent?: string; filters?: Record<string, unknown> },
     signal: AbortSignal,
   ): Promise<{ chunks: FlowChunk[]; attribution?: unknown }>;
-  rerank(query: string, chunks: FlowChunk[], signal: AbortSignal): Promise<FlowChunk[]>;
+  /** `onDegraded` hears the reranker's message when it failed and the search order was kept. */
+  rerank(
+    query: string,
+    chunks: FlowChunk[],
+    signal: AbortSignal,
+    onDegraded?: (message: string) => void,
+  ): Promise<FlowChunk[]>;
   documents?(query: FlowDocumentQuery, signal: AbortSignal): Promise<FlowDocument[]>;
+  facets?(
+    fields: string[],
+    signal: AbortSignal,
+  ): Promise<Record<string, { value: string; count: number }[]>>;
   readDocument?(document: string, maxChunks: number, signal: AbortSignal): Promise<FlowChunk[]>;
 }
 

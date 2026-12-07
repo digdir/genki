@@ -463,7 +463,7 @@ describe('live service page', () => {
   it('shows Kunnskapsassistenten as an agent with its budget, not as a step flow', async () => {
     await renderLive('#/services/kunnskapsassistenten/how-it-works', kaPlatform);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Bytt arbeidsmåte' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Bytt teknikk' }));
     expect(
       await screen.findByRole('heading', { level: 3, name: 'Agent (søker selv)' }),
     ).toBeTruthy();
@@ -515,9 +515,7 @@ describe('live service page', () => {
   ])('maps strategy %#: %s', async (strategy, name, field, value) => {
     await renderLive('#/services/kunnskapsassistenten/advanced/how', serviceWith(strategy));
 
-    fireEvent.click(
-      await screen.findByRole('button', { name: /^Bytt (arbeidsmåte|arbeidsflyt)$/ }),
-    );
+    fireEvent.click(await screen.findByRole('button', { name: /^Bytt (teknikk|arbeidsflyt)$/ }));
     expect(await screen.findByRole('heading', { level: 3, name })).toBeTruthy();
     expect(screen.queryByText(`${strategy.id}@1`)).toBeNull();
     expect(
@@ -548,7 +546,7 @@ describe('live service page', () => {
     };
     await renderLive('#/services/kunnskapsassistenten/setup/how', fetch);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Bytt arbeidsmåte' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Bytt teknikk' }));
     expect(await screen.findByText(/støtter ikke temperatur/)).toBeTruthy();
   });
 

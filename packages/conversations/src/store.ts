@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Figure } from '@genai/contracts';
+import type { Figure, ResearchPlan } from '@genai/contracts';
 import { activeLeaf } from './branches.js';
 
 export interface Owner {
@@ -47,6 +47,8 @@ export interface MessageSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 export interface MessageMarker {
@@ -68,10 +70,13 @@ export interface Message {
   sources?: MessageSource[];
   markers?: MessageMarker[];
   figures?: Figure[];
+  plan?: ResearchPlan;
+  followUps?: string[];
   diagnostics?: unknown;
   parentId?: string;
   task?: string;
   stopped?: true;
+  failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
 }
@@ -93,10 +98,13 @@ export interface NewMessage {
   sources?: MessageSource[];
   markers?: MessageMarker[];
   figures?: Figure[];
+  plan?: ResearchPlan;
+  followUps?: string[];
   diagnostics?: unknown;
   parentId?: string;
   task?: string;
   stopped?: true;
+  failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
 }
@@ -252,9 +260,12 @@ export class InMemoryConversationStore implements ConversationStore {
       ...(input.sources?.length ? { sources: input.sources } : {}),
       ...(input.markers?.length ? { markers: input.markers } : {}),
       ...(input.figures?.length ? { figures: input.figures } : {}),
+      ...(input.plan ? { plan: input.plan } : {}),
+      ...(input.followUps?.length ? { followUps: input.followUps } : {}),
       ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
       ...(input.task === undefined ? {} : { task: input.task }),
       ...(input.stopped ? { stopped: true as const } : {}),
+      ...(input.failure ? { failure: { code: input.failure.code } } : {}),
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       ...(input.input ? { input: input.input } : {}),
       ...(parentId === undefined ? {} : { parentId }),

@@ -24,3 +24,4 @@ export * from './heavy-work.js';
 export * from './knowledge-conversions.js';
 export * from './rederive.js';
 export * from './private-space.js';
+export { convertDeadLetters } from './read-functions.js';

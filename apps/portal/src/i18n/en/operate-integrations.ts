@@ -414,7 +414,7 @@ export const integrationsArea = {
     apiStep3Document:
       'The status is "venter_paa_godkjenning". When the draft is approved, the status changes to "fullfort", and the document is in "resultat".',
     openaiStep2:
-      'Use this if you already have code or tools that talk to OpenAI. Set "model" to the public name of the service. Way of working, knowledge and guardrails follow the service, not the call.',
+      'Use this if you already have code or tools that talk to OpenAI. Set "model" to the public name of the service. Technique, knowledge and guardrails follow the service, not the call.',
     openaiStep3:
       'The response follows the same format as OpenAI. The sources are in an extra field, "kilder".',
     mcpSetup: 'Setup for MCP client',

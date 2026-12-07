@@ -3,10 +3,15 @@ import { InMemoryBlobStore } from '@genai/port-blob';
 import { describe, expect, it } from 'vitest';
 import {
   finishKeptDelete,
+  KeptFileNotStoredError,
+  keptDeleteQueue,
   keptFolderOf,
+  keptUploadStoreMs,
   purgeKeptDocuments,
+  storeKeptUpload,
   type KeptDeleteDeps,
   type KeptJob,
+  type KeptUploadDeps,
 } from './kept-documents.js';
 import { MemoryKeptDocuments } from './kept-documents-memory.js';
 
@@ -137,6 +142,7 @@ describe('deleting a kept document', () => {
     const sent: KeptJob[] = [];
     await purgeKeptDocuments({
       store: s.store,
+      blobs: s.blobs,
       tenants: async () => [tenant],
       idleDays: () => 365,
       sendDelete: async (job) => sent.push(job),
@@ -186,6 +192,7 @@ describe('the idle clock', () => {
     const run = (at: Date, idleDays = 365) =>
       purgeKeptDocuments({
         store: s.store,
+        blobs: s.blobs,
         tenants: async () => [tenant],
         idleDays: () => idleDays,
         sendDelete: async (job) => sent.push(job),
@@ -203,6 +210,7 @@ describe('the idle clock', () => {
       (
         await purgeKeptDocuments({
           store: t.store,
+          blobs: t.blobs,
           tenants: async () => [tenant],
           idleDays: () => 30,
           sendDelete: async () => undefined,
@@ -285,6 +293,7 @@ describe("a project's documents (#1188)", () => {
     const run = (at: Date) =>
       purgeKeptDocuments({
         store: s.store,
+        blobs: s.blobs,
         tenants: async () => [tenant],
         idleDays: () => 365,
         sendDelete: async (job) => sent.push(job),
@@ -352,5 +361,222 @@ describe("a project's documents (#1188)", () => {
 
     expect(marked).toEqual([left]);
     expect((await store.find(tenant, left))?.deletedBy).toBe('user');
+  });
+});
+
+describe('an upload that never finished (#1318)', () => {
+  const day = 86_400_000;
+  const at = (ms: number) => new Date(now.getTime() + ms);
+  const nightly = (s: Awaited<ReturnType<typeof setup>>, when: Date, sent: KeptJob[]) =>
+    purgeKeptDocuments({
+      store: s.store,
+      blobs: s.blobs,
+      tenants: async () => [tenant],
+      idleDays: () => 365,
+      sendDelete: async (job) => sent.push(job),
+      now: () => when,
+    });
+  const emptyFolder = async (s: Awaited<ReturnType<typeof setup>>) => {
+    for (const blob of await s.blobs.list(tenant, `${s.folder}/`)) await s.blobs.delete(blob);
+  };
+
+  it('the nightly job refuses a reading document a day old whose file is there', async () => {
+    const s = await setup();
+    const sent: KeptJob[] = [];
+    await nightly(s, at(day - 1000), sent);
+    expect((await s.store.find(tenant, s.id))?.status).toBe('reading');
+
+    await nightly(s, at(day + 1000), sent);
+
+    const found = await s.store.find(tenant, s.id);
+    expect(found?.status).toBe('refused');
+    expect(found?.reason).toBe('document_conversion_timeout');
+    expect(sent).toEqual([]);
+    expect(await s.blobs.list(tenant, `${s.folder}/`)).toHaveLength(2);
+  });
+
+  it('the nightly job deletes a reading document a day old that has no file', async () => {
+    const s = await setup();
+    await emptyFolder(s);
+    const sent: KeptJob[] = [];
+    await nightly(s, at(day - 1000), sent);
+    expect(sent).toEqual([]);
+
+    await nightly(s, at(day + 1000), sent);
+
+    expect(sent).toEqual([{ tenant, document: s.id }]);
+    expect(await s.store.find(tenant, s.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'retention',
+    });
+    await finishKeptDelete({ ...s.deps, now: () => at(day + 1000) }, sent[0] as KeptJob);
+    expect(await s.store.find(tenant, s.id)).toBeUndefined();
+    expect(s.audited).toMatchObject([{ document: s.id, by: 'retention' }]);
+  });
+
+  it('the delete job tries again while an upload may still store its file', async () => {
+    const s = await setup();
+    await emptyFolder(s);
+    await s.store.markDeleting(tenant, s.user, s.id);
+
+    // The upload's file has not landed yet: the job fails, so the queue tries again.
+    await expect(
+      finishKeptDelete({ ...s.deps, now: () => at(60_000) }, { tenant, document: s.id }),
+    ).rejects.toThrow(KeptFileNotStoredError);
+    expect((await s.store.find(tenant, s.id))?.status).toBe('deleting');
+    expect(s.audited).toEqual([]);
+
+    await s.blobs.put(
+      { tenant, path: `${s.folder}/Budsjett.pdf` },
+      new Uint8Array([1]),
+      'application/pdf',
+    );
+    expect(
+      await finishKeptDelete({ ...s.deps, now: () => at(120_000) }, { tenant, document: s.id }),
+    ).toBe(true);
+    expect(await s.blobs.list(tenant, `${s.folder}/`)).toEqual([]);
+    expect(await s.store.find(tenant, s.id)).toBeUndefined();
+  });
+
+  it('a retried delete whose files are already gone finishes without waiting for the nightly run', async () => {
+    const s = await setup();
+    await s.store.markDeleting(tenant, s.user, s.id);
+    // The first try deletes the files, then the audit log is down.
+    const audit = s.deps.audit.deleted;
+    s.deps.audit.deleted = () => Promise.reject(new Error('audit down'));
+    await expect(
+      finishKeptDelete({ ...s.deps, now: () => at(60_000) }, { tenant, document: s.id }),
+    ).rejects.toThrow('audit down');
+    expect(await s.blobs.list(tenant, `${s.folder}/`)).toEqual([]);
+    s.deps.audit.deleted = audit;
+
+    // The queue's next try, once no upload can still be storing its file, finishes it.
+    expect(
+      await finishKeptDelete(
+        { ...s.deps, now: () => at(keptUploadStoreMs + 1000) },
+        { tenant, document: s.id },
+      ),
+    ).toBe(true);
+    expect(await s.store.find(tenant, s.id)).toBeUndefined();
+    expect(s.audited).toMatchObject([{ document: s.id }]);
+  });
+
+  it("the delete job's wait for an upload ends within the queue's own tries", () => {
+    expect(keptUploadStoreMs).toBeLessThan(
+      keptDeleteQueue.retryLimit * (keptDeleteQueue.retryDelaySeconds ?? 0) * 1000,
+    );
+  });
+});
+
+describe('storing an upload (#1318)', () => {
+  const pdf = new Uint8Array([1, 2, 3]);
+  const start = async () => {
+    const store = new MemoryKeptDocuments(() => now);
+    const blobs = new InMemoryBlobStore();
+    const user =
+      (await store.userOf({ tenant, issuer: 'https://ansattporten.no', subject: 'kari' }, true)) ??
+      '';
+    const id = randomUUID();
+    const reads: KeptJob[] = [];
+    const deletes: KeptJob[] = [];
+    const deps: KeptUploadDeps = {
+      store,
+      blobs,
+      sendRead: async (job) => reads.push(job),
+      sendDelete: async (job) => deletes.push(job),
+    };
+    const send = (d: KeptUploadDeps = deps) =>
+      storeKeptUpload(
+        d,
+        tenant,
+        { id, user, name: 'Budsjett.pdf', mediaType: 'application/pdf', size: pdf.length },
+        { name: 'Budsjett.pdf', body: pdf, mediaType: 'application/pdf' },
+      );
+    return {
+      store,
+      blobs,
+      user,
+      id,
+      reads,
+      deletes,
+      deps,
+      send,
+      folder: `${keptFolderOf({ user, id })}/`,
+    };
+  };
+
+  it('an upload whose file fails marks its row deleting and sends its delete', async () => {
+    const u = await start();
+    await expect(
+      u.send({
+        ...u.deps,
+        blobs: {
+          ...u.blobs,
+          put: () => Promise.reject(new Error('blob store down')),
+          delete: (k) => u.blobs.delete(k),
+        },
+      }),
+    ).rejects.toThrow('blob store down');
+    expect((await u.store.find(tenant, u.id))?.status).toBe('deleting');
+    expect(u.deletes).toEqual([{ tenant, document: u.id }]);
+    expect(u.reads).toEqual([]);
+  });
+
+  it('an upload whose row is gone when it reads it again deletes its file', async () => {
+    const u = await start();
+    const result = await u.send({
+      ...u.deps,
+      store: {
+        ...u.deps.store,
+        add: (t, d) => u.store.add(t, d),
+        markDeleting: (t, us, d) => u.store.markDeleting(t, us, d),
+        find: async () => undefined,
+      },
+    });
+    expect(result).toEqual({ gone: true });
+    expect(await u.blobs.list(tenant, u.folder)).toEqual([]);
+    expect(u.reads).toEqual([]);
+  });
+});
+
+describe('kept documents still reading, in memory (#1318)', () => {
+  it('lists only kept documents still reading from before the cutoff', async () => {
+    let at = now;
+    const store = new MemoryKeptDocuments(() => at);
+    const user =
+      (await store.userOf({ tenant, issuer: 'https://ansattporten.no', subject: 'kari' }, true)) ??
+      '';
+    const add = () =>
+      store.add(tenant, {
+        id: randomUUID(),
+        user,
+        name: 'a.pdf',
+        mediaType: 'application/pdf',
+        size: 1,
+      });
+    const old = await add();
+    const ready = await add();
+    await store.settle(tenant, ready.id, { status: 'ready' });
+    const file = await store.addConversationFile(tenant, {
+      id: randomUUID(),
+      conversation: 'samtale',
+      folder: 'run-documents/x/conversations/c-samtale/u1',
+      name: 'a.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
+    at = new Date(now.getTime() + 60_000);
+    const young = await add();
+    const cutoff = new Date(now.getTime() + 1000).toISOString();
+
+    expect((await store.staleReading(tenant, cutoff)).map((d) => d.id)).toEqual([old.id]);
+    expect(await store.markAbandonedDeleting(tenant, file.id)).toBe(false);
+    expect(await store.markAbandonedDeleting(tenant, ready.id)).toBe(false);
+    expect(await store.markAbandonedDeleting(tenant, old.id)).toBe(true);
+    expect(await store.find(tenant, old.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'retention',
+    });
+    expect((await store.find(tenant, young.id))?.status).toBe('reading');
   });
 });

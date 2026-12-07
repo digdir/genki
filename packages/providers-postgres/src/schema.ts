@@ -66,6 +66,11 @@ const tenantTables = [
   'kept_documents',
   'kept_turns',
   'user_projects',
+  'app_guests',
+  'app_invites',
+  'app_guest_usage',
+  'user_memory',
+  'research_spend',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -89,12 +94,16 @@ const platformTables = [
   'state_accounts_codes',
   'state_appropriations',
   'state_appropriations_read',
+  'stortinget_sessions',
+  'stortinget_cases',
+  'stortinget_questions',
 ];
 
 const definerFunctions = [
   'find_legacy_api_key(text)',
   'touch_legacy_api_key(text, timestamptz)',
   'platform_tenant_settings()',
+  'platform_user_memory_services()',
   'platform_admin_audit()',
   'platform_support_sessions()',
   'find_eval_run(text)',
@@ -126,6 +135,8 @@ const definerFunctions = [
   'replace_knowledge_orphans(jsonb)',
   'platform_knowledge_orphans()',
   'platform_dataset_drops()',
+  'ended_app_guests(timestamptz, integer)',
+  'drop_expired_app_invites(timestamptz)',
 ];
 
 const platformAccess = `coalesce(current_setting('app.platform_access', true), '') <> ''`;
@@ -532,6 +543,79 @@ const migrations: string[] = [
        return ended;
      end $$`,
   ...tenantIsolation('bff_sessions'),
+  `create table if not exists app_guests (
+     tenant text not null,
+     client text not null,
+     id text not null,
+     person_key text not null,
+     issuer text not null,
+     name text,
+     assurance text,
+     invite text,
+     added_at timestamptz not null,
+     added_by text not null,
+     ends_at timestamptz,
+     removed_at timestamptz,
+     erased_at timestamptz,
+     primary key (tenant, client, id),
+     unique (tenant, client, person_key)
+   )`,
+  `create index if not exists app_guests_ends on app_guests (ends_at) where ends_at is not null`,
+  ...tenantIsolation('app_guests'),
+  `create table if not exists app_invites (
+     tenant text not null,
+     client text not null,
+     id text not null,
+     code_hash text not null,
+     reason text not null,
+     created_by text not null,
+     created_at timestamptz not null,
+     expires_at timestamptz not null,
+     guest_ends_at timestamptz,
+     used_at timestamptz,
+     guest text,
+     primary key (tenant, client, id),
+     unique (tenant, client, code_hash)
+   )`,
+  `alter table app_invites add column if not exists name text`,
+  ...tenantIsolation('app_invites'),
+  `create table if not exists app_guest_usage (
+     tenant text not null,
+     client text not null,
+     person_key text not null,
+     day date not null,
+     questions integer not null default 0,
+     cost_micro_nok bigint not null default 0,
+     primary key (tenant, client, person_key, day)
+   )`,
+  ...tenantIsolation('app_guest_usage'),
+  `create table if not exists research_spend (
+     tenant text not null,
+     service text not null,
+     person_key text not null,
+     month date not null,
+     cost_micro_nok bigint not null default 0,
+     primary key (tenant, service, person_key, month)
+   )`,
+  ...tenantIsolation('research_spend'),
+  `create or replace function ended_app_guests(p_at timestamptz, p_limit integer)
+     returns setof app_guests
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from app_guests
+         where (removed_at is null and ends_at <= p_at)
+            or (removed_at is not null and erased_at is null)
+         order by coalesce(removed_at, ends_at) limit p_limit;
+     end $$`,
+  `create or replace function drop_expired_app_invites(p_at timestamptz) returns integer
+     language plpgsql volatile security definer set search_path = public
+     as $$ declare dropped integer; begin
+       perform require_platform_access();
+       delete from app_invites where used_at is null and expires_at <= p_at;
+       get diagnostics dropped = row_count;
+       return dropped;
+     end $$`,
   `create table if not exists request_leases (
      tenant text not null,
      name text not null,
@@ -1409,6 +1493,7 @@ const migrations: string[] = [
    end $$`,
   `create index if not exists conversations_project on conversations (tenant, project_id)
      where project_id is not null`,
+  // A login's memory in one service (ADR 0088): «Om deg» and learnt facts, sealed per owner.
   // A login's project documents (#1188) are kept documents with a project. No foreign key: the id
   // stays on a row being deleted after its project went, since its files and chunks are found by it.
   `alter table kept_documents add column if not exists project_id text`,
@@ -1468,6 +1553,80 @@ const migrations: string[] = [
      hash text not null,
      rows integer not null
    )`,
+  // stortinget@1's platform tables, no tenant; a case is keyed by session and id (ADR 0082).
+  `create table if not exists stortinget_sessions (
+     session text primary key,
+     read_at timestamptz not null,
+     cases integer not null,
+     questions integer not null
+   )`,
+  `create table if not exists stortinget_cases (
+     session text not null,
+     id integer not null,
+     title text not null,
+     short_title text not null,
+     reference text,
+     committee_id text,
+     committee text,
+     done boolean not null,
+     updated timestamptz,
+     detail jsonb not null,
+     search tsvector generated always as (to_tsvector('norwegian'::regconfig,
+       title || ' ' || short_title || ' ' || coalesce(reference, '') || ' ' ||
+       coalesce(detail ->> 'decisionSummary', ''))) stored,
+     primary key (session, id)
+   )`,
+  `create index if not exists stortinget_cases_id on stortinget_cases (id)`,
+  `create index if not exists stortinget_cases_search on stortinget_cases using gin (search)`,
+  `create table if not exists stortinget_questions (
+     id integer primary key,
+     session text not null,
+     number integer not null,
+     title text not null,
+     question text,
+     reasons text,
+     answer text,
+     asker_id text,
+     asker text,
+     party text,
+     minister_id text,
+     minister text,
+     answered_by_id text,
+     answered_by text,
+     on_behalf_of text,
+     dated timestamptz,
+     answered timestamptz,
+     search tsvector generated always as (to_tsvector('norwegian'::regconfig,
+       title || ' ' || coalesce(question, '') || ' ' || coalesce(answer, ''))) stored
+   )`,
+  `create index if not exists stortinget_questions_number on stortinget_questions (session, number)`,
+  `create index if not exists stortinget_questions_search on stortinget_questions using gin (search)`,
+  `create table if not exists user_memory (
+     id text primary key,
+     tenant text not null,
+     service text not null,
+     owner_hash text not null,
+     project_id text references user_projects (id) on delete cascade,
+     kind text not null check (kind in ('about', 'learnt')),
+     created bigint not null,
+     updated bigint not null,
+     last_used bigint not null,
+     body bytea not null
+   )`,
+  `create index if not exists user_memory_owner on user_memory (tenant, service, owner_hash, created desc)`,
+  `create unique index if not exists user_memory_about on user_memory (tenant, service, owner_hash)
+     where kind = 'about'`,
+  `create index if not exists user_memory_unused on user_memory (tenant, service, last_used)
+     where kind = 'learnt'`,
+  ...tenantIsolation('user_memory'),
+  // The nightly retention reads which services hold memory, ids only, across organisations.
+  `create or replace function platform_user_memory_services()
+     returns table (tenant text, service text)
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select distinct m.tenant, m.service from user_memory m order by 1, 2;
+     end $$`,
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
   `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,
@@ -1484,6 +1643,43 @@ const migrations: string[] = [
   `grant usage, select on all sequences in schema public to ${runtimeRole}`,
   ...definerFunctions.map((fn) => `revoke all on function ${fn} from public`),
   `grant execute on function ${definerFunctions.join(', ')} to ${runtimeRole}`,
+  // A run's kept listing pages and hand-back count, the worker's alone (issue 1416).
+  `create table if not exists listing_pages (
+     scope text not null,
+     dataset text not null,
+     run text not null,
+     part text not null,
+     page integer not null,
+     rows jsonb not null,
+     saved_at timestamptz not null,
+     primary key (scope, run, part, page)
+   )`,
+  `create index if not exists listing_pages_saved on listing_pages (saved_at)`,
+  `create index if not exists listing_pages_dataset on listing_pages (scope, dataset)`,
+  ...tenantIsolation('listing_pages', 'scope'),
+  `create table if not exists listing_hand_backs (
+     scope text not null,
+     dataset text not null,
+     run text not null,
+     count integer not null,
+     saved_at timestamptz not null,
+     primary key (scope, run)
+   )`,
+  ...tenantIsolation('listing_hand_backs', 'scope'),
+  `grant select, insert, update, delete on listing_pages, listing_hand_backs to ${workerRole}`,
+  // The retention sweep, across organisations, under platform access.
+  `create or replace function drop_old_listing_pages(p_before timestamptz) returns integer
+     language plpgsql volatile security definer set search_path = public
+     as $$ declare dropped integer; handed integer; begin
+       perform require_platform_access();
+       delete from listing_pages where saved_at < p_before;
+       get diagnostics dropped = row_count;
+       delete from listing_hand_backs where saved_at < p_before;
+       get diagnostics handed = row_count;
+       return dropped + handed;
+     end $$`,
+  `revoke all on function drop_old_listing_pages(timestamptz) from public`,
+  `grant execute on function drop_old_listing_pages(timestamptz) to ${workerRole}`,
 ];
 
 export const grantRuntimeRole = async (pool: Pool, role: string) => {

@@ -104,6 +104,15 @@
     grid-template-columns: 32px minmax(0, 1fr);
   }
 
+  .v3-publish-change-value,
+  .v3-publish-change-link {
+    grid-column: 2;
+  }
+
+  .v3-publish-change-link {
+    justify-self: start;
+  }
+
   .v3-publish-blockers > li {
     grid-template-columns: 20px minmax(0, 1fr);
   }

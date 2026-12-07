@@ -114,9 +114,11 @@ describe('the delivery workflows', () => {
 });
 
 describe('the weekly summary workflow', () => {
-  it('runs on Fridays at both UTC hours that can be 12:00 in Oslo, and by hand, never on a pull request', () => {
+  it('runs on Fridays at several off-the-hour times, and by hand, never on a pull request', () => {
     expect(Object.keys(weekly.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
-    expect(weekly.on.schedule).toEqual([{ cron: '0 10 * * 5' }, { cron: '0 11 * * 5' }]);
+    expect(weekly.on.schedule).toEqual(
+      ['0 10', '17 10', '0 11', '47 11', '23 14'].map((time) => ({ cron: `${time} * * 5` })),
+    );
   });
 
   it('lets the script pick the schedule that is 12:00 in Oslo and posts only then', () => {
@@ -124,6 +126,26 @@ describe('the weekly summary workflow', () => {
     expect(due?.env?.SCHEDULE).toBe('${{ github.event.schedule }}');
     expect(post.if).toBe("needs.collect.outputs.due == 'true'");
     expect(collect.if).toBe("github.ref == 'refs/heads/main'");
+  });
+
+  it('reposts in the same week only when the repost input is set by hand', () => {
+    const inputs = (weekly.on.workflow_dispatch as { inputs: Record<string, { default: unknown }> })
+      .inputs;
+    expect(inputs.repost?.default).toBe(false);
+    const due = collect.steps.find((s) => s.id === 'due');
+    expect(due?.env?.REPOST).toBe('${{ inputs.repost }}');
+  });
+
+  it('a dry run by hand posts nothing and uploads the text, and a schedule never dry runs', () => {
+    const inputs = (weekly.on.workflow_dispatch as { inputs: Record<string, { default: unknown }> })
+      .inputs;
+    expect(inputs.dry_run?.default).toBe(false);
+    expect(collect.steps.find((s) => s.id === 'due')?.env?.DRY_RUN).toBe('${{ inputs.dry_run }}');
+    const step = post.steps.find((s) => s.run === 'node scripts/delivery.ts weekly-post');
+    expect(step?.env?.DRY_RUN).toBe('${{ inputs.dry_run }}');
+    expect(step?.env?.SCHEDULE).toBe('${{ github.event.schedule }}');
+    const upload = post.steps.find((s) => s.with?.name === 'weekly-preview');
+    expect(upload?.with?.path).toBe('delivery-out/preview.md');
   });
 
   it('posts once a week: runs queue, and only a real post leaves the posted artifact', () => {

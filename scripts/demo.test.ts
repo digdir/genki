@@ -38,6 +38,11 @@ import {
   cached,
   Cancelled,
   demoOfRecording,
+  LeftApp,
+  navigationProblem,
+  openSignIn,
+  signInOn,
+  stayOn,
   demoSignIn,
   downloadEditSource,
   failureOf,
@@ -79,7 +84,7 @@ import { spendOf } from './demo-voice.ts';
 
 const demosDir = join(import.meta.dirname, '../demos');
 const minimal = (steps: string) =>
-  `title: T\nlanguage: nb-NO\nvoice: nb-NO-PernilleNeural\nstart: https://portal.genki-test.digdir.cloud\nsteps:\n${steps}`;
+  `title: T\nlanguage: nb-NO\nvoice: nb-NO-PernilleNeural\nstart: https://portal.genki.digdir.cloud\nsteps:\n${steps}`;
 const clock = () => {
   let t = 0;
   return { now: () => t, pause: (ms: number) => void (t += ms) };
@@ -419,7 +424,7 @@ describe('demo recordings', () => {
     );
     expect(failure.step).toBe(0);
     expect(failure.message).toBe(
-      'The start page https://portal.genki-test.digdir.cloud never showed «Prøveområde»\n  Timeout 30000ms',
+      'The start page https://portal.genki.digdir.cloud never showed «Prøveområde»\n  Timeout 30000ms',
     );
   });
 
@@ -891,11 +896,11 @@ describe('voicing and example data', () => {
   it('records a demo of example data against the local mock apps, start page and opened pages alike', () => {
     const demo = parseDemo(
       minimal(
-        '  - say: Hei\n    do:\n      - [open, "https://console.genki-test.digdir.cloud/#/demos"]\n',
+        '  - say: Hei\n    do:\n      - [open, "https://console.genki.digdir.cloud/#/demos"]\n',
       ).replace('steps:', 'exampleData: true\nsteps:'),
     );
     const local = withExampleData(
-      { ...demo, start: 'https://portal.genki-test.digdir.cloud/#/overview' },
+      { ...demo, start: 'https://portal.genki.digdir.cloud/#/overview' },
       {},
     );
     expect(local.start).toBe('http://portal.localhost:5173/#/overview');
@@ -1637,5 +1642,113 @@ describe('walkthrough capture', () => {
     );
     expect(demo).toMatchObject({ style: 'walkthrough', density: 'large' });
     expect(demo.steps[0]?.still).toBe(true);
+  });
+});
+
+describe("a demo of a service's app", () => {
+  const origin = 'https://kunnskap.example.no';
+  const stored = (
+    steps: unknown[],
+    extra: Record<string, unknown> = {},
+    serviceApp: unknown = { hostname: 'kunnskap.example.no', origin, environment: 'prod' },
+  ) =>
+    ({
+      id: 'r1',
+      demo: 'ka-tour',
+      demoSpec: {
+        title: 'T',
+        language: 'nb-NO',
+        voice: 'cedar',
+        app: 'service-app',
+        service: 'kunnskapsassistenten',
+        path: '/',
+        steps,
+        ...extra,
+      },
+      ...(serviceApp ? { serviceApp } : {}),
+      settings: { viewport: [1280, 720], tenant: '991825827' },
+    }) as unknown as Parameters<typeof storedProblem>[0];
+
+  it('refuses a step that opens an address outside the service app', () => {
+    const away = [{ say: 'En.', do: [['open', 'https://portal.example.no/#/overview']] }];
+
+    expect(navigationProblem(away as never, origin)).toMatch(/step 1 opens .*outside/);
+    expect(storedProblem(stored(away), {})).toMatch(/outside the service's app/);
+  });
+
+  it('refuses to record when the browser has left the service app', () => {
+    expect(() => stayOn(origin, 'https://portal.example.no/#/overview')).toThrow(LeftApp);
+    expect(() => stayOn(origin, 'https://kunnskap.example.no.evil.example/')).toThrow(LeftApp);
+    expect(() => stayOn(origin, 'about:blank')).toThrow(LeftApp);
+    expect(() => stayOn(origin, `${origin}/innstillinger`)).not.toThrow();
+  });
+
+  it('refuses a sign-in address that is not the recorder route on the app', () => {
+    expect(() => signInOn(origin, 'https://evil.example/auth/recorder?code=x')).toThrow();
+    expect(() => signInOn(origin, `${origin}/auth/callback?code=x`)).toThrow();
+    expect(signInOn(origin, `${origin}/auth/recorder?code=x`)).toBe(
+      `${origin}/auth/recorder?code=x`,
+    );
+  });
+
+  it('never puts the one-time sign-in code in the error when the browser cannot open the sign-in page', () => {
+    const code = ['engangs', 'kode'].join('-');
+    const failing = (url: string) => {
+      throw new Error(`Command failed: agent-browser open ${url}`);
+    };
+
+    const thrown = (() => {
+      try {
+        openSignIn(failing, origin, `${origin}/auth/recorder?code=${code}`);
+      } catch (error) {
+        return String(error);
+      }
+      return '';
+    })();
+
+    expect(thrown).toMatch(/could not open the sign-in page/);
+    expect(thrown).not.toContain(code);
+  });
+
+  it('refuses a service app demo with no active hostname, off https, or with example data, and says why', () => {
+    expect(
+      storedProblem(
+        stored([{ say: 'En.' }], {}, { problem: 'x', message: 'no hostname here' }),
+        {},
+      ),
+    ).toBe('no hostname here');
+    expect(storedProblem(stored([{ say: 'En.' }], {}, null), {})).toMatch(/no active hostname/);
+    expect(
+      storedProblem(
+        stored([{ say: 'En.' }], {}, { hostname: 'k', origin: 'http://k', environment: 'prod' }),
+        {},
+      ),
+    ).toMatch(/not on https/);
+    expect(storedProblem(stored([{ say: 'En.' }], { exampleData: true }), {})).toMatch(
+      /no example data/,
+    );
+  });
+
+  it('records a service app demo on its own hostname', () => {
+    const demo = demoOfRecording(
+      stored([{ say: 'En.', do: [['open', `${origin}/innstillinger`]] }], {
+        path: '/innstillinger',
+      }),
+      { DEMO_PORTAL_URL: 'https://portal.example.no' },
+    );
+
+    expect(storedProblem(stored([{ say: 'En.' }]), {})).toBeUndefined();
+    expect(demo.start).toBe(`${origin}/innstillinger`);
+    expect(demo.appOrigin).toBe(origin);
+  });
+
+  it('records portal demos as before, with no app origin', () => {
+    const demo = demoOfRecording(
+      { ...stored([{ say: 'En.' }], { app: 'portal', service: undefined }, null) },
+      { DEMO_PORTAL_URL: 'https://portal.example.no' },
+    );
+
+    expect(demo.start).toBe('https://portal.example.no/');
+    expect(demo.appOrigin).toBeUndefined();
   });
 });

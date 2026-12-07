@@ -10,6 +10,7 @@ import {
   bootstrapMean,
   caseTypeOf,
   caseView,
+  cellSupportJudgeId,
   claimSupportJudgeId,
   criteriaJudgeId,
   defaultObserve,
@@ -33,6 +34,7 @@ import {
   type SinkAgreement,
   type OptInEvaluator,
   trajectoryId,
+  researchChecksId,
 } from '@genai/eval';
 import {
   backgroundLeases,
@@ -42,7 +44,7 @@ import {
 } from './background-lease.js';
 import { actorOf } from './admin.js';
 import { appendVersion } from './config-store.js';
-import { definitionSubject } from './definition-subject.js';
+import { answerSubject, definitionSubject } from './definition-subject.js';
 import {
   connectionsCovering,
   deliveryGate,
@@ -502,7 +504,10 @@ const modelsOf = (definition: Record<string, unknown>) => {
 };
 
 // Without a chosen variant, the first one, as the draft runner does.
-export const answeringModel = ({ definition, variant }: Subject) => {
+export const answeringModel = ({
+  definition,
+  variant,
+}: Pick<Subject, 'definition'> & Partial<Subject>) => {
   const variants = isRecord(definition.spec) ? definition.spec.variants : undefined;
   const list = Array.isArray(variants) ? (variants as Variant[]) : [];
   const chosen = variant === undefined ? list[0] : list.find((v) => variantId(v) === variant);
@@ -712,7 +717,9 @@ export const serviceEval = (
 
   const optInEvaluatorIds: Record<OptInEvaluator, string> = {
     'claim-support': claimSupportJudgeId,
+    'cell-support': cellSupportJudgeId,
     trajectory: trajectoryId,
+    research: researchChecksId,
   };
 
   /** The deterministic evaluators that compute a publishing gate's metric from the answers alone. */
@@ -1322,6 +1329,8 @@ export const serviceEval = (
         ? await deps.traceSinks.experimentUrl(tenant, sink, runId).catch(() => undefined)
         : undefined;
     const startedAt = leases.now().toISOString();
+    const validated = validateDefinition(subject.definition, deps.plugins);
+    const spec = validated.ok ? validated.definition.spec : subject.definition.spec;
     const first: EvalRun = {
       id: runId,
       testSet: { tenant, id: set.metadata.id, version: set.metadata.version },
@@ -1354,11 +1363,10 @@ export const serviceEval = (
         ...(subject.environment ? { environment: subject.environment } : {}),
         ...(model ? { model } : {}),
         ...(only ? { selected: only } : {}),
+        answers: answerSubject(spec, subject.files),
       },
       ...leases.stamp(),
     };
-    const validated = validateDefinition(subject.definition, deps.plugins);
-    const spec = validated.ok ? validated.definition.spec : subject.definition.spec;
     const record = { tenant, service, subject: definitionSubject(spec) };
     let task = '';
     const lease = leases.hold(`${tenant}/${first.id}`, first, (run) =>

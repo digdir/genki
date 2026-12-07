@@ -111,9 +111,14 @@ export interface ServiceSpec {
   uploads?: {
     /** Takes files sent with a question, kept for the conversation (#1170). */
     conversation?: boolean;
+    /** Each person keeps their own documents, «Dine dokumenter». */
     kept?: boolean;
+    /** Documents in a person's projects; left out, it follows `kept` (#1374). */
+    projectDocuments?: boolean;
     keptTurns?: 'hidden' | 'visible';
   };
+  /** Memory across conversations (ADR 0088); absent means off. */
+  memory?: { about?: boolean; learn?: boolean; retentionDays?: number; model?: string };
   tools?: ToolRef[];
   skills?: string[];
   model: {

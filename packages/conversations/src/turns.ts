@@ -1,7 +1,21 @@
+import type { UserContext } from '@genai/kernel';
 import { activeBranch } from './branches.js';
 import { userKey, type ConversationCaller } from './routes.js';
+import {
+  environmentOf,
+  memoryLineHeader,
+  remembersOnePerson,
+  runsOwnService,
+  type MemoryOwner,
+} from './memory.js';
 import type { UserProjectStore } from './projects.js';
-import { defaultTopic, type ConversationStore, type NewMessage, type Owner } from './store.js';
+import {
+  defaultTopic,
+  type ConversationStore,
+  type MessageSource,
+  type NewMessage,
+  type Owner,
+} from './store.js';
 
 export interface PriorTurn {
   role: 'user' | 'assistant';
@@ -17,14 +31,52 @@ export type OpenedTurns =
       instructions?: string;
       /** The id of the thread's project, set only once the caller's own project was found. */
       project?: string;
+      context?: UserContext;
     }
   | { ok: false; code: string; message: string };
 
+/** A turn's answer was stored: what the memory writer may learn from, the user's own words only. */
+export interface StoredTurn {
+  owner: MemoryOwner;
+  principal: ConversationCaller['principal'];
+  thread: string;
+  task: string;
+  question: string;
+  project?: string;
+  environment?: string;
+}
+
+export interface TurnMemory {
+  /** «Om deg» and what was learnt, for the caller in the service; nothing when memory is off. */
+  read(
+    owner: MemoryOwner,
+    project?: string,
+    environment?: string,
+  ): Promise<Pick<UserContext, 'about' | 'memories'> | undefined>;
+  /** Called after an answer is stored; runs outside the answer's latency. */
+  learn(turn: StoredTurn): Promise<void>;
+  /** The environment the turn runs in, chosen as for its run; not ok means no memory. */
+  environment?(
+    caller: ConversationCaller,
+    request: Request,
+    service: string,
+  ): Promise<{ ok: boolean; name?: string }>;
+}
+
 export interface ConversationTurns {
-  open(request: Request, input: { conversationId?: string; agentId: string }): Promise<OpenedTurns>;
+  open(
+    request: Request,
+    input: { conversationId?: string; agentId: string; capability?: string },
+  ): Promise<OpenedTurns>;
   append(request: Request, conversationId: string, message: NewMessage): Promise<void>;
   discard(request: Request, conversationId: string): Promise<void>;
   owns(request: Request, conversationId: string): Promise<boolean>;
+  cited(
+    request: Request,
+    conversationId: string,
+    task: string,
+    agentId: string,
+  ): Promise<{ text: string; sources: MessageSource[] } | undefined>;
 }
 
 const turnOwner = (
@@ -52,6 +104,7 @@ export const conversationTurns = (
   callerOf: (request: Request) => Promise<ConversationCaller | undefined>,
   newId: () => string,
   projects?: UserProjectStore,
+  memory?: TurnMemory,
 ): ConversationTurns => {
   const ownerFor = async (request: Request) => {
     const caller = await callerOf(request);
@@ -63,13 +116,67 @@ export const conversationTurns = (
     const project = (await store.get(owner, conversationId))?.project;
     return project ? projects.get(owner, project) : undefined;
   };
+  const servedBy = new WeakMap<Request, { service: string; environment?: string }>();
+  const learnFrom = async (
+    caller: ConversationCaller,
+    owner: Owner,
+    thread: string,
+    task: string,
+    served: { service: string; environment?: string },
+  ) => {
+    const conversation = await store.get(owner, thread);
+    if (conversation?.agentId !== served.service) return;
+    const messages = await store.messages(owner, thread);
+    const question = messages?.find((m) => m.role === 'user' && m.task === task)?.text.trim();
+    if (!question) return;
+    await memory?.learn({
+      owner: { ...owner, service: conversation.agentId },
+      principal: caller.principal,
+      thread,
+      task,
+      question,
+      ...(conversation.project ? { project: conversation.project } : {}),
+      ...(served.environment ? { environment: served.environment } : {}),
+    });
+  };
+  /** Read for the caller only, never from the request; a failed read leaves memory out. */
+  const placeOf = async (request: Request, service: string, capability?: string) => {
+    const caller = memory && (await callerOf(request));
+    if (!memory || !caller || !remembersOnePerson(caller, request)) return undefined;
+    if (!runsOwnService(caller.principal, capability)) return undefined;
+    const place: { ok: boolean; name?: string | undefined } = memory.environment
+      ? await memory.environment(caller, request, service).catch(() => ({ ok: false }))
+      : { ok: true, name: environmentOf(request) };
+    return place.ok ? { service, ...(place.name ? { environment: place.name } : {}) } : undefined;
+  };
+  const contextOf = async (
+    place: { service: string; environment?: string } | undefined,
+    owner: Owner,
+    service: string,
+    project?: { id: string; goal: string },
+  ): Promise<UserContext | undefined> => {
+    const remembered =
+      memory && place
+        ? await memory
+            .read({ ...owner, service }, project?.id, place.environment)
+            .catch(() => undefined)
+        : undefined;
+    const context: UserContext = {
+      ...(project?.goal ? { goal: project.goal } : {}),
+      ...remembered,
+    };
+    return Object.keys(context).length > 0 ? context : undefined;
+  };
   return {
-    open: async (request, { conversationId, agentId }) => {
+    open: async (request, { conversationId, agentId, capability }) => {
       const found = await ownerFor(request);
       if (!found) return { ok: true, id: conversationId ?? newId(), history: [] };
+      const place = await placeOf(request, agentId, capability);
+      if (place) servedBy.set(request, place);
       if (!conversationId) {
         const created = await store.create(found.owner, { agentId, userId: found.userId });
-        return { ok: true, id: created.id, history: [] };
+        const context = await contextOf(place, found.owner, agentId);
+        return { ok: true, id: created.id, history: [], ...(context ? { context } : {}) };
       }
       const messages = await store.messages(found.owner, conversationId);
       if (!messages)
@@ -79,22 +186,48 @@ export const conversationTurns = (
           message: `Conversation not found: ${conversationId}`,
         };
       const project = await projectOf(found.owner, conversationId);
+      const thread = await store.get(found.owner, conversationId);
+      const context =
+        thread?.agentId === agentId
+          ? await contextOf(place, found.owner, agentId, project)
+          : project?.goal
+            ? { goal: project.goal }
+            : undefined;
       return {
         ok: true,
         id: conversationId,
+        ...(context ? { context } : {}),
         ...(project?.goal ? { instructions: project.goal } : {}),
         ...(project ? { project: project.id } : {}),
         history: activeBranch(messages).flatMap((m): PriorTurn[] =>
-          (m.role === 'user' || m.role === 'assistant') && m.text.trim() !== '' && !m.stopped
+          (m.role === 'user' || m.role === 'assistant') &&
+          m.text.trim() !== '' &&
+          !m.stopped &&
+          !m.failure
             ? [{ role: m.role, text: m.text }]
             : [],
         ),
       };
     },
     append: async (request, conversationId, message) => {
-      const found = await ownerFor(request);
+      const caller = await callerOf(request);
+      const found = caller && turnOwner(caller, request);
       if (!found) return;
       await store.append(found.owner, conversationId, message);
+      const served = servedBy.get(request);
+      if (
+        memory &&
+        served &&
+        message.role === 'assistant' &&
+        message.task &&
+        !message.stopped &&
+        !message.failure &&
+        request.headers.get(memoryLineHeader) === 'learn' &&
+        remembersOnePerson(caller, request)
+      )
+        void learnFrom(caller, found.owner, conversationId, message.task, served).catch(
+          () => undefined,
+        );
       const title = message.role === 'user' ? titleOf(message.text) : '';
       if (title === '') return;
       const conversation = await store.get(found.owner, conversationId).catch(() => undefined);
@@ -108,6 +241,16 @@ export const conversationTurns = (
     owns: async (request, conversationId) => {
       const found = await ownerFor(request);
       return found ? (await store.get(found.owner, conversationId)) !== undefined : false;
+    },
+    cited: async (request, conversationId, task, agentId) => {
+      const found = await ownerFor(request);
+      if (!found) return undefined;
+      const conversation = await store.get(found.owner, conversationId).catch(() => undefined);
+      if (conversation?.agentId !== agentId) return undefined;
+      const answer = (await store.messages(found.owner, conversationId))?.find(
+        (m) => m.role === 'assistant' && m.task === task && !m.stopped && !m.failure,
+      );
+      return answer ? { text: answer.text, sources: answer.sources ?? [] } : undefined;
     },
   };
 };

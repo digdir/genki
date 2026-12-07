@@ -15,6 +15,7 @@ import {
   InMemoryClients,
   keyGrantPolicy,
   LEGACY_KEY_ISSUER,
+  loginModeOf,
   oidcAudienceOf,
   originAllowed,
   verifyApiKey,
@@ -111,6 +112,11 @@ describe('client definitions', () => {
     expect(channelOf('/api/conversations/abc/project')).toBe('conversations');
     expect(channelOf('/api/projects')).toBe('conversations');
     expect(channelOf('/api/projects/p1')).toBe('conversations');
+    expect(channelOf('/api/memory')).toBe('conversations');
+    expect(channelOf('/api/memory/m1')).toBe('conversations');
+    expect(channelOf('/api/memoryx')).toBeUndefined();
+    expect(channelOf('/api/kept-documents')).toBe('conversations');
+    expect(channelOf('/api/kept-documents/d1/file')).toBe('conversations');
     expect(channelOf('/tasks/t1/feedback')).toBe('feedback');
     expect(channelOf('/api/facets')).toBe('facets');
     expect(channelOf('/tenants/991825827/overview')).toBeUndefined();
@@ -137,6 +143,49 @@ describe('hosted clients', () => {
       allowedOrigins: [],
       ...overrides,
     });
+
+  const errorsOf = (definition: unknown) => {
+    const checked = checkClient(definition, []);
+    return checked.ok ? [] : checked.errors.map((e) => e.message).join(' ');
+  };
+  const noOidc = (login: unknown) => {
+    const d = hosted({ login } as Partial<ClientDefinition['spec']>);
+    delete (d.spec as Record<string, unknown>).oidc;
+    return d;
+  };
+
+  it('lets only people of the organisation log in when a hosted client names no login mode', () => {
+    const checked = checkClient(noOidc(undefined), []);
+    if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+    expect(loginModeOf(checked.definition)).toBe('organisation');
+  });
+
+  it('refuses login mode open with the reason it is not offered', () => {
+    expect(errorsOf(noOidc({ mode: 'open', guestLimit: { questionsPerDay: 5 } }))).toContain(
+      'not offered',
+    );
+  });
+
+  it('refuses a guest mode without a limit per guest', () => {
+    expect(errorsOf(noOidc({ mode: 'invited' }))).toContain('limit per guest');
+  });
+
+  it('refuses a guest mode on a client with its own login', () => {
+    expect(
+      errorsOf(hosted({ login: { mode: 'invited', guestLimit: { questionsPerDay: 5 } } })),
+    ).not.toEqual([]);
+  });
+
+  it('refuses a limit per guest above what genki allows', () => {
+    expect(
+      errorsOf(noOidc({ mode: 'invited', guestLimit: { questionsPerDay: 1001 } })),
+    ).not.toEqual([]);
+    expect(errorsOf(noOidc({ mode: 'invited', guestLimit: { krPerDay: 10_001 } }))).not.toEqual([]);
+  });
+
+  it('accepts invited guests with a limit on a hosted client on the platform login', () => {
+    expect(errorsOf(noOidc({ mode: 'invited', guestLimit: { krPerDay: 20 } }))).toEqual([]);
+  });
 
   it('keeps a hosted client’s origins to its hostnames’ origins', () => {
     const checked = checkClient(hosted({ allowedOrigins: ['https://elsewhere.example.no'] }), []);

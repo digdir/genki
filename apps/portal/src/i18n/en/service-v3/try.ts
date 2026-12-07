@@ -97,7 +97,7 @@ export const v3Try = defineNamespace({
   diffInstructions: 'Instructions',
   diffSources: 'Sources',
   diffSourceRule: 'Source requirement',
-  diffHow: 'Way of working',
+  diffHow: 'Technique',
   diffDesign: 'Design',
   diffOther: 'Other',
   diffGates: {
@@ -112,6 +112,7 @@ export const v3Try = defineNamespace({
   diffWording: 'Same content, different wording.',
   fromTest: 'From the test edition',
   explainPlanned: 'Planned the search with {model}.',
+  explainChecked: 'Checked the claims with {model}.',
   round: 'Round {n}',
   traceFor: 'See the steps for {edition}',
   beforeChange: 'Made before the change',
@@ -128,7 +129,7 @@ export const v3Try = defineNamespace({
   diffWhatInstructions: 'the instructions',
   diffWhatSources: 'the sources',
   diffWhatSourceRule: 'the source requirement',
-  diffWhatHow: 'the way of working',
+  diffWhatHow: 'the technique',
   diffWhatOther: 'other settings',
   writeAnswer: 'Write the answer',
 });

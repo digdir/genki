@@ -210,6 +210,13 @@
                 <code>answerLabel</code>: <code>false</code> leaves out that line over a
                 <code>plain</code> answer, as the newer dev boards draw it. On by default.
               </li>
+              <li>
+                <code>keepAttachment</code>, called with a file's name: what each file sent with a
+                question offers. With it, the files are a list, one row each: «Lagret i Dine
+                dokumenter» for <code>{saved: true}</code>, the button «Lagre i Dine dokumenter» for
+                <code>{save}</code>, the name alone for neither. Without it, one line «Med vedlegg:
+                …». The hosted assistant gives it where the service keeps documents (genki#1171).
+              </li>
             </ul>
             <h2>Related</h2>
             <ul>
@@ -240,6 +247,11 @@
                 </tr>
               </thead>
               <tbody>
+                <tr>
+                  <td><code>--genai-conversation-attachment-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>gap between a sent file's name and «Lagre i Dine dokumenter»</td>
+                </tr>
                 <tr>
                   <td><code>--genai-conversation-attachments-color</code></td>
                   <td><code>--ds-color-text-subtle</code></td>

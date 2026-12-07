@@ -22,7 +22,7 @@ import { classes, hasFiles } from '../dom.js';
 import { AttachmentList, useAttachmentText, useUploadAnnouncement } from './Attachments.js';
 import { useT } from './i18n.js';
 import { shortcutModifier, useComposerShortcut } from './shortcut.js';
-import type { ComposerAttachments } from './types.js';
+import type { ComposerAttachments, ComposerMode } from './types.js';
 
 export type * from './types.js';
 
@@ -46,6 +46,7 @@ export interface ComposerProps {
   /** Questions under the field that are sent as they are. */
   followUps?: readonly string[] | undefined;
   attachments?: ComposerAttachments | undefined;
+  modes?: readonly ComposerMode[] | undefined;
   /** Draws «Bla til bunnen» over the field. Leave it out when the conversation is at its end. */
   onScrollToBottom?: (() => void) | undefined;
   /** The host's controls beside the send button, such as the variant picker. */
@@ -116,6 +117,7 @@ export const Composer = ({
   showDisclaimer = true,
   followUps,
   attachments,
+  modes,
   onScrollToBottom,
   actions,
   note,
@@ -377,6 +379,21 @@ export const Composer = ({
         />
         <div className="uib-composer-controls">
           {inline ? null : attach}
+          {modes?.length ? (
+            <div className="uib-composer-modes">
+              {modes.map((mode) => (
+                <Chip.Checkbox
+                  key={mode.id}
+                  data-color={actionColor}
+                  data-size="sm"
+                  checked={mode.on}
+                  onChange={(event) => mode.onChange(event.currentTarget.checked)}
+                >
+                  {mode.label}
+                </Chip.Checkbox>
+              ))}
+            </div>
+          ) : null}
           {actions ? <div className="uib-composer-actions">{actions}</div> : null}
           {working && onCancel ? (
             <Button

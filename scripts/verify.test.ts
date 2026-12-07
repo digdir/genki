@@ -11,6 +11,7 @@ import {
   fileReadingTests,
   gitleaksStep,
   hasOwnChanges,
+  mergeBase,
   nodeMismatch,
   parseOptions,
   placeTest,
@@ -185,6 +186,42 @@ describe('the change verify checks', () => {
     ]);
   });
 
+  it("verifies only the lane's own change while a merge of main is in progress", () => {
+    const dir = repo();
+    const fork = sh(dir, 'rev-parse', 'HEAD');
+    sh(dir, 'checkout', '-q', '-b', 'lane');
+    writeFileSync(join(dir, 'lane.ts'), 'export const lane = 1;\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'lane');
+    sh(dir, 'checkout', '-q', 'main');
+    writeFileSync(join(dir, 'main.ts'), 'export const main = 1;\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'main');
+    sh(dir, 'update-ref', 'refs/remotes/origin/main', 'main');
+    sh(dir, 'checkout', '-q', 'lane');
+    expect(mergeBase(dir)).toBe(fork);
+    sh(dir, 'merge', '--no-commit', '--no-ff', 'origin/main');
+    expect(mergeBase(dir)).toBe(sh(dir, 'rev-parse', 'origin/main'));
+    expect(changesSince(dir, mergeBase(dir) as string)).toEqual([{ status: 'A', path: 'lane.ts' }]);
+  });
+
+  it('keeps the merge base of HEAD while merging a branch that main does not hold', () => {
+    const dir = repo();
+    const fork = sh(dir, 'rev-parse', 'HEAD');
+    sh(dir, 'update-ref', 'refs/remotes/origin/main', 'main');
+    sh(dir, 'checkout', '-q', '-b', 'lane');
+    writeFileSync(join(dir, 'lane.ts'), 'export const lane = 1;\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'lane');
+    sh(dir, 'checkout', '-q', '-b', 'other', fork);
+    writeFileSync(join(dir, 'other.ts'), 'export const other = 1;\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'other');
+    sh(dir, 'checkout', '-q', 'lane');
+    sh(dir, 'merge', '--no-commit', '--no-ff', 'other');
+    expect(mergeBase(dir)).toBe(fork);
+  });
+
   it('picks the same scope as PR CI, through scopeOf', () => {
     const dir = repo();
     const base = sh(dir, 'rev-parse', 'HEAD');
@@ -214,6 +251,8 @@ describe('the steps verify runs', () => {
     expect(names(plan())).toEqual([
       'format',
       'api changes',
+      'component changes',
+      'comments',
       'lint',
       'typecheck',
       'boundaries',
@@ -228,6 +267,11 @@ describe('the steps verify runs', () => {
   it('runs the type check that covers test files, never tsc -b alone', () => {
     const step = verifySteps(plan()).find((s) => s.name === 'typecheck');
     expect(step?.display).toBe('npm run typecheck');
+  });
+
+  it('checks the comments the change adds against the merge base', () => {
+    const step = verifySteps(plan()).find((s) => s.name === 'comments');
+    expect(step?.display).toBe('npm run comments:check -- abc123');
   });
 
   it('compares the API with the merge base and checks the atlas without writing it', () => {
@@ -254,11 +298,26 @@ describe('the steps verify runs', () => {
     expect(rerunsEverything.test('apps/api/src/package-json.ts')).toBe(false);
   });
 
-  it('runs only format and the API change check for a docs-only change, as CI does', () => {
+  it('runs only format, the API and component change checks and the comment check for a docs-only change, as CI does', () => {
     expect(names(plan({ scope: scopeOf([{ status: 'M', path: 'README.md' }]) }))).toEqual([
       'format',
       'api changes',
+      'component changes',
+      'comments',
     ]);
+  });
+
+  it('checks the ADRs against the merge base when the change touches Markdown, a test file or the check, deleted ones included', () => {
+    const adr = (changedPaths: string[]) =>
+      verifySteps(plan({ changedFiles: [], changedPaths })).find((s) => s.name === 'adr')?.display;
+    expect(adr(['docs/adr/0091-deep-research-per-question.md'])).toBe(
+      'npm run adr:check -- abc123',
+    );
+    expect(adr(['apps/api/src/gone.test.ts'])).toBe('npm run adr:check -- abc123');
+    expect(adr(['README.md'])).toBe('npm run adr:check -- abc123');
+    expect(adr(['scripts/adr-check.ts'])).toBe('npm run adr:check -- abc123');
+    expect(adr(['docs/adr/verified-by-baseline.txt'])).toBe('npm run adr:check -- abc123');
+    expect(adr(['apps/api/src/a.ts', 'scripts/comment-check.ts'])).toBeUndefined();
   });
 
   it('runs only the static steps with --static', () => {

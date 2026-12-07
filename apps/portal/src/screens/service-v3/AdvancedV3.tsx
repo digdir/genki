@@ -22,6 +22,7 @@ const itemLabels: Record<V3AdvancedItem, PlainKey> = {
   variants: 'v3Advanced.itemVariants',
   limits: 'v3Advanced.itemLimits',
   channels: 'v3Advanced.itemChannels',
+  app: 'v3Advanced.itemApp',
   access: 'v3Advanced.itemAccess',
   config: 'v3Advanced.itemConfig',
 };
@@ -31,6 +32,7 @@ const itemLeads: Partial<Record<V3AdvancedItem, PlainKey>> = {
   variants: 'v3Advanced.leadVariants',
   limits: 'v3Advanced.leadLimits',
   channels: 'v3Advanced.leadChannels',
+  app: 'v3Advanced.leadApp',
   access: 'v3Advanced.leadAccess',
   config: 'v3Advanced.leadConfig',
 };

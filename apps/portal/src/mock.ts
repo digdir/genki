@@ -10,6 +10,7 @@ import { buildingBlocksMock } from './mock/building-blocks';
 import { datasetsMock } from './mock/datasets';
 import { keyPoliciesMock } from './mock/key-policies';
 import { accessMock } from './mock/access';
+import { appLoginMock, exampleGuestApps } from './mock/app-login';
 import { maskinportenMock } from './mock/maskinporten';
 import { hooksMock } from './mock/hooks';
 import { triggersMock } from './mock/triggers';
@@ -17,6 +18,7 @@ import { environmentsMock } from './mock/environments';
 import { preferencesMock } from './mock/preferences';
 import { flagsFromSetting, flagsMock } from './mock/flags';
 import { serviceRequestsMock } from './mock/service-requests';
+import { costCapMock } from './mock/cost-cap';
 import { onboardingMock } from './mock/onboarding';
 import { playgroundMock } from './mock/playground';
 import { qualityMock } from './mock/quality';
@@ -609,6 +611,7 @@ const featureMocks = {
   flags: flagsMock,
   platformStatus: platformStatusMock,
   access: accessMock,
+  appLogin: appLoginMock,
   devtools: devtoolsMock,
   settings: settingsMock,
   blocks: blocksMock,
@@ -616,6 +619,7 @@ const featureMocks = {
   themes: themesMock,
   serviceTabs: serviceTabsMock,
   serviceRequests: serviceRequestsMock,
+  costCap: costCapMock,
   techniques: techniquesMock,
 };
 
@@ -637,6 +641,7 @@ export interface MockExtras {
   shared?: SharedService[];
   access?: AccessView;
   integrations?: IntegrationsView;
+  clients?: ClientView[];
   example?: boolean;
 }
 
@@ -955,6 +960,7 @@ export const mockFetch = (
   extras: MockExtras = {},
 ): typeof fetch => {
   const example = extras.example ?? import.meta.env.MODE !== 'test';
+  const publishedVersions = new Map<string, Record<string, unknown>>();
   let current = structuredClone([
     ...(example ? withPublisherNames([...services, ...exampleExtraServices()]) : services),
     ...(extras.stepFlows ?? [exampleStepFlow]),
@@ -1017,7 +1023,7 @@ export const mockFetch = (
           hostnames: exampleHostnames(),
           keys: exampleExtraServiceKeys(),
         }
-      : {},
+      : { clients: extras.clients ?? [] },
   );
   const batchRuns = featureMocks.batchRuns(extras.features?.batchRuns);
   let self: typeof fetch = () => Promise.resolve(notFound());
@@ -1038,6 +1044,12 @@ export const mockFetch = (
     featureMocks.triggers(extras.features?.triggers),
     featureMocks.preferences(extras.features?.preferences),
     featureMocks.serviceRequests(extras.features?.serviceRequests),
+    featureMocks.costCap(
+      extras.features?.costCap ??
+        (example
+          ? { caps: { rapportassistenten: 500 }, spentKr: { rapportassistenten: 56.15 } }
+          : undefined),
+    ),
     featureMocks.techniques(extras.features?.techniques),
     featureMocks.flags(
       extras.features?.flags ?? (example ? { tenant: { blockStudio: true } } : undefined),
@@ -1054,6 +1066,9 @@ export const mockFetch = (
     featureMocks.access(
       extras.features?.access ??
         (example ? { people: exampleWorldPeople(), limits: exampleWorldLimits() } : undefined),
+    ),
+    featureMocks.appLogin(
+      extras.features?.appLogin ?? (example ? { apps: exampleGuestApps() } : undefined),
     ),
     featureMocks.devtools(extras.features?.devtools),
     featureMocks.settings({ catalog: exampleSettingsCatalog, ...extras.features?.settings }),
@@ -1252,30 +1267,31 @@ export const mockFetch = (
       const flow = s.latest.definition as {
         metadata?: { name?: string };
         spec?: {
+          listing?: { title: unknown; summary: unknown };
           recipe?: { title: unknown; summary: unknown };
           purpose?: string;
           settings?: unknown;
           steps?: unknown;
         };
       };
-      if (s.kind !== 'StepFlow' || !flow.spec?.recipe || version > s.latest.version)
-        return undefined;
+      const listing = flow.spec?.listing ?? flow.spec?.recipe;
+      if (s.kind !== 'StepFlow' || !listing || version > s.latest.version) return undefined;
       return {
         ref: `${s.id}@${version}`,
         id: s.id,
         version,
         origin: 'own',
         ...(flow.metadata?.name ? { name: flow.metadata.name } : {}),
-        title: flow.spec.recipe.title,
-        summary: flow.spec.recipe.summary,
-        purpose: flow.spec.purpose ?? '',
-        settings: flow.spec.settings ?? { type: 'object', properties: {}, required: [] },
-        steps: flow.spec.steps ?? [],
+        title: listing.title,
+        summary: listing.summary,
+        purpose: flow.spec?.purpose ?? '',
+        settings: flow.spec?.settings ?? { type: 'object', properties: {}, required: [] },
+        steps: flow.spec?.steps ?? [],
       };
     };
     const ownRecipes = (tenant: string) =>
       current.filter((s) => s.tenant === tenant).flatMap((s) => ownRecipe(s) ?? []);
-    const recipeList = /^\/tenants\/([^/]+)\/step-flows\/recipes$/.exec(path);
+    const recipeList = /^\/tenants\/([^/]+)\/step-flows\/(?:techniques|recipes)$/.exec(path);
     if (recipeList)
       return json({
         recipes: [
@@ -1284,7 +1300,9 @@ export const mockFetch = (
         ],
       });
     const recipeVersion =
-      /^\/tenants\/([^/]+)\/step-flows\/recipes\/([^/]+)\/versions\/(\d+)$/.exec(path);
+      /^\/tenants\/([^/]+)\/step-flows\/(?:techniques|recipes)\/([^/]+)\/versions\/(\d+)$/.exec(
+        path,
+      );
     if (recipeVersion) {
       const own = current.find(
         (s) =>
@@ -1339,7 +1357,9 @@ export const mockFetch = (
       if (evalPath[2] === 'test-sets')
         return json({ data: testSets.filter((t) => !service || t.spec.service === service) });
       if (evalPath[2] === 'eval-runs') return json({ data: runs });
-      return json({ data: feedback });
+      return json({
+        data: feedback.filter((f) => !service || !f.service || f.service === service),
+      });
     }
     if (path === '/definitions/validate' && init?.method === 'POST') {
       const errors = validationErrors(JSON.parse(String(init.body)));
@@ -1364,10 +1384,11 @@ export const mockFetch = (
           id: metadata.id,
           version: 1,
           publishedBy: 'employee:ansattporten:kari',
-          publishedAt: '2026-10-06T12:00:00Z',
+          publishedAt: new Date().toISOString(),
           reason: reasonOf(init) ?? '',
           definition: { ...body.definition, metadata: { ...metadata, version: 1 } },
         };
+        publishedVersions.set(`${kind}:${metadata.id}@1`, created.definition);
         current = [
           ...current,
           { kind, tenant: metadata.tenant, id: metadata.id, latest: created, versions: [created] },
@@ -1378,7 +1399,7 @@ export const mockFetch = (
       const summary: VersionSummary = {
         version,
         publishedBy: 'employee:ansattporten:kari',
-        publishedAt: '2026-10-06T12:00:00Z',
+        publishedAt: new Date().toISOString(),
         reason: reasonOf(init) ?? '',
       };
       const latest: PublishedDefinition = {
@@ -1386,6 +1407,7 @@ export const mockFetch = (
         ...summary,
         definition: { ...body.definition, metadata: { ...metadata, version } },
       };
+      publishedVersions.set(`${kind}:${metadata.id}@${version}`, latest.definition);
       current = current.map((s) =>
         s === found ? { ...s, latest, versions: [...s.versions, summary] } : s,
       );
@@ -1395,6 +1417,8 @@ export const mockFetch = (
     const clientReply = clientRoutes(path, url, init, needsReason);
     if (clientReply) return clientReply;
     if (path === '/shared-services') return json({ data: shared });
+    if (/^\/tenants\/[^/]+\/services\/[^/]+\/memory$/.test(path) && init?.method === 'DELETE')
+      return needsReason() ? missingReason() : json({ cleared: 0 });
     const serviceRoute = /^\/tenants\/[^/]+\/services\/([^/]+)$/.exec(path);
     if (serviceRoute && init?.method === 'DELETE') {
       if (needsReason()) return missingReason();
@@ -1653,7 +1677,7 @@ export const mockFetch = (
         datasets: body.datasets ?? [],
         agents: body.agents ?? [],
         ...(body.callsPerMinute ? { callsPerMinute: body.callsPerMinute } : {}),
-        createdAt: '2026-10-06T12:00:00Z',
+        createdAt: new Date().toISOString(),
         expiresAt: null,
         revokedAt: null,
       };
@@ -1666,7 +1690,7 @@ export const mockFetch = (
       const id = decodeURIComponent(revoke[1] ?? '');
       const found = access.keys.find((k) => k.id === id);
       if (!found) return notFound();
-      const revoked = { ...found, revokedAt: '2026-10-06T12:00:00Z' };
+      const revoked = { ...found, revokedAt: new Date().toISOString() };
       access = { ...access, keys: access.keys.map((k) => (k.id === id ? revoked : k)) };
       return json(revoked);
     }
@@ -1763,7 +1787,7 @@ export const mockFetch = (
         const summary = found.versions.find((v) => v.version === Number(version));
         if (!summary) return notFound();
         const earlier = exampleEarlierSpecs[found.id]?.[summary.version];
-        const definition = {
+        const definition = publishedVersions.get(`${wanted}:${found.id}@${summary.version}`) ?? {
           ...found.latest.definition,
           metadata: { ...(found.latest.definition.metadata as object), version: summary.version },
           ...(earlier ? { spec: { ...(found.latest.definition.spec as object), ...earlier } } : {}),

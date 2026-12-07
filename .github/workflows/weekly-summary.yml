@@ -3,8 +3,20 @@ name: weekly-summary
 on:
   schedule:
     - cron: '0 10 * * 5'
+    - cron: '17 10 * * 5'
     - cron: '0 11 * * 5'
+    - cron: '47 11 * * 5'
+    - cron: '23 14 * * 5'
   workflow_dispatch:
+    inputs:
+      repost:
+        description: Post again even if a summary already went out this week
+        type: boolean
+        default: false
+      dry_run:
+        description: Write the summary to the job summary and post nothing
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -29,12 +41,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - id: due
-        name: Run only the schedule that is 12:00 in Oslo, once a week
+        name: Run from 12:00 on Friday in Oslo, once a week
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SCHEDULE: ${{ github.event.schedule }}
+          REPOST: ${{ inputs.repost }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: node scripts/delivery.ts weekly-due
       - id: login
         if: steps.due.outputs.due == 'true' && vars.AZURE_REVIEW_FOUNDRY_RESOURCE != ''
@@ -71,7 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
@@ -79,6 +93,8 @@ jobs:
           path: delivery-out
       - name: Post the weekly summary to Slack
         env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          SCHEDULE: ${{ github.event.schedule }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_DEPLOY_CHANNEL: ${{ vars.SLACK_DEPLOY_CHANNEL }}
           SLACK_DEPLOY_WEBHOOK: ${{ secrets.SLACK_DEPLOY_WEBHOOK }}
@@ -87,5 +103,11 @@ jobs:
         with:
           name: weekly-posted
           path: delivery-out/posted.json
+          retention-days: 30
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: weekly-preview
+          path: delivery-out/preview.md
           retention-days: 30
           if-no-files-found: ignore

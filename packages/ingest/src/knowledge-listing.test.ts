@@ -8,18 +8,21 @@ import { documentId } from './ids.js';
 import { toIndexDocument } from './index-writer.js';
 import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
 import { parquetSource } from './parquet.js';
+import { hostPacer, type HostTurnOptions } from './host-pacer.js';
 import {
   knowledgeListingOf,
   knowledgeSourceRefusal,
   parquetListingMaxBytes,
   parquetRecordMaxBytes,
   pipelineSpec,
+  sourceOf,
   type IngestSourceOptions,
   type PipelineSpec,
   uploadPrefix,
 } from './pipeline-sources.js';
 
 const signal = new AbortController().signal;
+const unpaced = () => hostPacer({ intervalMs: 0, readRobots: async () => undefined });
 const scope = { tenant: '991825827', dataset: '991825827/docs', owner: '991825827' };
 
 const spec = (source: Record<string, unknown>) => pipelineSpec.parse({ name: 'Docs', source });
@@ -65,7 +68,7 @@ describe('knowledge listings', () => {
     };
     const listing = await knowledgeListingOf(
       spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
-      { web: site(pages, fetched) },
+      { hosts: unpaced(), web: site(pages, fetched) },
       scope,
       signal,
     );
@@ -95,7 +98,7 @@ describe('knowledge listings', () => {
     };
     const listing = await knowledgeListingOf(
       spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
-      { web: site(pages, []) },
+      { hosts: unpaced(), web: site(pages, []) },
       scope,
       signal,
     );
@@ -115,7 +118,7 @@ describe('knowledge listings', () => {
     };
     const listing = await knowledgeListingOf(
       spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
-      { web: site(pages, []) },
+      { hosts: unpaced(), web: site(pages, []) },
       scope,
       signal,
     );
@@ -127,7 +130,7 @@ describe('knowledge listings', () => {
     const fetched: string[] = [];
     const internal = await knowledgeListingOf(
       spec({ kind: 'website', sitemap: 'https://intern.example.no/sitemap.xml' }),
-      { web: { ...site({}, fetched), resolve: async () => ['10.0.0.5'] } },
+      { hosts: unpaced(), web: { ...site({}, fetched), resolve: async () => ['10.0.0.5'] } },
       scope,
       signal,
     );
@@ -327,6 +330,163 @@ describe('knowledge listings', () => {
     expect(docs[0]?.files).toEqual([{ name: 'notat.md', sha256: expect.any(String) }]);
     expect((await listing.load(first(docs).record)).texts.join('')).toContain('Opplastet.');
   });
+
+  it("a change to a source's meta list reads its unchanged files again, and a source without meta lists as before", async () => {
+    const blobs = new InMemoryBlobStore();
+    await blobs.put(
+      { tenant: scope.tenant, path: 'datasets/docs/uploads/AI-Act-32024R1689.xhtml' },
+      new TextEncoder().encode('<html><head><meta name="eli" content="x"/></head></html>'),
+      'application/xhtml+xml',
+    );
+    const pages = {
+      'https://www.example.no/sitemap.xml': sitemap([
+        { loc: 'https://www.example.no/a.html', lastmod: '2026-10-30' },
+      ]),
+    };
+    const hashes = async (source: Record<string, unknown>) => {
+      const listing = await knowledgeListingOf(
+        spec(source),
+        { uploads: blobs, hosts: unpaced(), web: site(pages, []) },
+        scope,
+        signal,
+      );
+      return (await all(listing)).map((d) => metadataHash(d.metadata));
+    };
+    for (const kind of [
+      { kind: 'upload' },
+      { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
+    ]) {
+      const none = await hashes(kind);
+      const celex = await hashes({ ...kind, meta: ['celex'] });
+      const both = await hashes({ ...kind, meta: ['celex', 'eli'] });
+      expect(celex, kind.kind).not.toEqual(none);
+      expect(both, kind.kind).not.toEqual(celex);
+      expect(await hashes({ ...kind, meta: ['celex'] }), kind.kind).toEqual(celex);
+    }
+    // A source without meta keeps the metadata it listed before meta existed, so nothing is read again.
+    const upload = await knowledgeListingOf(
+      spec({ kind: 'upload' }),
+      { uploads: blobs },
+      scope,
+      signal,
+    );
+    expect(first(await all(upload)).metadata).toEqual({
+      path: 'AI-Act-32024R1689.xhtml',
+      contentType: 'application/xhtml+xml',
+    });
+  });
+
+  it('a new labels or select list reads every page again', async () => {
+    const pages = {
+      'https://www.example.no/sitemap.xml': sitemap([
+        { loc: 'https://www.example.no/a.html', lastmod: '2026-10-30' },
+      ]),
+    };
+    const hashes = async (source: Record<string, unknown>) => {
+      const listing = await knowledgeListingOf(
+        spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml', ...source }),
+        { hosts: unpaced(), web: site(pages, []) },
+        scope,
+        signal,
+      );
+      return (await all(listing)).map((d) => metadataHash(d.metadata));
+    };
+    const none = await hashes({});
+    const labels = await hashes({ labels: { celex: 'Celexnr.' } });
+    const moreLabels = await hashes({ labels: { celex: 'Celexnr.', ministry: 'Departement' } });
+    const select = await hashes({ select: { eea_stage: 'li.selected' } });
+    const otherSelect = await hashes({ select: { eea_stage: '.eos-sakstrinn li.selected' } });
+    expect(new Set([none, labels, moreLabels, select, otherSelect].map(String)).size).toBe(5);
+    expect(await hashes({ labels: { celex: 'Celexnr.' } })).toEqual(labels);
+  });
+
+  it('a new labels or select list reads every upload again', async () => {
+    const blobs = new InMemoryBlobStore();
+    await blobs.put(
+      { tenant: scope.tenant, path: 'datasets/docs/uploads/notat.html' },
+      new TextEncoder().encode('<table><tr><td>Celexnr.</td><td>32024R1689</td></tr></table>'),
+      'text/html',
+    );
+    const hashes = async (source: Record<string, unknown>) => {
+      const listing = await knowledgeListingOf(
+        spec({ kind: 'upload', ...source }),
+        { uploads: blobs },
+        scope,
+        signal,
+      );
+      return (await all(listing)).map((d) => metadataHash(d.metadata));
+    };
+    const none = await hashes({});
+    const labels = await hashes({ labels: { celex: 'Celexnr.' } });
+    const moreLabels = await hashes({ labels: { celex: 'Celexnr.', ministry: 'Departement' } });
+    const select = await hashes({ select: { eea_stage: 'li.selected' } });
+    const otherSelect = await hashes({ select: { eea_stage: '.eos-sakstrinn li.selected' } });
+    expect(new Set([none, labels, moreLabels, select, otherSelect].map(String)).size).toBe(5);
+    expect(await hashes({ labels: { celex: 'Celexnr.' } })).toEqual(labels);
+  });
+
+  it("the API's index writer and the worker's listing both keep the labelled and selected fields", async () => {
+    const html =
+      '<html><body><ol class="eos-sakstrinn"><li>Faktanotat</li><li class="selected">Posisjonsnotat</li></ol>' +
+      '<table><tr><td>Celexnr.:</td><td>32024R1689</td></tr></table><p>Teksten.</p></body></html>';
+    const pages = {
+      'https://www.example.no/sitemap.xml': sitemap([
+        { loc: 'https://www.example.no/notatene/ki/', lastmod: '2026-10-30' },
+      ]),
+      'https://www.example.no/notatene/ki/': html,
+    };
+    const pipeline = spec({
+      kind: 'website',
+      sitemap: 'https://www.example.no/sitemap.xml',
+      labels: { celex: 'Celexnr.' },
+      select: { eea_stage: 'ol.eos-sakstrinn li.selected' },
+    });
+    const web = {
+      resolve: async () => ['93.184.216.34'],
+      fetch: (async (url: string | URL | Request) =>
+        new Response(pages[String(url) as keyof typeof pages], {
+          headers: {
+            'content-type': String(url).endsWith('.xml') ? 'application/xml' : 'text/html',
+          },
+        })) as typeof fetch,
+    };
+    const listing = await knowledgeListingOf(pipeline, { hosts: unpaced(), web }, scope, signal);
+    const loaded = await listing.load(first(await all(listing)).record);
+    const written = await sourceOf(pipeline, { hosts: unpaced(), web }, scope, signal);
+    const fromWriter: unknown[] = [];
+    for await (const doc of written.documents()) fromWriter.push(doc.stored([]));
+
+    const expected = { celex: '32024R1689', eea_stage: 'Posisjonsnotat' };
+    expect(loaded.stored([])).toMatchObject(expected);
+    expect(fromWriter).toEqual([expect.objectContaining(expected)]);
+  });
+
+  it("both website callers count the entry cap after the dataset's include filter", async () => {
+    const excluded = Array.from({ length: 100_001 }, (_, i) => ({
+      loc: `https://www.example.no/aktuelt/${i}/`,
+    }));
+    const pages = {
+      'https://www.example.no/sitemap.xml': sitemap([
+        ...excluded,
+        { loc: 'https://www.example.no/notatene/ki/', lastmod: '2026-10-30' },
+      ]),
+      'https://www.example.no/notatene/ki/': '<html><body><p>Teksten.</p></body></html>',
+    };
+    const pipeline = spec({
+      kind: 'website',
+      sitemap: 'https://www.example.no/sitemap.xml',
+      include: ['**/notatene/**'],
+    });
+    const web = site(pages, []);
+    const listing = await knowledgeListingOf(pipeline, { hosts: unpaced(), web }, scope, signal);
+    expect((await all(listing)).map((d) => d.metadata.loc)).toEqual([
+      'https://www.example.no/notatene/ki/',
+    ]);
+    const written = await sourceOf(pipeline, { hosts: unpaced(), web }, scope, signal);
+    const names: (string | undefined)[] = [];
+    for await (const doc of written.documents()) names.push(doc.name);
+    expect(names).toEqual(['https://www.example.no/notatene/ki/']);
+  });
 });
 
 describe('a Parquet listing on the knowledge database', () => {
@@ -480,5 +640,173 @@ describe('a Parquet listing on the knowledge database', () => {
       'a source of kind database cannot fill a dataset on the knowledge database yet',
     );
     expect(knowledgeSourceRefusal('episerver')).toBeDefined();
+  });
+});
+
+describe('a website fill keeps its host pace', () => {
+  const clockedSite = (
+    pages: Record<string, string | Response | (() => Response)>,
+    robots?: string,
+  ) => {
+    let clock = 0;
+    const sent: { url: string; at: number }[] = [];
+    const hosts = hostPacer({
+      now: () => clock,
+      sleep: async (ms) => {
+        // A real sleep lets the request that took the last turn go out first.
+        await new Promise((resolve) => setImmediate(resolve));
+        clock += ms;
+      },
+      random: () => 1,
+      readRobots: async () => robots,
+    });
+    const web = {
+      resolve: async () => ['93.184.216.34'],
+      fetch: (async (url: string | URL | Request) => {
+        sent.push({ url: String(url), at: clock });
+        const page = pages[String(url)];
+        if (page === undefined) return new Response('', { status: 404 });
+        if (typeof page === 'function') return page();
+        return typeof page === 'string' ? new Response(page) : page;
+      }) as typeof fetch,
+    };
+    return { options: { hosts, web }, sent };
+  };
+  const gapsOf = (sent: { at: number }[]) => sent.slice(1).map((s, i) => s.at - (sent[i]?.at ?? 0));
+  const pagesOf = (n: number) =>
+    Object.fromEntries([
+      [
+        'https://www.example.no/sitemap.xml',
+        sitemap(Array.from({ length: n }, (_, i) => ({ loc: `https://www.example.no/${i}.md` }))),
+      ],
+      ...Array.from({ length: n }, (_, i) => [`https://www.example.no/${i}.md`, `# ${i}\n\nSide.`]),
+    ]);
+
+  it('the sitemap and every page of a fill wait their host’s turn', async () => {
+    const { options, sent } = clockedSite(pagesOf(3));
+    const listing = await knowledgeListingOf(
+      spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
+      options,
+      scope,
+      signal,
+    );
+    const docs = await all(listing);
+    await Promise.all(docs.map((d) => listing.load(d.record)));
+    expect(sent).toHaveLength(7);
+    for (const gap of gapsOf(sent)) expect(gap).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('a website source without pace keeps one request a second', async () => {
+    const { options, sent } = clockedSite(pagesOf(2));
+    await all(
+      await knowledgeListingOf(
+        spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
+        options,
+        scope,
+        signal,
+      ),
+    );
+    // The first slot went to robots.txt.
+    expect(sent.map((s) => s.at)).toEqual([1000, 2000, 3000]);
+  });
+
+  it("a website source's pace slows its requests to the site", async () => {
+    const { options, sent } = clockedSite(pagesOf(2));
+    await all(
+      await knowledgeListingOf(
+        spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml', pace: 5 }),
+        options,
+        scope,
+        signal,
+      ),
+    );
+    expect(gapsOf(sent)).toEqual([5000, 5000]);
+  });
+
+  it('two pipelines with a pace on one site keep their own lanes', async () => {
+    const lanes: (string | undefined)[] = [];
+    const hosts = {
+      take: async (_url: string, turn?: HostTurnOptions) => {
+        lanes.push(turn?.pipeline);
+      },
+      refused: () => 0,
+      served: () => undefined,
+    };
+    const { options } = clockedSite(pagesOf(1));
+    for (const name of ['Docs', 'News'])
+      await all(
+        await knowledgeListingOf(
+          pipelineSpec.parse({
+            name,
+            source: { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml', pace: 5 },
+          }),
+          { ...options, hosts },
+          scope,
+          signal,
+        ),
+      );
+    expect(new Set(lanes).size).toBe(2);
+    expect(lanes.every((lane) => typeof lane === 'string')).toBe(true);
+  });
+
+  it('a redirect hop waits its turn', async () => {
+    const { options, sent } = clockedSite({
+      'https://www.example.no/sitemap.xml': sitemap([{ loc: 'https://www.example.no/old.md' }]),
+      'https://www.example.no/old.md': () =>
+        new Response(null, { status: 301, headers: { location: 'https://www.example.no/new.md' } }),
+      'https://www.example.no/new.md': '# New\n\nSide.',
+    });
+    const docs = await all(
+      await knowledgeListingOf(
+        spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
+        options,
+        scope,
+        signal,
+      ),
+    );
+    expect(docs).toHaveLength(1);
+    expect(sent.map((s) => s.url)).toEqual([
+      'https://www.example.no/sitemap.xml',
+      'https://www.example.no/old.md',
+      'https://www.example.no/new.md',
+    ]);
+    expect(gapsOf(sent)).toEqual([1000, 1000]);
+  });
+
+  it('a refused page is fetched again once its host’s hold is over', async () => {
+    let refusals = 1;
+    const { options, sent } = clockedSite({
+      'https://www.example.no/sitemap.xml': sitemap([{ loc: 'https://www.example.no/a.md' }]),
+      'https://www.example.no/a.md': () =>
+        refusals-- > 0
+          ? new Response('', { status: 429, headers: { 'retry-after': '30' } })
+          : new Response('# A\n\nSide.'),
+    });
+    const docs = await all(
+      await knowledgeListingOf(
+        spec({ kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' }),
+        options,
+        scope,
+        signal,
+      ),
+    );
+    expect(docs).toHaveLength(1);
+    const [, refused, again] = sent;
+    expect(again?.url).toBe('https://www.example.no/a.md');
+    expect((again?.at ?? 0) - (refused?.at ?? 0)).toBeGreaterThanOrEqual(30_000);
+  });
+
+  it('a pace under 1 or over 60 seconds is refused', () => {
+    const website = (pace: unknown) =>
+      pipelineSpec.safeParse({
+        name: 'Docs',
+        source: { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml', pace },
+      }).success;
+    expect(website(0.5)).toBe(false);
+    expect(website(61)).toBe(false);
+    expect(website('5')).toBe(false);
+    expect(website(1)).toBe(true);
+    expect(website(2.5)).toBe(true);
+    expect(website(60)).toBe(true);
   });
 });

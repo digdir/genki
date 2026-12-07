@@ -1,5 +1,5 @@
 import type { Event, Part, Principal } from '@genai/contracts';
-import { createKernel, type Capability, type PortProvider } from '@genai/kernel';
+import { createKernel, type Capability, type PortProvider, type TurnSteering } from '@genai/kernel';
 import type { ChatRequest, ChatResult, ModelPort, ToolCall } from '@genai/port-model';
 import { ToolRegistry } from '@genai/port-tools';
 import {
@@ -303,6 +303,8 @@ export const run = async (opts: {
   question?: string;
   history?: { role: 'user' | 'assistant'; text: string }[];
   overrides?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  steering?: TurnSteering;
   parts?: Part[];
   now?: () => Date;
   loopOptions?: AgentLoopOptions;
@@ -335,10 +337,14 @@ export const run = async (opts: {
         query: opts.question ?? 'Hva sier tildelingsbrevet til Digdir for 2025?',
         history: opts.history ?? [],
         ...(opts.overrides ? { overrides: opts.overrides } : {}),
+        ...opts.data,
       },
       ...(opts.parts ? { parts: opts.parts } : {}),
     },
-    opts.environment ? { environment: opts.environment } : {},
+    {
+      ...(opts.environment ? { environment: opts.environment } : {}),
+      ...(opts.steering ? { steering: opts.steering } : {}),
+    },
   );
   const events: Event[] = [];
   for await (const e of started.events) events.push(e);
@@ -387,7 +393,11 @@ export const rawToolMessages = (request: ChatRequest | undefined) =>
   (request?.messages ?? []).flatMap((m) => (m.role === 'tool' ? [m.content] : []));
 
 export const toolMessages = (request: ChatRequest | undefined) =>
-  rawToolMessages(request).map((m) => m.replace(/\n\nRemaining budget: [^\n]*$/, ''));
+  rawToolMessages(request).map((m) =>
+    m
+      .replace(/\n\nRemaining budget: [^\n]*$/, '')
+      .replace(/\n\nTo use this result in the answer, cite it as \[T\d+\][^\n]*$/, ''),
+  );
 
 export const systemMessages = (request: ChatRequest | undefined) =>
   (request?.messages ?? []).slice(1).flatMap((m) => (m.role === 'system' ? [m.content] : []));

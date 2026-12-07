@@ -150,6 +150,18 @@
     margin-inline-end: auto;
   }
 
+  .uib-composer-modes {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: var(--genai-composer-modes-gap, var(--ds-size-1));
+    margin-inline-end: auto;
+  }
+
+  .uib-composer-attach:has(+ .uib-composer-modes) {
+    margin-inline-end: 0;
+  }
+
   .uib-composer-send {
     --dsc-button-border-radius: var(
       --genai-composer-send-border-radius,
@@ -189,6 +201,11 @@
 
   .uib-composer-frame[data-variant='inline'] .uib-composer-actions {
     order: 3;
+  }
+
+  .uib-composer-frame[data-variant='inline'] .uib-composer-modes {
+    order: 3;
+    margin-inline-end: 0;
   }
 
   .uib-composer-frame[data-variant='inline'] .uib-composer-send {

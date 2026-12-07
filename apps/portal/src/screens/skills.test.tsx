@@ -695,6 +695,24 @@ describe('Arbeidsinstruks under Katalog', () => {
     ).toBe(true);
   });
 
+  it('shows an attachment the page cannot read as missing', async () => {
+    // The API gives no size for a file it will not read, such as a path outside skills/ (ADR 0077).
+    const skills = exampleSkillRecords().map((r) =>
+      r.id === 'skrive-vedtaksbrev'
+        ? { ...r, attachmentSizes: { 'blob-malbrev-vedtak': 48_000 } }
+        : r,
+    );
+    await openSkill('skrive-vedtaksbrev', 'Skrive vedtaksbrev', { skills });
+    const files = within(screen.getByRole('region', { name: 'Filer' }));
+
+    expect(files.getByText('Klagerett – standardtekster.md').parentElement?.textContent).toBe(
+      'Klagerett – standardtekster.md Mangler',
+    );
+    expect(files.getByText('Malbrev vedtak.docx').parentElement?.textContent).not.toMatch(
+      /Mangler/,
+    );
+  });
+
   it('says Digdir turned down the last request and lets the skill be shared again', async () => {
     const skills = exampleSkillRecords().map((r) =>
       r.id === 'skrive-vedtaksbrev' ? { ...r, share: 'rejected' as const } : r,

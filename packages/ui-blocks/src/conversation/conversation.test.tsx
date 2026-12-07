@@ -580,6 +580,30 @@ describe('what a screen reader hears of an answer on its way', () => {
   });
 });
 
+describe('the reading of a file sent with a question, to a screen reader (#1316)', () => {
+  const region = () => document.querySelector('[aria-live="polite"]')?.textContent;
+
+  it('says «Leser <file>» once in the polite region while the file is read, not each second', () => {
+    vi.useFakeTimers();
+    try {
+      const coming: ConversationAnswer = { ...answer, id: 'a3', text: '', status: 'streaming' };
+      const { rerender } = render(<Conversation turns={[question, coming]} />);
+      expect(region()).toBe('Henter svar.');
+
+      const reading = { ...coming, reading: { documents: ['rapport.pdf'], since: Date.now() } };
+      rerender(<Conversation turns={[question, reading]} />);
+      expect(region()).toBe('Leser rapport.pdf');
+      // The count goes on for the eye; the region keeps its words.
+      act(() => vi.advanceTimersByTime(3_000));
+      rerender(<Conversation turns={[question, { ...reading }]} />);
+      expect(region()).toBe('Leser rapport.pdf');
+      expect(document.querySelectorAll('[role="status"]')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('an answer that takes long', () => {
   const streaming: ConversationAnswer = { ...answer, id: 'a2', text: '', status: 'streaming' };
   const region = () => document.querySelector('[aria-live="polite"]')?.textContent;
@@ -1016,5 +1040,51 @@ describe('the dev boards’ answer, `answerVariant="plain"` (dev-kilder-hoyre)',
     expect(document.querySelector('.uib-conversation-label')).toBeNull();
     expect(screen.queryByText('Kunnskapsassistenten')).toBeNull();
     expect(document.querySelector('.uib-answer')?.hasAttribute('data-plain')).toBe(true);
+  });
+});
+
+describe('Conversation: a table that fills in while the answer is written', () => {
+  const partial = {
+    title: { nb: 'Funn per dokument', en: 'Findings per document' },
+    origin: 'extracted' as const,
+    table: {
+      columns: [
+        { key: 'document', label: { nb: 'Dokument', en: 'Document' } },
+        { key: 'c0', label: { nb: 'Mål', en: 'Goal' } },
+      ],
+      rows: [{ document: 'Årsrapport 1', c0: 'Mer deling' }],
+    },
+    source: { cite: { nb: 'Kilde: 1 av 3 dokumenter så langt.', en: 'Source: 1 of 3.' } },
+  };
+  const writing: ConversationAnswer = {
+    kind: 'answer',
+    id: 'a2',
+    text: '',
+    status: 'streaming',
+    figures: [partial],
+  };
+
+  it('shows the rows found so far before the answer has any text', () => {
+    render(<Conversation turns={[question, writing]} now={now} />);
+
+    expect(screen.getByText('Mer deling')).toBeTruthy();
+  });
+
+  it('draws the rows found so far inside the answer card, in place of the skeleton', () => {
+    render(<Conversation turns={[question, writing]} now={now} />);
+
+    const card = document.querySelector('.uib-answer') as HTMLElement;
+    expect(within(card).getByText('Mer deling')).toBeTruthy();
+  });
+
+  it('leaves the figure to the answer once its text has come', () => {
+    render(
+      <Conversation
+        turns={[question, { ...writing, text: 'Rapportene peker mot mer deling (figur 1).' }]}
+        now={now}
+      />,
+    );
+
+    expect(screen.getAllByText('Mer deling')).toHaveLength(1);
   });
 });

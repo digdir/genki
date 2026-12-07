@@ -1,0 +1,83 @@
+/* After Designsystemet's layers, every token read through a --genai-plan-* variable. */
+@layer ds.theme, ds.base, ds.components, genai.components;
+
+@layer genai.components {
+  .uib-plan {
+    display: grid;
+    gap: var(--genai-plan-gap, var(--ds-size-3));
+    font-family: var(--genai-plan-font-family, var(--ds-font-family)), sans-serif;
+  }
+  .uib-plan-title {
+    margin: 0;
+  }
+  .uib-plan-questions {
+    display: grid;
+    gap: var(--genai-plan-question-gap, var(--ds-size-2));
+    margin: 0;
+    padding-inline-start: var(--genai-plan-list-indent, var(--ds-size-5));
+  }
+  .uib-plan-question {
+    display: flex;
+    align-items: center;
+    gap: var(--genai-plan-question-gap, var(--ds-size-2));
+  }
+  .uib-plan-question-field {
+    flex: 1;
+    min-inline-size: 0;
+  }
+  .uib-plan-add {
+    justify-self: start;
+  }
+  .uib-plan-scope {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-plan-scope-gap, var(--ds-size-2));
+  }
+  /* The form, the estimate and «Start» on one line that wraps; «Start» at the far end. */
+  .uib-plan-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--genai-plan-foot-gap, var(--ds-size-3));
+  }
+  .uib-plan-estimate {
+    margin: 0;
+    color: var(--genai-plan-estimate-color, var(--ds-color-text-subtle));
+  }
+  .uib-plan-start {
+    margin-inline-start: auto;
+  }
+  .uib-plan-section {
+    display: grid;
+    gap: var(--genai-plan-question-gap, var(--ds-size-2));
+  }
+  .uib-plan-label,
+  .uib-plan-brief {
+    margin: 0;
+  }
+  .uib-plan-label {
+    font-weight: var(--genai-plan-label-font-weight, var(--ds-font-weight-medium));
+  }
+  .uib-plan-rules {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--genai-plan-question-gap, var(--ds-size-2))
+      var(--genai-plan-foot-gap, var(--ds-size-3));
+    margin: 0;
+    font-size: var(--genai-plan-rules-font-size, var(--ds-body-sm-font-size));
+  }
+  .uib-plan-rules dt {
+    color: var(--genai-plan-estimate-color, var(--ds-color-text-subtle));
+  }
+  .uib-plan-rules dd {
+    margin: 0;
+  }
+  .uib-plan-asked {
+    font-size: var(--genai-plan-rules-font-size, var(--ds-body-sm-font-size));
+  }
+  .uib-plan-actions {
+    display: flex;
+    gap: var(--genai-plan-question-gap, var(--ds-size-2));
+    margin-inline-start: auto;
+  }
+}

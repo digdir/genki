@@ -177,13 +177,13 @@ export const blockCatalogue: readonly BlockSpec[] = [
         needs: ['component:sources|document-view'],
       },
       { id: 'suggestions', kind: 'switch', default: true },
-      // The next look draws no follow-ups: no board has them.
-      { id: 'followUps', kind: 'switch', default: true, looks: ['current'] },
+      { id: 'followUps', kind: 'switch', default: false },
       { id: 'disclaimer', kind: 'switch', default: true },
       { id: 'copy', kind: 'switch', default: true },
       // Off by default, as in kunnskapsassistenten since 6 October (AnswerActions' `feedback`).
       { id: 'feedback', kind: 'switch', default: false, needs: ['channel:feedback'] },
       { id: 'variantPicker', kind: 'switch', default: true, needs: ['service:variants'] },
+      { id: 'refine', kind: 'switch', default: false },
       // «Filer i samtalen» (#1170 Q6): the definition's `spec.uploads.conversation`, offered where
       // the service's strategy searches (`strategySearchesFiles` in @genai/definitions).
       {

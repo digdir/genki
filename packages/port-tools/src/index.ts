@@ -8,15 +8,49 @@ export interface ToolDefinition {
   description: string;
   input: JSONSchema;
   origin: 'builtin' | 'mcp' | 'a2a' | 'openapi';
+  citable?: boolean;
+}
+
+/** A tool's own words in bokmål and English: the agent loop keeps the answer's language. */
+export interface Localized {
+  nb: string;
+  en: string;
+}
+
+/** Whom a tool's data is credited to, and under which licence, such as NLOD 2.0. */
+export interface SourceCredit {
+  text: Localized;
+  /** The licence's address. */
+  licence?: string;
+  /** The data's own address. */
+  url?: string;
+}
+
+/**
+ * A source from a tool's own data rather than a document: a register lookup or a sum in the
+ * accounts (ADR 0082, #758). The agent loop makes it the tool source of its call, which the answer
+ * cites [T1] like any tool result; «Kilder» lists it as «Oppslag», numbered when cited.
+ */
+export interface LookupSource {
+  /** The data's name, «Statsregnskapet (DFØ)», for the step «Slo opp i {source}». */
+  source: string;
+  title: Localized;
+  /** What was looked up or summed and the figures, as Markdown: a line, a table or a list. */
+  text: Localized;
+  /** The cite line, «Kilde: Statsregnskapet (DFØ), 2022.» */
+  cite: Localized;
+  credit: SourceCredit;
 }
 
 export interface Source {
+  /** A data tool's lookup gives the same id for the same call; a cited one gets a `tool:` id. */
   id: string;
   title?: string;
   url?: string;
   document?: string;
   position?: number;
   text?: string;
+  lookup?: LookupSource;
 }
 
 export interface ToolResult {
@@ -42,6 +76,45 @@ export interface BuiltinTool<I = unknown> {
 export interface ToolSource {
   resolve(name: string, version: string, ctx: PortContext, owner: string): ToolPort | undefined;
 }
+
+export const sharedToolSource = (
+  source: ToolSource,
+  owningOf: (name: string) => string | undefined,
+): ToolSource => ({
+  resolve: (name, version, ctx, owner) => {
+    const owning = owningOf(name);
+    const port =
+      owning && owning !== owner ? source.resolve(name, version, ctx, owning) : undefined;
+    if (!port) return undefined;
+    return {
+      definition: () => ({ ...port.definition(), citable: false }),
+      call: (input) => port.call(input),
+    };
+  },
+});
+
+export const refusingToolSource = (
+  source: ToolSource,
+  refusal: (
+    ctx: PortContext,
+    connection: { tenant: string; id: string },
+  ) => Promise<string | undefined>,
+): ToolSource => ({
+  resolve: (name, version, ctx, owner) => {
+    const port = source.resolve(name, version, ctx, owner);
+    if (!port) return undefined;
+    return {
+      definition: () => port.definition(),
+      call: async (input) => {
+        const refused = await refusal(ctx, {
+          tenant: owner,
+          id: name.slice(0, Math.max(name.indexOf('.'), 0)),
+        });
+        return refused ? errorResult(refused) : port.call(input);
+      },
+    };
+  },
+});
 
 export type ToolErrorCode = 'not_found' | 'bad_input' | 'failed' | 'cancelled';
 

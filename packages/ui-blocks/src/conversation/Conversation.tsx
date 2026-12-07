@@ -1,5 +1,6 @@
 import { Button, Card, Heading, Paragraph } from '@digdir/designsystemet-react';
 import { ArrowsCirclepathIcon, MagnifyingGlassIcon } from '@navikt/aksel-icons';
+import { useFormat } from '@genai/i18n/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Answer, type AnswerTarget } from '../answer/Answer.js';
 import { finishedText } from '../answer/copy.js';
@@ -64,6 +65,12 @@ export interface ConversationProps {
   onFetchAgain?: (() => void) | undefined;
   /** One of the answers a question back offers was chosen. */
   onReply?: ((turn: ConversationClarification, option: string) => void) | undefined;
+  /**
+   * What a file sent with a question offers: `saved` reads «Lagret i Dine dokumenter», `save` is the
+   * button «Lagre i Dine dokumenter»; neither, the name alone (#1171). Without it, one line of names.
+   */
+  keepAttachment?:
+    ((name: string) => { saved: true } | { save: () => void } | undefined) | undefined;
   /** Where a footnote or a document leads, for a new tab and for copying. */
   href?: ((turn: ConversationAnswer, target: SourceTarget) => string | undefined) | undefined;
   /** An id for each footnote, unique in the page: each answer counts its footnotes from 0. */
@@ -211,6 +218,7 @@ export const Conversation = ({
   pending = false,
   onFetchAgain,
   onReply,
+  keepAttachment,
   href,
   citationId,
   target,
@@ -241,6 +249,7 @@ export const Conversation = ({
   className,
 }: ConversationProps) => {
   const t = useT();
+  const f = useFormat();
   const plain = answerVariant === 'plain';
   // For the eye: the answer's own line, «… svarte:», still tells a screen reader who answered.
   const answerLabel =
@@ -301,7 +310,9 @@ export const Conversation = ({
   // that it is coming, each block once it is finished, and how it ended. Only answers seen on
   // their way: a thread read back says nothing. A failed answer is said by its own alert.
   const [announcement, setAnnouncement] = useState('');
-  const live = useRef(new Map<string, { status: string; finished: string }>());
+  const live = useRef(
+    new Map<string, { status: string; finished: string; readingSaid?: boolean }>(),
+  );
   const lastSeen = useRef<string | undefined>(undefined);
   useEffect(() => {
     const turn = turns.at(-1);
@@ -337,6 +348,12 @@ export const Conversation = ({
       return;
     }
     if (turn.status === 'streaming') {
+      // Its files are read before the run: said once in words, while the line counts for the eye.
+      if (turn.reading?.documents.length && !known.readingSaid) {
+        known.readingSaid = true;
+        setAnnouncement(t('answer.readingFiles', { names: f.list([...turn.reading.documents]) }));
+        return;
+      }
       const finished = finishedText(turn.text);
       if (finished && finished !== known.finished) {
         known.finished = finished;
@@ -585,7 +602,36 @@ export const Conversation = ({
             </Paragraph>
             {/* Under the words and not over them: the words are what the reader wrote, the
                 documents what they wrote it about. */}
-            {turn.attachments?.length ? (
+            {turn.attachments?.length && keepAttachment ? (
+              <ul className="uib-conversation-attachments uib-conversation-attachment-list">
+                {turn.attachments.map((name, at) => {
+                  const keep = keepAttachment(name);
+                  return (
+                    <li key={`${name}-${at}`} className="uib-conversation-attachment">
+                      <Paragraph data-size="sm" asChild>
+                        <span>{name}</span>
+                      </Paragraph>
+                      {keep && 'saved' in keep ? (
+                        <Paragraph data-size="sm" asChild>
+                          <span className="uib-conversation-attachment-kept">
+                            {t('conversation.attachmentKept')}
+                          </span>
+                        </Paragraph>
+                      ) : keep ? (
+                        <Button
+                          variant="tertiary"
+                          data-size="sm"
+                          aria-label={t('conversation.keepAttachmentName', { name })}
+                          onClick={keep.save}
+                        >
+                          {t('conversation.keepAttachment')}
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : turn.attachments?.length ? (
               <Paragraph data-size="sm" className="uib-conversation-attachments">
                 {t('conversation.attachments', { names: turn.attachments.join(', ') })}
               </Paragraph>
@@ -642,9 +688,10 @@ export const Conversation = ({
           documentFootnotes={documentFootnotes}
           numberEachFootnote={numberEachFootnote}
           shownFootnote={shownFootnote?.turnId === turn.id ? shownFootnote.citation : undefined}
-          closingQuestion={closingQuestion}
+          closingQuestion={closingQuestion && !turn.plan}
           onRegenerate={onRegenerate && (() => regenerate(turn, question))}
           failure={turn.failure}
+          reading={turn.reading}
           actions={rowFor(turn)}
           assistantName={assistantName}
           headingLevel={headingLevel}

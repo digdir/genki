@@ -1,4 +1,5 @@
 import type { Event, Part, Principal, Usage } from '@genai/contracts';
+import { platformTools } from '@genai/composition';
 import {
   builderResultMime,
   builderStrategyId,
@@ -279,6 +280,16 @@ export const createAssistantModule =
                 },
                 state.connection.id,
               );
+          // Platform tools belong to no connection and to no organisation's block rules (#669).
+          for (const tool of platformTools)
+            available.push({
+              kind: 'tool',
+              id: tool.ref,
+              name: tool.name.nb,
+              description: tool.description.nb,
+              strategies: tool.strategies,
+              needs: tool.needs,
+            });
           for (const entry of await deps.definitions.list(tenant)) {
             if (entry.kind !== 'Skill') continue;
             const found = await deps.definitions.get('Skill', tenant, entry.id);

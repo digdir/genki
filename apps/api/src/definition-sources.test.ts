@@ -45,7 +45,12 @@ describe('definitions from git', () => {
     const { store, admin } = setup();
     const source = gitConfig({ 'klarsprak.yaml': klarsprak() });
 
-    const outcomes = await seedDefinitions(admin, store, readGitDefinitions([source]).definitions);
+    const outcomes = await seedDefinitions(
+      admin,
+      store,
+      readGitDefinitions([source]).definitions,
+      plugins,
+    );
 
     expect(outcomes).toMatchObject([{ state: 'published', version: 1 }]);
     expect(await store.get('Service', digdir, 'klarsprak')).toMatchObject({
@@ -68,7 +73,7 @@ describe('definitions from git', () => {
     const source = gitConfig({ 'klarsprak.yaml': klarsprak() });
 
     const read = readGitDefinitions([source], '213192752').definitions;
-    const outcomes = await seedDefinitions(admin, store, read);
+    const outcomes = await seedDefinitions(admin, store, read, plugins);
 
     expect(read).toMatchObject([{ tenant: '213192752', id: 'klarsprak' }]);
     expect(outcomes).toMatchObject([{ state: 'published', version: 1 }]);
@@ -101,11 +106,89 @@ describe('definitions from git', () => {
     await store.publish(klarsprak(), 'employee:test:kari', 'endret i portalen', files);
     const source = gitConfig({ 'klarsprak.yaml': klarsprak() });
 
-    const outcomes = await seedDefinitions(admin, store, readGitDefinitions([source]).definitions);
+    const outcomes = await seedDefinitions(
+      admin,
+      store,
+      readGitDefinitions([source]).definitions,
+      plugins,
+    );
 
     expect(outcomes).toMatchObject([{ state: 'present' }]);
     expect(await store.versions('Service', digdir, 'klarsprak')).toHaveLength(1);
     expect(await admin.audit(digdir)).toEqual([]);
+  });
+
+  it('publishes the git definition as the next version when the seed published the latest and git has changed', async () => {
+    const { store, admin } = setup();
+    const source = gitConfig({ 'klarsprak.yaml': klarsprak() });
+    await seedDefinitions(admin, store, readGitDefinitions([source]).definitions, plugins);
+    const changed = klarsprak();
+    changed.spec.purpose = 'Endret i git';
+    source.write('klarsprak.yaml', stringify(changed));
+
+    const outcomes = await seedDefinitions(
+      admin,
+      store,
+      readGitDefinitions([source]).definitions,
+      plugins,
+    );
+
+    expect(outcomes).toMatchObject([{ state: 'updated', version: 2 }]);
+    expect(await store.get('Service', digdir, 'klarsprak')).toMatchObject({
+      version: 2,
+      publishedBy: 'platform:seed',
+      reason: 'follows the git file services/klarsprak.yaml',
+      definition: { spec: { purpose: 'Endret i git' } },
+    });
+    expect(await admin.audit(digdir)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ actor: 'platform:seed', target: 'Service:klarsprak@2' }),
+      ]),
+    );
+  });
+
+  it('keeps a definition a person published since, and reports it as drifted', async () => {
+    const { store, admin } = setup();
+    const source = gitConfig({ 'klarsprak.yaml': klarsprak() });
+    await seedDefinitions(admin, store, readGitDefinitions([source]).definitions, plugins);
+    const edited = klarsprak();
+    edited.spec.purpose = 'Endret i portalen';
+    await store.publish(edited, 'employee:test:kari', 'ny formulering', files);
+    const changed = klarsprak();
+    changed.spec.purpose = 'Endret i git';
+    source.write('klarsprak.yaml', stringify(changed));
+
+    const outcomes = await seedDefinitions(
+      admin,
+      store,
+      readGitDefinitions([source]).definitions,
+      plugins,
+    );
+
+    expect(outcomes).toMatchObject([{ state: 'kept', version: 2, by: 'employee:test:kari' }]);
+    expect(await store.versions('Service', digdir, 'klarsprak')).toHaveLength(2);
+    expect(await store.get('Service', digdir, 'klarsprak')).toMatchObject({
+      definition: { spec: { purpose: 'Endret i portalen' } },
+    });
+    expect((await driftReport(store, plugins, readGitDefinitions([source]))).items).toMatchObject([
+      { id: 'klarsprak', state: 'drifted' },
+    ]);
+  });
+
+  it('leaves a definition in step with git as it is', async () => {
+    const { store, admin } = setup();
+    const source = gitConfig({ 'klarsprak.yaml': klarsprak() });
+    await seedDefinitions(admin, store, readGitDefinitions([source]).definitions, plugins);
+
+    const outcomes = await seedDefinitions(
+      admin,
+      store,
+      readGitDefinitions([source]).definitions,
+      plugins,
+    );
+
+    expect(outcomes).toMatchObject([{ state: 'present' }]);
+    expect(await store.versions('Service', digdir, 'klarsprak')).toHaveLength(1);
   });
 
   it('the drift report tells in-sync, drifted, not published and missing from git apart', async () => {
@@ -115,7 +198,7 @@ describe('definitions from git', () => {
       'endret.yaml': klarsprak({ id: 'endret' }),
       'gammel.yaml': klarsprak({ id: 'gammel' }),
     });
-    await seedDefinitions(admin, store, readGitDefinitions([source]).definitions);
+    await seedDefinitions(admin, store, readGitDefinitions([source]).definitions, plugins);
     const changed = klarsprak({ id: 'endret' });
     changed.spec.purpose = 'Endret i portalen';
     await store.publish(changed, 'employee:test:kari', 'ny formulering', files);

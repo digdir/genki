@@ -4,7 +4,10 @@
 import {
   ApiError,
   createClient,
+  planOf,
+  type AnswerPlan,
   type FilterSet,
+  type RefineRequest,
   type SearchedDocument,
   type StreamEvent,
 } from '@genai/client';
@@ -22,13 +25,16 @@ import type {
   OwnDocument,
   ProjectItem,
   SourceDocument,
+  AnswerReading,
   TextQuote,
   ThreadItem,
   UploadError,
+  DroppedDocument,
 } from '@genai/ui-blocks';
 import { documentLink } from './links.js';
 import type { AssistantProfile, CorpusProfile, FieldSpec } from './profile.js';
 import type { StepFrame } from './procedure.js';
+import type { MemoryApi, MemoryView } from './memory.js';
 import type { AssistantFeedback } from './useAssistant.js';
 
 export interface AnswerData {
@@ -37,6 +43,7 @@ export interface AnswerData {
   sources?: SourceDocument[] | undefined;
   markers?: AnswerMarker[] | undefined;
   figures?: readonly Figure[] | undefined;
+  plan?: AnswerPlan | undefined;
   noAnswer?: boolean | undefined;
   created: number;
   error?: string | undefined;
@@ -46,6 +53,10 @@ export interface AnswerData {
   runId?: string | undefined;
   /** The conversation's files too long to read whole: searched for it, or still being read (#1170). */
   searched?: readonly SearchedDocument[] | undefined;
+  followUps?: readonly string[] | undefined;
+  dropped?: readonly DroppedDocument[] | undefined;
+  /** The files sent with the question that genki reads before the run starts, since when (#1316). */
+  reading?: AnswerReading | undefined;
 }
 
 export interface Turn {
@@ -54,6 +65,9 @@ export interface Turn {
   askedAt: number;
   /** The names of the files sent with the question (#1170). */
   attachments?: readonly string[] | undefined;
+  /** The plan it started or the answer it rewrote, sent again when it is regenerated. */
+  steering?: TurnSteering | undefined;
+  mode?: string | false | undefined;
   answer?: AnswerData | undefined;
   /** The step frames of a question asked here, for «Fremgangsmåte». */
   approach?:
@@ -105,6 +119,18 @@ export interface ProjectDocumentsApi {
   remove(projectId: string, id: string): Promise<void>;
 }
 
+/** The reader's own kept documents, «Dine dokumenter» (#1169, #1171). */
+export interface KeptDocumentsApi {
+  /** The largest file taken, in bytes, as the service's interface gives it. */
+  maxBytes: number;
+  /** How often rows still being read are asked about again, in milliseconds; 3 s by default. */
+  pollMs?: number | undefined;
+  list(): Promise<OwnDocument[]>;
+  /** The new row, `reading`; a refusal rejects with a `DocumentUploadError` that says why. */
+  upload(file: File): Promise<OwnDocument>;
+  remove(id: string): Promise<void>;
+}
+
 /** An upload genki refused, with the reason a row shows. */
 export class DocumentUploadError extends Error {
   constructor(readonly reason: UploadError) {
@@ -133,6 +159,13 @@ export interface AskParams {
   steps: boolean;
   /** Files sent with the question, kept for the conversation (#1170). */
   files?: readonly File[] | undefined;
+  /** The edited plan this turn starts. */
+  plan?: AnswerPlan | undefined;
+  /** The earlier answer this turn rewrites. */
+  refine?: RefineRequest | undefined;
+  followUps?: boolean | undefined;
+  mode?: string | undefined;
+  keep?: readonly string[] | undefined;
   signal: AbortSignal;
 }
 
@@ -154,6 +187,9 @@ export interface AssistantApi {
   loadAbout(dataset: DatasetRef, documentId: string): Promise<readonly string[] | undefined>;
   /** Makes the thread first when there is none, then asks into it, as kunnskapsassistenten does. */
   ask(params: AskParams): AsyncGenerator<StreamEvent, void>;
+  cancel?(taskId: string): Promise<void>;
+  /** «Om deg» and what the assistant remembers, for a service with `spec.memory`. */
+  memory?: MemoryApi | undefined;
 }
 
 export class HttpError extends Error {
@@ -186,8 +222,11 @@ export const signedOutError = (error: unknown) =>
 /** Thrown by `ask`, before it yields anything, for a question the service would not take. */
 export class NotAsked extends Error {}
 
+export const failureKind = (code: unknown): AnswerFailure['kind'] =>
+  code === 'deadline_exceeded' ? 'timeout' : code === 'model_error' ? 'model' : 'unknown';
+
 /** What a failed question's status establishes, in the answer block's words. */
-export const failureOf = (error: unknown): AnswerFailure => {
+export const failureOf = (error: unknown, mode?: string): AnswerFailure => {
   const status = error instanceof ApiError || error instanceof HttpError ? error.status : undefined;
   switch (status) {
     case 401:
@@ -205,9 +244,13 @@ export const failureOf = (error: unknown): AnswerFailure => {
     case 413:
       return { kind: 'tooLong' };
     case 429:
-      return { kind: 'busy' };
+      if (error instanceof ApiError && error.code === 'research_limit_reached')
+        return { kind: 'researchSpent' };
+      return error instanceof ApiError && error.code === 'mode_limit_reached'
+        ? { kind: mode === 'research' ? 'researchSpent' : 'modeSpent' }
+        : { kind: 'busy' };
     default:
-      return { kind: 'unknown' };
+      return { kind: failureKind(error instanceof ApiError ? error.code : undefined) };
   }
 };
 
@@ -352,6 +395,10 @@ interface WireSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  /** `lookup` for a source from a tool's own data, «Oppslag N» in «Kilder» (#758). */
+  kind?: string;
+  /** The person's own file: «conversation» for one sent in this chat, «kept» for a kept one (#1377). */
+  own?: unknown;
 }
 
 interface ApiChunk {
@@ -375,6 +422,13 @@ interface ApiMessage {
   /** The names of the files a question was sent with. */
   attachments?: unknown;
   figures?: unknown;
+  /** A user message's input; `refine.of` names the answer a refine turn rewrote. */
+  input?: unknown;
+  plan?: unknown;
+  failure?: { code?: unknown };
+  runState?: unknown;
+  followUps?: unknown;
+  stopped?: boolean;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -407,6 +461,8 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
     ...(publishedAt ? { publishedAt } : {}),
     ...(publisher ? { publisher } : {}),
     ...(documentType ? { documentType } : {}),
+    ...(raw.kind === 'lookup' ? { kind: 'lookup' as const } : {}),
+    ...(raw.own === 'conversation' || raw.own === 'kept' ? { own: raw.own } : {}),
     excerpts: (raw.excerpts ?? []).map((e, i) => {
       const text = e.text ?? '';
       const heading: unknown = e.heading;
@@ -510,14 +566,59 @@ export const figuresField = (raw: unknown) => {
   return figures.length ? { figures } : {};
 };
 
+export interface TurnSteering {
+  plan?: AnswerPlan;
+  refine?: RefineRequest;
+}
+
+const refineAsks: readonly string[] = ['shorter', 'longer', 'bullets', 'table', 'scope'];
+
+export const steeringOf = (input: unknown): TurnSteering | undefined => {
+  if (typeof input !== 'object' || input === null) return undefined;
+  const { plan: rawPlan, refine: raw } = input as { plan?: unknown; refine?: unknown };
+  const plan = planOf(rawPlan);
+  const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const refine: RefineRequest | undefined =
+    typeof r.of === 'string' && typeof r.ask === 'string' && refineAsks.includes(r.ask)
+      ? {
+          of: r.of,
+          ask: r.ask as RefineRequest['ask'],
+          ...(typeof r.scope === 'string' ? { scope: r.scope } : {}),
+        }
+      : undefined;
+  return plan || refine ? { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } : undefined;
+};
+
+export const followUpsField = (raw: unknown) => {
+  const followUps = Array.isArray(raw)
+    ? raw.filter((q): q is string => typeof q === 'string' && q.trim() !== '').slice(0, 3)
+    : [];
+  return followUps.length ? { followUps } : {};
+};
+
+export const planField = (raw: unknown) => {
+  const plan = planOf(raw);
+  return plan ? { plan } : {};
+};
+
 const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerData => {
+  if (message.failure)
+    return {
+      text: '',
+      status: 'failed',
+      created: message.created,
+      ...(message.task ? { runId: message.task } : {}),
+      failure: { kind: failureKind(message.failure.code) },
+    };
   const keptMarkers = storedMarkers(message.markers);
   const stored = {
     text: message.text,
-    status: 'complete' as const,
+    status: message.stopped === true ? ('aborted' as const) : ('complete' as const),
     created: message.created,
     ...(message.task ? { runId: message.task } : {}),
     ...figuresField(message.figures),
+    ...planField(message.plan),
+    ...followUpsField(message.followUps),
   };
   if (message.sources && message.sources.length > 0) {
     const sources = message.sources.map((s, at) => sourceFromWire(s, corpus, at));
@@ -536,7 +637,11 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
  * a retry as a new turn, so a reload would show a retried question two or three times.
  */
 const withoutRetriedAttempts = (messages: readonly ApiMessage[]): ApiMessage[] => {
-  const question = (m: ApiMessage) => m.text.trim().replace(/\s+/g, ' ');
+  const question = (m: ApiMessage) => {
+    const refined = (m.input as { refine?: { of?: unknown } } | undefined)?.refine?.of;
+    const text = m.text.trim().replace(/\s+/g, ' ');
+    return typeof refined === 'string' ? `${text}\u0000${refined}` : text;
+  };
   const lastAsked = new Map<string, number>();
   messages.forEach((m, at) => {
     if (m.role === 'user') lastAsked.set(question(m), at);
@@ -576,6 +681,8 @@ export interface GenkiApi extends AssistantApi {
   projects: ProjectsApi;
   /** «Egne dokumenter» in projects, for a service whose interface gives `ownDocuments`. */
   projectDocuments(limits: { maxBytes: number }): ProjectDocumentsApi;
+  /** «Dine dokumenter», for a service whose interface gives `ownDocuments`. */
+  keptDocuments(limits: { maxBytes: number }): KeptDocumentsApi;
   documentFile(
     documentId: string,
     signal: AbortSignal,
@@ -645,7 +752,16 @@ export const createGenkiApi = ({
     new Headers(init?.headers).forEach((value, name) => merged.set(name, value));
     return request(input, { ...init, headers: merged });
   };
-  const client = createClient({ baseUrl, fetch: send });
+  // The assistant shows «Husket · Angre» under an answer, so only its turns may teach memory.
+  const askClient = createClient({
+    baseUrl,
+    fetch: (input, init) => {
+      const merged = new Headers(init?.headers);
+      merged.set('genai-memory', 'learn');
+      if (!merged.has('accept-language')) merged.set('accept-language', language);
+      return send(input, { ...init, headers: merged });
+    },
+  });
   const corpusProfile = (key: string | undefined) => (key ? profile?.corpora?.[key] : undefined);
   // A thread that names no collection is read in the profile's, when it describes only one.
   const threadProfile = (key: string | undefined) => {
@@ -726,16 +842,32 @@ export const createGenkiApi = ({
     },
     moveThread,
   };
-  const projectDocuments = ({ maxBytes }: { maxBytes: number }): ProjectDocumentsApi => ({
-    maxBytes,
-    list: async (projectId) =>
-      (await getJson<{ data: KeptDocument[] }>(`${projectPath(projectId)}/documents`)).data.map(
-        ownDocumentOf,
-      ),
-    upload: async (projectId, file) => {
+  const memoryPath = (service: string, id?: string) =>
+    `/api/memory${id === undefined ? '' : `/${encodeURIComponent(id)}`}?service=${encodeURIComponent(service)}`;
+  const memory: MemoryApi = {
+    load: async (service) => {
+      try {
+        return await getJson<MemoryView>(memoryPath(service));
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return undefined;
+        throw error;
+      }
+    },
+    saveAbout: (service, about) =>
+      sendJson('PUT', `/api/memory/about?service=${encodeURIComponent(service)}`, about),
+    setRemember: (service, remember) =>
+      sendJson('PUT', `/api/memory/settings?service=${encodeURIComponent(service)}`, { remember }),
+    edit: (service, id, text) => sendJson('PATCH', memoryPath(service, id), { text }),
+    forget: (service, id) => sendJson('DELETE', memoryPath(service, id)),
+    forgetAll: (service) => sendJson('DELETE', memoryPath(service)),
+  };
+  /** The rows of one place genki keeps documents in: a project's, or «Dine dokumenter». */
+  const keptPlace = (path: string) => ({
+    list: async () => (await getJson<{ data: KeptDocument[] }>(path)).data.map(ownDocumentOf),
+    upload: async (file: File) => {
       const body = new FormData();
       body.append('file', file, file.name);
-      const response = await send(`${baseUrl}${projectPath(projectId)}/documents`, {
+      const response = await send(`${baseUrl}${path}`, {
         method: 'POST',
         headers: { Accept: 'application/json' },
         body,
@@ -743,8 +875,17 @@ export const createGenkiApi = ({
       if (!response.ok) throw new DocumentUploadError(uploadErrorOf(await httpError(response)));
       return ownDocumentOf((await response.json()) as KeptDocument);
     },
-    remove: (projectId, id) =>
-      sendJson('DELETE', `${projectPath(projectId)}/documents/${encodeURIComponent(id)}`),
+    remove: (id: string) => sendJson('DELETE', `${path}/${encodeURIComponent(id)}`),
+  });
+  const projectDocuments = ({ maxBytes }: { maxBytes: number }): ProjectDocumentsApi => ({
+    maxBytes,
+    list: (projectId) => keptPlace(`${projectPath(projectId)}/documents`).list(),
+    upload: (projectId, file) => keptPlace(`${projectPath(projectId)}/documents`).upload(file),
+    remove: (projectId, id) => keptPlace(`${projectPath(projectId)}/documents`).remove(id),
+  });
+  const keptDocuments = ({ maxBytes }: { maxBytes: number }): KeptDocumentsApi => ({
+    maxBytes,
+    ...keptPlace('/api/kept-documents'),
   });
 
   const fileDataset = (documentId: string) => {
@@ -784,7 +925,9 @@ export const createGenkiApi = ({
     renameThread: (thread, title) => sendJson('PUT', conversationPath(thread), { title }),
     deleteThread: (thread) => sendJson('DELETE', conversationPath(thread)),
     projects,
+    memory,
     projectDocuments,
+    keptDocuments,
 
     loadModels: async () => (await getJson<{ data: ModelRow[] }>('/v1/models')).data,
 
@@ -827,11 +970,23 @@ export const createGenkiApi = ({
           const attachments = Array.isArray(message.attachments)
             ? message.attachments.filter((name): name is string => typeof name === 'string')
             : [];
+          const steering = steeringOf(message.input);
           turns.push({
             id: message.id,
             question: message.text,
             askedAt: message.created,
             ...(attachments.length ? { attachments } : {}),
+            ...(steering ? { steering } : {}),
+            ...(message.runState === 'failed' || message.runState === 'cancelled'
+              ? {
+                  answer: {
+                    text: '',
+                    status: message.runState === 'failed' ? 'failed' : 'aborted',
+                    created: message.created,
+                    ...(message.runState === 'failed' ? { failure: { kind: 'unknown' } } : {}),
+                  },
+                }
+              : {}),
           });
         } else if (message.role === 'assistant') {
           const last = turns.at(-1);
@@ -981,7 +1136,7 @@ export const createGenkiApi = ({
           if (conversationId) yield { type: 'conversation', conversationId };
         }
       }
-      yield* client.stream(
+      yield* askClient.stream(
         {
           service: params.model,
           question: params.question,
@@ -989,9 +1144,21 @@ export const createGenkiApi = ({
           ...(params.filters ? { filters: params.filters } : {}),
           ...(params.dataset ? { dataset: params.dataset } : {}),
           ...(params.files?.length ? { documents: await Promise.all(params.files.map(sent)) } : {}),
+          ...(params.plan ? { plan: params.plan } : {}),
+          ...(params.refine ? { refine: params.refine } : {}),
+          ...(params.followUps ? { followUps: true } : {}),
+          ...(params.mode ? { mode: params.mode } : {}),
+          ...(params.keep?.length ? { keep: [...params.keep] } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },
       );
+    },
+
+    cancel: async (taskId) => {
+      await askClient.cancel(taskId).catch((error: unknown) => {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return;
+        throw error;
+      });
     },
   };
 };

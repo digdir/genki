@@ -83,4 +83,21 @@ export const platformBlocks = {
   blockCallOperationName: 'Call an operation',
   blockCallOperationDescription:
     "Calls a reviewed kind of model operation on one of the service's models, with values from the flow. It runs under the service's guardrails and is masked, metered and audited.",
+  blockCellCheckName: 'Check the cells against the sources',
+  blockCellCheckDescription: 'Empties a table cell its own excerpts do not support.',
+  blockResearchFigureName: 'Make a figure with sources',
+  blockResearchFigureDescription:
+    'Shows an extracted table as a figure, with the source of each cell.',
+  blockPlanName: 'Make a plan',
+  blockPlanDescription:
+    'Proposes a plan the user can change before a long search, or answers a narrow question at once.',
+  blockScopeName: 'Scope the research',
+  blockScopeDescription:
+    'Proposes a plan card with the meaning of the question, rules, sub-questions, filters, format and an estimate, which the user edits and starts.',
+  blockRefineName: 'Refine the answer',
+  blockRefineDescription:
+    'Rewrites the previous answer from the sources it already read, without a new search.',
+  blockScreenName: 'Screen the documents',
+  blockScreenDescription:
+    'Keeps or drops each document against the scope before any is read, with a short reason. The user sees what was dropped and can add it back.',
 } satisfies Translation<typeof source>;

@@ -3,8 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { extname, relative, resolve, sep } from 'node:path';
 import type { BlobInfo, BlobStore } from '@genai/port-blob';
 import { z } from 'zod';
+import { isSupportedSelector } from './html-fields.js';
+import { isReservedFieldName } from './html-meta.js';
 import { isPartsStrategy, type ChunkDocumentConfig, type ChunkStrategy } from './chunk-document.js';
 import type { MetadataStyle } from './chunking.js';
+import { cellarListing, cellarSourceSpec, type CellarAccess } from './cellar.js';
+import type { ListingProgress } from './listing-progress.js';
+import { processHostPacer, webPace, type HostPacer } from './host-pacer.js';
 import type { DocumentConverter, DocumentFile } from './converter.js';
 import {
   databaseConnection,
@@ -109,17 +114,131 @@ const chunkStrategy = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/**
+ * The meta tags an upload or website source keeps as each HTML file's fields (issue 1283). A name
+ * the source or search sets itself is refused, so a file can never replace its own id, url, type or
+ * the place and file link a hit carries.
+ */
+const metaNames = z
+  .array(
+    z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/, 'a meta tag name such as celex or dc.date')
+      .refine((name) => !isReservedFieldName(name), {
+        message: 'is a field the source or search sets itself',
+      }),
+  )
+  .min(1)
+  .max(32)
+  .optional()
+  .describe('Meta tags kept as fields of each HTML file');
+
+/** A field an upload or website source takes from each HTML file's content (issue 1307). */
+const pageFieldPattern = /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/;
+
+const pageFieldName = z
+  .string()
+  .regex(pageFieldPattern, 'a field name such as celex or eea_stage')
+  .refine((name) => !isReservedFieldName(name), {
+    message: 'is a field the source or search sets itself',
+  });
+
+// The names are checked here rather than as the record's key schema, whose refusal says only
+// "Invalid key in record", so a refused name says which rule it breaks.
+const pageFieldMap = (value: z.ZodType<string>, description: string) =>
+  z
+    // The pattern stays in the API schema, though the check itself is below.
+    .record(z.string().meta({ pattern: pageFieldPattern.source }), value)
+    .superRefine((map, ctx) => {
+      const names = Object.keys(map);
+      if (names.length < 1 || names.length > 32)
+        ctx.addIssue({ code: 'custom', message: 'names 1 to 32 fields' });
+      for (const name of names) {
+        const checked = pageFieldName.safeParse(name);
+        if (!checked.success)
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: `${name}: ${checked.error.issues.map((i) => i.message).join('; ')}`,
+          });
+      }
+    })
+    .optional()
+    .describe(description);
+
+/** Field names for the labels each HTML file prints next to its values, such as Celexnr. */
+const labelNames = pageFieldMap(
+  z.string().trim().min(1).max(200),
+  'Fields from the label a page prints next to each value: a table row, dt/dd or a strong label',
+);
+
+/** Field names for CSS selectors; only tag, .class, #id and descendant are read. */
+const selectNames = pageFieldMap(
+  z.string().max(200).refine(isSupportedSelector, {
+    message: 'only tag, .class, #id and descendant selectors are read',
+  }),
+  "Fields from the text of a CSS selector's first match, such as .eos-sakstrinn li.selected",
+);
+
+interface PageFieldSource {
+  meta?: string[] | undefined;
+  labels?: Record<string, string> | undefined;
+  select?: Record<string, string> | undefined;
+}
+
+/**
+ * A field named twice across meta, labels and select, whatever its case. A repeat within `meta`
+ * alone is not refused: `meta` took repeats before labels and select, and a stored pipeline must
+ * keep parsing (expand, then contract).
+ */
+const twiceNamedField = (source: PageFieldSource) => {
+  const seen = new Set((source.meta ?? []).map((name) => name.toLowerCase()));
+  for (const name of [...Object.keys(source.labels ?? {}), ...Object.keys(source.select ?? {})]) {
+    const key = name.toLowerCase();
+    if (seen.has(key)) return name;
+    seen.add(key);
+  }
+  return undefined;
+};
+
+const refuseTwiceNamed = (source: PageFieldSource, ctx: z.RefinementCtx) => {
+  const name = twiceNamedField(source);
+  if (name)
+    ctx.addIssue({
+      code: 'custom',
+      message: `the field ${name} is named more than once across meta, labels and select`,
+    });
+};
+
+/** The rules an upload or website source reads each HTML file's fields by. */
+const pageFieldRules = (source: PageFieldSource) => ({
+  ...(source.meta ? { meta: source.meta } : {}),
+  ...(source.labels ? { labels: source.labels } : {}),
+  ...(source.select ? { select: source.select } : {}),
+});
+
 export const pipelineSpec = z.strictObject({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
   source: z.discriminatedUnion('kind', [
-    z.strictObject({
-      kind: z.literal('website'),
-      sitemap: z.url({ protocol: /^https$/ }),
-      include: z.array(glob).default([]),
-      exclude: z.array(glob).default([]),
-      baseUrl: z.url().optional(),
-    }),
+    z
+      .strictObject({
+        kind: z.literal('website'),
+        sitemap: z.url({ protocol: /^https$/ }),
+        include: z.array(glob).default([]),
+        exclude: z.array(glob).default([]),
+        baseUrl: z.url().optional(),
+        meta: metaNames,
+        labels: labelNames,
+        select: selectNames,
+        pace: z
+          .number()
+          .min(1)
+          .max(60)
+          .optional()
+          .describe('Seconds between requests to the site, 1 to 60; left out, one a second'),
+      })
+      .superRefine(refuseTwiceNamed),
     z.strictObject({
       kind: z.literal('folder'),
       path: z.string().min(1),
@@ -137,9 +256,14 @@ export const pipelineSpec = z.strictObject({
         .optional()
         .describe('File types read as text; default .md, .txt, .html, .htm'),
     }),
-    z.strictObject({
-      kind: z.literal('upload'),
-    }),
+    z
+      .strictObject({
+        kind: z.literal('upload'),
+        meta: metaNames,
+        labels: labelNames,
+        select: selectNames,
+      })
+      .superRefine(refuseTwiceNamed),
     z.strictObject({
       kind: z.literal('kudos'),
       profile: z.enum(['prod', 'preprod']).default('prod'),
@@ -207,6 +331,7 @@ export const pipelineSpec = z.strictObject({
       connection: databaseConnection,
       mapping: rowMapping,
     }),
+    cellarSourceSpec,
   ]),
   chunking: z
     .strictObject({
@@ -372,7 +497,29 @@ export interface IngestSourceOptions {
   kudos?: KudosAccess;
   database?: DatabaseAccess;
   parquet?: ParquetSources;
+  /** CELLAR's pacer and clock; by default the process's pacer and the day in Oslo (issue 1376). */
+  cellar?: CellarAccess;
+  /** The run's kept listing pages: a long listing's next attempt reads on from them (issue 1416). */
+  listingProgress?: ListingProgress;
+  /** Every website and CELLAR request waits its host's turn here; by default the process's. */
+  hosts?: HostPacer;
 }
+
+/** A website source's fetches, paced by host at the pipeline's own pace if slower (issue 1399). */
+const websiteWeb = (
+  options: IngestSourceOptions,
+  pace: number | undefined,
+  pipeline: string,
+  signal: AbortSignal,
+): GuardedFetchOptions => ({
+  ...options.web,
+  signal,
+  pace: webPace(options.hosts ?? processHostPacer, pace, pipeline),
+});
+
+/** Which pipeline a pace belongs to: one dataset's pipeline, by its name. */
+const paceKey = (scope: { tenant: string; dataset: string }, spec: PipelineSpec) =>
+  `${scope.tenant}/${scope.dataset}/${spec.name}`;
 
 export const tenantSecretPrefix = (tenant: string) => `secret://tenant/${tenant}/`;
 
@@ -761,6 +908,10 @@ export const kudosClientFor = (access: KudosAccess = {}, name?: KudosProfile['na
     ...(access.limiter ? { limiter: access.limiter } : {}),
   });
 
+/** A cellar source keeps its acts by the knowledge database's records and listing rules (issue 1376). */
+export const cellarOnKnowledgeOnly =
+  'a cellar source fills only a dataset on the knowledge database';
+
 /** Lists the pipeline's source and returns it as an ingest source that fetches each document. */
 export const sourceOf = async (
   spec: PipelineSpec,
@@ -772,18 +923,18 @@ export const sourceOf = async (
   const converter = options.converter;
   const problem = sourceProblem(spec, options);
   if (problem) throw new Error(problem);
+  if (source.kind === 'cellar') throw new Error(cellarOnKnowledgeOnly);
   if (source.kind === 'website') {
     const policy = websiteFetchPolicy({
       sitemapUrl: source.sitemap,
       ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
     });
-    const listed = (
-      await crawlSitemap(source.sitemap, source.baseUrl, policy, {
-        ...options.web,
-        signal,
-        includeHtml: true,
-      })
-    ).filter((e) => selected(new URL(e.loc).pathname, source.include, source.exclude));
+    const web = websiteWeb(options, source.pace, paceKey(scope, spec), signal);
+    const listed = await crawlSitemap(source.sitemap, source.baseUrl, policy, {
+      ...web,
+      includeHtml: true,
+      keep: (e) => selected(new URL(e.loc).pathname, source.include, source.exclude),
+    });
     const skipOf = (loc: string) => websiteSkip(loc, policy.allowedHosts, converter);
     const documentLimit = (loc: string) =>
       convertibleExtensions(converter).includes(extname(new URL(loc).pathname).toLowerCase())
@@ -794,12 +945,9 @@ export const sourceOf = async (
       websiteSource({
         entries: listed.filter((e) => !skipOf(e.loc)),
         ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
+        ...pageFieldRules(source),
         ...(converter ? { converter } : {}),
-        fetchBody: (entry) =>
-          guardedFetchBytes(entry.loc, policy, documentLimit(entry.loc), {
-            ...options.web,
-            signal,
-          }),
+        fetchBody: (entry) => guardedFetchBytes(entry.loc, policy, documentLimit(entry.loc), web),
       }),
     );
   }
@@ -823,6 +971,7 @@ export const sourceOf = async (
       blobs: options.uploads,
       tenant: scope.tenant,
       prefix: uploadPrefix(scope.dataset, scope.tenant),
+      ...pageFieldRules(source),
       ...(converter ? { converter } : {}),
     });
   }
@@ -864,7 +1013,14 @@ export const sourceOf = async (
 };
 
 /** The source kinds a dataset on the knowledge database takes; the others come with their first dataset there (issue 139). */
-export const knowledgeSourceKinds = ['folder', 'upload', 'website', 'kudos', 'parquet'] as const;
+export const knowledgeSourceKinds = [
+  'folder',
+  'upload',
+  'website',
+  'kudos',
+  'parquet',
+  'cellar',
+] as const;
 
 export const knowledgeSourceRefusal = (kind: PipelineSpec['source']['kind']) =>
   (knowledgeSourceKinds as readonly string[]).includes(kind)
@@ -991,18 +1147,15 @@ export const knowledgeListingOf = async (
       sitemapUrl: source.sitemap,
       ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
     });
+    const web = websiteWeb(options, source.pace, paceKey(scope, spec), signal);
     const crawl = async () =>
       (
         await crawlSitemap(source.sitemap, source.baseUrl, policy, {
-          ...options.web,
-          signal,
+          ...web,
           includeHtml: true,
+          keep: (e) => selected(new URL(e.loc).pathname, source.include, source.exclude),
         })
-      ).filter(
-        (e) =>
-          selected(new URL(e.loc).pathname, source.include, source.exclude) &&
-          !websiteSkip(e.loc, policy.allowedHosts, converter),
-      );
+      ).filter((e) => !websiteSkip(e.loc, policy.allowedHosts, converter));
     const documentLimit = (loc: string) =>
       convertibleExtensions(converter).includes(extname(new URL(loc).pathname).toLowerCase())
         ? maxDocumentBytes
@@ -1011,10 +1164,7 @@ export const knowledgeListingOf = async (
       convertibleExtensions(converter).includes(extname(new URL(loc).pathname).toLowerCase());
     const fetchBody = async (entry: SitemapEntry) => {
       try {
-        return await guardedFetchBytes(entry.loc, policy, documentLimit(entry.loc), {
-          ...options.web,
-          signal,
-        });
+        return await guardedFetchBytes(entry.loc, policy, documentLimit(entry.loc), web);
       } catch (error) {
         if (error instanceof HttpStatusError && (error.status === 404 || error.status === 410))
           throw new PageGone(`${entry.loc} answered HTTP ${error.status}`);
@@ -1025,7 +1175,13 @@ export const knowledgeListingOf = async (
       'crawled',
       async function* () {
         for (const entry of await crawl()) {
-          const metadata = { loc: entry.loc, ...(entry.lastmod ? { lastmod: entry.lastmod } : {}) };
+          // The meta, labels and select lists are part of what a page is read with: a new list
+          // reads every page again.
+          const metadata = {
+            loc: entry.loc,
+            ...(entry.lastmod ? { lastmod: entry.lastmod } : {}),
+            ...pageFieldRules(source),
+          };
           // A page without lastmod has nothing to compare by until it is downloaded.
           const files = entry.lastmod
             ? []
@@ -1050,6 +1206,7 @@ export const knowledgeListingOf = async (
           websiteSource({
             entries: [record as unknown as SitemapEntry],
             ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
+            ...pageFieldRules(source),
             ...(converter ? { converter } : {}),
             fetchBody,
           }),
@@ -1159,7 +1316,11 @@ export const knowledgeListingOf = async (
           yield {
             id: uploadDocumentId(scope.tenant, info.path),
             record: { ...info },
-            metadata: { path: name, contentType: info.contentType },
+            metadata: {
+              path: name,
+              contentType: info.contentType,
+              ...pageFieldRules(source),
+            },
             files: [
               {
                 name,
@@ -1181,6 +1342,7 @@ export const knowledgeListingOf = async (
             blobs: { list: async () => [info], get: (i) => uploads.get(i) },
             tenant: scope.tenant,
             prefix,
+            ...pageFieldRules(source),
             ...(converter ? { converter } : {}),
           }),
           'the upload',
@@ -1199,6 +1361,13 @@ export const knowledgeListingOf = async (
       },
     );
   }
+  if (source.kind === 'cellar')
+    return cellarListing(source, {
+      access: { pacer: options.hosts ?? processHostPacer, ...options.cellar },
+      ...(converter ? { converter } : {}),
+      ...(options.listingProgress ? { progress: options.listingProgress } : {}),
+      signal,
+    });
   if (source.kind !== 'kudos') throw new Error(knowledgeSourceRefusal(source.kind));
   if (!converter) throw new Error('KUDOS sources need a document converter');
   const kudos = options.kudos ?? {};

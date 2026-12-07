@@ -27,12 +27,12 @@
   <!-- AI services -->
   <rect x="206" y="126" width="676" height="92" rx="4" fill="#5f9e3c"/>
   <text class="t" x="544" y="160" text-anchor="middle">AI services, defined in configuration</text>
-  <text class="s" x="544" y="184" text-anchor="middle">Each service has variants and a way of working, for example Kunnskapsassistenten</text>
+  <text class="s" x="544" y="184" text-anchor="middle">Each service has variants and a technique, for example Kunnskapsassistenten</text>
   <text class="s" x="544" y="204" text-anchor="middle">Versioned definitions · tested before publishing · every change audited</text>
 
-  <!-- Kernel and ways of working -->
+  <!-- Kernel and techniques -->
   <rect x="206" y="232" width="676" height="112" rx="4" fill="#2e5f7f"/>
-  <text class="t" x="544" y="266" text-anchor="middle">Kernel and ways of working</text>
+  <text class="t" x="544" y="266" text-anchor="middle">Kernel and techniques</text>
   <text class="s" x="544" y="290" text-anchor="middle">Tasks with an append-only log · quotas and budgets · audit</text>
   <text class="s" x="544" y="310" text-anchor="middle">Single call · search and answer · agent · step flow · own engine</text>
   <text class="s" x="544" y="330" text-anchor="middle">Guardrails · hooks · quality runs and publishing gates</text>

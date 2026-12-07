@@ -158,6 +158,7 @@ export interface ShellProps {
   /** Designsystemet's `data-color` for the shell, set only when given. */
   color?: string | undefined;
   className?: string | undefined;
+  ornament?: ReactNode;
 }
 
 const colored = (color: string | undefined) => (color ? { 'data-color': color } : {});
@@ -190,6 +191,7 @@ export const Shell = ({
   rail: givenRail,
   color,
   className,
+  ornament,
 }: ShellProps) => {
   const t = useT();
   const cards = frame === 'cards';
@@ -369,6 +371,7 @@ export const Shell = ({
     filled,
     framed: frameWidth !== undefined,
     cards,
+    ornament,
     onToggle: (side: ShellSide) => byReader(side, (current) => !current.collapsed[side]),
     onCollapse: (side: ShellSide, collapsed: boolean) => byReader(side, () => collapsed),
     onWidth: (side: ShellSide, width: number) =>
@@ -430,6 +433,7 @@ export const Shell = ({
           ref={setMain}
           tabIndex={mainFocusable ? 0 : undefined}
         >
+          {ornament}
           {cards ? mainHeadRegion : null}
           <div className="uib-shell-column">
             {cards ? null : mainHeadRegion}
@@ -457,6 +461,7 @@ interface SideProps {
   framed: boolean;
   /** The cards frame: the panel is a card, its button an icon. */
   cards: boolean;
+  ornament: ReactNode;
   onToggle: (side: ShellSide) => void;
   onCollapse: (side: ShellSide, collapsed: boolean) => void;
   onWidth: (side: ShellSide, width: number) => void;
@@ -473,6 +478,7 @@ const Side = ({
   filled: filledSide,
   framed,
   cards,
+  ornament,
   onToggle,
   onCollapse,
   onWidth,
@@ -744,6 +750,7 @@ const Side = ({
           withCompanion ? ({ '--uib-shell-lead-width': leadWidth } as CSSProperties) : undefined
         }
       >
+        {railed ? null : ornament}
         {/* Outside the scroller, so the button never scrolls out of sight. */}
         <div className="uib-shell-header">
           {toggleLast || withCompanion ? null : toggleButton}
@@ -772,6 +779,7 @@ const Side = ({
           tabIndex={-1}
         >
           <div className="uib-shell-box">
+            {ornament}
             <div className="uib-shell-header">
               {title}
               <div className="uib-shell-head">{panel.head}</div>

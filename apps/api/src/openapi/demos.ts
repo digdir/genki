@@ -221,6 +221,19 @@ const DemoInLibrary = Demo.extend({
 
 const Problem = z.object({ path: z.string(), message: z.string() });
 
+const ServiceAppTarget = z
+  .union([
+    z.object({ hostname: z.string(), origin: z.string(), environment: z.string() }),
+    z.object({ problem: z.string(), message: z.string() }),
+  ])
+  .describe(
+    "Only for a demo of a service's app: the active hostname it records on in the demo settings' test organisation, prod first, or why there is none",
+  );
+
+const serviceAppProblem = problem(
+  "urn:genai:problem:demo-tenant-not-set, demo-service-not-in-tenant or demo-service-not-hosted: the demo settings name no test organisation, the service is not one of its services, or it has no active hostname; urn:genai:problem:demo-service-app-sign-in-off: the recorder signs in to a service's app only on the test tier",
+);
+
 const genkiVersion = z
   .string()
   .nullable()
@@ -244,6 +257,7 @@ export const demoRoutes: RouteConfig[] = [
     responses: {
       200: json(
         Demo.extend({
+          serviceApp: ServiceAppTarget.optional(),
           genkiVersion,
           recorder,
           storyboard: Storyboard,
@@ -286,7 +300,9 @@ export const demoRoutes: RouteConfig[] = [
       201: json(Demo, 'Created'),
       400: problem('Invalid demo or missing reason'),
       ...viewerOnly,
-      409: problem('The demo moved past the version in if-match'),
+      409: problem(
+        "The demo moved past the version in if-match; for a demo of a service's app, urn:genai:problem:demo-tenant-not-set or demo-service-not-in-tenant",
+      ),
     },
   }),
   createRoute({
@@ -381,7 +397,7 @@ export const demoRoutes: RouteConfig[] = [
       ...viewerOnly,
       404: problem('No such demo'),
       409: problem(
-        'urn:genai:problem:recording-open: the demo has a recording that has not ended; urn:genai:problem:storyboard-not-approved: a full recording (no upTo or editOf, and no retakeOf unless it retakes every step) of a version whose storyboard is not approved; urn:genai:problem:claim-without-source: a voiced recording of a demo with a claim that has no source',
+        'urn:genai:problem:recording-open: the demo has a recording that has not ended; urn:genai:problem:storyboard-not-approved: a full recording (no upTo or editOf, and no retakeOf unless it retakes every step) of a version whose storyboard is not approved; urn:genai:problem:claim-without-source: a voiced recording of a demo with a claim that has no source; for a demo of the app of a service, urn:genai:problem:demo-tenant-not-set, demo-service-not-in-tenant, demo-service-not-hosted or demo-service-app-sign-in-off',
       ),
       503: problem(
         'urn:genai:problem:recorder-not-set-up: no recorder here; record with the demos workflow',
@@ -501,12 +517,59 @@ export const demoRoutes: RouteConfig[] = [
       200: json(
         Recording.extend({
           demoSpec,
+          serviceApp: ServiceAppTarget.optional(),
           settings: demoSettings.pick({ voice: true, viewport: true, tenant: true, login: true }),
         }),
         'The recording',
       ),
       ...recorderOnly,
       404: problem('No such recording'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/recorder/recordings/{id}/app-session',
+    summary:
+      "A one-time address, valid for 60 seconds, that signs the recorder's browser in to the service's hosted app a running recording films, for that hostname only, with use of that service and nothing else; the session ends with the recording (the recorder only, test tier, audited as platform.demo.app-session)",
+    request: { params: recordingParam, headers: recorderKey },
+    responses: {
+      200: json(
+        z.object({
+          hostname: z.string(),
+          origin: z.string(),
+          signIn: z.string().describe('https://{hostname}/auth/recorder?code=...'),
+        }),
+        'The sign-in address',
+      ),
+      400: problem("The recording is not of a service's app"),
+      ...recorderOnly,
+      404: problem('No such recording'),
+      409: serviceAppProblem,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/demo-service-apps',
+    summary:
+      "The services of the demo settings' test organisation that a demo can record, each on its active hostname, prod first",
+    responses: {
+      200: json(
+        z.object({
+          tenant: z.string().nullable(),
+          signIn: z.boolean().describe('Whether the recorder may sign in to them here'),
+          data: z.array(
+            z.object({
+              service: z.string(),
+              name: z.union([z.string(), z.object({ nb: z.string(), en: z.string() })]),
+              hostname: z.string(),
+              origin: z.string(),
+              environment: z.string(),
+            }),
+          ),
+        }),
+        'The services',
+      ),
+      ...viewerOnly,
     },
   }),
   createRoute({
@@ -620,6 +683,9 @@ export const demoRoutes: RouteConfig[] = [
       400: problem('No description, or a draft by rules that is not a valid demo'),
       ...viewerOnly,
       404: problem('No demo with the id in demo'),
+      409: problem(
+        "A draft of a service's app: urn:genai:problem:demo-tenant-not-set or demo-service-not-in-tenant",
+      ),
       429: problem(
         'urn:genai:problem:demo-writer-budget: the demo writer has used its tokens today',
       ),

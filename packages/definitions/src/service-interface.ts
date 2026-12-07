@@ -1,6 +1,6 @@
 import { templateNamePattern, templateSpecLimits } from '@genai/contracts/block-template';
 import { z } from 'zod';
-import { themeLayer } from './theme.js';
+import { serviceThemeLayer } from './theme.js';
 
 export const INTERFACE_MAX_BYTES = 256 * 1024;
 export const PROFILE_MAX_BYTES = 32 * 1024;
@@ -152,9 +152,54 @@ export const parseBlockRef = (ref: string) => {
     : undefined;
 };
 
+const techniqueRef = z
+  .string()
+  .regex(
+    /^[a-z0-9][a-z0-9.-]*@\d+(\.\d+)*$/,
+    'must be a versioned technique, like deep-research@1',
+  );
+
+const presetId = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'must be lowercase letters, digits and dashes');
+
+const monthlyKr = z.number().min(0.01).max(100_000);
+
+export const chatResearch = z.strictObject({
+  technique: techniqueRef,
+  preset: presetId,
+  monthlyKr,
+});
+export type ChatResearch = z.output<typeof chatResearch>;
+
+export const researchModeId = 'research';
+
+export const chatModeId = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,31}$/, 'must be lowercase letters, digits and dashes');
+
+const modeLabel = z.strictObject({
+  nb: z.string().trim().min(1).max(40),
+  en: z.string().trim().min(1).max(40),
+});
+
+export const chatMode = z.strictObject({
+  id: chatModeId,
+  label: modeLabel,
+  technique: techniqueRef,
+  preset: presetId.optional(),
+  monthlyKr,
+  agentMaySuggest: z.boolean().optional(),
+});
+export type ChatMode = z.output<typeof chatMode>;
+
+export const chatModeLimit = 8;
+
 const placed = z.strictObject({
   block: interfaceBlockId,
   ref: blockRef.optional(),
+  research: chatResearch.optional(),
+  modes: z.array(chatMode).min(1).max(chatModeLimit).optional(),
   settings: z
     .record(
       z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,63}$/, 'must be letters, digits and dashes'),
@@ -174,7 +219,40 @@ const placed = z.strictObject({
     .optional(),
 });
 
-const zone = z.array(placed).max(interfaceLimits.blocksPerZone);
+const zone = z
+  .array(
+    placed
+      .refine((p) => p.research === undefined || p.block === 'chat', {
+        message: 'only the chat block takes research',
+        path: ['research'],
+      })
+      .refine((p) => p.modes === undefined || p.block === 'chat', {
+        message: 'only the chat block takes modes',
+        path: ['modes'],
+      })
+      .superRefine((p, ctx) => {
+        const taken = new Set(p.research ? [researchModeId] : []);
+        for (const [i, mode] of (p.modes ?? []).entries()) {
+          if (taken.has(mode.id))
+            ctx.addIssue({
+              code: 'custom',
+              message:
+                mode.id === researchModeId && p.research
+                  ? 'research is already set on this block'
+                  : 'each mode needs its own id',
+              path: ['modes', i, 'id'],
+            });
+          taken.add(mode.id);
+        }
+        if (taken.size > chatModeLimit)
+          ctx.addIssue({
+            code: 'custom',
+            message: `at most ${chatModeLimit} modes`,
+            path: ['modes'],
+          });
+      }),
+  )
+  .max(interfaceLimits.blocksPerZone);
 
 const layoutId = z
   .string()
@@ -187,6 +265,40 @@ export const assistantLayout = z.strictObject({
   zones: z.strictObject({ primary: zone, main: zone, secondary: zone }),
   profile: profile.optional(),
 });
+
+export const chatFollowUpsOn = (layout: z.output<typeof assistantLayout> | undefined) =>
+  Object.values(layout?.zones ?? {}).some((zone) =>
+    zone.some((placed) => placed.block === 'chat' && placed.settings?.followUps === true),
+  );
+
+export type ChatModeOf = ChatMode & { path: string };
+
+export const chatModesOf = (layout: z.output<typeof assistantLayout> | undefined): ChatModeOf[] => {
+  for (const [name, zone] of Object.entries(layout?.zones ?? {}))
+    for (const [i, placed] of zone.entries())
+      if (placed.block === 'chat' && (placed.research || placed.modes)) {
+        const at = `spec.interface.layout.zones.${name}[${i}]`;
+        return [
+          ...(placed.research
+            ? [
+                {
+                  id: researchModeId,
+                  label: { nb: 'Dyp research', en: 'Deep research' },
+                  ...placed.research,
+                  path: `${at}.research`,
+                },
+              ]
+            : []),
+          ...(placed.modes ?? []).map((mode, m) => ({ ...mode, path: `${at}.modes[${m}]` })),
+        ];
+      }
+  return [];
+};
+
+export const chatModeOf = (
+  layout: z.output<typeof assistantLayout> | undefined,
+  id: string,
+): ChatModeOf | undefined => chatModesOf(layout).find((mode) => mode.id === id);
 
 /** A page's id, which is also its address on the host: `/{id}`. */
 export const interfacePageId = z
@@ -232,7 +344,7 @@ const reserved = new Set(['api', 'auth', 'assets', 'innstillinger', 'callback', 
 export const serviceInterface = z
   .strictObject({
     layout: assistantLayout.optional(),
-    theme: themeLayer.optional(),
+    theme: serviceThemeLayer.optional(),
     icon: z
       .string()
       .max(ICON_MAX_LENGTH)

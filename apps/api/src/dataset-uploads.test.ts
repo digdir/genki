@@ -295,6 +295,26 @@ describe('uploading files to a dataset', () => {
     expect(got.headers.get('content-type')).toBe('application/vnd.apache.parquet');
   });
 
+  it('an .xhtml upload is read as HTML: stored as application/xhtml+xml', async () => {
+    const { upload, blobs } = await boot();
+
+    const sent = await upload('kari', [
+      new File(
+        ['<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Art</p></body></html>'],
+        'akt.xhtml',
+      ),
+    ]);
+
+    expect(sent.status).toBe(201);
+    expect(await json(sent)).toMatchObject({
+      uploaded: [{ name: 'akt.xhtml', type: 'application/xhtml+xml' }],
+      skipped: [],
+    });
+    expect((await blobs.list(digdir)).map((b) => [b.path, b.contentType])).toEqual([
+      ['datasets/opplastet/uploads/akt.xhtml', 'application/xhtml+xml'],
+    ]);
+  });
+
   it('refuses a request with more files than the limit and stores none of them', async () => {
     const { upload, blobs } = await boot();
 
@@ -363,18 +383,27 @@ describe('uploading files to a dataset', () => {
     expect(await blobs.list(other)).toEqual([]);
   });
 
-  it('lets every member of the tenant list the uploaded files, like reading the dataset, but only people with the dataset right change them', async () => {
+  it('lists the uploaded files to whoever manages datasets or services', async () => {
     const { call, upload } = await boot();
     await upload('kari', [new File(['tekst'], 'notat.txt')]);
 
-    const listed = await call(`${base}/uploads`, 'erik');
-    const removed = await call(`${base}/uploads/notat.txt`, 'erik', { method: 'DELETE' });
+    const listed = await call(`${base}/uploads`, 'kari');
 
     expect(listed.status).toBe(200);
     expect(await json<{ data: { name: string }[] }>(listed)).toMatchObject({
       data: [{ name: 'notat.txt' }],
     });
-    expect(removed.status).toBe(403);
+  });
+
+  it('refuses a member who holds only use-services to list, open or remove the uploaded files', async () => {
+    const { call, upload } = await boot();
+    await upload('kari', [new File(['tekst'], 'notat.txt')]);
+
+    const listed = await call(`${base}/uploads`, 'erik');
+    const opened = await call(`${base}/uploads/notat.txt`, 'erik');
+    const removed = await call(`${base}/uploads/notat.txt`, 'erik', { method: 'DELETE' });
+
+    expect([listed.status, opened.status, removed.status]).toEqual([403, 403, 403]);
   });
 
   it('keeps file names inside the upload folder', () => {

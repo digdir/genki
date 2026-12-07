@@ -9,6 +9,7 @@ import { useFlag } from '../../flags';
 import { useAsync, type AsyncState } from '../../hooks';
 import { channelKeys, channelOn, datasetsOf } from '../../data/service-form';
 import { mediaKind } from '../../data/unmasked-input';
+import type { ServiceSpec } from '../../data/service-definition';
 import { useT, type PlainKey } from '../../i18n';
 import type { FeedbackItem, Residency, TaskRow, UsageReport, VersionSummary } from '../../types';
 import { shortWhen } from '../service/dev-format';
@@ -34,8 +35,9 @@ import { measuredAt } from './compare';
 import { useServiceV3 } from './context';
 import { useKr } from './money';
 import { startKeysFor } from './starts';
-import { answerPeriods, periodStart, type AnswerPeriod } from './log-answers';
+import { answerPeriods, periodStart, runTitle, type AnswerPeriod } from './log-answers';
 import { appliesTo, gateStopText, judgeGate } from './quality-gates';
+import { changesAnswers, useMeasuredStale } from './publish-gate';
 import { useRecipeLine } from './recipe-line';
 import { useModelName } from './run-answer';
 import { residencyWord } from './residency';
@@ -241,6 +243,9 @@ const Tile = ({
   </a>
 );
 
+export const nothingReaches = (spec: ServiceSpec, keys: number, frontends: number) =>
+  keys === 0 && frontends === 0 && !channelKeys.some((key) => channelOn(spec, key));
+
 const useNeeds = (health: HealthData | undefined, now: () => Date): Need[] => {
   const { t, f } = usePortalFormat();
   const { api, tenant, live, routeId, definition, inUse, changes } = useServiceV3();
@@ -252,6 +257,7 @@ const useNeeds = (health: HealthData | undefined, now: () => Date): Need[] => {
     [api, tenant, live],
   );
   const quality = v3Href(routeId, 'quality');
+  const stale = useMeasuredStale(store.comparison.stale);
   const needs: Need[] = [];
   const share = failedShare(health?.runs.status === 'ready' ? health.runs.data : undefined);
   if (share !== undefined && share > failedShareLimit)
@@ -272,10 +278,11 @@ const useNeeds = (health: HealthData | undefined, now: () => Date): Need[] => {
       href: quality,
       action: t('v3Overview.needSeeQuality'),
     });
-  if (changes.length > 0 && (store.comparison.stale || judged.some((j) => j.state === 'stale')))
+  const answerChanges = changes.filter(changesAnswers);
+  if (answerChanges.length > 0 && stale)
     needs.push({
       key: 'stale',
-      text: t('v3Overview.needStale', { count: changes.length }),
+      text: t('v3Overview.needStale', { count: answerChanges.length }),
       href: quality,
       action: t('v3Overview.needRunTests'),
     });
@@ -301,7 +308,27 @@ const useNeeds = (health: HealthData | undefined, now: () => Date): Need[] => {
       action: t('v3Overview.needChangeModel'),
     });
   }
-  const keys = health?.who.status === 'ready' ? (health.who.data.keys ?? []) : [];
+  if (health && store.ready && !store.failed && store.sets.length === 0)
+    needs.push({
+      key: 'test-set',
+      text: t('v3Overview.needTestSet'),
+      href: quality,
+      action: t('v3Overview.needMakeTestSet'),
+    });
+  const who = health?.who.status === 'ready' ? health.who.data : undefined;
+  if (
+    who?.keys &&
+    who.shared &&
+    inUse &&
+    nothingReaches(inUse.spec, who.keys.length, who.shared.frontends.length)
+  )
+    needs.push({
+      key: 'reach',
+      text: t('v3Overview.needReach'),
+      href: v3Href(routeId, 'advanced', 'test', '/channels'),
+      action: t('v3Overview.needOpenChannels'),
+    });
+  const keys = who?.keys ?? [];
   const idle = keys
     .map((k) => ({ k, days: unusedDays(k.lastUsedAt ?? k.createdAt, now()) ?? 0 }))
     .filter((x) => x.days >= idleKeyDays)
@@ -528,7 +555,7 @@ const Health = ({ health, calm }: { health: HealthData; calm: boolean }) => {
           date: shortDate(at),
         })
       : undefined;
-  const stale = store.comparison.stale && changes.length > 0;
+  const stale = useMeasuredStale(store.comparison.stale) && changes.some(changesAnswers);
   const draftScore = draft?.values.passed;
   const qualityExtra =
     inUse &&
@@ -711,7 +738,7 @@ const Recent = ({ who }: { who: WhoUses }) => {
               aria-current={rail.run === r.id || undefined}
               onClick={() => rail.showRun(r.id)}
             >
-              {r.excerpt || t('v3Log.noQuestion')}
+              {runTitle(r, t, channelText(r, t, frontendName))}
             </button>
           )}
         />

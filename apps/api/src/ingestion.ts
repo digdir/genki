@@ -1,6 +1,8 @@
 import type { Principal, Usage } from '@genai/contracts';
 import {
   defaultStrategy,
+  cellarNarrowing,
+  cellarOnKnowledgeOnly,
   knowledgeSourceRefusal,
   kudosNarrowing,
   partsChunkingRefusal,
@@ -640,9 +642,13 @@ export class IngestionService {
             message: i.message,
           })),
         };
+      const onKnowledge = this.options.jobs?.runsAsJobs(input.dataset) ?? false;
       const refused =
-        partsChunkingRefusal(parsed.data, this.options.jobs?.runsAsJobs(input.dataset) ?? false) ??
-        (await this.#kudosNarrowing(input, parsed.data)) ??
+        partsChunkingRefusal(parsed.data, onKnowledge) ??
+        (parsed.data.source.kind === 'cellar' && !onKnowledge
+          ? { path: 'spec.source.kind', message: cellarOnKnowledgeOnly }
+          : undefined) ??
+        (await this.#narrowing(input, parsed.data)) ??
         (this.options.jobs?.runsAsJobs(input.dataset)
           ? await this.#knowledgeRefusal(input, parsed.data)
           : undefined);
@@ -696,21 +702,29 @@ export class IngestionService {
   }
 
   /**
-   * A Kudos slice only grows, whatever engine its dataset is on: an engine switch fills the knowledge
-   * database while the dataset is still on its old engine, and two complete listings delete what a
-   * narrower slice leaves out. Compared with the last version saved, deleted or not.
+   * A Kudos or CELLAR slice only grows, whatever engine its dataset is on: an engine switch fills
+   * the knowledge database while the dataset is still on its old engine, and two complete listings
+   * delete what a narrower slice leaves out. Compared with the last version of the same kind saved,
+   * deleted or not, so a change to another kind and back narrows nothing either.
    */
-  async #kudosNarrowing(
+  async #narrowing(
     input: { scope: string; dataset: string; id: string },
     spec: PipelineSpec,
   ): Promise<{ path: string; message: string } | undefined> {
-    if (spec.source.kind !== 'kudos') return undefined;
-    const previous = (
+    if (spec.source.kind !== 'kudos' && spec.source.kind !== 'cellar') return undefined;
+    const sourceKind = spec.source.kind;
+    const before = (
       await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
-    ).at(-1);
-    const before = previous ? pipelineSpec.safeParse(previous.spec) : undefined;
-    return before?.success && before.data.source.kind === 'kudos'
-      ? kudosNarrowing(before.data.source, spec.source)
+    )
+      .map((version) => pipelineSpec.safeParse(version.spec))
+      .findLast((parsed) => parsed.success && parsed.data.source.kind === sourceKind);
+    if (!before?.success) return undefined;
+    if (spec.source.kind === 'kudos')
+      return before.data.source.kind === 'kudos'
+        ? kudosNarrowing(before.data.source, spec.source)
+        : undefined;
+    return before.data.source.kind === 'cellar'
+      ? cellarNarrowing(before.data.source, spec.source)
       : undefined;
   }
 
@@ -729,7 +743,7 @@ export class IngestionService {
       return {
         path: 'spec.phrases',
         message:
-          'search phrases cannot fill a dataset on the knowledge database until recipes hold them',
+          'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
       };
     const others = (await this.options.store.latest({ kind, scope: input.scope })).filter(
       (e) =>

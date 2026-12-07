@@ -24,7 +24,7 @@ import {
   type SettingsRegistry,
 } from '@genai/definitions';
 import { refusedRight, type Access } from './access.js';
-import { requireRight, rights, rightsOf, seesUsage } from './rights.js';
+import { isOperator, requireRight, rights, rightsOf, seesUsage } from './rights.js';
 import {
   actorOf,
   auditVias,
@@ -69,6 +69,7 @@ const draftOriginNames: Record<DraftOrigin, () => string> = {
   'skill-test': () => t('runs.originSkillTest'),
   assistant: () => t('runs.originAssistant'),
   trial: () => t('runs.originTrial'),
+  memory: () => t('runs.originMemory'),
 };
 
 export interface PlatformApiOptions {
@@ -479,6 +480,9 @@ const routes = {
           organisations: z.array(MyOrganisation),
           email: z.string().optional().openapi({
             description: "The signed-in person's email, only when the login token carried one",
+          }),
+          operator: z.literal(true).optional().openapi({
+            description: 'Present for a platform operator, who may approve what needs one',
           }),
           lockdownReadOnly: z.literal(true).optional().openapi({
             description:
@@ -1153,6 +1157,7 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
           rights: [...rightsOf(principal, orgNumber)],
         })),
         ...(principal.email ? { email: principal.email } : {}),
+        ...(isOperator(principal) ? { operator: true as const } : {}),
         ...(options.lockdown && readOnlyInLockdown(principal) ? { lockdownReadOnly: true } : {}),
         ...(options.rightsFromEntraGroups ? { rightsFrom: 'entra-groups' as const } : {}),
         ...(options.rightsFromEntraGroups && options.accessContact

@@ -4,6 +4,7 @@
 // the design's board 3: Filter in the main column as a strip with «Endre», Chat or Fremgangsmåte
 // in the secondary panel, Dokumentvisning in either, and the secondary panel's tool rule.
 import {
+  Alert,
   Button,
   Details,
   Heading,
@@ -22,12 +23,14 @@ import {
   CorpusLine,
   Documents,
   DocumentsInScope,
-  DocumentView,
   EmptyState,
   ErrorState,
   Filter,
   FilterBasis,
   FilterRead,
+  keptAccept,
+  limitText,
+  OwnDocuments,
   MoveThread,
   NotFoundState,
   Projects,
@@ -40,7 +43,6 @@ import {
   Sources,
   Suggestions,
   Threads,
-  VariantPicker,
   Welcome,
   answerCopy,
   experimentsOn,
@@ -63,6 +65,13 @@ import {
   type SourceSelection,
   type SourceTarget,
 } from '@genai/ui-blocks';
+import {
+  ChristmasLights,
+  ChristmasShown,
+  christmasShown,
+  Snow,
+  type Decorations,
+} from '@genai/ui-blocks/seasonal';
 import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import type { TemplateSlotFills } from '@genai/contracts/block-template';
 import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
@@ -79,7 +88,10 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import { aboutYouProps } from './about-you.js';
+import { AfterAnswer } from './after-answer.js';
 import { phrase, useT, type AssemblyTranslator } from './i18n.js';
+import { PlanTurn } from './plan-turn.js';
 import { stepsOf } from './procedure.js';
 import { blockData, blockState, type BlockContext } from './block-data.js';
 import { BlockHostContext, type BlockHost } from './block-events.js';
@@ -100,11 +112,14 @@ const SettingsAboutYou = lazy(async () => ({ default: (await settingsPages()).Se
 const SettingsBeta = lazy(async () => ({ default: (await settingsPages()).SettingsBeta }));
 const SettingsGeneral = lazy(async () => ({ default: (await settingsPages()).SettingsGeneral }));
 const SettingsPrivacy = lazy(async () => ({ default: (await settingsPages()).SettingsPrivacy }));
+const documentViewModule = () => import('./document-view.js');
+const DocumentView = lazy(async () => ({ default: (await documentViewModule()).DocumentView }));
 // The project screens open on a click, so they load then and stay out of the first load.
 const projectPages = () => import('./project-pages.js');
 const ProjectForm = lazy(async () => ({ default: (await projectPages()).ProjectForm }));
 const ProjectList = lazy(async () => ({ default: (await projectPages()).ProjectList }));
 const ProjectPage = lazy(async () => ({ default: (await projectPages()).ProjectPage }));
+const VariantPicker = lazy(() => import('./variant-picker.js'));
 
 // The next look's field in a conversation is one line until the question grows (dev-chat-samtale).
 const oneLineField = {
@@ -169,6 +184,7 @@ export interface AssistantProps extends AssistantOptions {
   /** The pinned edition of each `block: ref`, from the interface's `blocks`. */
   refBlocks?: RefBlocks | undefined;
   shellSizes?: ShellSizes | undefined;
+  decorations?: Decorations | undefined;
 }
 
 /** The assistant a layout describes, live against the service through `api`. */
@@ -177,6 +193,7 @@ export const Assistant = ({
   frameWidth,
   refBlocks,
   shellSizes,
+  decorations,
   ...options
 }: AssistantProps) => (
   <AssistantBody
@@ -186,6 +203,7 @@ export const Assistant = ({
     refBlocks={refBlocks}
     host={options.tenant}
     shellSizes={shellSizes}
+    decorations={decorations}
   />
 );
 
@@ -394,6 +412,7 @@ interface AssistantViewProps {
   refBlocks?: RefBlocks | undefined;
   host?: string | undefined;
   shellSizes?: ShellSizes | undefined;
+  decorations?: Decorations | undefined;
 }
 
 export const AssistantView = ({
@@ -405,13 +424,20 @@ export const AssistantView = ({
   </BuiltInLookScope>
 );
 
-const AssistantBody = ({
+const AssistantBody = (props: AssistantViewProps) => (
+  <ChristmasShown.Provider value={christmasShown(props.decorations)}>
+    <AssistantLayout {...props} />
+  </ChristmasShown.Provider>
+);
+
+const AssistantLayout = ({
   assistant: a,
   mainId = 'main-content',
   frameWidth,
   refBlocks = {},
   host,
   shellSizes = {},
+  decorations,
 }: AssistantViewProps) => {
   const t = useT();
   const approachHeadingId = useId();
@@ -424,6 +450,9 @@ const AssistantBody = ({
   const threadsOn = a.has('threads');
   const sourcesOn = a.has('sources');
   const documentOn = a.has('document-view');
+  useEffect(() => {
+    if (documentOn) void documentViewModule();
+  }, [documentOn]);
   const settingsOn = a.has('settings');
   const unavailable = {
     primary: unavailableIn(a.layout, 'primary', refBlocks),
@@ -446,7 +475,8 @@ const AssistantBody = ({
   const blockHost = (turn: AssistantState['turns'][number] | undefined): BlockHost => ({
     locale: blockContext.locale ?? 'nb',
     onEvent: (event) => {
-      if (event.name === 'ask') a.send(event.question);
+      if (event.name === 'ask' && event.mode) a.offerMode(event.question, event.mode);
+      else if (event.name === 'ask') a.send(event.question);
       else if (event.name === 'set-filter')
         a.setSelection({ ...a.selection, [event.field]: event.values });
       else if (event.name === 'open-page') window.location.assign(`/${event.page}`);
@@ -627,6 +657,7 @@ const AssistantBody = ({
       middle = (
         <Conversation
           turns={a.conversation}
+          {...(a.ownDocuments ? { keepAttachment: a.ownDocuments.attachment } : {})}
           time={false}
           loading={a.view === 'loading'}
           onFetchAgain={a.fetchAgain}
@@ -676,14 +707,15 @@ const AssistantBody = ({
           onRegenerate={(turn, question) => {
             const own = a.turns.find((t) => t.id === turn.id || `${t.id}-q` === question?.id);
             const asked = question?.text ?? own?.question;
-            if (asked) a.send(asked, { replaces: own?.id ?? turn.id });
+            if (asked) a.send(asked, { replaces: own?.id ?? turn.id, ...own?.steering });
           }}
-          closingQuestion
           onAtEndChange={setAtEnd}
           actions={(turn, parts) => (
             <>
+              <PlanTurn a={a} turn={turn} />
               <SearchedFiles a={a} turn={turn} />
               <AnswerRow a={a} turn={turn} search={parts.search} />
+              <AfterAnswer a={a} turn={turn} />
               {refs.main.length > 0 ? (
                 <div className="uia-answer-blocks">
                   {refs.main.map((ref, i) =>
@@ -702,8 +734,7 @@ const AssistantBody = ({
       );
     }
     const suggestions = a.option('chat', 'suggestions') ? (a.profile?.suggestions ?? []) : [];
-    // The catalogue keeps follow-ups to the current look.
-    const followUps = a.option('chat', 'followUps') ? a.profile?.followUps : undefined;
+    const followUps = a.option('chat', 'followUps') && !next ? a.profile?.followUps : undefined;
     const disclaimer = a.option('chat', 'disclaimer');
     return (
       <div
@@ -722,6 +753,23 @@ const AssistantBody = ({
         }
       >
         {titled ? pageHeading : null}
+        {a.finished ? (
+          <Alert data-color="success" data-size="sm" className="uia-finished">
+            <Paragraph data-size="sm">
+              {t('assembly.finished', { title: a.finished.title || t('threads.untitled') })}
+            </Paragraph>
+            <Button
+              data-size="sm"
+              variant="secondary"
+              onClick={() => a.finished && a.leave(a.finished.id)}
+            >
+              {t('assembly.finishedOpen')}
+            </Button>
+            <Button data-size="sm" variant="tertiary" onClick={a.dismissFinished}>
+              {t('assembly.finishedClose')}
+            </Button>
+          </Alert>
+        ) : null}
         {middle}
         {a.serviceTrouble ? (
           // Without the service's facts the collection is unknown, so nothing can be asked.
@@ -751,7 +799,10 @@ const AssistantBody = ({
             assistantName={name}
             showDisclaimer={disclaimer && !start}
             followUps={
-              !a.working && lastAnswer?.status === 'complete' && !lastAnswer.noAnswer
+              !a.working &&
+              lastAnswer?.status === 'complete' &&
+              !lastAnswer.noAnswer &&
+              !lastAnswer.followUps?.length
                 ? followUps
                 : undefined
             }
@@ -765,13 +816,18 @@ const AssistantBody = ({
                 })}
             actions={
               a.option('chat', 'variantPicker') ? (
-                <VariantPicker variants={a.variants} value={a.model} onChange={a.setModel} />
+                <Suspense fallback={null}>
+                  {a.variants.length > 1 ? (
+                    <VariantPicker variants={a.variants} value={a.model} onChange={a.setModel} />
+                  ) : null}
+                </Suspense>
               ) : undefined
             }
             // Docked, the field keeps the rest of the column clear of itself (WCAG 2.4.11) with a
             // scroll margin as tall as it, as kunnskapsassistenten does.
             sticky={!start && !inPanel}
             fieldRef={a.fieldRef}
+            modes={a.modes.length ? a.modes : undefined}
             // «+» for files, only when the service takes them (#1170).
             attachments={a.attachments}
             // The dev-chat boards' field, named as they name it: on the start page the big field
@@ -808,6 +864,25 @@ const AssistantBody = ({
       </div>
     );
   };
+
+  // ── «Dine dokumenter» (#1171): under the filter, above «Dokumentene som blir med», as the
+  // Genki-design board dev-filter-ny-trad-sol3 draws it; at the primary panel's foot without a filter.
+  const ownDocuments = (headingLevel: 3 | 4) =>
+    a.ownDocuments ? (
+      <OwnDocuments
+        documents={a.ownDocuments.rows}
+        onUpload={a.ownDocuments.upload}
+        onRemove={a.ownDocuments.remove}
+        accept={keptAccept}
+        types={['PDF', 'Word', t('documents.ownText')]}
+        maxBytes={a.ownDocuments.maxBytes}
+        hint={t('documents.ownHint', { max: limitText(a.ownDocuments.maxBytes) })}
+        showReady
+        confirmRemove
+        headingLevel={headingLevel}
+      />
+    ) : null;
+  const ownInFilter = a.ownDocuments !== undefined && filterZone !== undefined;
 
   // ── Filter ──
   // In the strip, the corpus line stands over the filter already: the documents go without it.
@@ -850,6 +925,7 @@ const AssistantBody = ({
         ) : undefined
       }
     >
+      {ownInFilter ? ownDocuments((headingLevel + 1) as 3 | 4) : null}
       {a.option('filter', 'documents') ? (
         filterPanel ? (
           // «Dokumentene som blir med»: the count from the facets. genki lists no documents for a
@@ -1116,6 +1192,20 @@ const AssistantBody = ({
   } else if (profile) {
     primary = { label: t('shell.profileSettings'), ...nextPrimary };
   }
+  if (a.ownDocuments && !ownInFilter) {
+    const own = <div key="own-documents">{ownDocuments(3)}</div>;
+    primary = primary
+      ? {
+          ...primary,
+          children: (
+            <>
+              {primary.children}
+              {own}
+            </>
+          ),
+        }
+      : { label: t('documents.own'), children: own };
+  }
   if (unavailable.primary.length > 0 || refs.primary.length > 0) {
     const placeholders = [
       ...refs.primary.map((ref, i) => refView('primary', ref, latestTurn, `ref-${i}`)),
@@ -1273,26 +1363,28 @@ const AssistantBody = ({
     event.preventDefault();
   };
   const documentView = (titled: boolean) => (
-    <DocumentView
-      color="neutral"
-      {...(titled ? {} : { title: false })}
-      sources={a.documentAnswer?.sources}
-      target={a.openDoc?.target}
-      file={a.documentFile}
-      citations={a.documentCitations}
-      answerIndex={a.documentIndex}
-      answerCount={a.answered.length}
-      onShowUse={a.footnotes ? a.showDocumentUse : undefined}
-      onReturn={a.openDoc ? a.returnFromDocument : undefined}
-      returnTo={a.openDoc?.returnTo}
-      // Asked in the thread, where Chat is: without it there is nowhere to ask.
-      onAsk={chatZone ? a.askAboutDocument : undefined}
-      // Its hint names what opens a document here: «Vis i dokumentet» in Kilder, or else a
-      // footnote, which goes to Kilder whenever Kilder is placed.
-      opensFrom={sourcesOn ? 'sources' : 'answer'}
-      corpus={a.corpus?.label}
-      headingLevel={3}
-    />
+    <Suspense fallback={null}>
+      <DocumentView
+        color="neutral"
+        {...(titled ? {} : { title: false })}
+        sources={a.documentAnswer?.sources}
+        target={a.openDoc?.target}
+        file={a.documentFile}
+        citations={a.documentCitations}
+        answerIndex={a.documentIndex}
+        answerCount={a.answered.length}
+        onShowUse={a.footnotes ? a.showDocumentUse : undefined}
+        onReturn={a.openDoc ? a.returnFromDocument : undefined}
+        returnTo={a.openDoc?.returnTo}
+        // Asked in the thread, where Chat is: without it there is nowhere to ask.
+        onAsk={chatZone ? a.askAboutDocument : undefined}
+        // Its hint names what opens a document here: «Vis i dokumentet» in Kilder, or else a
+        // footnote, which goes to Kilder whenever Kilder is placed.
+        opensFrom={sourcesOn ? 'sources' : 'answer'}
+        corpus={a.corpus?.label}
+        headingLevel={3}
+      />
+    </Suspense>
   );
   // Stored answers carry no steps, so a thread that has some says why none are shown.
   const approachSteps = approachOf(a, a.active?.id, t, cardPlace);
@@ -1420,6 +1512,7 @@ const AssistantBody = ({
     main =
       settingsView === 'about-you' ? (
         <SettingsAboutYou
+          {...aboutYouProps(a)}
           name={a.profile?.signedInAs}
           organisation={a.profile?.organisation}
           settingsNote={settingsNote}
@@ -1537,7 +1630,9 @@ const AssistantBody = ({
             }
           : {})}
         note={a.profile?.settingsNote}
-      />
+      >
+        {a.memory ? <SettingsAboutYou {...aboutYouProps(a)} headingLevel={framed ? 3 : 2} /> : null}
+      </Settings>
     );
   } else {
     // Chat alone is the shell's child, as in kunnskapsassistenten, with no wrapper around it. With
@@ -1658,8 +1753,10 @@ const AssistantBody = ({
         onNewProject={() => a.newProject(thread.id)}
       />
     ) : undefined;
+  const christmas = christmasShown(decorations);
   return (
     <Shell
+      {...(christmas ? { className: 'uib-christmas', ornament: <ChristmasLights /> } : {})}
       primary={primary}
       // P3: «Legg i prosjekt» on the title's line in the next look, over the conversation otherwise.
       {...(moveThread ? (next ? { mainActions: moveThread } : { mainPinned: moveThread }) : {})}
@@ -1694,6 +1791,7 @@ const AssistantBody = ({
         ) : null
       }
     >
+      {christmas && next && frameWidth === undefined ? <Snow /> : null}
       {settingsPage || projectPage ? (
         <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense>
       ) : (

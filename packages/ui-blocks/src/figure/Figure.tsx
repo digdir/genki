@@ -3,6 +3,7 @@ import {
   Card,
   Dialog,
   Heading,
+  Link,
   Paragraph,
   Table,
   ToggleGroup,
@@ -15,6 +16,13 @@ import { useT } from './i18n.js';
 
 export type FigureView = 'tree' | 'table' | 'chart';
 
+/** How a cell's excerpts are numbered and opened, from the answer the figure stands in. */
+export interface FigureCellSources {
+  number: (chunkId: string) => number | undefined;
+  label: (chunkId: string, number: number) => string;
+  onOpen?: ((chunkId: string) => void) | undefined;
+}
+
 export interface AnswerFigureProps {
   figure: Figure;
   /** The figure's number in the answer, as the text refers to it: «(figur 1)». */
@@ -22,6 +30,8 @@ export interface AnswerFigureProps {
   /** The level of the figure's title. */
   headingLevel?: 2 | 3 | 4 | 5 | undefined;
   className?: string | undefined;
+  /** For an extracted figure: the footnote each cell's excerpts get. */
+  cellSources?: FigureCellSources | undefined;
 }
 
 const shortTree = 5;
@@ -54,7 +64,7 @@ const Source = ({ figure, own }: { figure: Figure; own: (text: FigureText) => st
       <strong>{label}</strong> {rest}
       {credit ? ` ${credit}` : null}
       <br />
-      {t('figure.madeFromData')}
+      {figure.origin === 'extracted' ? t('figure.extractedByAi') : t('figure.madeFromData')}
     </>
   );
 };
@@ -65,6 +75,7 @@ export const AnswerFigure = ({
   number,
   headingLevel = 3,
   className,
+  cellSources,
 }: AnswerFigureProps) => {
   const t = useT();
   const f = useFormat();
@@ -95,8 +106,58 @@ export const AnswerFigure = ({
     );
   }, [figure.table.rows, sort, f.locale]);
 
-  const cell = (value: FigureCell | undefined) =>
+  const extracted = figure.origin === 'extracted';
+  const first = figure.table.columns[0]?.key;
+  const shown = (value: FigureCell | undefined) =>
     typeof value === 'number' ? f.number(value) : (value ?? '');
+  const marks = (ids: readonly string[]) =>
+    ids.flatMap((id) => {
+      const n = cellSources?.number(id);
+      if (n === undefined) return [];
+      const label = cellSources?.label(id, n) ?? String(n);
+      const open = cellSources?.onOpen;
+      return [
+        <sup key={id} className="uib-answer-footnote">
+          {open ? (
+            <Link
+              className="uib-answer-mark"
+              href="#"
+              aria-label={label}
+              title={label}
+              onClick={(event) => {
+                event.preventDefault();
+                open(id);
+              }}
+            >
+              <span className="uib-answer-copy">[</span>
+              {n}
+              <span className="uib-answer-copy">]</span>
+            </Link>
+          ) : (
+            <span className="uib-answer-mark" role="img" aria-label={label} title={label}>
+              <span className="uib-answer-copy">[</span>
+              {n}
+              <span className="uib-answer-copy">]</span>
+            </span>
+          )}
+        </sup>,
+      ];
+    });
+  const cell = (value: FigureCell | undefined, key: string, ids: readonly string[]) => {
+    if (extracted && key !== first && (value === null || value === undefined))
+      return <span className="uib-figure-missing">{t('figure.notFound')}</span>;
+    if (!extracted || ids.length === 0) return shown(value);
+    return (
+      <>
+        {shown(value)}
+        {marks(ids)}
+      </>
+    );
+  };
+  const citesOf = (row: Record<string, FigureCell>, key: string) => {
+    const at = figure.table.rows.indexOf(row);
+    return at < 0 ? [] : (figure.table.cites?.[String(at)]?.[key] ?? []);
+  };
 
   const pick = (chosen: string) => {
     if (chosen === 'tree' || chosen === 'table' || chosen === 'chart') setView(chosen);
@@ -192,7 +253,7 @@ export const AnswerFigure = ({
             <Table.Row key={r}>
               {figure.table.columns.map((c) => (
                 <Table.Cell key={c.key} data-numeric={c.numeric || undefined}>
-                  {cell(row[c.key])}
+                  {cell(row[c.key], c.key, citesOf(row, c.key))}
                 </Table.Cell>
               ))}
             </Table.Row>

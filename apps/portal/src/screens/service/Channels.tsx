@@ -2,13 +2,35 @@ import { ExternalLinkIcon } from '@navikt/aksel-icons';
 import {
   Alert,
   Button,
+  Chip,
+  Field,
   Heading,
+  Label,
   Link,
   Paragraph,
+  Select,
+  Switch,
   Tag,
   Textfield,
 } from '@digdir/designsystemet-react';
 import { useEffect, useState } from 'react';
+import type { ServiceSpec, SpecEdit } from '../../data/service-definition';
+import {
+  channelGroups,
+  channelOn,
+  defaultPublicName,
+  presetOf,
+  schedulePresets,
+  triggerOf,
+  variantsOf,
+  withChannel,
+  withPublicCard,
+  withPublicName,
+  withTrigger,
+  type ChannelKey,
+  type SchedulePreset,
+} from '../../data/service-form';
+import { agentCardAddress } from '../integrations/A2aChannel';
 import type { ApiClient } from '../../api';
 import { CopyButton } from '../../components/CopyButton';
 import { Icon } from '../../components/Icon';
@@ -42,6 +64,199 @@ import { reasonProblem } from '../../components/ReasonField';
 import { hostsToStore, SecretHostsProblem } from '../../secret-hosts';
 import './sections.css';
 
+const groupLabels: Record<string, PlainKey> = {
+  chat: 'setup.groupChat',
+  system: 'setup.groupSystem',
+  trigger: 'setup.groupTrigger',
+  batch: 'setup.groupBatch',
+};
+
+const groupLeads: Record<string, PlainKey> = {
+  trigger: 'v3Advanced.triggerLead',
+  batch: 'v3Advanced.batchLead',
+};
+
+const choiceLabels: Record<ChannelKey, PlainKey> = {
+  chatOwn: 'setup.startChatOwn',
+  api: 'setup.startApi',
+  mcp: 'setup.startMcp',
+  openai: 'setup.startOpenai',
+  a2a: 'setup.startA2a',
+  fileTrigger: 'setup.startFileTrigger',
+  queue: 'setup.startQueue',
+  schedule: 'setup.startSchedule',
+  batch: 'setup.startBatch',
+};
+
+const systemChannels: ChannelKey[] = ['api', 'mcp', 'openai', 'a2a'];
+
+export const systemChannelOn = (spec: ServiceSpec) =>
+  systemChannels.some((key) => channelOn(spec, key));
+
+export const endpointChannelsOn = (spec: ServiceSpec): ClientChannel[] => [
+  ...(channelOn(spec, 'api') ? (['rest'] as const) : []),
+  ...(channelOn(spec, 'openai') ? (['openai'] as const) : []),
+  ...(channelOn(spec, 'mcp') ? (['mcp'] as const) : []),
+];
+
+export const ChannelChoices = ({
+  spec,
+  service,
+  patch,
+  published,
+  readOnly = false,
+  frontends,
+}: {
+  spec: ServiceSpec;
+  service: string;
+  patch: (edit: SpecEdit) => void;
+  published: boolean;
+  readOnly?: boolean;
+  frontends?: string[] | undefined;
+}) => {
+  const t = useT();
+  const publicName = variantsOf(spec)[0]?.publicName ?? '';
+  const shownName = publicName || defaultPublicName(service);
+  const folder = triggerOf(spec, 'document-arrives')?.folder;
+  const queue = triggerOf(spec, 'queue-message')?.queue;
+  const cron = triggerOf(spec, 'schedule')?.cron;
+  const preset = presetOf(cron);
+  const anyOn = channelGroups.some(([, keys]) => keys.some((key) => channelOn(spec, key)));
+  return (
+    <div className="stack-sm">
+      {channelGroups.map(([group, keys]) => {
+        const lead = groupLeads[group];
+        return (
+          <fieldset key={group} className="chip-fieldset">
+            <legend className="ds-label">{t(groupLabels[group] ?? 'setup.groupChat')}</legend>
+            {lead ? <p className="meta">{t(lead)}</p> : null}
+            <div className="tag-row">
+              {keys.map((key) => (
+                <Chip.Checkbox
+                  key={key}
+                  checked={channelOn(spec, key)}
+                  disabled={readOnly}
+                  onChange={() =>
+                    patch((cur) => withChannel(cur.spec, key, !channelOn(cur.spec, key)))
+                  }
+                >
+                  {t(choiceLabels[key])}
+                </Chip.Checkbox>
+              ))}
+            </div>
+          </fieldset>
+        );
+      })}
+      {channelOn(spec, 'a2a') ? (
+        <div className="stack-xs">
+          <p className="meta">{t('v3Advanced.a2aLead')}</p>
+          {published ? (
+            <span className="row-wrap">
+              <span className="meta">{t('v3Advanced.a2aCard')}</span>
+              <code>{agentCardAddress(shownName)}</code>
+              <CopyButton text={agentCardAddress(shownName)} />
+            </span>
+          ) : null}
+          <Switch
+            label={t('setup.publicCard')}
+            description={t('setup.publicCardHelp')}
+            checked={spec.exposure?.a2aPublicCard === true}
+            disabled={readOnly}
+            onChange={() =>
+              patch((cur) => withPublicCard(cur.spec, cur.spec.exposure?.a2aPublicCard !== true))
+            }
+          />
+        </div>
+      ) : null}
+      {folder !== undefined ? (
+        <Textfield
+          className="narrow-field"
+          id="channel-folder"
+          label={t('setup.folder')}
+          description={t('setup.folderHelp')}
+          value={folder}
+          readOnly={readOnly}
+          onChange={(e) => {
+            const value = e.target.value;
+            patch((cur) => withTrigger(cur.spec, { kind: 'document-arrives', folder: value }));
+          }}
+        />
+      ) : null}
+      {queue !== undefined ? (
+        <Textfield
+          className="narrow-field"
+          id="channel-queue"
+          label={t('setup.queue')}
+          description={t('setup.queueHelp')}
+          value={queue}
+          readOnly={readOnly}
+          onChange={(e) => {
+            const value = e.target.value;
+            patch((cur) => withTrigger(cur.spec, { kind: 'queue-message', queue: value }));
+          }}
+        />
+      ) : null}
+      {cron !== undefined ? (
+        <Field className="narrow-field">
+          <Label htmlFor="channel-schedule">{t('setup.schedule')}</Label>
+          <Select
+            id="channel-schedule"
+            value={preset ?? 'custom'}
+            disabled={readOnly}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value === 'custom') return;
+              patch((cur) =>
+                withTrigger(cur.spec, {
+                  kind: 'schedule',
+                  cron: schedulePresets[value as SchedulePreset],
+                }),
+              );
+            }}
+          >
+            {preset ? null : (
+              <Select.Option value="custom">{t('setup.schedulePublished', { cron })}</Select.Option>
+            )}
+            <Select.Option value="nightly">{t('setup.scheduleNightly')}</Select.Option>
+            <Select.Option value="hourly">{t('setup.scheduleHourly')}</Select.Option>
+            <Select.Option value="monday">{t('setup.scheduleMonday')}</Select.Option>
+          </Select>
+        </Field>
+      ) : null}
+      {channelOn(spec, 'api') || channelOn(spec, 'mcp') || channelOn(spec, 'openai') ? (
+        published || readOnly ? (
+          <Textfield
+            className="narrow-field"
+            id="channel-public-name"
+            label={t('setup.publicName')}
+            description={t('v3Advanced.publicNameLocked')}
+            value={shownName}
+            readOnly
+          />
+        ) : (
+          <Textfield
+            className="narrow-field"
+            id="channel-public-name"
+            label={t('setup.publicName')}
+            description={t('setup.publicNameHelp')}
+            value={publicName}
+            placeholder={defaultPublicName(service)}
+            onChange={(e) => {
+              const value = e.target.value;
+              patch((cur) => withPublicName(cur.spec, value));
+            }}
+          />
+        )
+      ) : null}
+      {!anyOn && !frontends?.length ? (
+        <Alert data-color="info" data-size="sm">
+          {t('setup.noChannel')}
+        </Alert>
+      ) : null}
+    </div>
+  );
+};
+
 type Flash = { text: string; color: 'success' | 'info' | 'danger' };
 
 const randomSecret = () => {
@@ -62,12 +277,16 @@ const Endpoints = ({
   view,
   model,
   apiBase,
+  on,
 }: {
   view: ClientsView;
   model: string;
   apiBase: string;
+  on?: ClientChannel[] | undefined;
 }) => {
   const t = useT();
+  const offered = (c: ClientChannel) =>
+    !on || on.includes(c) || !endpointChannels.some(([e]) => e === c);
   return (
     <section aria-labelledby="fe-endpoints-h" className="stack-sm dv-panel">
       <div className="row-between">
@@ -78,6 +297,7 @@ const Endpoints = ({
       </div>
       <dl className="dv-endpoints">
         {endpointChannels.map(([c, label]) => {
+          if (!offered(c)) return null;
           const posts = (view.endpoints[c] ?? []).filter((e) => e.startsWith('POST '));
           const shown = posts.length ? posts : (view.endpoints[c] ?? []);
           if (shown.length === 0) return null;
@@ -107,7 +327,7 @@ const Endpoints = ({
         </Paragraph>
         <dl className="dv-endpoints">
           {channelOrder.map((c) =>
-            view.endpoints[c]?.length ? (
+            view.endpoints[c]?.length && offered(c) ? (
               <div key={c}>
                 <dt>{t(channelKeys[c])}</dt>
                 <dd>
@@ -376,6 +596,9 @@ export const ServiceChannels = ({
   hasApp = false,
   titled = true,
   edition,
+  address = true,
+  channelsOn,
+  noSystemChannel = false,
   now = () => new Date(),
 }: {
   api: ApiClient;
@@ -391,6 +614,9 @@ export const ServiceChannels = ({
   /** Its own heading; off where the page already names the part, as Avansert does. */
   titled?: boolean;
   edition?: string | undefined;
+  address?: boolean;
+  channelsOn?: ClientChannel[] | undefined;
+  noSystemChannel?: boolean;
   now?: () => Date;
 }) => {
   const t = useT();
@@ -534,6 +760,8 @@ export const ServiceChannels = ({
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
   const view = state.data;
 
+  const ownClients = view.clients.filter((c) => !c.definition.spec.hosted);
+
   const name = serviceName ?? (named.status === 'ready' ? named.data : undefined) ?? service;
 
   const secretAlert = newSecret ? (
@@ -670,14 +898,16 @@ export const ServiceChannels = ({
         ) : null}
       </div>
       {flashAlert}
-      <ServiceAddress
-        api={api}
-        tenant={tenant}
-        service={service}
-        hasApp={hasApp}
-        canManage={canManage}
-        edition={edition}
-      />
+      {address ? (
+        <ServiceAddress
+          api={api}
+          tenant={tenant}
+          service={service}
+          hasApp={hasApp}
+          canManage={canManage}
+          edition={edition}
+        />
+      ) : null}
       <ServiceKeys
         api={api}
         tenant={tenant}
@@ -687,6 +917,7 @@ export const ServiceChannels = ({
         onFlash={notify}
         createRequest={createRequest}
         onKeys={setKeys}
+        noSystemChannel={noSystemChannel}
         now={now}
       />
       <div className="dv-columns">
@@ -710,13 +941,13 @@ export const ServiceChannels = ({
           </div>
           {secretAlert}
           {editForm}
-          {view.clients.length === 0 ? (
+          {ownClients.length === 0 ? (
             <Paragraph data-size="sm" className="meta">
               {t('serviceDev.noFrontendsYet')}
             </Paragraph>
           ) : (
             <ul className="dv-frontends" aria-label={t('serviceChannels.clientsLabel')}>
-              {view.clients.map((c) => {
+              {ownClients.map((c) => {
                 const clientName = c.definition.metadata.name ?? c.definition.metadata.id;
                 return (
                   <li key={c.definition.metadata.id}>
@@ -735,7 +966,7 @@ export const ServiceChannels = ({
           )}
           {removeConfirm}
         </section>
-        <Endpoints view={view} model={model} apiBase={apiBase} />
+        <Endpoints view={view} model={model} apiBase={apiBase} on={channelsOn} />
       </div>
     </div>
   );

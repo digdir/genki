@@ -11,6 +11,9 @@ import {
   parseBlockRef,
   platformSettings,
   resolveSetting,
+  researchCapabilityOf,
+  chatModesOf,
+  modeCapabilityOf,
   resolveSettings,
   serviceDataLocation,
   strategyKey,
@@ -1131,6 +1134,28 @@ describe('compiling a service into capabilities', () => {
     });
   });
 
+  it('grants the follow-up role its own model and passes the role to the strategy', () => {
+    const result = validateService(
+      withSpec({
+        model: {
+          primary: 'foundry/gpt-4o',
+          roles: { followUps: 'aivar/borealis' },
+          residency: 'norway',
+        },
+      }),
+      plugins,
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+
+    const [compiled] = toCapabilities(result.definition, 1);
+    expect(
+      compiled?.capability.grants.filter((g) => g.port === 'model').map((g) => g.ref.id),
+    ).toContain('aivar/borealis');
+    expect(compiled?.capability.config).toMatchObject({
+      model: { roles: { followUps: 'aivar/borealis' } },
+    });
+  });
+
   it('shares a capability with every tenant when the service says so', () => {
     const result = validateService(example('klarsprak.yaml'), plugins);
     if (!result.ok) throw new Error('example does not validate');
@@ -1737,6 +1762,117 @@ describe('a service interface (spec.interface)', () => {
   it('is optional, and a service with none is valid as before', () => {
     expect(errorsOf(withSpec({}))).toEqual([]);
     expect(errorsOf(withSpec({ interface: {} }))).toEqual([]);
+  });
+
+  it('tells the run to write follow-up questions only when the chat block turns follow-ups on', () => {
+    const configOf = (settings: Record<string, boolean>) =>
+      toCapabilities(
+        validateServiceOrThrow(
+          withLayout({ zones: { ...layout.zones, main: [{ block: 'chat', settings }] } }),
+          plugins,
+        ),
+        1,
+      )[0]?.capability.config;
+
+    expect(configOf({ followUps: true })).toMatchObject({ followUps: true });
+    expect(configOf({ followUps: false })).not.toHaveProperty('followUps');
+    expect(configOf({})).not.toHaveProperty('followUps');
+  });
+
+  it('binds deep research to the chat block with a technique, a preset and a monthly cap per login', () => {
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    const definition = validateServiceOrThrow(
+      withLayout({ zones: { ...layout.zones, main: [{ block: 'chat', research }] } }),
+      plugins,
+    );
+
+    expect(flowUsesOf(definition.spec)).toContainEqual({
+      flow: 'deep-research@1',
+      path: 'spec.interface.layout.zones.main[0].research.technique',
+    });
+    const turn = researchCapabilityOf(definition, 3, '991825827/kunnskapsassistenten/default');
+    expect(turn?.descriptor.id).toBe('991825827/kunnskapsassistenten/default.research@3');
+    expect(turn?.strategy).toEqual({ id: 'step-flow', version: '1' });
+    expect(turn?.config).toMatchObject({
+      strategy: { flow: 'deep-research@1', preset: 'standard' },
+    });
+  });
+
+  it('refuses research on any block but chat, and research without a monthly cap', () => {
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    expect(
+      errorsOf(withLayout({ zones: { ...layout.zones, main: [{ block: 'sources', research }] } })),
+    ).not.toEqual([]);
+    expect(
+      errorsOf(
+        withLayout({
+          zones: {
+            ...layout.zones,
+            main: [
+              { block: 'chat', research: { technique: 'deep-research@1', preset: 'standard' } },
+            ],
+          },
+        }),
+      ),
+    ).not.toEqual([]);
+  });
+
+  it("lists a chat block's modes after research in the old form, each with its own technique", () => {
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    const summary = {
+      id: 'summary',
+      label: { nb: 'Sammendrag', en: 'Summary' },
+      technique: 'summary@1',
+      monthlyKr: 5,
+      agentMaySuggest: true,
+    };
+    const definition = validateServiceOrThrow(
+      withLayout({
+        zones: { ...layout.zones, main: [{ block: 'chat', research, modes: [summary] }] },
+      }),
+      plugins,
+    );
+
+    expect(chatModesOf(definition.spec.interface?.layout).map((m) => [m.id, m.label.nb])).toEqual([
+      ['research', 'Dyp research'],
+      ['summary', 'Sammendrag'],
+    ]);
+    expect(flowUsesOf(definition.spec)).toContainEqual({
+      flow: 'summary@1',
+      path: 'spec.interface.layout.zones.main[0].modes[0].technique',
+    });
+    const turn = modeCapabilityOf(definition, 3, '991825827/ka/default', 'summary');
+    expect(turn?.descriptor.id).toBe('991825827/ka/default.mode.summary@3');
+    expect(turn?.config).toMatchObject({ strategy: { flow: 'summary@1' } });
+    expect(modeCapabilityOf(definition, 3, '991825827/ka/default', 'translate')).toBeUndefined();
+  });
+
+  it('refuses modes with the same id, a mode named research beside research, and modes on any block but chat', () => {
+    const mode = {
+      id: 'summary',
+      label: { nb: 'Sammendrag', en: 'Summary' },
+      technique: 'summary@1',
+      monthlyKr: 5,
+    };
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    const on = (placed: object) =>
+      errorsOf(withLayout({ zones: { ...layout.zones, main: [placed] } }));
+
+    expect(on({ block: 'chat', modes: [mode] })).toEqual([]);
+    expect(on({ block: 'chat', modes: [mode, mode] })).not.toEqual([]);
+    expect(on({ block: 'chat', research, modes: [{ ...mode, id: 'research' }] })).not.toEqual([]);
+    expect(on({ block: 'sources', modes: [mode] })).not.toEqual([]);
+    expect(on({ block: 'chat', modes: [{ ...mode, monthlyKr: undefined }] })).not.toEqual([]);
+    expect(on({ block: 'chat', modes: [{ ...mode, id: 'Not An Id' }] })).not.toEqual([]);
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...mode, id: `m${i}` }));
+    expect(on({ block: 'chat', modes: many(8) })).toEqual([]);
+    expect(on({ block: 'chat', modes: many(9) })).not.toEqual([]);
+    expect(on({ block: 'chat', research, modes: many(8) })).not.toEqual([]);
+  });
+
+  it('runs no research turn when the chat block has none', () => {
+    const definition = validateServiceOrThrow(withLayout({}), plugins);
+    expect(researchCapabilityOf(definition, 1, 'x/y/default')).toBeUndefined();
   });
 
   it('holds a layout whose texts are one wording or one per language, bokmål and English', () => {

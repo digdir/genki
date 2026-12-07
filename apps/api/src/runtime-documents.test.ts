@@ -20,8 +20,10 @@ import {
   runDocumentsFolder,
   uploadFolder,
   uploadReadingName,
+  uploadTookName,
   type UploadConvertJob,
   type UploadReading,
+  type UploadTook,
 } from '@genai/jobs';
 import { docxType, pdfType, readMedia } from '@genai/adapter-openai';
 import {
@@ -33,6 +35,9 @@ import {
 import { documentTypes, modelRowsFromDefinition } from '@genai/ui-blocks/builder';
 import { digdir, files, klarsprak } from './testkit.js';
 import { kernelTaskReader, toTimeline } from './timeline.js';
+
+// The text types the API reads itself; PDF and Word need a worker.
+const textTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
@@ -53,7 +58,14 @@ const key = (id: string, extra: Partial<StoredApiKey> = {}): StoredApiKey => ({
 /** The worker's part in the tests: what upload.convert writes next to each upload. */
 type Worker = (job: UploadConvertJob) => UploadReading | undefined;
 
-const boot = async (options: { worker?: Worker; noWorker?: boolean } = {}) => {
+const boot = async (
+  options: {
+    worker?: Worker;
+    noWorker?: boolean;
+    /** How the worker says it read each upload, written before the reading as upload.convert does. */
+    took?: (job: UploadConvertJob) => UploadTook | undefined;
+  } = {},
+) => {
   const jobs: UploadConvertJob[] = [];
   const model = await fakeHttp(() => ({
     status: 200,
@@ -88,6 +100,13 @@ const boot = async (options: { worker?: Worker; noWorker?: boolean } = {}) => {
       : {
           uploadConvert: async (job: UploadConvertJob) => {
             jobs.push(job);
+            const took = options.took?.(job);
+            if (took)
+              await blobs.put(
+                { tenant: job.tenant, path: `${uploadFolder(job)}/${uploadTookName}` },
+                new TextEncoder().encode(JSON.stringify(took)),
+                'application/json',
+              );
             const reading = options.worker?.(job);
             if (reading)
               await blobs.put(
@@ -182,7 +201,7 @@ const ask = (documents: unknown) => ({
 });
 
 describe('documents an employee attaches to a question', () => {
-  it('offers only types it can read, PDF and Word too, and only when the service takes runtime documents', () => {
+  it('offers every type it can read, PDF and Word too, whatever input.accepts says, and only when the service takes runtime documents', () => {
     expect(
       runtimeDocumentTypes({
         knowledge: { runtimeDocuments: true },
@@ -190,8 +209,24 @@ describe('documents an employee attaches to a question', () => {
           accepts: ['text/plain', 'application/pdf', 'image/png', 'text/markdown; charset=utf-8'],
         },
       }),
-    ).toEqual(['text/plain', 'application/pdf', 'text/markdown']);
+    ).toEqual([...textTypes, pdfType, docxType]);
     expect(runtimeDocumentTypes({ input: { accepts: ['text/plain'] } })).toEqual([]);
+  });
+
+  it('with files in the conversation on, a person can pick PDF and Word though input.accepts only says text', () => {
+    // `text/plain` in `input.accepts` is the builder's «Tekst» choice: the person types (#1312).
+    const spec = {
+      uploads: { conversation: true },
+      exposure: { chat: true },
+      input: { accepts: ['text/plain'] },
+    };
+    const every = [...textTypes, pdfType, docxType];
+    const [row] = modelRowsFromDefinition({ metadata: { tenant: digdir, id: 'svar' }, spec });
+
+    expect(runtimeDocumentTypes(spec)).toEqual(every);
+    expect(row?._documents).toEqual({ accepts: every });
+    // PDF and Word only where a worker reads them.
+    expect(runtimeDocumentTypes(spec, { converted: false })).toEqual(textTypes);
   });
 
   it("the builder's preview offers the same file types the API takes", () => {
@@ -209,7 +244,7 @@ describe('documents an employee attaches to a question', () => {
     const accepts = ['text/plain', 'application/pdf'];
     expect(
       runtimeDocumentTypes({ knowledge: { runtimeDocuments: true }, input: { accepts } }),
-    ).toEqual(accepts);
+    ).toEqual([...textTypes, pdfType, docxType]);
     // klarsprak is published with `knowledge.runtimeDocuments: true` and no `uploads`.
     const { send, model } = await boot();
     const res = await send(
@@ -219,6 +254,18 @@ describe('documents an employee attaches to a question', () => {
     );
     expect(res.status).toBe(200);
     expect(JSON.stringify(model.seen.at(-1)?.body)).toContain('Fristen er 1. mai.');
+  });
+
+  it('takes a CSV file with a question though input.accepts does not list it', async () => {
+    // klarsprak's input.accepts names text, Markdown, PDF and Word, not CSV (#1312).
+    const { send, model } = await boot();
+    const res = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'frister.csv', media_type: 'text/csv', data: encoded('sak,frist\nA,1. mai') }]),
+    );
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(model.seen.at(-1)?.body)).toContain('1. mai');
   });
 
   it('uploads.conversation true takes documents as runtimeDocuments did', () => {
@@ -245,7 +292,7 @@ describe('documents an employee attaches to a question', () => {
     };
 
     expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents).toEqual({
-      accepts: ['text/plain', 'text/markdown', pdfType, docxType],
+      accepts: [...textTypes, pdfType, docxType],
       max_bytes: 10 * 1024 * 1024,
       max_count: 5,
     });
@@ -582,7 +629,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
 
     expect(response.status).toBe(200);
     expect(((await response.json()) as { skipped_documents?: unknown }).skipped_documents).toEqual([
-      { name: 'rapport.pdf', skipped_pages: [2, 3], skipped_images: 1 },
+      { name: 'rapport', skipped_pages: [2, 3], skipped_images: 1 },
     ]);
   });
 
@@ -694,7 +741,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     );
     const read = await stored.parts;
 
-    expect(stored.reading).toEqual(['treg.pdf']);
+    expect(stored.reading).toEqual(['treg']);
     expect(read).toMatchObject({ code: 'document_conversion_timeout', status: 504 });
     expect(clock).toBe(2 * 60 * 1000);
     expect(new Set(slept)).toEqual(new Set([1000]));
@@ -708,12 +755,12 @@ describe('the one intake reads PDF and Word sent with a question', () => {
       stream: true,
     });
     const events = (await response.text())
-      .split('\n\n')
+      .split('\n')
       .filter((line) => line.startsWith('data: {'))
       .map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
 
     expect(response.status).toBe(200);
-    expect(events[0]?.genai_reading).toEqual({ documents: ['rapport.pdf'] });
+    expect(events[0]?.genai_reading).toEqual({ documents: ['rapport'] });
     expect(typeof events[1]?.genai_task).toBe('string');
     expect(events.at(-1)?.choices).toMatchObject([{ finish_reason: 'stop' }]);
   });
@@ -794,7 +841,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     });
 
     expect(files.documents).toEqual({
-      accepts: ['text/plain', pdfType, docxType],
+      accepts: [...textTypes, pdfType, docxType],
       maxBytes: 10 * 1024 * 1024,
       maxCount: 5,
     });
@@ -949,10 +996,9 @@ describe('the one intake reads PDF and Word sent with a question', () => {
       data: { id: string; _documents?: { accepts: string[] } }[];
     };
 
-    expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents?.accepts).toEqual([
-      'text/plain',
-      'text/markdown',
-    ]);
+    expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents?.accepts).toEqual(
+      textTypes,
+    );
     expect(
       fileInputOf(
         {
@@ -963,6 +1009,77 @@ describe('the one intake reads PDF and Word sent with a question', () => {
         },
         { converted: false },
       ).documents?.accepts,
-    ).toEqual(['text/plain']);
+    ).toEqual(textTypes);
+  });
+});
+
+describe('the reading step a question that waited on its files starts its run with (#1316)', () => {
+  const inputOf = async (
+    { log, tasks }: Pick<Awaited<ReturnType<typeof boot>>, 'log' | 'tasks'>,
+    which = -1,
+  ) => {
+    const task = tasks.all().at(which)?.task;
+    const events: Event[] = [];
+    for await (const e of log.read(task?.id ?? '', 0, () => false)) events.push(e);
+    return events.find((e) => e.type === 'kernel.task.input')?.data as
+      { reading?: { waitedMs: number; files: Record<string, unknown>[] } } | undefined;
+  };
+  const sendPdf = (send: Awaited<ReturnType<typeof boot>>['send'], extra = {}) =>
+    send('/v1/chat/completions', 'frontend', {
+      ...ask([{ name: 'rapport.pdf', media_type: pdfType, data: base64(pdfBytes()) }]),
+      ...extra,
+    });
+
+  it('a run whose question brought a file read now starts with a reading step: the file, by whom, its seconds and busy waits', async () => {
+    const booted = await boot({
+      worker: () => pages([1, 'Fristen er 1. mars.']),
+      took: () => ({ by: 'docling', queuedMs: 40, readMs: 9_000, busyWaits: 1 }),
+    });
+
+    expect((await sendPdf(booted.send)).status).toBe(200);
+
+    const reading = (await inputOf(booted))?.reading;
+    expect(reading?.files).toEqual([
+      { name: 'rapport', by: 'docling', queuedMs: 40, readMs: 9_000, busyWaits: 1 },
+    ]);
+    expect(reading?.waitedMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('without took.json (an old worker) the reading step shows the API’s own wait', async () => {
+    const booted = await boot({ worker: () => pages([1, 'Fristen er 1. mars.']) });
+
+    expect((await sendPdf(booted.send)).status).toBe(200);
+
+    const reading = (await inputOf(booted))?.reading;
+    expect(reading?.files).toEqual([{ name: 'rapport' }]);
+    expect(reading?.waitedMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('a file an earlier turn read gives no reading step', async () => {
+    const booted = await boot({ worker: () => pages([1, 'Fristen er 1. mars.']) });
+    const first = await sendPdf(booted.send, { genai_conversation: true });
+    const { conversation_id } = (await first.json()) as { conversation_id: string };
+
+    const second = await booted.send('/v1/chat/completions', 'frontend', {
+      model: 'klarsprak__default',
+      messages: [{ role: 'user', content: 'Og når er neste frist?' }],
+      conversation_id,
+    });
+
+    expect(second.status).toBe(200);
+    expect((await inputOf(booted, 0))?.reading?.files).toHaveLength(1);
+    expect(await inputOf(booted, 1)).not.toHaveProperty('reading');
+  });
+
+  it('a question with only a text file, read at intake, gives no reading step', async () => {
+    const booted = await boot();
+    const response = await booted.send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'brev.txt', media_type: 'text/plain', data: encoded('Fristen er 1. mars.') }]),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await inputOf(booted)).not.toHaveProperty('reading');
   });
 });

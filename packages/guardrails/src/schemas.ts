@@ -88,6 +88,7 @@ export const platformMessages = {
     purposeReview:
       'Vi er usikre på om dette er innenfor formålet til tjenesten, så en person ser på det før du får svar.',
     purposeRejected: 'En person har vurdert at dette ligger utenfor formålet til tjenesten.',
+    smallTalk: 'Hva kan jeg hjelpe deg med?',
   },
   nn: {
     pii: 'Spørsmålet inneheld personopplysningar som ikkje kan sendast vidare. Fjern dei og prøv igjen.',
@@ -102,6 +103,7 @@ export const platformMessages = {
     purposeReview:
       'Vi er usikre på om dette er innanfor formålet til tenesta, så ein person ser på det før du får svar.',
     purposeRejected: 'Ein person har vurdert at dette ligg utanfor formålet til tenesta.',
+    smallTalk: 'Kva kan eg hjelpe deg med?',
   },
   en: {
     pii: 'The question contains personal data that cannot be passed on. Remove it and try again.',
@@ -118,6 +120,7 @@ export const platformMessages = {
     purposeReview:
       "We are not sure this is within the service's purpose, so a person will look at it before you get an answer.",
     purposeRejected: "A person has found that this is outside the service's purpose.",
+    smallTalk: 'What can I help you with?',
   },
 } as const satisfies Record<Language, Record<string, string>>;
 

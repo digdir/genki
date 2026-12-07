@@ -584,6 +584,48 @@ describe('a login confined to a client', () => {
     expect(await at('POST', '/me')).toBe(false);
     expect(await at('GET', `/tenants/${digdir}/overview`)).toBe(false);
   });
+
+  const hostedWith = (channels: string[]): ClientStore => ({
+    ...clients,
+    get: async () =>
+      ({
+        definition: {
+          metadata: { tenant: digdir, id: 'klarsprak-web', name: 'Klarspråk' },
+          spec: {
+            service: 'klarsprak',
+            kind: 'browser',
+            channels,
+            allowedOrigins: [],
+            hosted: true,
+          },
+        },
+      }) as unknown as Awaited<ReturnType<ClientStore['get']>>,
+  });
+  const keptPaths: [string, string][] = [
+    ['GET', '/api/kept-documents'],
+    ['POST', '/api/kept-documents'],
+    ['GET', '/api/kept-documents/d1'],
+    ['GET', '/api/kept-documents/d1/file'],
+    ['DELETE', '/api/kept-documents/d1'],
+  ];
+
+  it('a hosted client reaches /api/kept-documents through the conversations channel', async () => {
+    const hosted = hostedWith(['openai', 'conversations']);
+    for (const [method, path] of keptPaths)
+      expect(
+        await admitConfined(hosted, new Request(`http://api.test${path}`, { method }), person),
+        `${method} ${path}`,
+      ).toBe(true);
+  });
+
+  it('a client without the conversations channel is refused on /api/kept-documents', async () => {
+    const hosted = hostedWith(['openai', 'feedback', 'facets']);
+    for (const [method, path] of keptPaths)
+      expect(
+        await admitConfined(hosted, new Request(`http://api.test${path}`, { method }), person),
+        `${method} ${path}`,
+      ).toBe(false);
+  });
 });
 
 describe('who a service is shared with', () => {

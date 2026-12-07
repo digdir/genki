@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - id: start
         name: Refuse to spend anything without a key to seal the findings to
         shell: bash
@@ -41,7 +41,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_REVIEW_SUBSCRIPTION_ID }}
       - id: pass_tenancy
         continue-on-error: true
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -56,10 +56,10 @@ jobs:
             Run only the pass named on the last line, yourself, and skip the Coordinate step. Return `candidates`: every candidate with file and line evidence, or an empty list.
 
             Pass: tenancy
-          claude_args: &pass-args >-
+          claude_args: &tenancy-args >-
             --model claude-opus-5-5
-            --max-turns 80
-            --max-budget-usd 6
+            --max-turns 150
+            --max-budget-usd 8
             --allowedTools "Read,Grep,Glob,Bash(git grep:*),Bash(git ls-files:*),Bash(git log:*),Bash(git show:*)"
             --json-schema '{"type":"object","required":["candidates"],"properties":{"candidates":{"type":"array","items":{"type":"object","required":["title","rule","path","line","problem","evidence"],"properties":{"title":{"type":"string"},"rule":{"type":"string"},"invariant":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"start_line":{"type":"integer"},"problem":{"type":"string"},"evidence":{"type":"string"}}}}}}'
       - if: always()
@@ -69,7 +69,7 @@ jobs:
       - id: pass_tenancy_retry
         if: steps.pass_tenancy.outcome == 'failure'
         continue-on-error: true
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -79,14 +79,14 @@ jobs:
           display_report: 'false'
           show_full_output: 'false'
           prompt: *tenancy-prompt
-          claude_args: *pass-args
+          claude_args: *tenancy-args
       - if: always()
         env:
           EXECUTION: ${{ steps.pass_tenancy_retry.outputs.execution_file }}
         run: mv "$EXECUTION" "$RUNNER_TEMP/sweep-tenancy-retry.json" 2>/dev/null || true
       - id: pass_rights
         continue-on-error: true
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -101,7 +101,12 @@ jobs:
             Run only the pass named on the last line, yourself, and skip the Coordinate step. Return `candidates`: every candidate with file and line evidence, or an empty list.
 
             Pass: rights
-          claude_args: *pass-args
+          claude_args: &pass-args >-
+            --model claude-opus-5-5
+            --max-turns 80
+            --max-budget-usd 6
+            --allowedTools "Read,Grep,Glob,Bash(git grep:*),Bash(git ls-files:*),Bash(git log:*),Bash(git show:*)"
+            --json-schema '{"type":"object","required":["candidates"],"properties":{"candidates":{"type":"array","items":{"type":"object","required":["title","rule","path","line","problem","evidence"],"properties":{"title":{"type":"string"},"rule":{"type":"string"},"invariant":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"start_line":{"type":"integer"},"problem":{"type":"string"},"evidence":{"type":"string"}}}}}}'
       - if: always()
         env:
           EXECUTION: ${{ steps.pass_rights.outputs.execution_file }}
@@ -109,7 +114,7 @@ jobs:
       - id: pass_rights_retry
         if: steps.pass_rights.outcome == 'failure'
         continue-on-error: true
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -126,7 +131,7 @@ jobs:
         run: mv "$EXECUTION" "$RUNNER_TEMP/sweep-rights-retry.json" 2>/dev/null || true
       - id: pass_secrets
         continue-on-error: true
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -149,7 +154,7 @@ jobs:
       - id: pass_secrets_retry
         if: steps.pass_secrets.outcome == 'failure'
         continue-on-error: true
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -172,7 +177,7 @@ jobs:
       - id: coordinate
         if: ${{ !cancelled() && steps.merge.outputs.count != '' && steps.merge.outputs.count != '0' }}
         continue-on-error: true
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:

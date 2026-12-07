@@ -264,7 +264,11 @@ describe("purging a purged conversation's files", () => {
     await purgeExpired({
       ...deps,
       threads,
-      kept: { store, sendDelete: async (job) => void sent.push(job) },
+      kept: {
+        store,
+        blobs: new InMemoryBlobStore(),
+        sendDelete: async (job) => void sent.push(job),
+      },
     });
 
     expect((await store.find(tenant, file.id))?.status).toBe('deleting');
@@ -303,7 +307,11 @@ describe("purging a purged conversation's files", () => {
     const run = await purgeExpired({
       ...deps,
       threads,
-      kept: { store, sendDelete: async (job) => void sent.push(job) },
+      kept: {
+        store,
+        blobs: new InMemoryBlobStore(),
+        sendDelete: async (job) => void sent.push(job),
+      },
     });
 
     expect((await store.find(tenant, old.id))?.status).toBe('deleting');

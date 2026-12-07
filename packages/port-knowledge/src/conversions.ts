@@ -29,6 +29,17 @@ export interface AcceptedConverter {
   converter: string;
   derivation: Derivation;
   kept: boolean;
+  /**
+   * A refusal with this reason is not read and counts as missing (issue 1277): the `unsupported_type`
+   * a Word file got from a parts job before it had parts of its own, which a generation that reads
+   * `docx-parts` gives parts instead.
+   */
+  missingIf?: string;
+  /**
+   * A parts conversion with no units is not read and counts as missing (issue 1277): Docling's
+   * parts of a Word file, which has no pages, so that the file gets its own parts.
+   */
+  emptyMissing?: true;
 }
 
 /**
@@ -59,6 +70,23 @@ export const doclingPartsLevelledDerivation: Derivation = { name: 'docling-parts
 /** `docling-parts` 3: version 2's parts with running headers Docling put in the body made furniture (issue 635). */
 export const doclingPartsHeadersDerivation: Derivation = { name: 'docling-parts', version: 3 };
 export const textLayerPartsDerivation: Derivation = { name: 'text-layer-parts', version: 1 };
+/**
+ * `html-parts` 1: an HTML or XHTML file's parts, a section a unit, from the bytes the index job
+ * fetched and kept in Blob storage (ADR 0055, "Formats", issue 1306).
+ */
+export const htmlPartsDerivation: Derivation = { name: 'html-parts', version: 1 };
+
+/** The converter an HTML file's parts are stored under: the derivation reads the page's own bytes. */
+export const htmlConverter = { converter: 'html', version: '1', settings: {} } as const;
+
+/**
+ * `docx-parts` 1: a Word file's parts, a section a unit, from Word's own XML and styles, derived by
+ * the convert job that reads the file (ADR 0055, "Formats", issue 1277).
+ */
+export const docxPartsDerivation: Derivation = { name: 'docx-parts', version: 1 };
+
+/** The converter a Word file's parts are stored under: the derivation reads the file's own bytes. */
+export const docxConverter = { converter: 'docx', version: '1', settings: {} } as const;
 
 /**
  * The derivations stored as parts, a unit a row, beside the pages derivations (ADR 0055). Storing
@@ -69,6 +97,8 @@ export const partsDerivations: readonly Derivation[] = [
   doclingPartsLevelledDerivation,
   doclingPartsDerivation,
   textLayerPartsDerivation,
+  htmlPartsDerivation,
+  docxPartsDerivation,
 ];
 
 export const isPartsDerivation = (derivation: Derivation) =>
@@ -84,15 +114,40 @@ export const acceptedConverters: AcceptedConverter[] = [
 ];
 
 /**
- * The converters a pipeline with a parts chunking accepts, in order (issue 635): Docling's parts,
- * version 3, 2 (issue 516) and 1, kept, then a PDF's text layer's, replaced. A file with none of
- * them waits on a parts convert job.
+ * The converters a pipeline with a parts chunking accepted before Word files had parts, in order
+ * (issue 635): Docling's parts, version 3, 2 (issue 516) and 1, kept, then a PDF's text layer's,
+ * replaced, and an HTML file's (issue 1306). A generation whose recipe was kept with these reads a
+ * Word file as before: its parts refusal, and the heading split from its pages (issue 1275).
  */
-export const acceptedPartsConverters: AcceptedConverter[] = [
+export const acceptedPartsConvertersBeforeDocx: AcceptedConverter[] = [
   { converter: 'docling', derivation: doclingPartsHeadersDerivation, kept: true },
   { converter: 'docling', derivation: doclingPartsLevelledDerivation, kept: true },
   { converter: 'docling', derivation: doclingPartsDerivation, kept: true },
   { converter: 'text-layer', derivation: textLayerPartsDerivation, kept: false },
+  { converter: htmlConverter.converter, derivation: htmlPartsDerivation, kept: true },
+];
+
+/**
+ * The converters a pipeline with a parts chunking accepts, in order: a Word file's own parts first
+ * (issue 1277), then those of before. A seeded Docling conversion of a Word file has no pages and so
+ * parts with no units, which count as missing, as does the `unsupported_type` a Word file got from a
+ * parts job before it had parts: a Word file stored before gets its own. A file with none of them
+ * waits on a parts convert job.
+ */
+export const acceptedPartsConverters: AcceptedConverter[] = [
+  { converter: docxConverter.converter, derivation: docxPartsDerivation, kept: true },
+  ...acceptedPartsConvertersBeforeDocx.map((a) =>
+    a.converter === 'docling'
+      ? { ...a, missingIf: 'unsupported_type', emptyMissing: true as const }
+      : a.converter === 'text-layer'
+        ? { ...a, missingIf: 'unsupported_type' }
+        : a,
+  ),
+];
+
+/** An HTML file's parts, as a generation whose recipe names `html-parts` reads them (issue 1306). */
+export const acceptedHtmlParts: AcceptedConverter[] = [
+  { converter: htmlConverter.converter, derivation: htmlPartsDerivation, kept: true },
 ];
 
 export interface StoredConversion extends ConverterKey {
@@ -301,4 +356,27 @@ export interface StoredConversions {
    * beside those whose wait it ended.
    */
   holding(dataset: string, pipeline: string, sha256: string): Promise<string[]>;
+}
+
+/** One kind of stored conversion among a dataset's files: its key, and how many files it holds (issue 921). */
+export interface ConversionKind extends ConverterKey {
+  settingsHash: string;
+  derivation: Derivation;
+  /** The dataset's files with a conversion of this kind, refusals included. */
+  files: number;
+  /** Of those, the files this converter refused. */
+  refused: number;
+}
+
+/** A dataset's conversion counts per file (sha256), over every pipeline's records; counts only (#921). */
+export interface ConversionState {
+  conversions: ConversionKind[];
+  /** Files with only a text-layer conversion, which a replacement run sends to Docling: `replaceable`'s files. */
+  textLayerOnly: number;
+  /** Files whose one kept Docling conversion is cut short: `short`'s files with the worker's own Docling. */
+  short: number;
+  /** Files with a conversion whose page count and blank end are not measured yet. */
+  unmeasured: number;
+  /** Files with an open convert dead letter, each once, shared files in each dataset; null with no job queue. */
+  failed: number | null;
 }

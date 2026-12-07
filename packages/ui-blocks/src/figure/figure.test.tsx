@@ -5,7 +5,8 @@ import { InLocale } from '@genai/i18n/react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Answer } from '../answer/Answer.js';
-import { figurePlaces } from '../answer/figurePlaces.js';
+import { answerCitations } from '../answer/citations.js';
+import { figurePlaces, withFigureCitations } from '../answer/figurePlaces.js';
 import { AnswerFigure, figureViews } from './Figure.js';
 import { en, nb } from './i18n.js';
 
@@ -194,5 +195,148 @@ describe('where an answer draws its figures', () => {
     expect(onCopyReferences).toHaveBeenCalledWith(
       '- Figur 1 *Virksomheter under DFD*. Kilde: Enhetsregisteret, per 17.11.2026. Inneholder data under NLOD.',
     );
+  });
+});
+
+describe('a figure extracted from the sources', () => {
+  const extracted: Figure = {
+    title: { nb: 'KI i årsrapportene', en: 'AI in the annual reports' },
+    origin: 'extracted',
+    table: {
+      columns: [
+        { key: 'document', label: { nb: 'Dokument', en: 'Document' } },
+        { key: 'goal', label: { nb: 'Mål', en: 'Goal' } },
+        { key: 'result', label: { nb: 'Resultat', en: 'Result' } },
+      ],
+      rows: [{ document: 'Årsrapport Nav', goal: 'Mer deling', result: null }],
+      cites: { '0': { goal: ['nav-3'] } },
+    },
+    source: { cite: { nb: 'Kilde: 1 dokument.', en: 'Source: 1 document.' } },
+  };
+  const sources = [
+    {
+      index: 1,
+      title: 'Årsrapport Nav 2023',
+      documentId: 'nav',
+      excerpts: [{ chunkId: 'nav-3', text: 'Målet er mer deling.' }],
+    },
+  ];
+
+  it('the excerpts a cell cites count as cited in Kilder, after the text’s own', () => {
+    expect(withFigureCitations([{ index: 1 }], [extracted], sources)).toEqual([
+      { index: 1 },
+      { chunkId: 'nav-3', documentId: 'nav' },
+    ]);
+    expect(
+      withFigureCitations([{ chunkId: 'nav-3', documentId: 'nav' }], [extracted], sources),
+    ).toHaveLength(1);
+  });
+
+  it('an extracted figure says it was extracted by AI, a tool’s figure says it was not', () => {
+    const { container } = render(
+      <>
+        <AnswerFigure figure={extracted} number={1} />
+        <AnswerFigure figure={tableOnly} number={2} />
+      </>,
+    );
+    const [ai, data] = [...container.querySelectorAll('.uib-figure-source')].map(
+      (p) => p.textContent,
+    );
+    expect(ai).toContain('Hentet ut av KI fra kildene. Hver celle viser kilden.');
+    expect(ai).not.toContain('ikke skrevet av kunstig intelligens');
+    expect(data).toContain('ikke skrevet av kunstig intelligens');
+  });
+
+  it('shows «Ikke funnet» for a cell the sources do not support', () => {
+    render(<AnswerFigure figure={extracted} number={1} />);
+    expect(columnText(2)).toEqual(['Ikke funnet']);
+  });
+
+  it('a cell footnote opens its excerpt in Kilder even when the text cites it nowhere', () => {
+    const onOpenCitation = vi.fn();
+    const text = 'Nav vil dele mer [1] (figur 1).';
+    const withOther = [
+      ...sources,
+      {
+        index: 2,
+        title: 'Årsrapport Skatt',
+        documentId: 'skd',
+        excerpts: [{ chunkId: 'skd-1', text: 'Skatt.' }],
+      },
+    ];
+    render(
+      <Answer
+        text={text}
+        figures={[extracted]}
+        sources={withOther}
+        onOpenCitation={onOpenCitation}
+      />,
+    );
+    const cell = screen
+      .getAllByRole('link', { name: /Årsrapport Nav 2023/ })
+      .find((l) => l.closest('td'));
+    if (!cell) throw new Error('no cell footnote');
+    fireEvent.click(cell);
+    const [citation, target] = onOpenCitation.mock.calls.at(-1) ?? [];
+    const kilder = withFigureCitations(answerCitations(text, withOther), [extracted], withOther);
+    expect(target).toMatchObject({ chunkId: 'nav-3', documentId: 'nav' });
+    expect(citation).toBeGreaterThanOrEqual(0);
+    expect(kilder[citation as number]).toMatchObject({ chunkId: 'nav-3' });
+  });
+
+  it('gives a cell footnote no number the text uses for another source with `numberEachFootnote`', () => {
+    // Text footnotes 1-3 (Nav, Nav, Skatt); the cell keeps Skatt's 3, not 2, and gives SPK 4.
+    const docs = [
+      {
+        index: 1,
+        title: 'Årsrapport Nav 2023',
+        documentId: 'nav',
+        excerpts: [{ chunkId: 'nav-1', text: 'Nav deler mer.' }],
+      },
+      {
+        index: 2,
+        title: 'Årsrapport Skatt 2023',
+        documentId: 'skd',
+        excerpts: [{ chunkId: 'skd-1', text: 'Skatt prøver KI.' }],
+      },
+      {
+        index: 3,
+        title: 'Årsrapport SPK 2023',
+        documentId: 'spk',
+        excerpts: [{ chunkId: 'spk-1', text: 'SPK har en KI-assistent.' }],
+      },
+    ];
+    const table: Figure = {
+      ...extracted,
+      table: {
+        ...extracted.table,
+        rows: [{ document: 'Årsrapport SPK', goal: 'KI-assistent', result: 'Piloter' }],
+        cites: { '0': { goal: ['spk-1'], result: ['skd-1'] } },
+      },
+    };
+    render(
+      <Answer
+        text="Nav deler mer [1]. Nav peker på deling [1]. Skatt prøver KI [2] (figur 1)."
+        sources={docs}
+        markers={[
+          { marker: '1', chunkId: 'nav-1', documentId: 'nav' },
+          { marker: '2', chunkId: 'skd-1', documentId: 'skd' },
+        ]}
+        figures={[table]}
+        numberEachFootnote
+      />,
+    );
+    const titles = new Map<string, Set<string>>();
+    for (const mark of document.querySelectorAll('.uib-answer-mark')) {
+      const [, n, title] =
+        /^Fotnote (\d+): (.+)$/.exec(mark.getAttribute('aria-label') ?? '') ?? [];
+      if (n && title) titles.set(n, new Set([...(titles.get(n) ?? []), title]));
+    }
+    expect(Object.fromEntries([...titles].map(([n, t]) => [n, [...t]]))).toEqual({
+      '1': ['Årsrapport Nav 2023'],
+      '2': ['Årsrapport Nav 2023'],
+      '3': ['Årsrapport Skatt 2023'],
+      '4': ['Årsrapport SPK 2023'],
+    });
   });
 });

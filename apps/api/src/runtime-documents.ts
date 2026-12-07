@@ -9,15 +9,20 @@ import {
   type RuntimeDocumentStore,
   type SkippedDocument,
 } from '@genai/adapter-openai';
-import type { Part } from '@genai/contracts';
-import { partsSectionChunks, splitIntoChunksByHeaders, textLayerParts } from '@genai/ingest';
+import type { Part, QuestionReading } from '@genai/contracts';
+import {
+  documentNameOf,
+  documentPieceLength,
+  documentPiecesOf,
+  documentSectionsOf,
+  storedDocumentName,
+} from '@genai/ingest';
 import type { ConversionUnit } from '@genai/port-knowledge';
-import { attachedMeta, searchedMeta } from '@genai/strategy-agent-loop';
+import { attachedMeta, attachedSectionsMeta, searchedMeta } from '@genai/strategy-agent-loop';
 import {
   conversationPiecesName,
   wholeFileFallback,
   type ConversationPieces,
-  type KeptDocument,
   type KeptDocumentStore,
   runDocumentFolder,
   runDocumentsFolder,
@@ -26,6 +31,10 @@ import {
   uploadReading,
   uploadAskedName,
   uploadReadingName,
+  uploadTitle,
+  uploadTitleName,
+  uploadTook,
+  uploadTookName,
   uploadWaitMs,
   type UploadConvertJob,
   type UploadReading,
@@ -44,29 +53,15 @@ const readableTypes = new Set([
   ...convertedTypes,
 ]);
 
-/**
- * The document types a service's question takes: those it accepts that genki reads, PDF and Word
- * only where a worker reads them (`converted`).
- */
+/** Every document type genki reads, not `input.accepts`; PDF and Word only with a worker (#1312). */
 export const runtimeDocumentTypes = (
   spec: unknown,
   { converted = true }: { converted?: boolean } = {},
-): string[] => {
-  const s = (spec ?? {}) as { input?: { accepts?: unknown } };
+): string[] =>
   // `uploads.conversation`, or the old `knowledge.runtimeDocuments` read the same way (#1170 Q11).
-  if (!takesConversationFiles(spec)) return [];
-  const accepts = Array.isArray(s.input?.accepts) ? s.input.accepts : [];
-  return [
-    ...new Set(
-      accepts.flatMap((a) => {
-        const type = typeof a === 'string' ? (a.split(';')[0]?.trim().toLowerCase() ?? '') : '';
-        return readableTypes.has(type) && (converted || !convertedTypes.includes(type))
-          ? [type]
-          : [];
-      }),
-    ),
-  ];
-};
+  takesConversationFiles(spec)
+    ? [...readableTypes].filter((type) => converted || !convertedTypes.includes(type))
+    : [];
 
 export const runtimeMediaTypes = (spec: unknown): string[] => {
   const accepts = (spec as { input?: { accepts?: unknown } } | undefined)?.input?.accepts;
@@ -196,7 +191,10 @@ const refusal = (name: string, refused: Extract<UploadReading, { refused: string
 
 /** A file of the question or of an earlier turn of its conversation, read. */
 interface ReadFile {
+  /** The name it is shown and cited by: its PDF's real title, else its cleaned file name (#1377). */
   name: string;
+  /** The file name it is kept by, which the model is told beside its name (#1377 Q5). */
+  file: string;
   mediaType: string;
   size: number;
   /** Its upload folder in the blob store. */
@@ -205,12 +203,14 @@ interface ReadFile {
   uploadedAt?: string;
   parts: Part[];
   skipped?: SkippedDocument;
+  /** Read by the worker while the question waited, and how, when the worker said (#1316). */
+  waited?: QuestionReading['files'][number];
 }
 
 type Read = ReadFile | DocumentProblem;
 
 /** The longest piece a too-big conversation file is cut into, in characters (#1170). */
-export const conversationPieceLength = 4000;
+export const conversationPieceLength = documentPieceLength;
 
 const textLength = (parts: Part[]) =>
   parts.reduce(
@@ -220,69 +220,27 @@ const textLength = (parts: Part[]) =>
   );
 
 /**
- * A section's text in slices of at most `max` characters, cut at the last space before the limit
- * when there is one: the section chunker keeps a part longer than its limit whole (#1170).
- */
-const slicesOf = (text: string, max: number): string[] => {
-  const slices: string[] = [];
-  let rest = text;
-  while (rest.length > max) {
-    const space = rest.lastIndexOf(' ', max);
-    const at = space > max / 2 ? space : max;
-    slices.push(rest.slice(0, at));
-    rest = rest.slice(at).trimStart();
-  }
-  return rest ? [...slices, rest] : slices;
-};
-
-/**
- * A too-big file's pieces for the search (#1170 Q17 to Q19): by section from its conversion parts,
- * Docling's when it read the file, or one part a page from a PDF's text layer, keeping the page a
- * piece starts on. A file with neither, Word or text, is cut at its Markdown headings. Every piece
- * starts with the line «file > heading path».
+ * A too-big file's pieces for the search (#1170 Q17 to Q19), cut by the one cutter kept documents
+ * use too (#1309): every piece starts with the line «file > heading path».
  */
 export const conversationPiecesOf = (
   file: Pick<ReadFile, 'name' | 'parts'>,
   units?: readonly ConversionUnit[],
-): ConversationPieces => {
-  const texts = file.parts.flatMap((part) =>
-    part.body.kind === 'text'
-      ? [{ text: part.body.text, page: typeof part.meta?.page === 'number' ? part.meta.page : 0 }]
-      : [],
-  );
-  // A PDF's reading has a page on every part; its text layer is one part a page.
-  const paged = texts.length > 0 && texts.every((t) => t.page > 0);
-  const pages: string[] = [];
-  if (!units && paged) for (const t of texts) pages[t.page - 1] = t.text;
-  const fromParts =
-    units ?? (paged ? textLayerParts(Array.from(pages, (p) => p ?? '')) : undefined);
-  if (fromParts)
-    return {
-      pieces: partsSectionChunks(fromParts, { splitMaxLength: conversationPieceLength })
-        .filter((chunk) => chunk.text.trim() !== '')
-        .flatMap((chunk) =>
-          slicesOf(chunk.text, conversationPieceLength).map((slice) => ({
-            text: `${[file.name, ...chunk.headingPath].join(' > ')}\n\n${slice}`,
-            page: chunk.pageFrom,
-          })),
-        ),
-    };
-  // A file with no parts, Word or text, is cut at its headings (#1170 Q18).
-  const text = texts.map((t) => t.text).join('\n\n');
-  return {
-    pieces: splitIntoChunksByHeaders(
-      { minimumLength: 1, splitMaxLength: conversationPieceLength },
-      text,
-    )
-      .filter((chunk) => chunk.content.trim() !== '')
-      .map((chunk) => {
-        const path = [...chunk.metadata.entries()]
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([, heading]) => heading);
-        return { text: `${[file.name, ...path].join(' > ')}\n\n${chunk.content}` };
-      }),
-  };
-};
+): ConversationPieces => ({
+  pieces: documentPiecesOf(
+    file.parts.flatMap((part) =>
+      part.body.kind === 'text'
+        ? [
+            {
+              text: part.body.text,
+              ...(typeof part.meta?.page === 'number' ? { page: part.meta.page } : {}),
+            },
+          ]
+        : [],
+    ),
+    { ...(units ? { units } : {}), label: file.name },
+  ),
+});
 
 /** The parts `upload.convert` kept beside the upload, when Docling read it (#1170 Q20). */
 const keptUnits = async (blobs: BlobStore, tenant: string, folder: string) => {
@@ -296,11 +254,47 @@ const keptUnits = async (blobs: BlobStore, tenant: string, folder: string) => {
   }
 };
 
+/** The PDF's own Title `upload.convert` kept beside the upload, when it read one (#1377). */
+const keptTitle = async (blobs: BlobStore, tenant: string, folder: string) => {
+  const found = await blobs.get({ tenant, path: `${folder}/${uploadTitleName}` });
+  if (!found) return undefined;
+  try {
+    const parsed = uploadTitle.safeParse(JSON.parse(new TextDecoder().decode(found.body)));
+    return parsed.success ? parsed.data.title : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * A whole file's sections, cut from the parts Docling gave it, handed to the run on its first page
+ * so the run cites it by section; its prompt text stays its pages (#1377). None without parts.
+ */
+const withSections = (parts: Part[], units: readonly ConversionUnit[] | undefined): Part[] => {
+  const sections = units ? documentSectionsOf(units) : [];
+  const [first, ...rest] = parts;
+  if (!first || sections.length === 0) return parts;
+  return [
+    {
+      ...first,
+      meta: {
+        ...first.meta,
+        [attachedSectionsMeta]: sections.map((s) => ({
+          text: s.text,
+          ...(s.headingPath.length ? { headers: s.headingPath } : {}),
+          ...(s.page === undefined ? {} : { page: s.page }),
+        })),
+      },
+    },
+    ...rest,
+  ];
+};
+
 /** The marker the run gets for a file it searches rather than reads whole (#1170). */
-const searchedPart = (name: string): Part => ({
+const searchedPart = ({ name, file }: { name: string; file?: string | undefined }): Part => ({
   mime: 'text/plain',
   body: { kind: 'text', text: '' },
-  meta: { [searchedMeta]: true, name },
+  meta: { [searchedMeta]: true, name, ...(file ? { file } : {}) },
 });
 
 /** What the intake needs to keep a conversation's files too big for the prompt (#1170). */
@@ -354,7 +348,7 @@ export const runtimeDocumentStore = (
     // What this question kept, so a caller that keeps nothing, or a failure, can delete it.
     const kept: string[] = [];
     // The searched files this question added: a question that is not asked takes them back.
-    let searchedHere: { id: string; name: string; folder: string }[] = [];
+    let searchedHere: { id: string; name: string; file: string; folder: string }[] = [];
     const discard = async () => {
       // Its chunks may be written already: the one delete order removes them, then the row (ADR 0077).
       // An earlier turn's file that this question found too big stays: it is the conversation's.
@@ -383,6 +377,7 @@ export const runtimeDocumentStore = (
     const pagesOf = (
       reading: Exclude<UploadReading, { refused: string }>,
       name: string,
+      file: string,
       info: BlobInfo,
     ) =>
       reading.pages.map((p): Part => ({
@@ -391,17 +386,35 @@ export const runtimeDocumentStore = (
         meta: {
           [attachedMeta]: true,
           name,
+          file,
           path: info.path,
           sha256: info.sha256,
           ...(p.page === undefined ? {} : { page: p.page }),
         },
       }));
 
+    /** How the worker read an upload, from the `took.json` it writes before the reading; none from an old worker. */
+    const tookOf = async (job: UploadConvertJob) => {
+      const found = await blobs.get({ tenant, path: `${uploadFolder(job)}/${uploadTookName}` });
+      if (!found) return {};
+      try {
+        const parsed = uploadTook.safeParse(JSON.parse(new TextDecoder().decode(found.body)));
+        if (!parsed.success) return {};
+        const { by, queuedMs, readMs, busyWaits } = parsed.data;
+        return { by, queuedMs, readMs, busyWaits };
+      } catch {
+        return {};
+      }
+    };
+
     const readByWorker = async (
       d: RuntimeDocument,
       job: UploadConvertJob,
       info: BlobInfo,
     ): Promise<Read> => {
+      const file = fileName(d.name);
+      // The title is not read yet: a refusal or a timeout names the file by its cleaned name.
+      const cleaned = documentNameOf({ fileName: file });
       const path = `${uploadFolder(job)}/${uploadReadingName}`;
       const until = now() + waitMs;
       for (;;) {
@@ -411,23 +424,33 @@ export const runtimeDocumentStore = (
           const parsed = uploadReading.safeParse(
             JSON.parse(new TextDecoder().decode(found.body)) as unknown,
           );
-          if (!parsed.success) return refusal(d.name, 'unsupported_document_type');
+          if (!parsed.success) return refusal(cleaned, 'unsupported_document_type');
           const reading = parsed.data;
-          if ('refused' in reading) return refusal(d.name, reading.refused);
+          if ('refused' in reading) return refusal(cleaned, reading.refused);
           const { pages, images } = reading.skipped;
+          const at = uploadFolder(job);
+          const name = documentNameOf({
+            fileName: file,
+            title: await keptTitle(blobs, tenant, at),
+          });
           return {
-            name: d.name,
+            name,
+            file,
             mediaType: d.mediaType,
             size: d.body.byteLength,
-            folder: uploadFolder(job),
-            parts: pagesOf(reading, d.name, info),
-            ...(pages.length || images ? { skipped: { name: d.name, pages, images } } : {}),
+            folder: at,
+            parts: withSections(
+              pagesOf(reading, name, file, info),
+              await keptUnits(blobs, tenant, at),
+            ),
+            ...(pages.length || images ? { skipped: { name, pages, images } } : {}),
+            waited: { name, ...(await tookOf(job)) },
           };
         }
         if (now() >= until)
           return {
             code: 'document_conversion_timeout',
-            message: `${d.name} could not be read in ${Math.round(waitMs / 1000)} seconds. Try again, or send a smaller file.`,
+            message: `${cleaned} could not be read in ${Math.round(waitMs / 1000)} seconds. Try again, or send a smaller file.`,
             status: 504,
           } satisfies DocumentProblem;
         await sleep(pollMs);
@@ -435,7 +458,10 @@ export const runtimeDocumentStore = (
     };
 
     /** The files earlier turns of the conversation kept, in the order they came (#1170 Q8). */
-    const earlierFiles = async (): Promise<{ read: ReadFile[]; searched: KeptDocument[] }> => {
+    const earlierFiles = async (): Promise<{
+      read: ReadFile[];
+      searched: { name: string; file?: string }[];
+    }> => {
       if (!conversation || !conversationName) return { read: [], searched: [] };
       // Only this service's own: a conversation is not bound to one service, and another service's
       // file is neither searched nor named here (#1170).
@@ -450,16 +476,20 @@ export const runtimeDocumentStore = (
         const upload = `${folder}/${rest[0]}`;
         byUpload.set(upload, [...(byUpload.get(upload) ?? []), blob]);
       }
+      /** An upload's own file, the one blob directly in its folder, and the name it was kept by. */
+      const originalOf = (upload: string) =>
+        byUpload.get(upload)?.find((b) => !b.path.slice(upload.length + 1).includes('/'));
       const read: { at: string; file: ReadFile }[] = [];
       for (const [upload, stored] of byUpload) {
         if (searchedFolders.has(upload) || kept.includes(upload)) continue;
         // Only a stored question's files: one a refused question left is never read (#1170).
         if (!stored.some((b) => b.path === `${upload}/${uploadAskedName}`)) continue;
-        const original = stored.find((b) => !b.path.slice(upload.length + 1).includes('/'));
+        const original = originalOf(upload);
         if (!original) continue;
-        const name = original.path.slice(upload.length + 1);
+        const file = original.path.slice(upload.length + 1);
         const base = {
-          name,
+          name: documentNameOf({ fileName: file }),
+          file,
           mediaType: original.contentType.split(';')[0] ?? '',
           size: original.size,
           folder: upload,
@@ -472,9 +502,20 @@ export const runtimeDocumentStore = (
             found &&
             uploadReading.safeParse(JSON.parse(new TextDecoder().decode(found.body)) as unknown);
           if (!parsed || !parsed.success || 'refused' in parsed.data) continue;
+          const name = documentNameOf({
+            fileName: file,
+            title: await keptTitle(blobs, tenant, upload),
+          });
           read.push({
             at: base.uploadedAt,
-            file: { ...base, parts: pagesOf(parsed.data, name, original) },
+            file: {
+              ...base,
+              name,
+              parts: withSections(
+                pagesOf(parsed.data, name, file, original),
+                await keptUnits(blobs, tenant, upload),
+              ),
+            },
           });
           continue;
         }
@@ -485,12 +526,25 @@ export const runtimeDocumentStore = (
         if (part.body.kind !== 'text') continue;
         read.push({
           at: base.uploadedAt,
-          file: { ...base, parts: [{ ...part, meta: { ...part.meta, [attachedMeta]: true } }] },
+          file: {
+            ...base,
+            parts: [
+              {
+                ...part,
+                meta: { ...part.meta, [attachedMeta]: true, name: base.name, file: base.file },
+              },
+            ],
+          },
         });
       }
       return {
         read: read.sort((a, b) => a.at.localeCompare(b.at)).map((r) => r.file),
-        searched,
+        // A row holds the readable name since #1377, or the file name before it.
+        searched: searched.map((f) => {
+          const original = f.folder ? originalOf(f.folder) : undefined;
+          const file = original && f.folder ? original.path.slice(f.folder.length + 1) : undefined;
+          return { name: storedDocumentName(f.name), ...(file ? { file } : {}) };
+        }),
       };
     };
 
@@ -510,16 +564,19 @@ export const runtimeDocumentStore = (
       }
       if (!converted(d)) {
         const part = readablePart(info, d.body);
+        const file = fileName(d.name);
+        const name = documentNameOf({ fileName: file });
         const parts = [
           part.body.kind === 'text'
-            ? { ...part, meta: { ...part.meta, [attachedMeta]: true } }
+            ? { ...part, meta: { ...part.meta, [attachedMeta]: true, name, file } }
             : part,
         ];
         reads.push(
           Promise.resolve(
             part.body.kind === 'text'
               ? {
-                  name: d.name,
+                  name,
+                  file,
                   mediaType: d.mediaType,
                   size: d.body.byteLength,
                   folder: `${folder}/${upload}`,
@@ -545,7 +602,8 @@ export const runtimeDocumentStore = (
         await discard();
         return { reading: [], parts: Promise.resolve(unavailable), discard };
       }
-      reading.push(d.name);
+      // The title is not read yet: the file is named by its cleaned name while it is read.
+      reading.push(documentNameOf({ fileName: fileName(d.name) }));
       const read = readByWorker(d, job, info);
       // Handled now, since later files are kept before `Promise.all` waits on it.
       read.catch(() => undefined);
@@ -608,17 +666,20 @@ export const runtimeDocumentStore = (
             size: file.size,
             ...(file.uploadedAt ? { uploadedAt: file.uploadedAt } : {}),
           });
-          searchedHere = [...searchedHere, { id: row.id, name: file.name, folder: file.folder }];
+          searchedHere = [
+            ...searchedHere,
+            { id: row.id, name: file.name, file: file.file, folder: file.folder },
+          ];
         }
       }
-      const searchedNames = [
-        ...earlier.searched.map((f) => f.name),
-        ...searchedHere.map((f) => f.name),
-      ];
+      const searchedFiles = [...earlier.searched, ...searchedHere];
       return {
-        parts: [...whole.flatMap((f) => f.parts), ...asIs, ...searchedNames.map(searchedPart)],
+        parts: [...whole.flatMap((f) => f.parts), ...asIs, ...searchedFiles.map(searchedPart)],
         skipped: [...fresh, ...earlier.read].flatMap((r) => (r.skipped ? [r.skipped] : [])),
-        searched: searchedNames,
+        searched: searchedFiles.map((f) => f.name),
+        ...(fresh.some((r) => r.waited)
+          ? { read: fresh.flatMap((r) => (r.waited ? [r.waited] : [])) }
+          : {}),
       };
     })();
     return {
@@ -639,7 +700,7 @@ export const runtimeDocumentStore = (
           ? (await files.store.conversationFiles(tenant, conversation))
               .filter((f) => f.folder?.startsWith(`${folder}/`))
               .map((f) => ({
-                name: f.name,
+                name: storedDocumentName(f.name),
                 state: f.status === 'ready' ? ('searched' as const) : ('reading' as const),
               }))
           : [],

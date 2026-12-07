@@ -128,9 +128,12 @@ const publicMessage = (m: Message, diagnostics: boolean) => ({
   ...(m.sources?.length ? { sources: m.sources } : {}),
   ...(m.markers?.length ? { markers: m.markers } : {}),
   ...(m.figures?.length ? { figures: m.figures } : {}),
+  ...(m.plan ? { plan: m.plan } : {}),
+  ...(m.followUps?.length ? { followUps: m.followUps } : {}),
   ...(diagnostics && m.diagnostics !== undefined ? { diagnostics: m.diagnostics } : {}),
   ...(m.task === undefined ? {} : { task: m.task }),
   ...(m.stopped ? { stopped: true } : {}),
+  ...(m.failure ? { failure: { code: m.failure.code } } : {}),
   ...(m.attachments?.length ? { attachments: m.attachments } : {}),
   ...(m.input ? { input: m.input } : {}),
 });

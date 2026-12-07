@@ -801,6 +801,50 @@ export const seedTechniques = (): Technique[] => [
     steps: [...agentSteps(), reply({ s: 0.1, kr: 0, note: '7 kilder sitert', sources: 7 })],
   },
   {
+    id: 'sparring',
+    name: 'Sparring',
+    line: 'Svarer raskt eller grundig, viser en plan ved brede spørsmål og kan skrive om svaret.',
+    owner: 'digdir',
+    version: 1,
+    purpose: 'answer',
+    trigger: 'question',
+    output: 'answer',
+    presets: [
+      { id: 'thorough', name: 'Grundig', line: 'Anbefalt', budget: '60 s, 4 kr' },
+      { id: 'fast', name: 'Rask', line: 'Færre søk, mindre modell', budget: '15 s, 1 kr' },
+    ],
+    slots: ['verifier', 'roundCheck', 'context', 'afterTools'],
+    testSet: 'digdir/agent-smoke@2',
+    testCases: 24,
+    baseline: {
+      thorough: { sup: 0.89, prec: 0.93, t: 26, kr: 2 },
+      fast: { sup: 0.84, prec: 0.89, t: 7, kr: 0.5 },
+    },
+    versions: [v(1, 5, 'Første versjon')],
+    steps: [
+      step({
+        id: 'route',
+        name: 'Vis en plan ved brede spørsmål',
+        uses: 'plan@1',
+        kind: 'model',
+        role: 'planner',
+        line: 'Ved brede spørsmål viser den planen først, og personen kan endre den før svaret.',
+        run: { s: 1.4, kr: 0.05, note: 'smalt spørsmål: svarer direkte' },
+      }),
+      step({
+        id: 'refine',
+        name: 'Skriv om svaret uten nytt søk',
+        uses: 'refine@1',
+        kind: 'model',
+        role: 'writer',
+        line: 'Kjører bare når personen ber om et kortere eller annerledes svar.',
+        run: { s: 0, kr: 0, note: 'hoppet over: nytt spørsmål' },
+      }),
+      ...agentSteps(),
+      reply({ s: 0.1, kr: 0, note: '6 kilder sitert', sources: 6 }),
+    ],
+  },
+  {
     id: 'scope-router',
     name: 'Ruter',
     line: 'Sorterer spørsmålet i klasser, så tjenesten kan svare riktig uten å søke unødig.',
@@ -1720,7 +1764,7 @@ export const slotInterfacesCopy: SlotInterfaceView[] = [
       {
         ref: 'plan-covered@1',
         title: { nb: 'Stopp når planen har kilder', en: 'Stop when the plan has sources' },
-        honoured: false,
+        honoured: true,
       },
     ],
   },
@@ -1757,6 +1801,12 @@ export const slotInterfacesCopy: SlotInterfaceView[] = [
     title: { nb: 'Rangering', en: 'Ranking' },
     options: [
       { ref: 'rerank@1', title: { nb: 'Ranger treffene', en: 'Rank the results' }, honoured: true },
+      {
+        ref: 'service-reranker@1',
+        title: { nb: 'Tjenestens rangering', en: "The service's ranking" },
+        honoured: true,
+      },
+      { ref: 'no-reranker@1', title: { nb: 'Ingen rangering', en: 'No ranking' }, honoured: true },
     ],
   },
 ];
@@ -1767,6 +1817,7 @@ const agentIfaces: Record<string, string> = {
   stopRule: 'StopRule@1',
   context: 'ContextPolicy@1',
   afterTools: 'ToolResultFilter@1',
+  reranker: 'Reranker@1',
 };
 
 const flowStepOf = (

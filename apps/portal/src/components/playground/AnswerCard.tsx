@@ -24,6 +24,7 @@ import {
   sourceUrl,
 } from '../../data/playground';
 import { useT, type T } from '../../i18n';
+import { AnswerFigures } from '../AnswerFigures';
 import { AnswerMarkdown, type CiteRenderer } from '../AnswerMarkdown';
 import { Icon } from '../Icon';
 import { OverflowMenu } from '../OverflowMenu';
@@ -382,6 +383,7 @@ export const AnswerCard = ({
             {t('playground.aiAnswer')}
           </Tag>
           <AnswerMarkdown text={result.text} cite={citeRenderer(result, setOpenSource, t)} />
+          <AnswerFigures figures={result.figures} />
         </>
       )}
       {result.sources.length && layout !== 'card' ? (

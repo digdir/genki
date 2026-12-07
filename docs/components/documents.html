@@ -66,7 +66,11 @@
                 switch, on by default
               </dd>
               <dt>Canvas</dt>
-              <dd>00-Filter (FI-P1-Foretrukket-filter)</dd>
+              <dd>
+                Genki-design, page «_Ready for dev ✅», board dev-filter-ny-trad-sol3 (Ny tråd med
+                filteret åpent): «Dine dokumenter» in the filter above «Dokumentene som blir med».
+                No board draws the file states, the delete or saving a chat file.
+              </dd>
             </dl>
           </div>
           <svg class="stamp" viewBox="0 0 160 100" aria-hidden="true">
@@ -128,6 +132,11 @@
                 is coming.
               </li>
               <li>
+                <strong>Delete asks:</strong> with <code>confirmRemove</code>, «Slette notat.pdf?»
+                with Slett and Avbryt, as a thread's delete asks, before a file genki keeps goes. A
+                file still on its way or refused goes at once.
+              </li>
+              <li>
                 <strong>In scope, open or folded:</strong> the count, and the documents with a tick
                 each where the host has them.
               </li>
@@ -158,7 +167,9 @@
                 <code>lead</code>, <code>label</code> and <code>hint</code>, which a host such as a
                 project's «Egne dokumenter» sets in place of «Dine dokumenter»'s own texts;
                 <code>tag</code>, false to leave out «Ny»; <code>showReady</code>, which writes
-                «Klar» on a ready file; <code>headingLevel</code>, 4 by default; and
+                «Klar» on a ready file; <code>confirmRemove</code>, which asks «Slette notat.pdf?»
+                in a dialog before a read or ready file is deleted, while one still on its way or
+                refused goes at once; <code>headingLevel</code>, 4 by default; and
                 <code>className</code>.
               </li>
               <li>
@@ -188,7 +199,12 @@
                 genki lists no documents for a filter and cannot leave one out, so that box draws no
                 list and no ticks there.
               </li>
-              <li>The UI assembly draws no <code>OwnDocuments</code> yet.</li>
+              <li>
+                In the UI assembly, <code>OwnDocuments</code> is «Dine dokumenter» where the host
+                gives it the reader's kept documents: in the filter above «Dokumentene som blir
+                med», or at the foot of the primary panel when there is no filter. A project's page
+                draws it as the project's «Egne dokumenter».
+              </li>
             </ul>
             <h2>Related</h2>
             <ul>
@@ -249,6 +265,11 @@
                   <td><code>--genai-documents-muted-color</code></td>
                   <td><code>--ds-color-neutral-text-subtle</code></td>
                   <td>the count, the lines under the titles, and a refused drop</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-documents-own-actions-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>gap between Slett and Avbryt in «Slette notat.pdf?»</td>
                 </tr>
                 <tr>
                   <td><code>--genai-documents-own-item-gap</code></td>
@@ -476,7 +497,20 @@
                 organisation: <code>/api/kept-documents</code> lists, uploads (PDF, Word, text and
                 Markdown, up to 10 MiB), opens at a cited page with <code>#page=N</code>, and
                 deletes them. A service with <code>uploads.kept</code> on searches them in the
-                reader's own chat turns, beside its datasets.
+                reader's own chat turns, beside its datasets. A service owner turns it on with
+                «Brukernes egne dokumenter», under «Valg for Samtale» in Utforming or in Oppsett's
+                «Flere innstillinger» (genki#1374), only for a technique that searches: agent-loop,
+                rag-single-shot and step-flow.
+              </li>
+              <li>
+                A kept document is cut by section, as a conversation file too big for the prompt is
+                (<a href="https://github.com/digdir/genki/issues/1309">genki#1309</a>): a PDF
+                Docling read from its parts, a PDF read by its text layer a page at a time, Word and
+                text at their headings. A piece is up to 4,000 characters, where a kept document's
+                were about 1,500 before. A piece starts with its heading path, never the file's
+                name, and cites the page it starts on, so a section over a page break is one piece
+                cited at its first page. A document kept before keeps its paragraph pieces until it
+                is deleted or kept again.
               </li>
               <li>
                 A project's «Egne dokumenter» (<a href="projects.html">Projects</a>, genki#1188) is
@@ -485,11 +519,39 @@
                 <code>reading</code> to «Leses» and <code>refused</code> to the intake's reason, and
                 reads the list again every 3 seconds while a file is being read.
               </li>
+              <li>
+                The hosted assistant shows «Dine dokumenter» (genki#1171) only where the service's
+                interface says <code>ownDocuments</code>, that is with <code>uploads.kept</code> on:
+                in the filter above «Dokumentene som blir med», and at the foot of the primary panel
+                for a service with no filter. It uploads, lists, reads again while a file is read,
+                and deletes after «Slette notat.pdf?». A file sent with a question gets «Lagre i
+                Dine dokumenter», which sends the file the page still holds again as a new kept
+                document, only in the thread it was sent in; once genki has a file by that name in
+                the list, being read or ready, the question says «Lagret i Dine dokumenter», also
+                after a reload, when no file is held to send. While the file is on its way, or after
+                the intake refused it, the question shows its name alone, and the list says why. A
+                cited own document is named by its file name from the page's own lists, and «Eget
+                dokument» when the page does not know it. A document marked for deletion is gone
+                from the next answer at once.
+              </li>
             </ul>
           </div>
           <div class="wide">
             <h2>What we have learned</h2>
             <ul>
+              <li>
+                The page already holds the names of the reader's own documents, so a footnote can
+                name one without the run ever carrying a file name.
+              </li>
+              <li>
+                Deleting is two steps on the platform, so the search must skip a document marked for
+                deletion, or the next answer still cites it until the delete job has run. Its chunks
+                still rank until then, so the search asks for as many hits as the private space
+                gives (50) while one is being deleted, and fills the limit with the live ones among
+                them. A document still being deleted with 50 or more matching chunks can still crowd
+                them out; leaving such documents out in the private read function would need a
+                change to the store.
+              </li>
               <li>
                 A title that is not a link reads as broken unless the row says why, so the line
                 under it says «uten lenke».
@@ -508,36 +570,33 @@
                 anything to send it to, and a <code>reading</code> state, «Leses», between «Laster
                 opp» and ready, which the host asks about again until it ends.
               </li>
+              <li>
+                A piece cites only the page its section starts on. In one real 12-page PDF read by
+                Docling, 4 of 7 passages checked were cited a page early, since their section began
+                on the page before (genki#1309). An end page per piece would need a column in the
+                private space.
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
             <h2>Open questions</h2>
             <ul>
               <li>
-                The platform side of «Dine dokumenter» is built (<a
+                «Lagret» follows the file's name, so another file with the same name also reads
+                «Lagret». Kept as is in genki#1171; a mark stored on the turn would need a new
+                field.
+              </li>
+              <li>
+                In the strip layout and the two-views threads view, «Dine dokumenter» sits in the
+                filter, so it shows only once the filter is opened. Should it stand in the primary
+                panel there?
+              </li>
+              <li>
+                Each hosted assistant keeps its own set of a person's documents, since the platform
+                login gives the person another subject in each (<a
                   href="../adr/0077-one-upload-intake-two-destinations.md"
                   >ADR 0077</a
-                >, <a href="https://github.com/digdir/genki/issues/1169">#1169</a>), the block is
-                not wired to it yet (<a href="https://github.com/digdir/genki/issues/1171">#1171</a
-                >). <code>GET /api/kept-documents</code> gives each document's <code>id</code>,
-                <code>name</code>, <code>mediaType</code>, <code>size</code> and a
-                <code>status</code> of <code>reading</code>, <code>ready</code> or
-                <code>refused</code> with a <code>reason</code>, which the block now shows as
-                «Leses», ready and the reason, as a project's documents do.
-              </li>
-              <li>
-                A cited kept document is titled «Eget dokument» with its page, never its name.
-                Should the reader see the name in the footnote, which only they may read, from
-                <code>GET /api/kept-documents/{id}</code>?
-              </li>
-              <li>
-                A reader signed in through the hosted assistant cannot reach
-                <code>/api/kept-documents</code> yet, since no client channel covers it, and the
-                platform login gives them another subject in each hosted client. Does the block get
-                a channel of its own, and one set of documents across hosted clients (<a
-                  href="https://github.com/digdir/genki/issues/1171"
-                  >#1171</a
-                >)?
+                >). Is one set across them needed?
               </li>
             </ul>
           </div>

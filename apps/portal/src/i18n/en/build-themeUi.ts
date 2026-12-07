@@ -24,6 +24,9 @@ export const themeUi: Translation<typeof nb> = {
     mainMinWidth: 'Middle at least, px',
     mainMaxWidth: 'Reading width, px',
     shellPart: 'panel widths',
+    christmas: 'Christmas decorations',
+    christmasUntil: 'Until',
+    christmasPart: 'Christmas decorations',
     radiusPart: 'corners {value}',
     schemePart: 'colour scheme {value}',
     inherits: 'Inherits {name}',
@@ -72,6 +75,7 @@ export const themeUi: Translation<typeof nb> = {
     promoted: 'The theme is in use',
     reasonPromote: 'Theme of the organisation taken into use',
     saved: 'Saved in the test edition',
+    draftFailed: 'Could not start a draft of the service, so the theme was not saved',
     savedDraft: 'Saved in the service’s draft',
     noServiceLayer:
       'The service gets its own theme once it is published with a layout. This is the organisation’s theme.',

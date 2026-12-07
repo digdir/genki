@@ -309,9 +309,7 @@ describe('the live builder', () => {
     const { calls, fetch } = recorded();
     await startBuilder(fetch);
     const header = document.querySelector('.service-head') as HTMLElement;
-    expect(
-      within(header).queryByRole('navigation', { name: 'Testutgave eller i bruk' }),
-    ).toBeNull();
+    expect(within(header).queryByRole('navigation', { name: 'Utgave' })).toBeNull();
 
     const page = await toFirstPublish();
     fireEvent.click(within(page).getByRole('button', { name: 'Bekreft risikonivå' }));
@@ -328,9 +326,7 @@ describe('the live builder', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/services/ny-tjeneste'));
     const published = await waitFor(() => {
       const head = document.querySelector('.service-head') as HTMLElement;
-      expect(
-        within(head).getByRole('navigation', { name: 'Testutgave eller i bruk' }),
-      ).toBeTruthy();
+      expect(within(head).getByRole('navigation', { name: 'Utgave' })).toBeTruthy();
       return head;
     });
     expect(within(published).getByText(/^Lagres i testutgaven med en gang\./)).toBeTruthy();
@@ -786,9 +782,9 @@ describe('the live builder and the server draft', () => {
     });
   });
 
-  it('lets the service allow instruction proposals from Arbeidsmåte', async () => {
+  it('lets the service allow instruction proposals from Teknikk', async () => {
     const { calls } = await openService('#/services/rapportassistenten/setup/how');
-    fireEvent.click(await screen.findByRole('button', { name: /^Bytt (arbeidsmåte|stegflyt)$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Bytt (teknikk|stegflyt)$/ }));
     const toggle = await screen.findByRole('switch', {
       name: /La plattformen foreslå endringer i instruksjonene/,
     });
@@ -903,7 +899,7 @@ describe('the live builder and the server draft', () => {
   it('opening a service opens its draft once', async () => {
     const { calls } = await openService('#/services/rapportassistenten/setup');
     await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
-    await screen.findByRole('navigation', { name: 'Testutgave eller i bruk' });
+    await screen.findByRole('navigation', { name: 'Utgave' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(calls.filter((c) => c.url.endsWith('/draft?rebase=clean'))).toHaveLength(1);
   });
@@ -959,7 +955,7 @@ describe('the live builder and the server draft', () => {
 
   it('switching tabs while the definition is fresh sends no request for it again', async () => {
     const { calls } = await openService('#/services/rapportassistenten/setup');
-    await screen.findByRole('navigation', { name: 'Testutgave eller i bruk' });
+    await screen.findByRole('navigation', { name: 'Utgave' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     const definitionReads = () =>
       calls.filter(
@@ -994,6 +990,7 @@ describe('the live builder and the server draft', () => {
     const { calls } = await openService('#/services/rapportassistenten');
     fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lag en kopi', hidden: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lag kopien', hidden: true }));
 
     const copyPath = /\/services\/(utkast-[0-9a-f]{8})\/draft$/;
     await waitFor(() =>
@@ -1010,6 +1007,25 @@ describe('the live builder and the server draft', () => {
     expect(((await screen.findByLabelText('Navn')) as HTMLInputElement).value).toBe(
       'Kopi av Rapportassistenten',
     );
+  });
+
+  it('names the copy with the name typed in the copy dialog', async () => {
+    const { calls } = await openService('#/services/rapportassistenten');
+    fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lag en kopi', hidden: true }));
+    fireEvent.change(await screen.findByLabelText('Navn på kopien'), {
+      target: { value: 'Rapporthjelperen' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lag kopien', hidden: true }));
+
+    const copyPath = /\/services\/(utkast-[0-9a-f]{8})\/draft$/;
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'PUT' && copyPath.test(c.url))).toBe(true),
+    );
+    const saved = calls.find((c) => c.method === 'PUT' && copyPath.test(c.url));
+    expect(saved?.body).toMatchObject({
+      definition: { metadata: { name: 'Rapporthjelperen', version: 1 } },
+    });
   });
 
   it('publishes a second copy of a service as a new service under the next free id, with the public name of that id', async () => {
@@ -1029,6 +1045,7 @@ describe('the live builder and the server draft', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lag en kopi', hidden: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lag kopien', hidden: true }));
     await waitFor(() =>
       expect(window.location.hash).toMatch(/^#\/services\/utkast-[0-9a-f]{8}\/setup$/),
     );
@@ -1561,7 +1578,7 @@ describe('a new service saved as a draft on the server', () => {
     expect(await screen.findByRole('button', { name: 'Slett utkastet' })).toBeTruthy();
 
     window.location.hash = '#/services/rapportassistenten';
-    await screen.findByRole('navigation', { name: 'Testutgave eller i bruk' });
+    await screen.findByRole('navigation', { name: 'Utgave' });
     expect(screen.queryByRole('button', { name: 'Slett utkastet' })).toBeNull();
   });
 

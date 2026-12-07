@@ -161,6 +161,15 @@ describe('techniques against the mock API client', { timeout: 20_000 }, () => {
     await waitFor(() => expect(window.location.hash).toMatch(/technique\/agent-kopi/));
   });
 
+  it('serves Sparring as a Digdir technique, with its plan and rewrite steps', async () => {
+    vi.stubEnv('VITE_API', 'mock');
+    const { calls } = await open(techniquePath('sparring'), { serviceV4: true, techniques: true });
+    await screen.findByRole('heading', { level: 1, name: 'Sparring' }, { timeout: 10_000 });
+    expect(calls.some((c) => /\/techniques\/sparring\?owner=digdir$/.test(c.url))).toBe(true);
+    expect(screen.getAllByText('Vis en plan ved brede spørsmål').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Skriv om svaret uten nytt søk').length).toBeGreaterThan(0);
+  });
+
   it('serves the slot registry the definitions package declares', () => {
     const fromDefinitions = Object.values(slotInterfaces).map((i) => ({
       id: i.id,
@@ -197,9 +206,17 @@ describe('techniques against a real API', { timeout: 20_000 }, () => {
     await open(techniquePath('ka-svar'), { serviceV4: true, techniques: true }, kaSvar);
     await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
     fireEvent.click(screen.getByRole('button', { name: 'Vis stegene i Søk, les og svar' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Er vi ferdige\?/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Flytt brukte verktøysvar/ }));
     const coming = await screen.findByRole('radio', { name: /\(kommer\)/ });
     expect((coming as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('keeps the technique id behind Avansert on the technique page', async () => {
+    await open(techniquePath('ka-svar'), { serviceV4: true, techniques: true }, kaSvar);
+    await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
+    const advanced = screen.getAllByText('Avansert')[0]?.closest('details');
+    expect(advanced?.open).toBe(false);
+    expect(within(advanced as HTMLElement).getByText('ka-svar')).toBeTruthy();
   });
 
   it('saves a swapped step as a new version with if-match and a reason', async () => {
@@ -231,13 +248,13 @@ describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, (
 
   it('with techniques off, «Slik svarer tjenesten» is v3s', async () => {
     await openLive('#/services/rapportassistenten/setup', v3);
-    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' }, { timeout: 15_000 });
+    await screen.findByRole('heading', { level: 2, name: 'Teknikk' }, { timeout: 15_000 });
     expect(screen.queryByRole('heading', { name: 'Slik svarer tjenesten' })).toBeNull();
   });
 
   it('keeps v3s section for a service that runs no technique', async () => {
     await openLive('#/services/rapportassistenten/setup', { ...v3, techniques: true });
-    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' }, { timeout: 15_000 });
+    await screen.findByRole('heading', { level: 2, name: 'Teknikk' }, { timeout: 15_000 });
     expect(screen.queryByRole('heading', { name: 'Slik svarer tjenesten' })).toBeNull();
   });
 
@@ -246,7 +263,7 @@ describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, (
       ...v3,
       techniques: true,
     });
-    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' }, { timeout: 15_000 });
+    await screen.findByRole('heading', { level: 2, name: 'Teknikk' }, { timeout: 15_000 });
     fireEvent.click(await screen.findByRole('button', { name: 'Bytt teknikk' }));
     const dialog = await screen.findByRole('dialog', { name: 'Bytt teknikk' });
     const cards = await within(dialog).findAllByRole('radio', { name: /^Agent\s*Digdir/ });
@@ -288,6 +305,44 @@ describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, (
   });
 });
 
+describe('adjusting a bound technique for the service', { timeout: 30_000 }, () => {
+  it('saves the service own instructions on the technique binding in the test edition', async () => {
+    const { calls } = await openLive(
+      '#/services/rapportassistenten/setup',
+      { serviceV3: true, techniques: true },
+      bindTo('rapportassistenten', 'ka-svar@2'),
+    );
+    await screen.findByRole(
+      'heading',
+      { level: 2, name: 'Slik svarer tjenesten' },
+      { timeout: 15_000 },
+    );
+    const summary = screen.getByText('Tilpass for tjenesten');
+    fireEvent.click(summary);
+    const instructions = await within(summary.closest('details') as HTMLElement).findByLabelText(
+      'Egne instruksjoner',
+    );
+    fireEvent.change(instructions, { target: { value: 'Svar for saksbehandlere.' } });
+    fireEvent.blur(instructions);
+
+    await waitFor(
+      () => {
+        const draft = calls.findLast(
+          (c) => c.method === 'PUT' && /rapportassistenten/.test(c.url) && /draft/.test(c.url),
+        );
+        const config = (
+          draft?.body as { definition?: { spec?: { strategy?: { config?: unknown } } } }
+        )?.definition?.spec?.strategy?.config;
+        expect(config).toMatchObject({
+          flow: 'ka-svar@2',
+          serviceInstructions: 'Svar for saksbehandlere.',
+        });
+      },
+      { timeout: 5_000 },
+    );
+  });
+});
+
 describe('converting a technique definition', () => {
   const detail = (steps: Record<string, unknown>[]): TechniqueDetail => ({
     id: 'own',
@@ -307,6 +362,18 @@ describe('converting a technique definition', () => {
     definition: { apiVersion: 'genai/v1', kind: 'StepFlow', spec: { purpose: 'x', steps } },
     slotDetails: [],
     guarantees: [],
+  });
+
+  it('gives a Digdir technique a plain name and one line in the chosen language', () => {
+    const digdir = { ...detail([]), id: 'deep-research', publisher: 'digdir' as const };
+    expect(fromApi(digdir, 'nb')).toMatchObject({ name: 'Dyp research' });
+    expect(fromApi(digdir, 'en')).toMatchObject({ name: 'Deep research' });
+    expect(fromApi(digdir, 'en').line).toMatch(/^Reads many documents/);
+  });
+
+  it("keeps the name an organisation gave its own technique, even with a Digdir technique's id", () => {
+    const own = { ...detail([]), id: 'agent', name: 'Vår agent' };
+    expect(fromApi(own, 'en')).toMatchObject({ name: 'Vår agent', line: 'Egen teknikk' });
   });
 
   it('puts the default preset first and marks steps a preset turns off', () => {

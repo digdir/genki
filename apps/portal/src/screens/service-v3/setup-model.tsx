@@ -40,6 +40,113 @@ import {
   type ModelRow,
 } from './setup-models';
 import { useKr } from './money';
+import { techniqueHref } from '../techniques/logic';
+import { techniqueById, useTechniqueState } from '../techniques/store';
+import {
+  pinnedTechniques,
+  rawPresetsOf,
+  runModelsOf,
+  type BoundTechnique,
+  type PresetRole,
+  type RunModels,
+} from './setup-run-models';
+import type { PlainKey } from '../../i18n';
+
+const roleKeys: Record<Exclude<PresetRole, 'primary'>, PlainKey> = {
+  planner: 'v3Setup.runPlanner',
+  synthesis: 'v3Setup.runWrites',
+  judge: 'v3Setup.runJudge',
+  verifier: 'v3Setup.runVerifier',
+};
+
+const useRunModels = (): RunModels[] => {
+  const t = useT();
+  const { api, tenant, definition } = useServiceV3();
+  const store = useTechniqueState({ api, tenant, locale: t.locale === 'en' ? 'en' : 'nb' });
+  const refs = pinnedTechniques(definition.spec);
+  const owners = refs.map((ref): 'digdir' | 'own' =>
+    techniqueById(store, ref.split('@')[0] ?? '')?.owner === 'digdir' ? 'digdir' : 'own',
+  );
+  const [pinned] = useAsync(
+    async (signal) =>
+      Object.fromEntries(
+        await Promise.all(
+          refs.map(async (ref, at) => {
+            const [id = '', version] = ref.split('@');
+            const owner = owners[at] ?? 'own';
+            const detail = await api.techniques
+              .get(tenant, id, { owner, version: Number(version) }, signal)
+              .catch(() => undefined);
+            return [ref, detail?.definition] as const;
+          }),
+        ),
+      ),
+    [api, tenant, refs.join(','), owners.join(',')],
+  );
+  const techniqueOf = (id: string, version?: number): BoundTechnique | undefined => {
+    const found = techniqueById(store, id);
+    if (!found) return undefined;
+    const latest = version === undefined || found.version === version;
+    const source = latest
+      ? found.api?.definition
+      : pinned.status === 'ready'
+        ? pinned.data[`${id}@${version}`]
+        : undefined;
+    const raw = rawPresetsOf(source);
+    if (!latest && raw.length === 0) return undefined;
+    return {
+      id: found.id,
+      name: found.name,
+      presets: raw.length ? raw : found.presets.map((p) => ({ id: p.id })),
+    };
+  };
+  return runModelsOf(definition.spec, techniqueOf);
+};
+
+const RunModelsList = ({ groups }: { groups: RunModels[] }) => {
+  const t = useT();
+  const nameOf = useModelName();
+  const lang = t.locale === 'en' ? 'en' : 'nb';
+  const labelled = groups.length > 1;
+  return (
+    <div className="v3-setup-run-models">
+      {groups.map((group) => {
+        const writes = group.roles.some((r) => r.role === 'synthesis');
+        return (
+          <div key={group.variants.map((v) => v.id).join()} className="v3-setup-run-group">
+            {labelled ? (
+              <span className="v3-setting-tech-title">
+                {t('v3Setup.runVariants', {
+                  variants: group.variants.map((v) => v.title?.[lang] ?? v.id).join(', '),
+                })}
+              </span>
+            ) : null}
+            {group.technique ? (
+              <Paragraph data-size="sm" className="v3-setup-meta">
+                {t('v3Setup.runFromTechnique', {
+                  name: group.technique.name,
+                  preset: group.technique.preset.title?.[lang] ?? group.technique.preset.id,
+                })}
+              </Paragraph>
+            ) : null}
+            <dl className="v3-setting-dl">
+              {group.roles.map(({ role, model }) => (
+                <div key={role}>
+                  <dt>
+                    {role === 'primary'
+                      ? t(writes ? 'v3Setup.runOtherSteps' : 'v3Setup.runWrites')
+                      : t(roleKeys[role])}
+                  </dt>
+                  <dd>{nameOf(model)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 const useEditionWord = () => {
   const t = useT();
@@ -247,6 +354,7 @@ export const ModelSection = ({
   const {
     api,
     tenant,
+    id,
     live,
     definition,
     inUse,
@@ -257,8 +365,14 @@ export const ModelSection = ({
     edition,
   } = useServiceV3();
   const { isOpen, openIt, close } = useOpenRow('model');
+  const runGroups = useRunModels();
+  const runsOwn = runGroups[0];
+  const fromTechnique = runsOwn?.primaryFromTechnique ? runsOwn.technique : undefined;
+  const runsShown =
+    runGroups.length > 1 || (runsOwn?.roles.length ?? 0) > 1 || fromTechnique !== undefined;
+  const runPrimary = runsOwn?.roles.find((r) => r.role === 'primary')?.model;
   const { notify } = useNotice();
-  const current = definition.spec.model.primary;
+  const current = (fromTechnique ? runPrimary : undefined) ?? definition.spec.model.primary;
   const [options] = useAsync(
     async (signal) =>
       live ? await api.playground.options(tenant, signal).catch(() => undefined) : undefined,
@@ -337,9 +451,9 @@ export const ModelSection = ({
       id="omrade-model"
       title={t('v3Setup.modelTitle')}
       question={t('v3Setup.modelAsk')}
-      marker={marker}
+      marker={fromTechnique ? undefined : marker}
     >
-      {isOpen && !readOnly ? (
+      {isOpen && !readOnly && !fromTechnique ? (
         <Card data-color="neutral" className="v3-setup-card">
           <Picker
             rows={rows}
@@ -382,9 +496,18 @@ export const ModelSection = ({
               : []),
           ]}
           detailsLink={<Link href={modelBlockHref(current)}>{t('v3Setup.aboutModel')}</Link>}
-          action={<SettingButton label={t('v3Setup.switchModel')} onClick={openIt} open={false} />}
+          action={
+            fromTechnique ? (
+              <Button asChild variant="secondary" data-size="sm">
+                <a href={techniqueHref(fromTechnique.id, id)}>{t('v3Setup.runEditInTechnique')}</a>
+              </Button>
+            ) : (
+              <SettingButton label={t('v3Setup.switchModel')} onClick={openIt} open={false} />
+            )
+          }
         />
       )}
+      {runsShown && !isOpen ? <RunModelsList groups={runGroups} /> : null}
     </SetupSection>
   );
 };

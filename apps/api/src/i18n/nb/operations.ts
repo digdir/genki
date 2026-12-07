@@ -44,8 +44,10 @@ export const operations = defineNamespace({
   switchKnowledgeOnePipeline:
     'Et datasett i kunnskapsdatabasen fylles av én innlesing til medeiere er bygget; dette har {pipelines}.',
   switchKnowledgePhrases:
-    'Søkefraser kan ikke fylle et datasett i kunnskapsdatabasen før oppskriftene holder dem ({pipeline}).',
+    'Søkefraser kan ikke fylle et datasett i kunnskapsdatabasen før innlesingsoppsettet holder dem ({pipeline}).',
   switchPartsPipeline:
     'Innlesingen {pipeline} deler opp etter konverteringens deler, som bare finnes i kunnskapsdatabasen.',
+  switchCellarPipeline:
+    'Innlesingen {pipeline} leser fra CELLAR, og det kan bare kunnskapsdatabasen fylles fra.',
   switchRunCancelled: 'Kjøringen {run} ble avbrutt.',
 });

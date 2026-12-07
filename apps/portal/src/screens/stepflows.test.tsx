@@ -112,7 +112,7 @@ describe('the step flow editor', () => {
         .getAttribute('href'),
     ).toBe('#/developer/step-flows');
     expect(screen.getByRole('heading', { level: 1, name: 'Svar med kilder' })).toBeTruthy();
-    expect(screen.queryByRole('radiogroup', { name: 'Arbeidsmåte' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Teknikk' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Arbeidsflyt' })).toBeNull();
     expect(screen.getByText(/Brukes også av Spør veilederen, Intern spørsmålsbank/)).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Stegene i flyten' })).toBeTruthy();
@@ -296,7 +296,7 @@ describe('new step flow fields', () => {
     expect(within(dialog).getByText('table@1')).toBeTruthy();
     expectAccessible();
     fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Søk' }), {
-      target: { value: 'tabell' },
+      target: { value: 'tabell med kilder' },
     });
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
     fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Søk' }), {
@@ -949,7 +949,7 @@ describe('Arbeidsflyter in Integrasjoner', () => {
       (await screen.findByRole('tab', { name: 'Diagram' })).getAttribute('aria-selected'),
     ).toBe('true');
     expect((await screen.findAllByText('Klassifiser')).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('radiogroup', { name: 'Arbeidsmåte' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Teknikk' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Lagre som v/ })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Teknisk tekst' }));
     await waitFor(() =>
