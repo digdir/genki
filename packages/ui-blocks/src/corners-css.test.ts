@@ -217,6 +217,79 @@ describe('the corners of the blocks', () => {
         '.uib-settings-page .ds-field-affixes',
         `border-radius: ${xl('--genai-settings-field-radius')}`,
       ],
+      ['.uib-plan', `--dsc-card-border-radius: ${xl('--genai-plan-border-radius')}`],
+      ['.uib-plan .ds-button', `--dsc-button-border-radius: ${xl('--genai-plan-button-radius')}`],
+      ['.uib-plan .ds-input', `--dsc-input-border-radius: ${xl('--genai-plan-field-radius')}`],
+      [
+        '.uib-plan .ds-toggle-group',
+        `--dsc-togglegroup-border-radius: ${xl('--genai-plan-toggle-radius')}`,
+      ],
+      [
+        '.uib-variant-picker-toggle',
+        `--dsc-togglegroup-border-radius: ${xl('--genai-variant-picker-toggle-radius')}`,
+      ],
+      ...['.uib-variant-picker-trigger', '.uib-variant-picker-option'].map((one) => [
+        one,
+        `--dsc-button-border-radius: ${xl('--genai-variant-picker-button-radius')}`,
+      ]),
+      ['.uib-variant-picker-list', `border-radius: ${xl('--genai-variant-picker-menu-radius')}`],
+      ...['.uib-composer-attach', '.uib-composer-attachments .ds-button'].map((one) => [
+        one,
+        `--dsc-button-border-radius: ${xl('--genai-composer-button-radius')}`,
+      ]),
+      [
+        '.uib-composer-modes .ds-chip',
+        `--dsc-chip-border-radius--checkbox: ${xl('--genai-composer-mode-radius')}`,
+      ],
+      [
+        '.uib-conversation-search .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-conversation-search-button-radius')}`,
+      ],
+      [
+        '.uib-conversation-search .ds-input',
+        `--dsc-input-border-radius: ${xl('--genai-conversation-search-field-radius')}`,
+      ],
+      [
+        '.uib-conversation-search .ds-search',
+        `--dsc-suggestion-clear-border-radius: ${xl('--genai-conversation-search-button-radius')}`,
+      ],
+      ...['.uib-filter-field .ds-button', '.uib-filter-error .ds-button'].map((one) => [
+        one,
+        `--dsc-button-border-radius: ${xl('--genai-filter-button-radius')}`,
+      ]),
+      [
+        '.uib-filter-field .ds-input',
+        `--dsc-input-border-radius: ${xl('--genai-filter-field-radius')}`,
+      ],
+      ...[
+        `--dsc-suggestion-list-border-radius: ${xl('--genai-filter-menu-radius')}`,
+        `--dsc-suggestion-option-border-radius: ${xl('--genai-filter-menu-radius')}`,
+        `--dsc-suggestion-clear-border-radius: ${xl('--genai-filter-button-radius')}`,
+      ].map((one) => ['.uib-filter-field .ds-suggestion', one]),
+      ...['.uib-filter-error .ds-alert', '.uib-filter-changed'].map((one) => [
+        one,
+        `--dsc-alert-border-radius: ${xl('--genai-filter-notice-radius')}`,
+      ]),
+      [
+        '.uib-corpus-choice .ds-input',
+        `--dsc-input-border-radius: ${xl('--genai-corpus-field-radius')}`,
+      ],
+      [
+        '.uib-memory-line .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-memory-button-radius')}`,
+      ],
+      [
+        '.uib-screened .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-screened-button-radius')}`,
+      ],
+      [
+        '.uib-states-error .ds-alert',
+        `--dsc-alert-border-radius: ${xl('--genai-states-alert-radius')}`,
+      ],
+      ...['.uib-states-error .ds-button', '.uib-states-crash .ds-button'].map((one) => [
+        one,
+        `--dsc-button-border-radius: ${xl('--genai-states-button-radius')}`,
+      ]),
     ] as const)
       expect(declaredFor(selector), selector).toContain(declaration);
   });
