@@ -1,6 +1,7 @@
 import { Alert, Button, Heading, Paragraph, Tag, Textfield } from '@digdir/designsystemet-react';
 import { useLocale } from '@genai/i18n/react';
-import { useRef, useState } from 'react';
+import { useSchema } from '@genai/schema-forms';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
@@ -10,7 +11,7 @@ import type {
   PipelineRun,
   ValidationProblem,
 } from '../../types';
-import { ChunkingPicker } from './ChunkingPicker';
+import { ChunkingPicker, strategyIncomplete } from './ChunkingPicker';
 import { ErrorState, Loading } from '../../states';
 import { PipelineRuns } from './PipelineRuns';
 import { Registry } from './Registry';
@@ -175,8 +176,16 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
         backend?: IngestionBackend;
         chunking?: PipelineChunking;
       },
-    [api, base, locale],
+    [api, base],
   );
+  // A new language reads the reasons again, keeping the list and an open form on screen.
+  const shownIn = useRef(locale);
+  useEffect(() => {
+    if (shownIn.current === locale) return;
+    shownIn.current = locale;
+    retry();
+  }, [locale, retry]);
+  const strategies = useSchema(api.getJson, 'ChunkStrategy');
   if (state.status === 'loading')
     return <Loading label={t('config.loadingPipelines')} shape="list" onRetry={retry} />;
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
@@ -206,13 +215,17 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
         describe={(p) => String((p.spec as { name?: string }).name ?? '')}
         detail={(p) => <PipelineDetail api={api} base={base} id={p.id} />}
         onChanged={retry}
-        fields={({ entry, spec, readOnly, onChange }) => (
+        fieldsIncomplete={(spec) =>
+          strategies.status === 'ready' && strategyIncomplete(strategies.data, spec)
+        }
+        fields={({ entry, spec, readOnly, attempt, onChange }) => (
           <ChunkingPicker
             api={api}
             facts={chunking}
             spec={spec}
             pipeline={entry?.id}
             readOnly={readOnly}
+            attempt={attempt}
             onChange={onChange}
           />
         )}

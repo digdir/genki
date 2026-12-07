@@ -55,6 +55,8 @@ interface Props {
   detail?: (entry: ConfigEntry) => ReactNode;
   filter?: (entry: ConfigEntry) => boolean;
   fields?: FieldsAbove | undefined;
+  /** Whether the fields above leave the spec unfit to save; they mark what is missing. */
+  fieldsIncomplete?: ((spec: Record<string, unknown>) => boolean) | undefined;
   /** After a save or delete, so a screen that reads the list itself can read it again. */
   onChanged?: (() => void) | undefined;
 }
@@ -64,6 +66,8 @@ export type FieldsAbove = (props: {
   entry: ConfigEntry | undefined;
   spec: Record<string, unknown> | undefined;
   readOnly: boolean;
+  /** Save attempts so far, so the fields can mark what is missing after one. */
+  attempt: number;
   onChange: (spec: Record<string, unknown>) => void;
 }) => ReactNode;
 
@@ -225,6 +229,7 @@ export const Editor = ({
   mandatory,
   detail,
   fields,
+  fieldsIncomplete,
   tenant,
   history = true,
   onSaved,
@@ -238,6 +243,7 @@ export const Editor = ({
   mandatory: boolean;
   detail?: ((entry: ConfigEntry) => ReactNode) | undefined;
   fields?: FieldsAbove | undefined;
+  fieldsIncomplete?: ((spec: Record<string, unknown>) => boolean) | undefined;
   tenant: TenantView | undefined;
   history?: boolean;
   onSaved: (message: string) => void;
@@ -256,6 +262,7 @@ export const Editor = ({
   const [failed, setFailed] = useState<string>();
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const target = entry ? localId(entry) : id.trim();
   const readOnly = entry ? !editableIn(entry, tenant) : false;
   const logged = tenant
@@ -263,6 +270,7 @@ export const Editor = ({
     : t('config.loggedInAudit');
 
   const save = async () => {
+    setAttempt((n) => n + 1);
     const next: Record<string, string> = {};
     let spec: Record<string, unknown> | undefined;
     try {
@@ -276,7 +284,7 @@ export const Editor = ({
     const reasonError = reasonProblem(t, reason);
     if (reasonError) next.reason = reasonError;
     setErrors(next);
-    if (Object.keys(next).length || !spec) return;
+    if (Object.keys(next).length || !spec || fieldsIncomplete?.(spec)) return;
     setBusy(true);
     setFailed(undefined);
     setConflict(false);
@@ -346,6 +354,7 @@ export const Editor = ({
             entry,
             spec: specIn(text),
             readOnly,
+            attempt,
             onChange: (spec) => setText(JSON.stringify(spec, null, 2)),
           })
         : null}
@@ -434,6 +443,7 @@ export const Registry = ({
   detail,
   filter,
   fields,
+  fieldsIncomplete,
   onChanged,
   tenant,
 }: Props) => {
@@ -482,6 +492,7 @@ export const Registry = ({
           mandatory={mandatory}
           tenant={tenant}
           fields={fields}
+          fieldsIncomplete={fieldsIncomplete}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);
@@ -567,6 +578,7 @@ export const Registry = ({
           tenant={tenant}
           detail={detail}
           fields={fields}
+          fieldsIncomplete={fieldsIncomplete}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);

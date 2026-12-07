@@ -7,6 +7,7 @@ import {
   useSchema,
   variantsOf,
   withoutProperty,
+  validate,
   type UiSchema,
   type Value,
 } from '@genai/schema-forms';
@@ -28,17 +29,28 @@ export const strategyOf = (spec: Spec): Strategy | undefined => {
     : undefined;
 };
 
-/** The spec with this strategy, or with none: a chunking left empty is left out. */
-export const withStrategy = (spec: Spec, strategy: Strategy | undefined): Spec => {
-  const chunking: Record<string, unknown> = { ...(isRecord(spec.chunking) ? spec.chunking : {}) };
-  delete chunking.strategy;
-  const rest = { ...spec };
-  delete rest.chunking;
-  const next = strategy ? { ...chunking, strategy } : chunking;
-  return Object.keys(next).length > 0 ? { ...rest, chunking: next } : rest;
+/** Puts `value` at `key`, where the key stands, or last; undefined leaves the key out. */
+const setKey = (record: Record<string, unknown>, key: string, value: unknown) => {
+  const entries = Object.entries(record).filter(([k]) => k !== key || value !== undefined);
+  const at = entries.findIndex(([k]) => k === key);
+  if (at >= 0) entries[at] = [key, value];
+  else if (value !== undefined) entries.push([key, value]);
+  return Object.fromEntries(entries);
 };
 
-const isParts = (kind: string) => kind.startsWith('parts-');
+/** The spec with this strategy, or with none: a chunking left empty is left out. */
+export const withStrategy = (spec: Spec, strategy: Strategy | undefined): Spec => {
+  const chunking = setKey(isRecord(spec.chunking) ? spec.chunking : {}, 'strategy', strategy);
+  return setKey(spec, 'chunking', Object.keys(chunking).length > 0 ? chunking : undefined);
+};
+
+/** Whether the spec's strategy leaves a setting its kind requires empty, so the API would refuse it. */
+export const strategyIncomplete = (schema: UiSchema, spec: Spec) => {
+  const strategy = strategyOf(spec);
+  const variants = variantsOf(schema);
+  const chosen = strategy && variants?.options.find((o) => o.value === strategy.kind);
+  return Boolean(chosen && Object.keys(validate(chosen.schema, strategy)).length > 0);
+};
 
 /** Picks a pipeline's chunking.strategy from ChunkStrategy@v1, with the API's facts on the dataset (issue 1276). */
 export const ChunkingPicker = ({
@@ -47,6 +59,7 @@ export const ChunkingPicker = ({
   spec,
   pipeline,
   readOnly,
+  attempt,
   onChange,
 }: {
   api: ApiClient;
@@ -56,6 +69,8 @@ export const ChunkingPicker = ({
   /** The saved pipeline's id; undefined for a new one. */
   pipeline: string | undefined;
   readOnly: boolean;
+  /** Save attempts so far: after one, an empty required setting is marked. */
+  attempt: number;
   onChange: (spec: Spec) => void;
 }) => {
   const t = useT();
@@ -90,9 +105,18 @@ export const ChunkingPicker = ({
   // "Standard" leaves the strategy out, so the API picks the dataset's: only before a first save.
   const standard = !pipeline || !strategy;
   const chosen = strategy && variants.options.find((o) => o.value === strategy.kind);
+  const partsKinds = facts?.parts.kinds ?? [];
   const pick = (kind: string) => {
     if (!kind) return onChange(withStrategy(spec, undefined));
-    onChange(withStrategy(spec, facts?.default.kind === kind ? { ...facts.default } : { kind }));
+    if (facts?.default.kind === kind) return onChange(withStrategy(spec, { ...facts.default }));
+    // A setting the kind requires starts from the dataset's default, such as its limit.
+    const required = variants.options.find((o) => o.value === kind)?.schema.required ?? [];
+    const start = Object.fromEntries(
+      required
+        .filter((name) => name !== 'kind' && facts?.default[name] !== undefined)
+        .map((name) => [name, facts?.default[name]]),
+    );
+    onChange(withStrategy(spec, { kind, ...start }));
   };
   const help = strategy
     ? helpFor(strategy.kind)
@@ -122,7 +146,9 @@ export const ChunkingPicker = ({
             <Select.Option
               key={o.value}
               value={o.value}
-              disabled={Boolean(partsRefused) && isParts(o.value) && strategy?.kind !== o.value}
+              disabled={
+                Boolean(partsRefused) && partsKinds.includes(o.value) && strategy?.kind !== o.value
+              }
             >
               {nameOf(o.value)}
             </Select.Option>
@@ -144,6 +170,8 @@ export const ChunkingPicker = ({
           schema={withoutProperty(chosen.schema, variants.discriminator)}
           value={strategy as Value}
           disabled={disabled}
+          showErrors={attempt > 0}
+          attempt={attempt}
           onChange={(next) => onChange(withStrategy(spec, { ...next, kind: strategy.kind }))}
         />
       ) : null}

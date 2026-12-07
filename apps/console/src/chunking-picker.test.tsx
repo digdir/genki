@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { LocaleProvider } from '@genai/i18n/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient } from './api';
+import { withStrategy } from './screens/config/ChunkingPicker';
 import { Pipelines } from './screens/config/Pipelines';
 
 document.getAnimations ??= () => [];
@@ -40,12 +41,14 @@ const kinds: Record<string, { label: Record<Locale, string>; help: Record<Locale
   },
 };
 
-const length = (locale: Locale) => ({
+const number = (label: string) => ({
   type: 'integer',
   exclusiveMinimum: 0,
   'x-widget': 'number',
-  'x-label': locale === 'nb' ? 'Lengste bit (tegn)' : 'Longest piece (characters)',
+  'x-label': label,
 });
+const length = (locale: Locale) =>
+  number(locale === 'nb' ? 'Lengste bit (tegn)' : 'Longest piece (characters)');
 
 /** ChunkStrategy@v1 as the API serves it in one language. */
 const chunkStrategy = (locale: Locale) => ({
@@ -58,16 +61,27 @@ const chunkStrategy = (locale: Locale) => ({
     properties: {
       kind: { type: 'string', const: kind, 'x-label': locale === 'nb' ? 'Oppdeling' : 'Chunking' },
       ...(kind === 'fixed-width'
-        ? { width: length(locale), overlap: length(locale) }
+        ? {
+            width: number(locale === 'nb' ? 'Lengde per bit (tegn)' : 'Length of each piece'),
+            overlap: number(locale === 'nb' ? 'Overlapp (tegn)' : 'Overlap (characters)'),
+          }
         : { splitMaxLength: length(locale) }),
     },
-    required: kind.startsWith('parts-') ? ['kind', 'splitMaxLength'] : ['kind'],
+    // As the pipeline schema says: fixed-width needs both settings, a parts kind its limit.
+    required:
+      kind === 'fixed-width'
+        ? ['kind', 'width', 'overlap']
+        : kind.startsWith('parts-')
+          ? ['kind', 'splitMaxLength']
+          : ['kind'],
     additionalProperties: false,
   })),
 });
 
+const partsKinds = ['parts-unit', 'parts-section'];
 const partsRefused = {
   available: false,
+  kinds: partsKinds,
   reason:
     'oppdeling fra konverteringen krever et datasett i kunnskapsdatabasen, der konverteringen lagres',
 };
@@ -76,7 +90,7 @@ const lockReason =
 
 const onKnowledge = {
   default: { kind: 'parts-section', splitMaxLength: 4000 },
-  parts: { available: true },
+  parts: { available: true, kinds: partsKinds },
   locked: {} as Record<string, string>,
 };
 const elsewhere = { default: { kind: 'header-based' }, parts: partsRefused, locked: {} };
@@ -85,6 +99,8 @@ const platform = (
   base: string,
   list: { data: unknown[]; chunking: unknown },
   more: Record<string, (call: Call) => [number, unknown]> = {},
+  /** Holds a request back, as a network does. */
+  wait: (call: Call) => Promise<void> = async () => {},
 ) => {
   const calls: Call[] = [];
   const routes: Record<string, (call: Call) => [number, unknown]> = {
@@ -106,6 +122,7 @@ const platform = (
       headers: new Headers(init?.headers),
     };
     calls.push(call);
+    await wait(call);
     const handler = routes[`${method} ${call.path}`];
     const [status, body] = handler ? handler(call) : [404, { title: 'Not found' }];
     return new Response(JSON.stringify(body), {
@@ -162,7 +179,7 @@ describe('the chunking picker in the pipeline form (issue 1276)', () => {
     const english = await screen.findByRole('combobox', { name: 'Chunking' });
     await waitFor(() => expect(optionLabels(english)).toContain('Page by page'));
     expect(optionLabels(english)).toEqual([
-      'Standard: Sections from the conversion',
+      'Default: Sections from the conversion',
       'By headings',
       'Fixed width',
       'Page by page',
@@ -311,14 +328,97 @@ describe('the chunking picker in the pipeline form (issue 1276)', () => {
     );
     render(<Pipelines api={api} base={base} />);
     fireEvent.click(await screen.findByRole('button', { name: /Åpne/ }));
-    await screen.findByRole('combobox', { name: 'Oppdeling' });
-    const content = screen.getByRole('textbox', { name: 'Innhold (JSON)' });
-    const edited = { ...saved.spec, name: 'Sidene våre' };
-    fireEvent.change(content, { target: { value: JSON.stringify(edited, null, 2) } });
+    const picker = (await screen.findByRole('combobox', {
+      name: 'Oppdeling',
+    })) as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe('parts-section'));
+    const content = screen.getByRole('textbox', { name: 'Innhold (JSON)' }) as HTMLTextAreaElement;
+    // The picker, once loaded, has written nothing into the field.
+    expect(content.value).toBe(JSON.stringify(saved.spec, null, 2));
+    // Only the name is edited, in the text as it stands.
+    fireEvent.change(content, {
+      target: { value: content.value.replace('"Sider"', '"Sidene våre"') },
+    });
     await save();
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const sent = calls.find((c) => c.method === 'PUT')?.body as typeof saved.spec;
     expect(sent.name).toBe('Sidene våre');
-    expect(sent.chunking).toEqual({ strategy, minimumLength: 200 });
+    expect(JSON.stringify(sent.chunking)).toBe(JSON.stringify(saved.spec.chunking));
+  });
+
+  it("a kind picked whose limit is required starts with the dataset's limit", async () => {
+    const { api, calls } = platform(
+      base,
+      { data: [], chunking: onKnowledge },
+      { [`POST ${base}`]: (call) => [201, { id: 'sider', version: 1, spec: call.body }] },
+    );
+    render(<Pipelines api={api} base={base} />);
+    const picker = await openNew();
+    await waitFor(() => expect(optionLabels(picker)).toHaveLength(6));
+    fireEvent.change(picker, { target: { value: 'parts-unit' } });
+    await save('sider');
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    const sent = calls.find((c) => c.method === 'POST')?.body as Record<string, unknown>;
+    expect(sent.chunking).toEqual({ strategy: { kind: 'parts-unit', splitMaxLength: 4000 } });
+  });
+
+  it('points at an empty required chunking setting before saving', async () => {
+    const { api, calls } = platform(
+      base,
+      { data: [], chunking: onKnowledge },
+      { [`POST ${base}`]: (call) => [201, { id: 'sider', version: 1, spec: call.body }] },
+    );
+    render(<Pipelines api={api} base={base} />);
+    const picker = await openNew();
+    await waitFor(() => expect(optionLabels(picker)).toHaveLength(6));
+    fireEvent.change(picker, { target: { value: 'fixed-width' } });
+    await save('sider');
+    expect((await screen.findAllByText('Fyll ut Lengde per bit (tegn).')).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.getAllByText('Fyll ut Overlapp (tegn).').length).toBeGreaterThan(0);
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('the picker takes which kinds need conversion parts from the API', async () => {
+    const { api } = platform(base, {
+      data: [],
+      chunking: { ...elsewhere, parts: { ...partsRefused, kinds: ['parts-section'] } },
+    });
+    render(<Pipelines api={api} base={base} />);
+    const picker = await openNew();
+    await waitFor(() => expect(optionLabels(picker)).toHaveLength(6));
+    const option = (name: string) =>
+      within(picker).getByRole('option', { name }) as HTMLOptionElement;
+    expect(option('Avsnitt fra konverteringen').disabled).toBe(true);
+    expect(option('Side for side fra konverteringen').disabled).toBe(false);
+  });
+
+  it('a change of language keeps the pipeline open in the form', async () => {
+    const { api } = platform(base, { data: [], chunking: onKnowledge }, {}, (call) =>
+      call.path === base ? new Promise((done) => setTimeout(done, 50)) : Promise.resolve(),
+    );
+    const screenIn = (preference: Locale) => (
+      <LocaleProvider preference={preference}>
+        <Pipelines api={api} base={base} />
+      </LocaleProvider>
+    );
+    const { rerender } = render(screenIn('nb'));
+    await openNew();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Id' }), { target: { value: 'sider' } });
+    rerender(screenIn('en'));
+    await screen.findByRole('combobox', { name: 'Chunking' });
+    expect((screen.getByRole('textbox', { name: 'Id' }) as HTMLInputElement).value).toBe('sider');
+  });
+
+  it('the picker writes the strategy where the chunking stands in the JSON field', () => {
+    const spec = {
+      name: 'Sider',
+      chunking: { strategy: { kind: 'page' }, minimumLength: 200 },
+      source: { kind: 'upload' },
+    };
+    const next = withStrategy(spec, { kind: 'header-based' });
+    expect(Object.keys(next)).toEqual(['name', 'chunking', 'source']);
+    expect(Object.keys(next.chunking as object)).toEqual(['strategy', 'minimumLength']);
   });
 });

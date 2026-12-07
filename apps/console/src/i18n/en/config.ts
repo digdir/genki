@@ -57,9 +57,9 @@ export const config = {
   show: 'View ',
   writeKeyNotice: 'Requires a separate write key and a decision',
   ingestion: 'Ingestion',
-  chunkingStandard: 'Standard: {label}',
+  chunkingStandard: 'Default: {label}',
   chunkingStandardHelp:
-    "The document collection's standard, chosen by the platform when the setup is saved. {help}",
+    "The document collection's default, chosen by the platform when the setup is saved. {help}",
   chunkingPartsUnavailable: 'Chunking from the conversion cannot be used here: {reason}',
   chunkingLocked: 'The chunking cannot be changed: {reason}',
   chunkingNeedsJson: 'Correct the content to valid JSON to pick a chunking.',

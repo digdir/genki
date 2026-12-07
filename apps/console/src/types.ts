@@ -799,7 +799,8 @@ export interface IngestionBackend {
 /** What the pipelines list says of a dataset's chunking (issue 1276). */
 export interface PipelineChunking {
   default: { kind: string } & Record<string, unknown>;
-  parts: { available: boolean; reason?: string };
+  /** kinds: the strategy kinds that chunk from conversion parts. */
+  parts: { available: boolean; reason?: string; kinds?: string[] };
   locked: Record<string, string>;
 }
 
