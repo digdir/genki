@@ -438,6 +438,8 @@ import { isCandidate, modelDisplayNames, modelsForTenant } from './model-access.
 import { qualityModule } from './quality.js';
 import { batchRunsModule } from './batch-run-routes.js';
 import { projectsModule } from './project-routes.js';
+import { answerIn } from './answer-document.js';
+import { answerDocumentRoutes } from './answer-documents.js';
 import { resultReviewsModule } from './result-reviews.js';
 import { createTenantRunApprovalModule } from './tenant-run-approval.js';
 import { tenantRunCancelModule } from './tenant-run-cancel.js';
@@ -2763,6 +2765,15 @@ export const createPlatform = async (input: PlatformInput) => {
     principal.tenant !== undefined &&
     (await userProjects.get({ tenant: principal.tenant, user: userKey(principal) }, project)) !==
       undefined;
+  const answerOf = async (principal: Principal, conversation: string, task: string) =>
+    principal.tenant === undefined
+      ? undefined
+      : answerIn(
+          conversations,
+          { tenant: principal.tenant, user: userKey(principal) },
+          conversation,
+          task,
+        );
   /** A project's own documents are kept documents with the project (#1188): counted and deleted here. */
   const projectDocuments: UserProjectDocuments | undefined = input.kept
     ? (() => {
@@ -3090,6 +3101,7 @@ export const createPlatform = async (input: PlatformInput) => {
     uploads,
     ...(input.kept ? { kept: input.kept } : {}),
     ownProject,
+    answerOf,
     prices,
     quota,
     serviceSpend,
@@ -3925,6 +3937,13 @@ export const createPlatform = async (input: PlatformInput) => {
             reason: event.thread ? `thread:${event.thread}` : '',
           });
         },
+      }),
+    );
+    app.route(
+      '/',
+      answerDocumentRoutes({
+        conversations,
+        auth: { authenticate: (request) => callerOf(request) },
       }),
     );
     app.route(
