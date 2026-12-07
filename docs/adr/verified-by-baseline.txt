@@ -1,7 +1,6 @@
 0001-foundations.md
 0002-paradigm-neutral-kernel.md
 0003-evaluation-is-part-of-the-platform.md
-0004-service-capability-and-version.md
 0005-definition-store-authority.md
 0006-configuration-layers.md
 0007-paradigm-neutral-service-definition.md
@@ -19,7 +18,6 @@
 0026-builder-assistant-and-proposals.md
 0027-platform-rights.md
 0028-custom-logic-from-outside.md
-0029-language-instructions.md
 0030-frontends-from-schemas.md
 0031-services-variants-and-ways-of-working.md
 0032-the-portal-is-one-client.md

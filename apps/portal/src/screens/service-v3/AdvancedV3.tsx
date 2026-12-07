@@ -8,26 +8,34 @@ import { openRecipeSave } from './recipe-save';
 import { differencesFrom } from './recommended';
 import { recipesHref } from '../catalogue/entries';
 import { V3Section } from './layout';
+import { EnvironmentsSection } from '../service/EnvironmentsSection';
 import { RecommendedSetup, useRecommendation } from './recommended-setup';
 import { FlowWay, StrategyWay, useFlow, type LoadedFlow } from './step-composer';
 import { flowRefParts, recipeChangeCount } from './step-flow';
-import { v3AdvancedItemOf, v3AdvancedItems, v3Href, type V3AdvancedItem } from './tabs';
+import {
+  v3AdvancedItemOf,
+  v3AdvancedItems,
+  v3Href,
+  type V3AdvancedItem,
+  type V3MenuItem,
+} from './tabs';
 import './advanced.css';
 import { TechniqueAdvanced, useServiceUsesTechnique } from '../techniques/ServiceTechnique';
 import { wayName } from './way-name';
 
-const itemLabels: Record<V3AdvancedItem, PlainKey> = {
+const itemLabels: Record<V3MenuItem, PlainKey> = {
   how: 'v3Advanced.itemHow',
   tools: 'v3Advanced.itemTools',
   variants: 'v3Advanced.itemVariants',
   limits: 'v3Advanced.itemLimits',
   channels: 'v3Advanced.itemChannels',
+  environments: 'v3Advanced.itemEnvironments',
   app: 'v3Advanced.itemApp',
   access: 'v3Advanced.itemAccess',
   config: 'v3Advanced.itemConfig',
 };
 
-const itemLeads: Partial<Record<V3AdvancedItem, PlainKey>> = {
+const itemLeads: Partial<Record<V3MenuItem, PlainKey>> = {
   tools: 'v3Advanced.leadTools',
   variants: 'v3Advanced.leadVariants',
   limits: 'v3Advanced.leadLimits',
@@ -120,7 +128,7 @@ const HowItem = () => {
 
 export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => ReactNode }) => {
   const t = useT();
-  const { routeId, edition, detail } = useServiceV3();
+  const { api, tenant, id, routeId, edition, detail } = useServiceV3();
   const current = v3AdvancedItemOf(detail);
   const lead = itemLeads[current];
   const techniquesOn = useServiceUsesTechnique();
@@ -145,6 +153,10 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
           <TechniqueAdvanced />
         ) : current === 'how' ? (
           <HowItem />
+        ) : current === 'environments' ? (
+          <div className="v3-adv-environments">
+            <EnvironmentsSection api={api} tenant={tenant} serviceId={id} />
+          </div>
         ) : current === 'config' ? (
           <ConfigView
             title={
