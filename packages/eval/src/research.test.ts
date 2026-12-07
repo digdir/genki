@@ -11,12 +11,15 @@ const context = { servedModels: ['m'], modelFamily: () => 'a' };
 const event = (type: string, data: unknown, seq: number, at = '2026-12-05T10:00:00Z'): Event =>
   ({ type, data, seq, ts: at, task: 't' }) as unknown as Event;
 
-const search = (seq: number, ...docs: string[]) =>
+const searchFor = (seq: number, queries: string[], ...docs: string[]) =>
   event(
     'kernel.notice',
-    { kind: 'retrieval', queries: ['q'], hits: docs.map((d) => ({ id: `${d}#1`, document: d })) },
+    { kind: 'retrieval', queries, hits: docs.map((d) => ({ id: `${d}#1`, document: d })) },
     seq,
   );
+const search = (seq: number, ...docs: string[]) => searchFor(seq, ['q'], ...docs);
+const coverage = (seq: number, questions: number, uncovered: string[]) =>
+  event('kernel.notice', { stage: 'plan-coverage', questions, uncovered }, seq);
 const listed = (seq: number, ...docs: string[]) =>
   event('kernel.notice', { kind: 'documents', documents: docs.map((id) => ({ id })) }, seq);
 const read = (seq: number, doc: string) =>
@@ -258,6 +261,139 @@ describe('research checks', () => {
   });
 });
 
+describe('depth checks', () => {
+  const deep = testCase.parse({
+    ...veiledning,
+    expected: {
+      ...veiledning.expected,
+      research: {
+        ...veiledning.expected.research,
+        subQuestions: [
+          { question: 'Hva fant de om chat?', pattern: '(?i)chat' },
+          { question: 'Hva fant de om digitale kurs?', pattern: '(?i)kurs' },
+          { question: 'Hvem passer det for?', pattern: '(?i)ferdigheter' },
+        ],
+      },
+    },
+  });
+  const deepScores = (events: Event[], answer?: string, c = deep) => scores(events, answer, [], c);
+
+  it('scores sub-question coverage from the coverage the run reports, when it reports one', async () => {
+    const s = await deepScores([coverage(1, 4, ['Hva koster det?']), result(2)], 'Ingen kilder.');
+
+    expect(s['research.sub-question-coverage']).toMatchObject({
+      value: 0.75,
+      details: { from: 'run', questions: 4, uncovered: 1 },
+    });
+    expect(s['research.sub-question-coverage']?.reason).toContain('Hva koster det?');
+  });
+
+  it('takes the last coverage the run reports', async () => {
+    const s = await deepScores([coverage(1, 2, ['a', 'b']), coverage(2, 2, []), result(3)]);
+
+    expect(s['research.sub-question-coverage']?.value).toBe(1);
+  });
+
+  it('scores sub-question coverage from cited sentences when the run reports none', async () => {
+    const s = await deepScores(
+      [result(1)],
+      'Chatten kan ikke gi helsehjelp [1]. Digitale kurs gir fleksibilitet. Best for dem med digitale ferdigheter [2].',
+    );
+
+    expect(s['research.sub-question-coverage']).toMatchObject({
+      value: 2 / 3,
+      details: { from: 'citations', questions: 3, uncovered: 1 },
+    });
+    expect(s['research.sub-question-coverage']?.reason).toContain('Hva fant de om digitale kurs?');
+  });
+
+  it('leaves sub-question coverage out when neither the case nor the run names sub-questions', async () => {
+    const s = await scores([result(1)]);
+
+    expect(s['research.sub-question-coverage']?.state).toBe('not-applicable');
+  });
+
+  it('counts a search with new queries after a thin first search as searching again', async () => {
+    const s = await deepScores([
+      searchFor(1, ['digital veiledning'], 'kudos:mentor'),
+      searchFor(2, ['anonym chat'], 'kudos:chat'),
+      result(3),
+    ]);
+
+    expect(s['research.searched-again']).toMatchObject({
+      value: 1,
+      details: { rounds: 2, firstDocuments: 1, newRounds: 1 },
+    });
+  });
+
+  it('does not count the same queries again, such as a next page, as searching again', async () => {
+    const s = await deepScores([
+      searchFor(1, ['digital veiledning'], 'kudos:mentor'),
+      searchFor(2, [' Digital veiledning'], 'kudos:old'),
+      result(3),
+    ]);
+
+    expect(s['research.searched-again']?.value).toBe(0);
+    expect(s['research.searched-again']?.reason).toContain('found 1 documents');
+  });
+
+  it('treats a first search that finds no gold document as thin, however many it finds', async () => {
+    const s = await deepScores([searchFor(1, ['q'], 'kudos:a', 'kudos:b', 'kudos:c'), result(2)]);
+
+    expect(s['research.searched-again']).toMatchObject({ value: 0 });
+    expect(s['research.searched-again']?.reason).toContain('no gold document');
+  });
+
+  it('holds a case that marks its first search thin to searching again', async () => {
+    const thin = testCase.parse({
+      ...deep,
+      expected: {
+        ...deep.expected,
+        research: { ...deep.expected.research, firstSearchThin: true },
+      },
+    });
+    const s = await deepScores(
+      [searchFor(1, ['q'], 'kudos:chat', 'kudos:norsk', 'kudos:x'), result(2)],
+      undefined,
+      thin,
+    );
+
+    expect(s['research.searched-again']?.value).toBe(0);
+    expect(s['research.searched-again']?.reason).toContain('the case marks');
+  });
+
+  it('does not score searching again when the first search found gold and enough documents', async () => {
+    const s = await deepScores([
+      searchFor(1, ['q'], 'kudos:chat', 'kudos:norsk', 'kudos:x'),
+      result(2),
+    ]);
+
+    expect(s['research.searched-again']?.state).toBe('not-applicable');
+  });
+
+  it('does not score searching again when the run reports no searches', async () => {
+    const s = await deepScores([read(1, 'kudos:chat'), result(2)]);
+
+    expect(s['research.searched-again']?.state).toBe('not-applicable');
+  });
+
+  it('refuses more than six sub-questions on a research expectation', () => {
+    const base = veiledning.expected.research;
+    const question = { question: 'q', pattern: 'q' };
+    const parse = (n: number) =>
+      testCase.safeParse({
+        ...veiledning,
+        expected: {
+          ...veiledning.expected,
+          research: { ...base, subQuestions: Array.from({ length: n }, () => question) },
+        },
+      }).success;
+
+    expect(parse(6)).toBe(true);
+    expect(parse(7)).toBe(false);
+  });
+});
+
 describe('research gates', () => {
   const registry = new Map(researchGates);
   const run = (values: Record<string, number>): EvalRun => ({
@@ -325,6 +461,21 @@ describe('research gates', () => {
     expect(registry.get('research-key-fact-recall')?.kind).toBe('no-decrease');
     expect(registry.get('research-document-recall')?.kind).toBe('no-decrease');
   });
+
+  it('blocks a run that does not search again after a thin first search', () => {
+    expect(gate('research-searched-again', { 'research.searched-again': 0.5 })).toMatchObject({
+      pass: false,
+      blocking: true,
+    });
+    expect(gate('research-searched-again', { 'research.searched-again': 1 })?.pass).toBe(true);
+  });
+
+  it('holds sub-question coverage to no decrease from the baseline', () => {
+    expect(registry.get('research-sub-question-coverage')).toMatchObject({
+      metric: 'research.sub-question-coverage',
+      kind: 'no-decrease',
+    });
+  });
 });
 
 describe('the research test set', () => {
@@ -365,6 +516,16 @@ describe('the research test set', () => {
       .research;
     expect(c?.scope).toEqual({ types: ['Evaluering'], years: { from: 2022, to: 2024 } });
     expect(c?.tempting.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('has depth cases with at least two sub-questions each, and marks the first search of the digital guidance case thin', () => {
+    const depth = set.spec.cases.filter((c) => c.tags.includes('depth'));
+    expect(depth.length).toBeGreaterThanOrEqual(3);
+    for (const c of depth) expect(c.expected.research?.subQuestions?.length).toBeGreaterThan(1);
+    expect(
+      set.spec.cases.find((x) => x.id === 'dr-digital-veiledning-2022-2024')?.expected.research
+        ?.firstSearchThin,
+    ).toBe(true);
   });
 
   it('has multi-agency annual report cases whose gold covers every agency in the scope', () => {
