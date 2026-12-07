@@ -139,6 +139,9 @@
                 gives its excerpt, or with <code>numberEachFootnote</code> the number of the text's
                 first footnote for it; an excerpt the text does not cite gets a number after the
                 text's last. When the footnotes cite excerpts, one number never names two sources.
+                With <code>documentFootnotes</code>, when the footnotes name documents, a cell's
+                footnote has the number the text gives its document, named «Kilde 1: …», and a
+                document only cells cite gets one number after the text's last.
               </li>
               <li>
                 <code>documentFootnotes</code>: until a service cites excerpts, a footnote that
@@ -953,6 +956,12 @@
                 A deep research table on 7 December 2026, with <code>numberEachFootnote</code>, gave
                 footnote 14 to SSB in the text and to Statens pensjonskasse in the table: the cells
                 counted on from the number of excerpts the text cites, not from its footnotes.
+              </li>
+              <li>
+                The same clash was there with <code>documentFootnotes</code>: the text numbers
+                documents in the order it first cites them, while a cell took the source's own
+                <code>index</code>, so a text citing the second source first gave footnote 1 to two
+                documents.
               </li>
             </ul>
           </div>
