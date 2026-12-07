@@ -226,10 +226,10 @@ export const specFromReply = (
       ...(step.scene ? { scene: step.scene } : {}),
       ...(step.focus ? { focus: step.focus } : {}),
     } as DemoSpec['steps'][number];
-    for (const { path: cuePath } of step.scene ? unspokenCues(built) : [])
+    for (const { cue, path: cuePath } of step.scene ? unspokenCues(built) : [])
       errors.push({
         path: `steps.${i}.scene.${cuePath}`,
-        message: 'a cue word is a word the step says',
+        message: `a cue word is a word the step says, and ${JSON.stringify(cue)} is not`,
       });
     return built;
   });
@@ -311,10 +311,85 @@ export interface WriterRequest {
 }
 
 export type WriterOutcome =
-  | { kind: 'drafted'; spec: DemoSpec; model: string; tokens: number; costNok: number }
+  | {
+      kind: 'drafted';
+      spec: DemoSpec;
+      model: string;
+      tokens: number;
+      costNok: number;
+      rounds: number;
+    }
   | { kind: 'budget'; daily: number }
-  | { kind: 'invalid'; errors: { path: string; message: string }[]; tokens: number }
+  | { kind: 'invalid'; errors: { path: string; message: string }[]; tokens: number; rounds: number }
   | { kind: 'failed'; tokens: number };
+
+type DraftError = { path: string; message: string };
+
+const writerData = (request: WriterRequest, repair?: { draft: unknown; errors: DraftError[] }) => ({
+  description: request.description,
+  ...(request.app ? { app: request.app } : {}),
+  ...(request.minutes ? { minutes: request.minutes } : {}),
+  screens: demoScreens,
+  targets: demoFocusTargets,
+  ...(request.current
+    ? {
+        current: {
+          title: request.current.title,
+          app: request.current.app,
+          path: request.current.path,
+          ...(request.current.intro ? { intro: request.current.intro } : {}),
+          ...(request.current.outro ? { outro: request.current.outro } : {}),
+          ...(request.current.music ? { music: request.current.music } : {}),
+          steps: request.current.steps.map((s) => ({
+            say: s.say,
+            ...(s.chapter ? { chapter: s.chapter } : {}),
+            ...(s.page ? { page: s.page } : {}),
+            ...(s.scene ? { scene: s.scene } : {}),
+            ...(s.focus ? { focus: s.focus } : {}),
+          })),
+        },
+      }
+    : {}),
+  ...(repair ? { repair: { draft: repair.draft, errors: repair.errors.slice(0, 50) } } : {}),
+});
+
+type WriterRound =
+  | { ok: true; task: string; tokens: number; costNok: number; draft: unknown }
+  | { ok: false; task?: string; tokens: number; budget: boolean };
+
+const writerRound = async (
+  deps: MountDeps,
+  principal: Principal,
+  model: string,
+  data: ReturnType<typeof writerData>,
+  left: number,
+): Promise<WriterRound> => {
+  const outcome = await runPlatformService(deps, {
+    principal: demoAiPrincipal(principal, deps.platformTenant),
+    tenant: deps.platformTenant,
+    service: demoWriterServiceId,
+    model,
+    data,
+    budget: { inputTokens: left, outputTokens: left },
+  });
+  if (!outcome?.ok) {
+    const task = outcome?.task;
+    return {
+      ok: false,
+      tokens: task ? tokensOf((await deps.task(task))?.usage) : 0,
+      budget: outcome?.code === 'budget_exceeded',
+      ...(task ? { task } : {}),
+    };
+  }
+  const part = outcome.parts.find((p) => p.mime === demoDraftMime);
+  return {
+    ok: true,
+    task: outcome.task,
+    tokens: outcome.usage.inputTokens + outcome.usage.outputTokens,
+    costNok: outcome.costNok,
+    draft: part?.body.kind === 'json' ? (part.body.json as { draft?: unknown }).draft : null,
+  };
+};
 
 export const writeDemo = async (
   deps: MountDeps,
@@ -324,64 +399,59 @@ export const writeDemo = async (
   settings: DemoSettings,
   left: number,
 ): Promise<{ outcome: WriterOutcome; task?: string }> => {
-  const outcome = await runPlatformService(deps, {
-    principal: demoAiPrincipal(principal, deps.platformTenant),
-    tenant: deps.platformTenant,
-    service: demoWriterServiceId,
-    model,
-    data: {
-      description: request.description,
-      ...(request.app ? { app: request.app } : {}),
-      ...(request.minutes ? { minutes: request.minutes } : {}),
-      screens: demoScreens,
-      targets: demoFocusTargets,
-      ...(request.current
-        ? {
-            current: {
-              title: request.current.title,
-              app: request.current.app,
-              path: request.current.path,
-              ...(request.current.intro ? { intro: request.current.intro } : {}),
-              ...(request.current.outro ? { outro: request.current.outro } : {}),
-              ...(request.current.music ? { music: request.current.music } : {}),
-              steps: request.current.steps.map((s) => ({
-                say: s.say,
-                ...(s.chapter ? { chapter: s.chapter } : {}),
-                ...(s.page ? { page: s.page } : {}),
-                ...(s.scene ? { scene: s.scene } : {}),
-                ...(s.focus ? { focus: s.focus } : {}),
-              })),
-            },
-          }
-        : {}),
-    },
-    budget: { inputTokens: left, outputTokens: left },
-  });
-  if (!outcome?.ok) {
-    const task = outcome?.task;
-    const tokens = task ? tokensOf((await deps.task(task))?.usage) : 0;
+  const check = (draft: unknown) =>
+    specFromReply(
+      draft,
+      settings,
+      request.current,
+      request.app ? { app: request.app, service: request.service } : undefined,
+    );
+  const first = await writerRound(deps, principal, model, writerData(request), left);
+  if (!first.ok)
     return {
-      outcome:
-        outcome?.code === 'budget_exceeded'
-          ? { kind: 'budget', daily: settings.writerDailyTokens }
-          : { kind: 'failed', tokens },
-      ...(task ? { task } : {}),
+      outcome: first.budget
+        ? { kind: 'budget', daily: settings.writerDailyTokens }
+        : { kind: 'failed', tokens: first.tokens },
+      ...(first.task ? { task: first.task } : {}),
     };
-  }
-  const tokens = outcome.usage.inputTokens + outcome.usage.outputTokens;
-  const part = outcome.parts.find((p) => p.mime === demoDraftMime);
-  const reply = part?.body.kind === 'json' ? (part.body.json as { draft?: unknown }).draft : null;
-  const checked = specFromReply(
-    reply,
-    settings,
-    request.current,
-    request.app ? { app: request.app, service: request.service } : undefined,
+  const checked = check(first.draft);
+  if (checked.ok)
+    return {
+      task: first.task,
+      outcome: {
+        kind: 'drafted',
+        spec: checked.spec,
+        model,
+        tokens: first.tokens,
+        costNok: first.costNok,
+        rounds: 1,
+      },
+    };
+  const refused = { kind: 'invalid' as const, errors: checked.errors };
+  if (left - first.tokens <= 0)
+    return { task: first.task, outcome: { ...refused, tokens: first.tokens, rounds: 1 } };
+  const second = await writerRound(
+    deps,
+    principal,
+    model,
+    writerData(request, { draft: first.draft, errors: checked.errors }),
+    left - first.tokens,
   );
+  const tokens = first.tokens + second.tokens;
+  if (!second.ok) return { task: first.task, outcome: { ...refused, tokens, rounds: 2 } };
+  const repaired = check(second.draft);
   return {
-    task: outcome.task,
-    outcome: checked.ok
-      ? { kind: 'drafted', spec: checked.spec, model, tokens, costNok: outcome.costNok }
-      : { kind: 'invalid', errors: checked.errors, tokens },
+    task: second.task,
+    outcome: repaired.ok
+      ? {
+          kind: 'drafted',
+          spec: repaired.spec,
+          model,
+          tokens,
+          costNok: first.costNok + second.costNok,
+          rounds: 2,
+        }
+      : { kind: 'invalid', errors: repaired.errors, tokens, rounds: 2 },
   };
 };
 
@@ -432,6 +502,7 @@ export const answerWithModel = async (
           model,
           outcome: result.kind,
           tokens: 'tokens' in result ? result.tokens : 0,
+          ...('rounds' in result ? { rounds: result.rounds } : {}),
           ...(result.kind === 'drafted' ? { costNok: result.costNok } : {}),
         },
       };
