@@ -639,6 +639,33 @@ describe('deep-research', () => {
     expect(modelOf(undefined)).toEqual(['primary']);
   });
 
+  it('gives the report room for a section per document and a closing section at the most documents a run can read', () => {
+    const stepById = (list: unknown[], id: string): Record<string, unknown> | undefined => {
+      for (const step of list as Record<string, unknown>[]) {
+        if (step.id === id) return step;
+        const cases = (step.cases as { steps: unknown[] }[] | undefined) ?? [];
+        const each = (step.forEach as { steps?: unknown[] } | undefined)?.steps ?? [];
+        const nested = [
+          ...cases.flatMap((c) => c.steps),
+          ...((step.else as unknown[]) ?? []),
+          ...each,
+        ];
+        const found = stepById(nested, id);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const most = shipped.spec.settings?.properties.maxDocuments?.maximum ?? 0;
+    const sectionTokens = 200;
+    const report = stepById(shipped.spec.steps, 'report');
+
+    expect(most).toBe(50);
+    expect(report?.block).toBe('synthesize@1');
+    expect((report?.params as { maxTokens: number }).maxTokens).toBeGreaterThanOrEqual(
+      (most + 1) * sectionTokens,
+    );
+  });
+
   it('gives every shipped preset a cheaper verifier model than the service model', () => {
     for (const preset of shipped.spec.technique?.presets ?? [])
       expect(preset.models).toEqual({ verifier: 'foundry-openai/gpt-5.4-mini' });

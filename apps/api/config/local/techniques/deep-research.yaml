@@ -187,7 +187,7 @@ spec:
                     contextDocs: '{{excerpts.contextDocs}}'
                   params:
                     answerLength: long
-                    maxTokens: 4000
+                    maxTokens: 12000
                     generationPrompt: >-
                       Write a report that answers the question from the numbered excerpts, in the
                       language of the question. Give each document that says something about the
