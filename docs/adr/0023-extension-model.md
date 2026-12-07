@@ -50,7 +50,7 @@ New models, protocols and ways of building AI services arrive faster than any ro
 - Search is the first kind brought fully in line: a vendor-neutral writer port, declared capabilities, a shared contract suite, and Postgres with pgvector as the built-in engine. Typesense was a second engine until it was removed on 2026-11-26 (ADR 0025).
 - Plug-in manifests, the hook kind, A2A and a plug-in catalog in the portal (Katalog) are built. There is no sandbox runtime for code in the platform, by decision: hooks and generated plug-ins run as isolated external endpoints under manifest permissions. Two named exceptions: an operator's descriptor modules run as sandboxed WebAssembly in the API (ADR 0049), and code blocks run in a sandboxed frame in the browser, served from a block origin (ADR 0069).
 - The catalog, skills and playground screens follow the October 2026 design round.
-- A port method added in the core lane joins its contract version when every implementer is in this repository: `deleteFolder` joined blob@1, with a contract check, and is decided in ADR 0077 (#1323).
+- `deleteFolder` joined the blob port's contract blob@1, with a contract check, rather than a blob@2, since every implementer of the port is in this repository (#1323).
 
 ## Verified by
 
@@ -58,3 +58,4 @@ New models, protocols and ways of building AI services arrive faster than any ro
 - A contract run passes only when nothing failed: `packages/plugins/src/plugins.test.ts` "report each check, and pass only when nothing failed"
 - Tenants see whether the contract passed: `apps/api/src/plugins.test.ts` "shows tenants the manifests and whether the contract passed, without the details"
 - Plug-ins are refused for the wrong contract: `packages/plugins/src/plugins.test.ts` "refuses duplicate ids, a suite for another contract, and runs without a target"
+- The limited store passes deleteFolder through: `packages/port-blob/src/blob.test.ts` "the limited store passes deleteFolder through"
