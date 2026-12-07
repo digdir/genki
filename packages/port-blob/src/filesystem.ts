@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import { dirname, join } from 'node:path';
 import {
   byPath,
+  checkFolder,
   checkKey,
   checkPath,
   checkTenant,
@@ -106,5 +107,19 @@ export class FileSystemBlobStore implements BlobStore {
     await rm(this.#data(key), { force: true });
     await rm(this.#meta(key), { force: true });
     return existed;
+  }
+
+  async deleteFolder(tenant: string, folder: string): Promise<void> {
+    checkFolder(tenant, folder);
+    const segments = folder.split('/').filter(Boolean);
+    // The metadata first, so nothing lists a file whose bytes are gone. A write that lands in the
+    // folder meanwhile (a reading's files) makes one pass fail with ENOTEMPTY: Node tries again.
+    for (const half of ['meta', 'data'])
+      await rm(join(this.root, tenant, half, ...segments), {
+        recursive: true,
+        force: true,
+        maxRetries: 3,
+        retryDelay: 50,
+      });
   }
 }

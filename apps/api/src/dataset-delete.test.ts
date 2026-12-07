@@ -304,6 +304,10 @@ const gatedBlobs = (store: InMemoryBlobStore, onDelete: (key: BlobKey) => Promis
       await onDelete(key);
       return store.delete(key);
     },
+    deleteFolder: async (tenant, folder) => {
+      await onDelete({ tenant, path: folder });
+      return store.deleteFolder(tenant, folder);
+    },
   };
   return blobs;
 };

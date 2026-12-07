@@ -346,13 +346,13 @@ export interface KeptChunks {
 export interface KeptDeleteDeps {
   store: KeptDocumentStore;
   chunks: KeptChunks;
-  blobs: Pick<BlobStore, 'list' | 'delete'>;
+  blobs: Pick<BlobStore, 'list' | 'deleteFolder'>;
   audit: KeptAudit;
   now?: () => Date;
 }
 
 /**
- * Steps 2 to 4: chunks, then files, then the audit event, then the key and the row. Each step can run
+ * Steps 2 to 4: chunks, then the folder of files, then the audit event, then the key and the row. Each step can run
  * again, and the row goes last, so a delete stopped halfway, also at its audit write, is finished by
  * the next try. A try stopped after the audit write writes the event once more.
  */
@@ -371,8 +371,8 @@ export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
   )
     throw new KeptFileNotStoredError();
   await deps.chunks.remove(job.tenant, job.document);
-  for (const blob of await deps.blobs.list(job.tenant, folder))
-    await deps.blobs.delete({ tenant: job.tenant, path: blob.path });
+  // The whole folder, also bytes a stopped upload left with no metadata, which no listing shows (#1323).
+  await deps.blobs.deleteFolder(job.tenant, folder);
   await deps.audit.deleted({
     tenant: job.tenant,
     document: document.id,

@@ -137,6 +137,26 @@ describe('limits', () => {
       store.put({ tenant, path: 'a.txt' }, encoder.encode('1234'), 'text/plain; charset=utf-8'),
     ).resolves.toBeDefined();
   });
+
+  it('the limited store passes deleteFolder through', async () => {
+    const inner = new InMemoryBlobStore();
+    const store = limited(inner, { maxBytes: 4 });
+    await store.put({ tenant, path: 'mappe/a.txt' }, encoder.encode('1'), 'text/plain');
+
+    await store.deleteFolder(tenant, 'mappe/');
+
+    expect(await inner.list(tenant)).toEqual([]);
+  });
+
+  it('the watched store passes deleteFolder through', async () => {
+    const inner = new InMemoryBlobStore();
+    const store = observable(inner);
+    await store.put({ tenant, path: 'mappe/a.txt' }, encoder.encode('1'), 'text/plain');
+
+    await store.deleteFolder(tenant, 'mappe/');
+
+    expect(await inner.list(tenant)).toEqual([]);
+  });
 });
 
 const context = (forTenant = tenant): PortContext => ({

@@ -137,19 +137,27 @@ const safeConversation = (conversation: string) => conversation.replace(/[^A-Za-
 const conversationSegment = (conversation: string) =>
   `conversations/c-${safeConversation(conversation)}`;
 
+/**
+ * Removes a conversation's folder under every service's run-documents folder: those named in
+ * `serviceFolders` (the services this API knows) and those its listing finds. The whole folder goes,
+ * also bytes a stopped write left with no metadata, which no listing shows (#1323). Counts the files
+ * listed in it.
+ */
 export const deleteConversationDocuments = async (
-  blobs: Pick<BlobStore, 'list' | 'delete'>,
+  blobs: Pick<BlobStore, 'list' | 'deleteFolder'>,
   tenant: string,
   conversation: string,
+  serviceFolders: Iterable<string> = [],
 ): Promise<number> => {
   const segment = conversationSegment(conversation);
+  const folders = new Set(serviceFolders);
   let deleted = 0;
-  for (const blob of await blobs.list(tenant, `${runDocumentsFolder}/`))
-    if (
-      blob.path.split('/').slice(2, 4).join('/') === segment &&
-      (await blobs.delete({ tenant, path: blob.path }))
-    )
-      deleted += 1;
+  for (const blob of await blobs.list(tenant, `${runDocumentsFolder}/`)) {
+    const parts = blob.path.split('/');
+    folders.add(parts.slice(0, 2).join('/'));
+    if (parts.slice(2, 4).join('/') === segment) deleted += 1;
+  }
+  for (const folder of folders) await blobs.deleteFolder(tenant, `${folder}/${segment}/`);
   return deleted;
 };
 
@@ -357,9 +365,8 @@ export const runtimeDocumentStore = (
         else if (files?.sendDelete && (await files.store.markConversationFileDeleting(tenant, id)))
           await files.sendDelete({ tenant, document: id }).catch(() => undefined);
         else await files?.store.remove(tenant, id);
-      for (const folder of kept.splice(0))
-        for (const b of await blobs.list(tenant, `${folder}/`))
-          await blobs.delete({ tenant, path: b.path });
+      // The whole folder, also what a stopped write left there with no metadata (#1323).
+      for (const folder of kept.splice(0)) await blobs.deleteFolder(tenant, `${folder}/`);
     };
     let stopped = false;
     if (documents.some(converted) && !reader.convert)

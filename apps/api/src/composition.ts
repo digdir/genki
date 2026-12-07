@@ -129,6 +129,7 @@ import {
   InMemoryTraceDeliveries,
   keptLoginOf,
   retentionFor,
+  runDocumentFolder,
   klarsprakChecklist,
   nynorskReference,
   type TraceDeliveryStore,
@@ -2750,7 +2751,15 @@ export const createPlatform = async (input: PlatformInput) => {
     await threadErasure?.erase(owner.tenant, id);
     // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
     if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
-    if (blobStore) await deleteConversationDocuments(blobStore, owner.tenant, id);
+    if (blobStore) {
+      // Every service folder this API knows, so a folder whose only files a stopped write left is
+      // found too; the listing adds the rest (#1323).
+      const known = (await compiled.get().catch(() => []))
+        .map((c) => c.capability.descriptor.id)
+        .filter((service) => service.startsWith(`${owner.tenant}/`))
+        .map(runDocumentFolder);
+      await deleteConversationDocuments(blobStore, owner.tenant, id, known);
+    }
   };
   const guestErasure = {
     conversations,

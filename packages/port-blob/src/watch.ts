@@ -19,6 +19,7 @@ export const observable = (store: BlobStore): ObservableBlobStore => {
     head: (key) => store.head(key),
     list: (tenant, prefix) => store.list(tenant, prefix),
     delete: (key) => store.delete(key),
+    deleteFolder: (tenant, folder) => store.deleteFolder(tenant, folder),
     onPut: (tenant, prefix, listener) => {
       const entry = { tenant, prefix, listener };
       listeners.add(entry);
