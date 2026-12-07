@@ -70,6 +70,10 @@
       --genai-answer-actions-comment-background,
       var(--ds-color-neutral-background-default)
     );
+    --dsc-input-border-radius: var(
+      --genai-answer-actions-comment-radius,
+      var(--ds-border-radius-xl)
+    );
   }
   .uib-answer-actions-counter {
     color: var(--genai-answer-actions-counter-color, var(--ds-color-neutral-text-subtle));
@@ -95,6 +99,16 @@
   .uib-answer-actions .ds-button {
     --dsc-button-border-radius: var(
       --genai-answer-actions-button-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  /* «Kopier»'s menu and the reasons in the same corner, as the comment. */
+  .uib-answer-actions .ds-dropdown {
+    border-radius: var(--genai-answer-actions-menu-radius, var(--ds-border-radius-xl));
+  }
+  .uib-answer-actions-reasons .ds-chip {
+    --dsc-chip-border-radius--checkbox: var(
+      --genai-answer-actions-reason-radius,
       var(--ds-border-radius-xl)
     );
   }

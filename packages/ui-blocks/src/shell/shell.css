@@ -743,6 +743,19 @@
     --dsc-button-size: var(--genai-shell-rail-button-size, var(--ds-size-11));
   }
 
+  /* In cards, the reader's button, «Lukk» and the menus' entries take the panels' corner too. */
+  .uib-shell[data-frame='cards'] .uib-shell-profile,
+  .uib-shell[data-frame='cards'] .uib-shell-close,
+  .uib-shell[data-frame='cards'] .uib-shell-profile-menu .ds-button,
+  .uib-shell[data-frame='cards'] .uib-shell-tools-menu .ds-button {
+    --dsc-button-border-radius: var(--genai-shell-button-radius, var(--ds-border-radius-xl));
+  }
+
+  .uib-shell[data-frame='cards'] .uib-shell-profile-menu,
+  .uib-shell[data-frame='cards'] .uib-shell-tools-menu {
+    border-radius: var(--genai-shell-menu-radius, var(--ds-border-radius-xl));
+  }
+
   /* The tools card (dev-verktoy-1 to -4): its parts 12 apart, and no line under the switcher. */
   .uib-shell[data-frame='cards'] > .uib-shell-side[data-side='secondary'] > .uib-shell-box {
     gap: var(--genai-shell-tools-card-gap, var(--ds-size-3));

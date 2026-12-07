@@ -447,9 +447,9 @@
     padding: 0;
     list-style: none;
   }
-  /* The whole card is the button; hover pinned to accent and corner lg, as the board draws it. */
+  /* The whole card is the button; hover pinned to accent, as the board draws it. */
   .uib-sources-ex-card {
-    --dsc-card-border-radius: var(--genai-sources-ex-card-radius, var(--ds-border-radius-lg));
+    --dsc-card-border-radius: var(--genai-sources-ex-card-radius, var(--ds-border-radius-xl));
     display: flex;
     flex-direction: column;
     gap: var(--genai-sources-ex-card-gap, var(--ds-size-2));
@@ -547,6 +547,10 @@
   .uib-sources-ex-all {
     margin-inline-start: calc(-1 * var(--genai-sources-ex-all-pull, var(--ds-size-2)));
   }
+  /* «Alle utdrag», the steps and «Åpne i dokumentvisning» in the cards' corner. */
+  .uib-sources-ex-detail .ds-button {
+    --dsc-button-border-radius: var(--genai-sources-ex-button-radius, var(--ds-border-radius-xl));
+  }
   .uib-sources-ex-step {
     display: flex;
     align-items: center;
@@ -593,7 +597,7 @@
   }
   .uib-sources-ex-text {
     padding: var(--genai-sources-ex-text-padding, var(--ds-size-4));
-    border-radius: var(--genai-sources-ex-text-border-radius, var(--ds-border-radius-md));
+    border-radius: var(--genai-sources-ex-text-border-radius, var(--ds-border-radius-xl));
     background: var(--genai-sources-ex-text-background, var(--ds-color-background-tinted));
   }
   .uib-sources-ex-quote {

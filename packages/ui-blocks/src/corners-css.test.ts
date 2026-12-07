@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// Designsystemet's xl for the assistant's surfaces (kunnskapsassistenten#266), but `designed`.
+// Designsystemet's xl, the corner «Ny tråd» has, on every surface and control (kunnskapsassistenten#266).
 const sheets = readdirSync(import.meta.dirname, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .flatMap((dir) =>
@@ -21,7 +21,7 @@ const sheets = readdirSync(import.meta.dirname, { withFileTypes: true })
 const corners = sheets.flatMap(({ name, css }) =>
   [
     ...css.matchAll(
-      /(--dsc-[a-z-]*border-radius|border(?:-[a-z]+)*-radius)\s*:\s*(var\(--genai-[a-z-]+, var\(--ds-border-radius-([a-z]+)\)\)|[^;]+)/g,
+      /(--dsc-[a-z-]*border-radius(?:--[a-z]+)?|--ds-border-radius-[a-z]+|border(?:-[a-z]+)*-radius)\s*:\s*(var\(--genai-[a-z-]+, var\(--ds-border-radius-([a-z]+)\)\)|[^;]+)/g,
     ),
   ].map((found) => ({
     sheet: name,
@@ -31,109 +31,209 @@ const corners = sheets.flatMap(({ name, css }) =>
   })),
 );
 
-// Kilder's excerpts as dev-kilder-hoyre draws them, and a figure's parts as dev-figur draws them.
-const designed: Record<string, string> = {
-  '--genai-sources-ex-card-radius': 'lg',
-  '--genai-sources-ex-text-border-radius': 'md',
-  '--genai-figure-tree-border-radius': 'md',
-  '--genai-figure-canvas-border-radius': 'lg',
-  '--genai-figure-bar-border-radius': 'sm',
+/** A selector list's selectors, split only at the commas outside parentheses. */
+const selectorsOf = (list: string) => {
+  const found: string[] = [];
+  let depth = 0;
+  let start = 0;
+  [...list].forEach((char, at) => {
+    if (char === '(') depth += 1;
+    if (char === ')') depth -= 1;
+    if (char === ',' && depth === 0) {
+      found.push(list.slice(start, at).trim());
+      start = at + 1;
+    }
+  });
+  return [...found, list.slice(start).trim()];
 };
+
+/** Each rule apart, inside a layer or a query too: its selectors and its declarations. */
+const rules = sheets.flatMap(({ css }) =>
+  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({
+    selectors: selectorsOf(selector),
+    body,
+  })),
+);
+const declaredFor = (selector: string) =>
+  rules
+    .filter((rule) => rule.selectors.includes(selector))
+    .map((rule) => rule.body)
+    .join(' ');
 
 const authorChosenRadius = '--genai-declarative-look-radius';
 
-// The marks in running text, the highlighter's corner.
-const marks = [
+// Designsystemet's sm, for what sits in a line of text or draws a value: the highlighter's marks and a chart's bars.
+const small = [
   '--genai-sources-mark-border-radius',
   '--genai-sources-cited-border-radius',
   '--genai-conversation-mark-border-radius',
-];
+  '--genai-figure-bar-border-radius',
+].map((name) => `var(${name}, var(--ds-border-radius-sm))`);
+
+const xl = (name: string) => `var(${name}, var(--ds-border-radius-xl))`;
 
 describe('the corners of the blocks', () => {
-  it('are xl on every surface and control, round only where round is meant, but Kilder’s excerpts and a figure’s parts', () => {
+  it('are xl on every surface and control, round only where round is meant, and sm only for marks and bars', () => {
     expect(corners.length).toBeGreaterThan(0);
-    const css = sheets.map((sheet) => sheet.css).join(' ');
-    for (const [name, token] of Object.entries(designed))
-      expect(css).toContain(`var(${name}, var(--ds-border-radius-${token}))`);
     const others = corners
       .filter(({ token }) => !['xl', 'full', 'inherit'].includes(token ?? ''))
-      .filter(({ value }) => !Object.keys(designed).some((name) => value.includes(name)))
       .filter(({ value }) => value !== `var(${authorChosenRadius}, var(--_declarative-radius))`);
-    const allowed = sheets.flatMap(({ css }) =>
-      marks.filter((mark) => css.includes(`var(${mark}, var(--ds-border-radius-sm))`)),
-    );
-    expect(allowed.sort()).toEqual([...marks].sort());
-    expect(others.filter(({ token }) => token !== 'sm')).toEqual([]);
-    expect(others).toHaveLength(marks.length);
+    expect(others.filter(({ value }) => !small.includes(value))).toEqual([]);
+    expect([...new Set(others.map(({ value }) => value))].sort()).toEqual([...small].sort());
   });
 
-  it('give Designsystemet’s cards, buttons, fields and toggle groups in the blocks their corner', () => {
-    const css = sheets.map((sheet) => sheet.css).join(' ');
-    for (const [rule, declaration] of [
+  it('give Designsystemet’s cards, buttons, fields, menus, chips and toggle groups in the blocks their corner', () => {
+    for (const [selector, declaration] of [
       [
-        ".uib-shell[data-frame='cards'] .uib-shell-toggle {",
-        '--dsc-button-border-radius: var(--genai-shell-toggle-radius, var(--ds-border-radius-xl))',
+        ".uib-shell[data-frame='cards'] .uib-shell-toggle",
+        `--dsc-button-border-radius: ${xl('--genai-shell-toggle-radius')}`,
       ],
       [
-        ".uib-shell[data-frame='cards'] .uib-shell-rail :is(a, button) {",
-        '--dsc-button-border-radius: var(--genai-shell-rail-button-radius, var(--ds-border-radius-xl))',
+        ".uib-shell[data-frame='cards'] .uib-shell-rail :is(a, button)",
+        `--dsc-button-border-radius: ${xl('--genai-shell-rail-button-radius')}`,
       ],
       [
-        '.uib-shell-profile-rail {',
-        '--dsc-button-border-radius: var(--genai-shell-rail-button-radius, var(--ds-border-radius-xl))',
+        '.uib-shell-profile-rail',
+        `--dsc-button-border-radius: ${xl('--genai-shell-rail-button-radius')}`,
+      ],
+      ...[
+        ".uib-shell[data-frame='cards'] .uib-shell-profile",
+        ".uib-shell[data-frame='cards'] .uib-shell-close",
+        ".uib-shell[data-frame='cards'] .uib-shell-profile-menu .ds-button",
+        ".uib-shell[data-frame='cards'] .uib-shell-tools-menu .ds-button",
+      ].map((one) => [one, `--dsc-button-border-radius: ${xl('--genai-shell-button-radius')}`]),
+      ...[
+        ".uib-shell[data-frame='cards'] .uib-shell-profile-menu",
+        ".uib-shell[data-frame='cards'] .uib-shell-tools-menu",
+      ].map((one) => [one, `border-radius: ${xl('--genai-shell-menu-radius')}`]),
+      [
+        '.uib-threads .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-threads-button-radius')}`,
       ],
       [
-        '.uib-conversation-question {',
-        '--dsc-card-border-radius: var(--genai-conversation-question-border-radius, var(--ds-border-radius-xl))',
+        '.uib-threads .ds-input',
+        `--dsc-input-border-radius: ${xl('--genai-threads-field-radius')}`,
+      ],
+      ['.uib-threads .ds-field-affixes', `border-radius: ${xl('--genai-threads-field-radius')}`],
+      ['.uib-threads .ds-dropdown', `border-radius: ${xl('--genai-threads-menu-radius')}`],
+      [
+        '.uib-conversation-question',
+        `--dsc-card-border-radius: ${xl('--genai-conversation-question-border-radius')}`,
+      ],
+      ['.uib-approach-card', `--dsc-card-border-radius: ${xl('--genai-approach-card-radius')}`],
+      ['.uib-answer', `--dsc-card-border-radius: ${xl('--genai-answer-border-radius')}`],
+      [
+        '.uib-answer-sources-used-card',
+        `--dsc-card-border-radius: ${xl('--genai-answer-sources-used-radius')}`,
       ],
       [
-        '.uib-approach-card {',
-        '--dsc-card-border-radius: var(--genai-approach-card-radius, var(--ds-border-radius-xl))',
+        '.uib-answer-references-card',
+        `--dsc-card-border-radius: ${xl('--genai-answer-references-radius')}`,
       ],
       [
-        '.uib-answer {',
-        '--dsc-card-border-radius: var(--genai-answer-border-radius, var(--ds-border-radius-xl))',
+        '.uib-answer-references-copy',
+        `--dsc-button-border-radius: ${xl('--genai-answer-references-copy-radius')}`,
       ],
       [
-        '.uib-answer-sources-used-card {',
-        '--dsc-card-border-radius: var(--genai-answer-sources-used-radius, var(--ds-border-radius-xl))',
+        '.uib-answer-actions .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-answer-actions-button-radius')}`,
       ],
       [
-        '.uib-answer-actions .ds-button {',
-        '--dsc-button-border-radius: var(--genai-answer-actions-button-radius, var(--ds-border-radius-xl))',
+        '.uib-answer-actions .ds-dropdown',
+        `border-radius: ${xl('--genai-answer-actions-menu-radius')}`,
       ],
       [
-        '.uib-sources-document {',
-        '--dsc-card-border-radius: var(--genai-sources-border-radius, var(--ds-border-radius-xl))',
+        '.uib-answer-actions-reasons .ds-chip',
+        `--dsc-chip-border-radius--checkbox: ${xl('--genai-answer-actions-reason-radius')}`,
       ],
       [
-        '.uib-sources-excerpt-toggle {',
-        '--dsc-button-border-radius: var(--genai-sources-toggle-radius, var(--ds-border-radius-xl))',
+        '.uib-answer-actions-comment',
+        `--dsc-input-border-radius: ${xl('--genai-answer-actions-comment-radius')}`,
+      ],
+      ['.uib-figure', `--dsc-card-border-radius: ${xl('--genai-figure-border-radius')}`],
+      [
+        '.uib-figure-views',
+        `--dsc-togglegroup-border-radius: ${xl('--genai-figure-views-radius')}`,
       ],
       [
-        '.uib-sources-ex-card {',
-        '--dsc-card-border-radius: var(--genai-sources-ex-card-radius, var(--ds-border-radius-lg))',
+        '.uib-figure .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-figure-button-radius')}`,
       ],
       [
-        '.uib-sources-search .ds-input {',
-        '--dsc-input-border-radius: var(--genai-sources-search-radius, var(--ds-border-radius-xl))',
+        '.uib-figure-dialog .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-figure-button-radius')}`,
+      ],
+      ['.uib-sources-document', `--dsc-card-border-radius: ${xl('--genai-sources-border-radius')}`],
+      [
+        '.uib-sources-excerpt-toggle',
+        `--dsc-button-border-radius: ${xl('--genai-sources-toggle-radius')}`,
+      ],
+      ['.uib-sources-ex-card', `--dsc-card-border-radius: ${xl('--genai-sources-ex-card-radius')}`],
+      [
+        '.uib-sources-ex-detail .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-sources-ex-button-radius')}`,
       ],
       [
-        '.uib-welcome-suggestion {',
-        '--dsc-button-border-radius: var(--genai-welcome-suggestion-radius, var(--ds-border-radius-xl))',
+        '.uib-sources-search .ds-input',
+        `--dsc-input-border-radius: ${xl('--genai-sources-search-radius')}`,
       ],
       [
-        '.uib-settings-color-scheme, .uib-settings-choice {',
-        '--dsc-togglegroup-border-radius: var(--genai-settings-toggle-radius, var(--ds-border-radius-xl))',
+        '.uib-document-view-document',
+        `--dsc-card-border-radius: ${xl('--genai-document-view-border-radius')}`,
       ],
       [
-        '.uib-settings-page-notice {',
-        '--dsc-alert-border-radius: var(--genai-settings-notice-radius, var(--ds-border-radius-xl))',
+        '.uib-document-view .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-document-view-button-radius')}`,
       ],
-    ] as const) {
-      const at = css.indexOf(` ${rule} `);
-      expect(at, rule).toBeGreaterThanOrEqual(0);
-      expect(css.slice(at, css.indexOf('}', at)), rule).toContain(declaration);
-    }
+      [
+        '.uib-document-view .ds-input',
+        `--dsc-input-border-radius: ${xl('--genai-document-view-field-radius')}`,
+      ],
+      [
+        '.uib-document-view .ds-field-affixes',
+        `border-radius: ${xl('--genai-document-view-field-radius')}`,
+      ],
+      [
+        '.uib-welcome-suggestion',
+        `--dsc-button-border-radius: ${xl('--genai-welcome-suggestion-radius')}`,
+      ],
+      ...['.uib-settings-color-scheme', '.uib-settings-choice'].map((one) => [
+        one,
+        `--dsc-togglegroup-border-radius: ${xl('--genai-settings-toggle-radius')}`,
+      ]),
+      [
+        '.uib-settings-page-notice',
+        `--dsc-alert-border-radius: ${xl('--genai-settings-notice-radius')}`,
+      ],
+      [
+        '.uib-settings-page .ds-button',
+        `--dsc-button-border-radius: ${xl('--genai-settings-button-radius')}`,
+      ],
+      [
+        '.uib-settings-page .ds-input',
+        `--dsc-input-border-radius: ${xl('--genai-settings-field-radius')}`,
+      ],
+      [
+        '.uib-settings-page .ds-field-affixes',
+        `border-radius: ${xl('--genai-settings-field-radius')}`,
+      ],
+    ] as const)
+      expect(declaredFor(selector), selector).toContain(declaration);
+  });
+
+  it('give a dialog its corner through Designsystemet’s lg, which the dialog draws square where it fills the screen', () => {
+    const dialog = readFileSync(
+      `${import.meta.dirname}/../../../node_modules/@digdir/designsystemet-css/dist/src/dialog.css`,
+      'utf8',
+    );
+    expect(dialog).toMatch(
+      /\.ds-dialog\{[^}]*border-radius:clamp\(0px,[^;]*var\(--ds-border-radius-lg\)\)/,
+    );
+    expect(declaredFor('.uib-threads .ds-dialog')).toContain(
+      `--ds-border-radius-lg: ${xl('--genai-threads-dialog-radius')}`,
+    );
+    expect(declaredFor('.uib-figure-dialog')).toContain(
+      `--ds-border-radius-lg: ${xl('--genai-figure-dialog-radius')}`,
+    );
   });
 });

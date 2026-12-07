@@ -330,6 +330,28 @@
     --dsc-button-size: var(--genai-threads-menu-size, var(--ds-size-8));
   }
 
+  /* Designsystemet's buttons, fields, menus and dialog in the threads take the rows' corner. */
+  .uib-threads .ds-button {
+    --dsc-button-border-radius: var(--genai-threads-button-radius, var(--ds-border-radius-xl));
+  }
+
+  .uib-threads .ds-input {
+    --dsc-input-border-radius: var(--genai-threads-field-radius, var(--ds-border-radius-xl));
+  }
+
+  .uib-threads .ds-field-affixes {
+    border-radius: var(--genai-threads-field-radius, var(--ds-border-radius-xl));
+  }
+
+  .uib-threads .ds-dropdown {
+    border-radius: var(--genai-threads-menu-radius, var(--ds-border-radius-xl));
+  }
+
+  /* The dialog draws its corner from lg, square where it fills the screen: lg is ours here. */
+  .uib-threads .ds-dialog {
+    --ds-border-radius-lg: var(--genai-threads-dialog-radius, var(--ds-border-radius-xl));
+  }
+
   /* The «…» over its row's end, seen on hover or focus where a pointer can hover: the board draws
      no menu, and one in every row would take the titles' width. It wears the row's ground. */
   @media (hover: hover) {
