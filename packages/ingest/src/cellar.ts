@@ -20,6 +20,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Chunk } from './chunk-document.js';
+import { SourceRefused } from './source-refused.js';
 import {
   adoptedActXhtml,
   CellarTextRefused,
@@ -169,7 +170,7 @@ export class CellarUnavailable extends Error {
 }
 
 /** A query Virtuoso refuses as a query, not an outage: asking again gets the same answer (issue 1404). */
-export class CellarQueryRefused extends Error {
+export class CellarQueryRefused extends SourceRefused {
   override readonly name = 'CellarQueryRefused';
   /** Virtuoso's error code, such as SR353, or the HTTP status when CELLAR's text names none. */
   readonly code: string;

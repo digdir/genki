@@ -616,6 +616,18 @@ export class PgBossRunJobs implements RunJobs {
     );
   }
 
+  async deadLetterError(run: string, queue: string): Promise<Record<string, unknown> | undefined> {
+    // pg-boss keeps the failed job's error on its dead letter as source_output.
+    const { rows } = await this.pool.query<{ error: Record<string, unknown> | null }>(
+      `select coalesce(source_output, output) as error from ${this.schema}.job
+        where name = $1 and state in ('created', 'retry') and data ->> 'run' = $2
+        order by created_on desc, id limit 1`,
+      [deadLetterQueue(queue), run],
+    );
+    const error = rows[0]?.error;
+    return error && typeof error === 'object' && !Array.isArray(error) ? error : undefined;
+  }
+
   async cancel(run: string, options: { except?: string[]; keep?: string[] } = {}): Promise<number> {
     const { rows } = await this.pool.query<{ id: string; name: string }>(
       `select id, name from ${this.schema}.job

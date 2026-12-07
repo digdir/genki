@@ -150,6 +150,8 @@ export interface RunJobs {
   open(run: string): Promise<number>;
   /** The run's dead letters, counted by the queue they failed in. */
   deadLetters(run: string): Promise<Record<string, number>>;
+  /** The stored error of the run's newest dead letter in a queue; the caller decides what to show. */
+  deadLetterError?(run: string, queue: string): Promise<Record<string, unknown> | undefined>;
   /**
    * Cancels the run's jobs that have not started, except in the named queues and those whose key
    * is in `keep`, such as a conversion another run waits on.
