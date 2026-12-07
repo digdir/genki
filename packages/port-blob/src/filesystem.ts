@@ -112,8 +112,7 @@ export class FileSystemBlobStore implements BlobStore {
   async deleteFolder(tenant: string, folder: string): Promise<void> {
     checkFolder(tenant, folder);
     const segments = folder.split('/').filter(Boolean);
-    // The metadata first, so nothing lists a file whose bytes are gone. A write that lands in the
-    // folder meanwhile (a reading's files) makes one pass fail with ENOTEMPTY: Node tries again.
+    // Metadata first; a write landing meanwhile fails a pass with ENOTEMPTY, so rm retries.
     for (const half of ['meta', 'data'])
       await rm(join(this.root, tenant, half, ...segments), {
         recursive: true,

@@ -137,12 +137,7 @@ const safeConversation = (conversation: string) => conversation.replace(/[^A-Za-
 const conversationSegment = (conversation: string) =>
   `conversations/c-${safeConversation(conversation)}`;
 
-/**
- * Removes a conversation's folder under every service's run-documents folder: those named in
- * `serviceFolders` (the services this API knows) and those its listing finds. The whole folder goes,
- * also bytes a stopped write left with no metadata, which no listing shows (#1323). Counts the files
- * listed in it.
- */
+/** Removes a conversation's folder under every known or listed service folder (#1323). */
 export const deleteConversationDocuments = async (
   blobs: Pick<BlobStore, 'list' | 'deleteFolder'>,
   tenant: string,

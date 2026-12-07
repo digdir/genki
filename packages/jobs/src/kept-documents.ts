@@ -352,7 +352,7 @@ export interface KeptDeleteDeps {
 }
 
 /**
- * Steps 2 to 4: chunks, then the folder of files, then the audit event, then the key and the row. Each step can run
+ * Steps 2 to 4: chunks, then files, then the audit event, then the key and the row. Each step can run
  * again, and the row goes last, so a delete stopped halfway, also at its audit write, is finished by
  * the next try. A try stopped after the audit write writes the event once more.
  */

@@ -23,10 +23,7 @@ export interface BlobStore {
   head(key: BlobKey): Promise<BlobInfo | undefined>;
   list(tenant: string, prefix?: string): Promise<BlobInfo[]>;
   delete(key: BlobKey): Promise<boolean>;
-  /**
-   * Removes everything under `folder` (a path ending in `/`), also what a stopped write left there
-   * that `list` cannot see (#1323). A delete of a whole folder uses this, never a listing.
-   */
+  /** Removes everything under `folder/`, also what a stopped write left unlisted (#1323). */
   deleteFolder(tenant: string, folder: string): Promise<void>;
 }
 
