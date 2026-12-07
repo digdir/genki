@@ -183,4 +183,120 @@ describe('a declarative block in the host', () => {
     expect(drawn({ footer: [{ type: 'tag', text: { t: 'mine' } }] })).toBe('mine');
     expect(drawn({ header: [{ type: 'tag', text: { t: 'mine' } }] })).toBe('theirs');
   });
+
+  it('draws a placement’s text setting in place of the block’s text in every language, ask question included', () => {
+    const asked: RefBlockPayload = {
+      ...payload(['ask']),
+      texts: { nb: { again: 'Spør igjen' }, en: { again: 'Ask again' } },
+      template: {
+        version: 1,
+        root: {
+          type: 'button',
+          text: { t: 'again' },
+          event: { name: 'ask', question: { t: 'again' } },
+        },
+      },
+    };
+    const onEvent = vi.fn();
+    const drawn = (locale: 'nb' | 'en', settings?: Record<string, string>) => {
+      cleanup();
+      render(
+        <BlockHostContext.Provider value={{ locale, onEvent }}>
+          <DeclarativeBlock
+            payload={asked}
+            data={{}}
+            state="filled"
+            {...(settings ? { settings } : {})}
+          />
+        </BlockHostContext.Provider>,
+      );
+      return screen.getByRole('button').textContent;
+    };
+    expect(drawn('en')).toBe('Ask again');
+    expect(drawn('en', { 'text.again': 'Hva nå?' })).toBe('Hva nå?');
+    expect(drawn('nb', { 'text.again': 'Hva nå?' })).toBe('Hva nå?');
+    fireEvent.click(screen.getByRole('button'));
+    expect(onEvent).toHaveBeenCalledWith({ name: 'ask', question: 'Hva nå?' });
+  });
+
+  it('sends the page a placement sets for a prop-valued open-page, and the prop’s default otherwise', () => {
+    const paged: RefBlockPayload = {
+      ...payload(['open-page']),
+      props: { type: 'object', properties: { page: { type: 'string', default: 'om' } } },
+      template: {
+        version: 1,
+        root: {
+          type: 'button',
+          text: { t: 'again' },
+          event: { name: 'open-page', page: 'props.page' },
+        },
+      },
+    };
+    const sent = (settings?: Record<string, string>) => {
+      cleanup();
+      const onEvent = vi.fn();
+      render(
+        <BlockHostContext.Provider value={{ locale: 'nb', onEvent }}>
+          <DeclarativeBlock
+            payload={paged}
+            data={{}}
+            state="filled"
+            {...(settings ? { settings } : {})}
+          />
+        </BlockHostContext.Provider>,
+      );
+      fireEvent.click(screen.getByRole('button'));
+      return onEvent.mock.calls[0]?.[0];
+    };
+    expect(sent()).toEqual({ name: 'open-page', page: 'om' });
+    expect(sent({ page: 'kontakt' })).toEqual({ name: 'open-page', page: 'kontakt' });
+  });
+
+  it('sends nothing when a prop gives a page or filter field that is not an id, and clears a filter on an empty value', () => {
+    const filtered: RefBlockPayload = {
+      ...payload(['open-page', 'set-filter']),
+      props: {
+        type: 'object',
+        properties: {
+          page: { type: 'string', default: 'om' },
+          field: { type: 'string', default: 'tema' },
+          value: { type: 'string', default: 'skatt' },
+        },
+      },
+      template: {
+        version: 1,
+        root: {
+          type: 'row',
+          children: [
+            {
+              type: 'button',
+              text: { t: 'again' },
+              event: { name: 'open-page', page: 'props.page' },
+            },
+            {
+              type: 'button',
+              text: { t: 'done' },
+              event: { name: 'set-filter', field: 'props.field', values: 'props.value' },
+            },
+          ],
+        },
+      },
+    };
+    const sent = (settings: Record<string, string>) => {
+      cleanup();
+      const onEvent = vi.fn();
+      render(
+        <BlockHostContext.Provider value={{ locale: 'nb', onEvent }}>
+          <DeclarativeBlock payload={filtered} data={{}} state="filled" settings={settings} />
+        </BlockHostContext.Provider>,
+      );
+      for (const button of screen.getAllByRole('button')) fireEvent.click(button);
+      return onEvent.mock.calls.map(([event]) => event);
+    };
+    expect(sent({ page: '//evil.example', field: 'tema value' })).toEqual([]);
+    expect(sent({ value: '' })).toEqual([
+      { name: 'open-page', page: 'om' },
+      { name: 'set-filter', field: 'tema', values: [] },
+    ]);
+  });
 });

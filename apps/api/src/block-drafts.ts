@@ -19,6 +19,7 @@ import {
   blockSourcePath,
   validateDefinition,
   type ValidationError,
+  newEditionProblems,
 } from '@genai/definitions';
 import type { Context } from 'hono';
 import { enterTenant } from './access.js';
@@ -160,7 +161,10 @@ export const blockDraftsModule: PlatformModuleFactory = (deps) => {
 
   const problemsOf = (definition: BlockDoc): ValidationError[] => {
     const validated = validateDefinition(definition, deps.plugins);
-    return [...idProblems(definition), ...(validated.ok ? [] : validated.errors)];
+    return [
+      ...idProblems(definition),
+      ...(validated.ok ? newEditionProblems(validated.definition) : validated.errors),
+    ];
   };
 
   return {

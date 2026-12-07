@@ -427,6 +427,44 @@ describe("a block button's mode", () => {
     expect(asked[1]?.mode).toBe('summary');
   });
 
+  it('a block button takes its mode from a prop, and a placement setting changes it', async () => {
+    const { api } = fake();
+    const base = withBlock();
+    const layout = {
+      ...base,
+      zones: {
+        ...base.zones,
+        main: base.zones.main.map((entry) =>
+          'ref' in entry && entry.ref === ref ? { ...entry, settings: { mode: 'summary' } } : entry,
+        ),
+      },
+    };
+    render(
+      <Assistant
+        api={api}
+        layout={layout}
+        refBlocks={{
+          [ref]: {
+            ...block('props.mode'),
+            props: {
+              type: 'object',
+              properties: { mode: { type: 'string', default: 'translate' } },
+            },
+          },
+        }}
+        service="ka"
+        tenant="digdir"
+      />,
+    );
+    await ask('Hva sier evalueringene?');
+    await act(async () => {
+      fireEvent.click(await screen.findByText('Lag et sammendrag', { selector: 'button' }));
+    });
+    expect((screen.getByRole('checkbox', { name: 'Sammendrag' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+  });
+
   it('a block button naming a mode the chat block does not offer does nothing', async () => {
     const { api, asked } = fake();
     render(

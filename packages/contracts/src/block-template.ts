@@ -72,6 +72,9 @@ export type TemplateIcon = (typeof templateIcons)[number];
 export const templatePathPattern = /^[a-z][a-zA-Z0-9]{0,31}(?:\.[a-z][a-zA-Z0-9]{0,31}){0,4}$/;
 export const templateAliasPattern = /^[a-z][a-zA-Z0-9]{0,15}$/;
 export const templatePagePattern = /^[a-z][a-z0-9-]{0,63}$/;
+export const templatePropPathPattern = /^props\.[a-z][a-zA-Z0-9]{0,31}$/;
+export const templateFilterFieldPattern = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
+export const templateModePattern = /^[a-z][a-z0-9-]{0,31}$/;
 
 export type TemplatePath = string;
 

@@ -5,6 +5,7 @@ import {
 } from '@genai/contracts/block-template';
 import {
   blockTemplateShape,
+  fixedValueProblems,
   lintBlockTemplate,
   templateReads,
   type BlockLint,
@@ -25,7 +26,7 @@ const noPlugins: PluginSchemas = {
   models: new Map(),
 };
 
-export const validateBlock = (input: unknown): BlockCheck => {
+const checkStored = (input: unknown): BlockCheck => {
   const kind =
     typeof input === 'object' && input !== null ? (input as { kind?: unknown }).kind : undefined;
   if (kind !== 'Block')
@@ -38,6 +39,30 @@ export const validateBlock = (input: unknown): BlockCheck => {
     definition,
     warnings: definition.spec.tier === 'declarative' ? lintBlockTemplate(definition.spec) : [],
   };
+};
+
+const fixedIn = (definition: BlockDefinition) =>
+  definition.spec.tier === 'declarative' ? fixedValueProblems(definition.spec) : [];
+
+const sameAs = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export const newEditionProblems = (definition: unknown, latest?: unknown): ValidationError[] => {
+  const kind = (definition as { kind?: unknown } | undefined)?.kind;
+  if (kind !== 'Block') return [];
+  const checked = checkStored(definition);
+  if (!checked.ok) return [];
+  const before = (latest as { spec?: { template?: unknown; props?: unknown } } | undefined)?.spec;
+  const { spec } = checked.definition;
+  if (before && sameAs(before.template, spec.template) && sameAs(before.props, spec.props))
+    return [];
+  return fixedIn(checked.definition);
+};
+
+export const validateBlock = (input: unknown): BlockCheck => {
+  const checked = checkStored(input);
+  if (!checked.ok) return checked;
+  const errors = fixedIn(checked.definition);
+  return errors.length > 0 ? { ok: false, errors, warnings: checked.warnings } : checked;
 };
 
 const slotPath = /^spec\.template\.slots\.([A-Za-z0-9]+)\.default(.*)$/;
@@ -56,7 +81,7 @@ export const slotFillProblems = (
   if (unknown.length > 0)
     return unknown.map((name) => ({ path: name, message: `${name} is not a slot of the block` }));
   const template = withSlotFills(spec.template, fills as TemplateSlotFills);
-  const checked = validateBlock({ ...definition, spec: { ...spec, template } });
+  const checked = checkStored({ ...definition, spec: { ...spec, template } });
   if (checked.ok) {
     const read = templateReads(spec.template);
     return templateReads(template)
