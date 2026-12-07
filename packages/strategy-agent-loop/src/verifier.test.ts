@@ -52,6 +52,34 @@ describe('answer segments', () => {
     expect(joinAnswer(lines, (s) => s.text !== 'To.')).toBe('Ett.\n\nTre.');
   });
 
+  it('a page reference or abbreviation does not end a sentence', () => {
+    expect(texts('Over halvparten bruker batteri [2] (p. 38). Se f.eks. kap. 3 [1].')).toEqual([
+      ['Over halvparten bruker batteri [2] (p. 38).', true],
+      ['Se f.eks. kap. 3 [1].', true],
+    ]);
+  });
+
+  it('removing a claim leaves no stray fragment or empty bullet behind', () => {
+    const lines = segmentAnswer('- Tall [1].\n- Ny rapport [3] (ref. 15).');
+    expect(joinAnswer(lines, (s) => !s.text.startsWith('Ny rapport'))).toBe('- Tall [1].');
+  });
+
+  it('a sentence that says the answer used the profile is not a claim to check', () => {
+    expect(
+      texts(
+        'Ut fra profilen din har jeg sett på helsesektoren. **Based on your profile** I used 2025.',
+      ),
+    ).toEqual([
+      ['Ut fra profilen din har jeg sett på helsesektoren.', false],
+      ['**Based on your profile** I used 2025.', false],
+    ]);
+  });
+
+  it('a long sentence that opens with the profile is still checked as a claim', () => {
+    const long = `Ut fra profilen din ${'steg driftsutgiftene kraftig, '.repeat(8)}til 7,3 mrd.`;
+    expect(texts(long)).toEqual([[long, true]]);
+  });
+
   it('segments a long adversarial answer in linear time', () => {
     const answer = `${'a.[1'.repeat(50000)}\n${'. '.repeat(50000)}`;
     const started = performance.now();
@@ -138,6 +166,43 @@ describe('the verdict', () => {
       rules,
     );
     expect(out).toMatchObject({ text: 'Digdir digitaliserer [1].', claims: 3, removed: 2 });
+  });
+
+  it('a removed claim is no gap: the gap list names only parts of the question', () => {
+    const out = verifiedAnswer(
+      'Over halvparten bruker batteri [1]. 29 av 44 fartøy brukte batteri ved utgangen av 2025 [2]. Du jobber mest med helsesektoren.',
+      verdict(
+        [
+          { id: 1, claim: true, supported: true, excerpts: ['c1'] },
+          { id: 2, claim: true, supported: false, excerpts: [] },
+          { id: 3, claim: true, supported: false, excerpts: [] },
+        ],
+        [
+          '29 av 44 fartøy med batteri ved utgangen av 2025',
+          'at brukeren jobber mest med helsesektoren',
+          'elferjer i årsrapporten for 2023',
+        ],
+      ),
+      rules,
+      'Hva sier årsrapportene for 2023 og 2024 om elferjer?',
+    );
+    expect(out).toMatchObject({ removed: 2, gaps: ['elferjer i årsrapporten for 2023'] });
+  });
+
+  it('keeps a gap that restates a removed claim when it is part of the question', () => {
+    const out = verifiedAnswer(
+      'A [1]. Budsjettet for 2025 er 300 mill [2].',
+      verdict(
+        [
+          { id: 1, claim: true, supported: true, excerpts: ['c1'] },
+          { id: 2, claim: true, supported: false, excerpts: [] },
+        ],
+        ['budsjettet for 2025'],
+      ),
+      rules,
+      'Hva er budsjettet for 2025?',
+    );
+    expect(out.gaps).toEqual(['budsjettet for 2025']);
   });
 
   it('keeps at most five short gaps', () => {

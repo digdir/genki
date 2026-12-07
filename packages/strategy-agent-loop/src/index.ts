@@ -1638,7 +1638,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               settings.evaluatorTemperature ?? 0,
             ),
           );
-          verification = verifiedAnswer(answer, parseVerdict(verdict.content), rules);
+          verification = verifiedAnswer(answer, parseVerdict(verdict.content), rules, query);
         } catch (error) {
           if (ctx.signal.aborted) throw error;
           degraded = true;
