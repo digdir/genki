@@ -318,16 +318,21 @@ export const rerankBlock: Block<z.infer<typeof rerankInput>, z.infer<typeof rera
   run: async function* (ctx, input, params) {
     const retrieval = await retrievalFor(ctx, params.retrieval);
     let ranked = input.chunks;
+    let failed = false;
     try {
       if (!params.keepOrder)
-        ranked = await retrieval.rerank(input.query, input.chunks, ctx.invocation.signal);
+        ranked = await retrieval.rerank(input.query, input.chunks, ctx.invocation.signal, () => {
+          failed = true;
+        });
     } catch (error) {
       if (ctx.invocation.signal.aborted) throw error;
+      failed = true;
+    }
+    if (failed)
       yield {
         type: 'kernel.notice',
         data: { kind: 'step', step: ctx.step, stage: 'rerank-failed' },
       };
-    }
     const context = contextFromChunks(ranked, params.contextTopK, params.maxContextLength);
     return {
       chunks: ranked,
