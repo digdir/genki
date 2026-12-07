@@ -47,6 +47,21 @@
     align-items: center;
     gap: var(--genai-answer-actions-thumbs-gap, var(--ds-size-1));
   }
+  /* With the dialog, the thanks beside the thumbs; empty, it takes back the gap before it. */
+  .uib-answer-actions-thanks {
+    margin-inline-start: var(--genai-answer-actions-thanks-gap, var(--ds-size-1));
+    color: var(--genai-answer-actions-status-color, var(--ds-color-neutral-text-subtle));
+    font-size: var(--genai-answer-actions-thanks-font-size, var(--ds-font-size-1));
+  }
+  .uib-answer-actions-thanks:empty {
+    margin-inline-start: calc(-1 * var(--genai-answer-actions-thumbs-gap, var(--ds-size-1)));
+  }
+  /* «Tilbakemelding»: the comment, then «Send» and «Avbryt». */
+  .uib-answer-actions-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-answer-actions-dialog-gap, var(--ds-size-4));
+  }
   /* The reasons and comment under the row, pinned to neutral as in genki's hosted assistant. */
   .uib-answer-actions-form {
     display: flex;

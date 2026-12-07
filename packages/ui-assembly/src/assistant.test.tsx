@@ -4821,6 +4821,13 @@ describe('Kilder in the next look', () => {
 
 // genki takes feedback on a run, so the host is handed the run behind the answer it is on.
 describe('feedback on an answer', () => {
+  // The next look asks for more in a dialog.
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
   const withFeedback = withSetting(state('knowledge-assistant'), 'chat', 'feedback', true).layout;
   const drawWith = (api: AssistantApi, onFeedback: (feedback: AssistantFeedback) => void) =>
     render(
@@ -4835,10 +4842,10 @@ describe('feedback on an answer', () => {
       />,
     );
   // The thumbs stand in the actions' row; the form and the status come under it, in the block.
-  const rate = async () => {
+  const rate = async (name = 'Svaret var nyttig') => {
     const thumbs = await screen.findByRole('group', { name: 'Var svaret nyttig?' });
     await act(async () => {
-      fireEvent.click(within(thumbs).getByRole('button', { name: 'Nyttig' }));
+      fireEvent.click(within(thumbs).getByRole('button', { name }));
     });
     return thumbs.closest('.uib-answer-actions') as HTMLElement;
   };
@@ -4947,6 +4954,36 @@ describe('feedback on an answer', () => {
     await ask();
     await rate();
     expect(given).toEqual([expect.objectContaining({ runId: 'task-1', rating: 'up' })]);
+  });
+
+  it('asks for more in a «Tilbakemelding» dialog in the next look, and sends the comment with the rating', async () => {
+    const given: AssistantFeedback[] = [];
+    render(
+      <Assistant
+        api={withRun('task-1')}
+        layout={fromTemplate('knowledge-assistant-next').layout}
+        service="ka"
+        tenant="digdir"
+        profile={{ assistantName: 'KA' }}
+        threadInUrl
+        onFeedback={(feedback) => void given.push(feedback)}
+      />,
+    );
+    await ask();
+    const group = await rate('Svaret var ikke nyttig');
+    expect(group.querySelector('.uib-answer-actions-form')).toBeNull();
+    const dialog = within(screen.getByRole('dialog', { name: 'Tilbakemelding' }));
+    fireEvent.change(dialog.getByRole('textbox', { name: /^Fortell oss mer/ }), {
+      target: { value: 'Mangler årstall' },
+    });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole('button', { name: 'Send' }));
+    });
+    expect(given.at(-1)).toEqual(
+      expect.objectContaining({ runId: 'task-1', rating: 'down', comment: 'Mangler årstall' }),
+    );
+    await within(group).findByText('Takk for tilbakemeldingen!');
+    expect(screen.queryByRole('dialog', { name: 'Tilbakemelding' })).toBeNull();
   });
 });
 

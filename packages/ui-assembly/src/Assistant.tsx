@@ -168,6 +168,12 @@ const nextFootnotes = {
   '--genai-conversation-question-background': 'var(--ds-color-neutral-background-tinted)',
 } as CSSProperties;
 
+// The next look's actions under an answer: the thumbs together, a size-1 to «Kopier» (dev-tilbakemelding-1-rad).
+const nextActions = {
+  '--genai-answer-actions-row-gap': 'var(--ds-size-1)',
+  '--genai-answer-actions-thumbs-gap': '0px',
+} as CSSProperties;
+
 // A plain main-button click is the host's; any other, for a new tab, is the browser's.
 const plainClick = (event: MouseEvent<HTMLAnchorElement>) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -306,6 +312,7 @@ const AnswerRow = ({
         );
       }}
       feedbackStatus={status}
+      feedbackForm={a.look === 'next' ? 'dialog' : 'inline'}
       actions={search}
     />
   );
@@ -745,6 +752,7 @@ const AssistantLayout = ({
           next
             ? {
                 ...nextFootnotes,
+                ...nextActions,
                 ...(inPanel ? {} : cardGround),
                 ...(start ? {} : oneLineField),
               }
