@@ -741,6 +741,19 @@ describe('@genai/client streaming', () => {
     expect(bodyOf(calls[1])).not.toHaveProperty('genai_research');
   });
 
+  it('asks in a mode of the service with genai_mode only when the request names one', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar.' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', fetch: fetchFn });
+
+    await client.ask({ service: 's', question: 'q', mode: 'summary' });
+    await client.ask({ service: 's', question: 'q' });
+
+    expect(bodyOf(calls[0]).genai_mode).toBe('summary');
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_mode');
+  });
+
   it('yields the follow-up questions as their own event and keeps them on the answer', async () => {
     const { fetchFn } = recording(() =>
       sse([

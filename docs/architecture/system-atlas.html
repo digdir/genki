@@ -4275,6 +4275,53 @@
                                             required: ['technique', 'preset', 'monthlyKr'],
                                             additionalProperties: false,
                                           },
+                                          modes: {
+                                            minItems: 1,
+                                            maxItems: 8,
+                                            type: 'array',
+                                            items: {
+                                              type: 'object',
+                                              properties: {
+                                                id: {
+                                                  type: 'string',
+                                                  pattern: '^[a-z][a-z0-9-]{0,31}$',
+                                                },
+                                                label: {
+                                                  type: 'object',
+                                                  properties: {
+                                                    nb: {
+                                                      type: 'string',
+                                                      minLength: 1,
+                                                      maxLength: 40,
+                                                    },
+                                                    en: {
+                                                      type: 'string',
+                                                      minLength: 1,
+                                                      maxLength: 40,
+                                                    },
+                                                  },
+                                                  required: ['nb', 'en'],
+                                                  additionalProperties: false,
+                                                },
+                                                technique: {
+                                                  type: 'string',
+                                                  pattern: '^[a-z0-9][a-z0-9.-]*@\\d+(\\.\\d+)*$',
+                                                },
+                                                preset: {
+                                                  type: 'string',
+                                                  pattern: '^[a-z0-9][a-z0-9-]{0,62}$',
+                                                },
+                                                monthlyKr: {
+                                                  type: 'number',
+                                                  minimum: 0.01,
+                                                  maximum: 100000,
+                                                },
+                                                agentMaySuggest: { type: 'boolean' },
+                                              },
+                                              required: ['id', 'label', 'technique', 'monthlyKr'],
+                                              additionalProperties: false,
+                                            },
+                                          },
                                           settings: {
                                             type: 'object',
                                             propertyNames: {
@@ -4341,6 +4388,53 @@
                                             required: ['technique', 'preset', 'monthlyKr'],
                                             additionalProperties: false,
                                           },
+                                          modes: {
+                                            minItems: 1,
+                                            maxItems: 8,
+                                            type: 'array',
+                                            items: {
+                                              type: 'object',
+                                              properties: {
+                                                id: {
+                                                  type: 'string',
+                                                  pattern: '^[a-z][a-z0-9-]{0,31}$',
+                                                },
+                                                label: {
+                                                  type: 'object',
+                                                  properties: {
+                                                    nb: {
+                                                      type: 'string',
+                                                      minLength: 1,
+                                                      maxLength: 40,
+                                                    },
+                                                    en: {
+                                                      type: 'string',
+                                                      minLength: 1,
+                                                      maxLength: 40,
+                                                    },
+                                                  },
+                                                  required: ['nb', 'en'],
+                                                  additionalProperties: false,
+                                                },
+                                                technique: {
+                                                  type: 'string',
+                                                  pattern: '^[a-z0-9][a-z0-9.-]*@\\d+(\\.\\d+)*$',
+                                                },
+                                                preset: {
+                                                  type: 'string',
+                                                  pattern: '^[a-z0-9][a-z0-9-]{0,62}$',
+                                                },
+                                                monthlyKr: {
+                                                  type: 'number',
+                                                  minimum: 0.01,
+                                                  maximum: 100000,
+                                                },
+                                                agentMaySuggest: { type: 'boolean' },
+                                              },
+                                              required: ['id', 'label', 'technique', 'monthlyKr'],
+                                              additionalProperties: false,
+                                            },
+                                          },
                                           settings: {
                                             type: 'object',
                                             propertyNames: {
@@ -4406,6 +4500,53 @@
                                             },
                                             required: ['technique', 'preset', 'monthlyKr'],
                                             additionalProperties: false,
+                                          },
+                                          modes: {
+                                            minItems: 1,
+                                            maxItems: 8,
+                                            type: 'array',
+                                            items: {
+                                              type: 'object',
+                                              properties: {
+                                                id: {
+                                                  type: 'string',
+                                                  pattern: '^[a-z][a-z0-9-]{0,31}$',
+                                                },
+                                                label: {
+                                                  type: 'object',
+                                                  properties: {
+                                                    nb: {
+                                                      type: 'string',
+                                                      minLength: 1,
+                                                      maxLength: 40,
+                                                    },
+                                                    en: {
+                                                      type: 'string',
+                                                      minLength: 1,
+                                                      maxLength: 40,
+                                                    },
+                                                  },
+                                                  required: ['nb', 'en'],
+                                                  additionalProperties: false,
+                                                },
+                                                technique: {
+                                                  type: 'string',
+                                                  pattern: '^[a-z0-9][a-z0-9.-]*@\\d+(\\.\\d+)*$',
+                                                },
+                                                preset: {
+                                                  type: 'string',
+                                                  pattern: '^[a-z0-9][a-z0-9-]{0,62}$',
+                                                },
+                                                monthlyKr: {
+                                                  type: 'number',
+                                                  minimum: 0.01,
+                                                  maximum: 100000,
+                                                },
+                                                agentMaySuggest: { type: 'boolean' },
+                                              },
+                                              required: ['id', 'label', 'technique', 'monthlyKr'],
+                                              additionalProperties: false,
+                                            },
                                           },
                                           settings: {
                                             type: 'object',

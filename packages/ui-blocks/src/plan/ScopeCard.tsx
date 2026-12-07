@@ -68,6 +68,7 @@ export const ScopeCard = ({
   const start = () => {
     const meant = (chosen || term).trim();
     const research: ResearchScope = {
+      ...(proposed.question ? { question: proposed.question } : {}),
       brief: brief.trim() || proposed.brief,
       ...(meant ? { term: meant } : {}),
       include: linesOf(include),
@@ -270,6 +271,7 @@ export const ScopeCard = ({
         >
           <ToggleGroup.Item value="answer-table">{t('plan.answerTable')}</ToggleGroup.Item>
           <ToggleGroup.Item value="report">{t('plan.report')}</ToggleGroup.Item>
+          <ToggleGroup.Item value="answer">{t('plan.shortAnswer')}</ToggleGroup.Item>
         </ToggleGroup>
       </div>
       <div className="uib-plan-foot">

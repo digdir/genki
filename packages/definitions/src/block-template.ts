@@ -11,6 +11,7 @@ import {
   templateExtensionPattern,
   templateFilterFieldPattern,
   templateIcons,
+  templateModePattern,
   templateLimits,
   templateLook,
   templateNamePattern,
@@ -119,7 +120,16 @@ const href = z.union([
 ]);
 
 const action = z.discriminatedUnion('name', [
-  z.strictObject({ name: z.literal('ask'), question: text }),
+  z.strictObject({
+    name: z.literal('ask'),
+    question: text,
+    mode: z
+      .union([
+        z.string().regex(templateModePattern, 'must be the id of a mode of the chat block'),
+        propPath,
+      ])
+      .optional(),
+  }),
   z.strictObject({ name: z.literal('open-document'), source: path }),
   z.strictObject({
     name: z.literal('set-filter'),
@@ -582,6 +592,10 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
       if (templatePropPathPattern.test(a.field)) propText(a.field, scope, `${at}.field`);
       else fixedIn('field');
       if (typeof a.values !== 'string' && a.values.length > 0) fixedIn('values');
+    }
+    if (a.name === 'ask' && a.mode !== undefined) {
+      if (templatePropPathPattern.test(a.mode)) propText(a.mode, scope, `${at}.mode`);
+      else fixedIn('mode');
     }
     if (a.name === 'open-page') {
       if (templatePropPathPattern.test(a.page)) propText(a.page, scope, `${at}.page`);

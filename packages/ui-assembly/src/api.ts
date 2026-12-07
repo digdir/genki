@@ -67,7 +67,7 @@ export interface Turn {
   attachments?: readonly string[] | undefined;
   /** The plan it started or the answer it rewrote, sent again when it is regenerated. */
   steering?: TurnSteering | undefined;
-  research?: boolean | undefined;
+  mode?: string | false | undefined;
   answer?: AnswerData | undefined;
   /** The step frames of a question asked here, for «Fremgangsmåte». */
   approach?:
@@ -164,7 +164,7 @@ export interface AskParams {
   /** The earlier answer this turn rewrites. */
   refine?: RefineRequest | undefined;
   followUps?: boolean | undefined;
-  research?: boolean | undefined;
+  mode?: string | undefined;
   keep?: readonly string[] | undefined;
   signal: AbortSignal;
 }
@@ -226,7 +226,7 @@ export const failureKind = (code: unknown): AnswerFailure['kind'] =>
   code === 'deadline_exceeded' ? 'timeout' : code === 'model_error' ? 'model' : 'unknown';
 
 /** What a failed question's status establishes, in the answer block's words. */
-export const failureOf = (error: unknown): AnswerFailure => {
+export const failureOf = (error: unknown, mode?: string): AnswerFailure => {
   const status = error instanceof ApiError || error instanceof HttpError ? error.status : undefined;
   switch (status) {
     case 401:
@@ -244,8 +244,10 @@ export const failureOf = (error: unknown): AnswerFailure => {
     case 413:
       return { kind: 'tooLong' };
     case 429:
-      return error instanceof ApiError && error.code === 'research_limit_reached'
-        ? { kind: 'researchSpent' }
+      if (error instanceof ApiError && error.code === 'research_limit_reached')
+        return { kind: 'researchSpent' };
+      return error instanceof ApiError && error.code === 'mode_limit_reached'
+        ? { kind: mode === 'research' ? 'researchSpent' : 'modeSpent' }
         : { kind: 'busy' };
     default:
       return { kind: failureKind(error instanceof ApiError ? error.code : undefined) };
@@ -1145,7 +1147,7 @@ export const createGenkiApi = ({
           ...(params.plan ? { plan: params.plan } : {}),
           ...(params.refine ? { refine: params.refine } : {}),
           ...(params.followUps ? { followUps: true } : {}),
-          ...(params.research ? { research: true } : {}),
+          ...(params.mode ? { mode: params.mode } : {}),
           ...(params.keep?.length ? { keep: [...params.keep] } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },

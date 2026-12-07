@@ -1,7 +1,8 @@
 import type { Principal } from '@genai/contracts';
 import {
-  chatResearchOf,
-  researchSuffix,
+  chatModeOf,
+  modeOfCapability,
+  researchModeId,
   type PromptFiles,
   type ServiceDefinition,
 } from '@genai/definitions';
@@ -49,54 +50,78 @@ export const researchPersonOfTask = (ref: { kind: string; id: string }) => {
 
 const pinned = /@\d+$/;
 
+export const modeSpendKey = (service: string, mode: string) =>
+  mode === researchModeId ? service : `${service}/${mode}`;
+
+export const modeServiceOf = (capability: string) => {
+  const found = modeOfCapability(capability);
+  if (!found) return undefined;
+  const [tenant, service] = found.base.split('/');
+  return tenant && service ? { tenant, service, mode: found.mode } : undefined;
+};
+
 export const researchServiceOf = (capability: string) => {
-  const base = capability.replace(pinned, '');
-  if (!base.endsWith(researchSuffix)) return undefined;
-  const [tenant, service] = base.split('/');
-  return tenant && service ? { tenant, service } : undefined;
+  const found = modeServiceOf(capability);
+  return found?.mode === researchModeId
+    ? { tenant: found.tenant, service: found.service }
+    : undefined;
 };
 
 export const researchLimitReached = translatorFor('en')('adapterErrors.researchLimitReached');
 
 export const researchOff = translatorFor('en')('adapterErrors.researchOff');
 
-export type ResearchTurn =
-  { capability: string } | { refused: 'research_off' | 'research_limit_reached'; message: string };
+export const modeLimitReached = translatorFor('en')('adapterErrors.modeLimitReached');
 
-export interface ResearchSource {
+export const modeOff = translatorFor('en')('adapterErrors.modeOff');
+
+export type ModeTurn =
+  { capability: string } | { refused: 'mode_off' | 'mode_limit_reached'; message: string };
+
+export interface ModeSource {
   definition: ServiceDefinition;
   version: number;
   files?: PromptFiles;
 }
 
-export interface ResearchTurnDeps {
+export interface ModeTurnDeps {
   definition: (
     tenant: string,
     service: string,
     version: number | undefined,
-  ) => Promise<ResearchSource | undefined>;
-  register: (found: ResearchSource, base: string) => Promise<string | undefined>;
+  ) => Promise<ModeSource | undefined>;
+  register: (found: ModeSource, base: string, mode: string) => Promise<string | undefined>;
   spend: ResearchSpendStore;
   now?: () => Date;
 }
 
-export const researchTurn =
-  (deps: ResearchTurnDeps) =>
+export const modeTurn =
+  (deps: ModeTurnDeps) =>
   async (
     principal: Principal,
     entry: { capability: string; version?: number },
-  ): Promise<ResearchTurn> => {
-    const off = { refused: 'research_off', message: researchOff } as const;
+    mode: string,
+  ): Promise<ModeTurn> => {
+    const research = mode === researchModeId;
+    const off = { refused: 'mode_off', message: research ? researchOff : modeOff } as const;
     const base = entry.capability.replace(pinned, '');
     const [tenant, service] = base.split('/');
     if (!tenant || !service) return off;
     const found = await deps.definition(tenant, service, entry.version);
-    const research = chatResearchOf(found?.definition.spec.interface?.layout);
-    if (!found || !research) return off;
+    const offered = chatModeOf(found?.definition.spec.interface?.layout, mode);
+    if (!found || !offered) return off;
     const month = researchMonth((deps.now ?? (() => new Date()))());
-    const spent = await deps.spend.spent(tenant, service, researchPerson(principal), month);
-    if (spent >= Math.round(research.monthlyKr * 1_000_000))
-      return { refused: 'research_limit_reached', message: researchLimitReached };
-    const capability = await deps.register(found, base);
+    const spent = await deps.spend.spent(
+      tenant,
+      modeSpendKey(service, offered.id),
+      researchPerson(principal),
+      month,
+    );
+    if (spent >= Math.round(offered.monthlyKr * 1_000_000))
+      return {
+        refused: 'mode_limit_reached',
+        message: research ? researchLimitReached : modeLimitReached,
+      };
+    const capability = await deps.register(found, base, offered.id);
     return capability ? { capability } : off;
   };

@@ -13,6 +13,7 @@
 // - with one variant, no picker.
 import {
   answerCitations,
+  chatModeChoices,
   withFigureCitations,
   blockSpec,
   documentCount,
@@ -93,7 +94,7 @@ import { blockRegistry } from './registry.js';
 import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
-import { droppedOf, useAddedBack } from './screened.js';
+import { droppedOf, filtersFound, useAddedBack } from './screened.js';
 
 export const withStepFrame = (frames: readonly StepFrame[], frame: StepFrame): StepFrame[] => {
   if (typeof frame.items !== 'number' || typeof frame.stage !== 'string') return [...frames, frame];
@@ -265,7 +266,7 @@ interface Asking {
   plan?: AnswerPlan | undefined;
   /** The earlier answer it rewrites. */
   refine?: RefineRequest | undefined;
-  research?: boolean | undefined;
+  mode?: string | undefined;
 }
 
 /** What `/v1/models` says the service takes with a question (`_documents`), when it takes files. */
@@ -539,12 +540,9 @@ export const useAssistant = ({
   const sourcesOn = has('sources');
   const documentOn = has('document-view');
   const chatOn = has('chat');
-  const researchOn =
-    chatOn &&
-    Object.values(layout.zones).some((zone) =>
-      zone.some((placed) => placed.block === 'chat' && placed.research !== undefined),
-    );
-  const [research, setResearch] = useState(false);
+  const modeChoices = useMemo(() => (chatOn ? chatModeChoices(layout) : []), [chatOn, layout]);
+  const modesOn = modeChoices.length > 0;
+  const [chosenMode, setChosenMode] = useState<string | undefined>(undefined);
   const chatZone = chatOn ? zoneOf(layout, 'chat') : undefined;
   const approachOn = has('approach');
   const settingsOn = has('settings');
@@ -1432,10 +1430,18 @@ export const useAssistant = ({
    * coming has ended. A failed `/v1/models` or `/api/datasets` is tried again; if it or the thread
    * fails, the question waits in the field, under the failure.
    */
-  const startsResearch = (turnId: string) => {
-    if (!researchOn) return false;
+  const modeOfTurn = (turnId: string) => {
+    if (!modesOn) return undefined;
     const turn = turns.find((t) => t.id === turnId);
-    return turn?.research ?? turn?.answer?.plan?.research !== undefined;
+    const offered = (id: string) => modeChoices.some((choice) => choice.id === id);
+    if (turn?.mode !== undefined) return turn.mode && offered(turn.mode) ? turn.mode : undefined;
+    const research = modeChoices.find((choice) => choice.id === 'research');
+    const sharesTechnique = modeChoices.some(
+      (choice) => choice !== research && choice.technique === research?.technique,
+    );
+    return turn?.answer?.plan?.research !== undefined && research && !sharesTechnique
+      ? 'research'
+      : undefined;
   };
 
   const stopOnServer = (run: Run) => {
@@ -1446,18 +1452,21 @@ export const useAssistant = ({
       .catch((error: unknown) => console.error('[assistant] cancel', (error as Error).message));
   };
   const send = (question: string, options: Omit<Asking, 'question'> = {}) => {
+    const offered = (id: string | undefined) =>
+      id !== undefined && modeChoices.some((choice) => choice.id === id);
+    if (options.mode !== undefined && !offered(options.mode)) return;
     // A question from the field takes the field's files with it, and the field is cleared of them.
     const files = options.fromField
       ? picked.flatMap((one) => (one.file ? [one.file] : []))
       : undefined;
     if (options.fromField && picked.length) setPicked([]);
-    const deep = researchOn && research;
-    if (deep) setResearch(false);
+    const chosen = options.mode ?? (offered(chosenMode) ? chosenMode : undefined);
+    if (chosenMode) setChosenMode(undefined);
     const asking = {
       question,
       ...options,
       ...(files?.length ? { files } : {}),
-      ...(deep ? { research: true } : {}),
+      ...(chosen ? { mode: chosen } : {}),
     };
     if (!working && models && ownerKnown && view !== 'loading') {
       void start(asking);
@@ -1485,7 +1494,7 @@ export const useAssistant = ({
     files,
     plan,
     refine,
-    research: deep,
+    mode: asMode,
   }: Asking) => {
     const controller = new AbortController();
     const startedIn = currentId;
@@ -1545,7 +1554,7 @@ export const useAssistant = ({
       ...(plan || refine
         ? { steering: { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } }
         : {}),
-      ...(researchOn ? { research: deep === true } : {}),
+      ...(modesOn ? { mode: asMode ?? false } : {}),
       answer: { text: '', status: 'streaming', created: Date.now() },
       ...(approachOn ? { approach: { frames: [], startedAt: Date.now() } } : {}),
       scope: {
@@ -1608,7 +1617,7 @@ export const useAssistant = ({
         ...(plan ? { plan } : {}),
         ...(refine ? { refine } : {}),
         ...(option('chat', 'followUps') ? { followUps: true } : {}),
-        ...(deep ? { research: true } : {}),
+        ...(asMode ? { mode: asMode } : {}),
         ...(keep.length ? { keep } : {}),
         signal: controller.signal,
       })) {
@@ -1663,6 +1672,17 @@ export const useAssistant = ({
           );
           const dropped = droppedOf(frame);
           if (dropped) update((a) => ({ ...a, dropped }));
+          const narrowedBy = filtersFound(frame, facets);
+          if (narrowedBy)
+            change((t) => ({
+              ...t,
+              scope: {
+                narrowedTo: t.scope?.narrowedTo ?? [],
+                ...t.scope,
+                selection: { ...t.scope?.selection, ...narrowedBy },
+                ...(typeof frame.count === 'number' ? { documents: frame.count } : {}),
+              },
+            }));
           const row = frame.stage === 'row' ? rowOf(frame, found.length) : undefined;
           if (row) {
             found.push(row);
@@ -1760,7 +1780,7 @@ export const useAssistant = ({
               failure:
                 error instanceof FilterTooLarge
                   ? { kind: 'filter' as const, message: tooLarge(error) }
-                  : failureOf(error),
+                  : failureOf(error, asMode),
             }),
       }));
       if (!aborted) reloadThreads();
@@ -2105,8 +2125,19 @@ export const useAssistant = ({
     variants,
     model,
     setModel,
-    research: researchOn ? { on: research, set: setResearch } : undefined,
-    startsResearch,
+    modes: modeChoices.map((choice) => ({
+      id: choice.id,
+      label: language === 'en' ? choice.label.en : choice.label.nb,
+      on: chosenMode === choice.id,
+      onChange: (on: boolean) =>
+        setChosenMode((current) => (on ? choice.id : current === choice.id ? undefined : current)),
+    })),
+    modeOfTurn,
+    offerMode: (question: string, mode: string) => {
+      if (!modeChoices.some((choice) => choice.id === mode)) return;
+      setDraft(question);
+      setChosenMode(mode);
+    },
     // The field's files, when the service takes files with a question (#1170).
     attachments,
     // collection and filter

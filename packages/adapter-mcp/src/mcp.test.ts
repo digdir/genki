@@ -17,6 +17,7 @@ import {
 } from './index.js';
 import {
   advertisedInput,
+  defaultInput,
   defaultOutput,
   defaultOutputSchema,
   RETRIEVAL_MIME,
@@ -539,6 +540,7 @@ describe('discovery', () => {
     expect(Object.keys(ka.inputSchema.properties).sort()).toEqual([
       'conversation_id',
       'dataset_config_key',
+      'genai_mode',
       'overrides',
       'query',
       'tenant',
@@ -1498,5 +1500,38 @@ describe('a source from a tool with its own data (#758)', () => {
       kind: 'lookup',
       credit: { text: credit, licence: 'https://data.norge.no/nlod/no/2.0' },
     });
+  });
+});
+
+describe('a mode on an MCP tool call', () => {
+  it('runs the capability the mode lookup grants and keeps genai_mode out of the run input', async () => {
+    const seen: Record<string, unknown>[] = [];
+    const asked: string[] = [];
+    const { app } = setup({
+      mode: async (_principal, entry, mode) => {
+        asked.push(mode);
+        return { capability: entry.capability };
+      },
+      input: (_entry, args, query, history) => {
+        seen.push(args);
+        return defaultInput(args, query, history);
+      },
+    });
+    await call(app, KA, { query: 'x', genai_mode: 'sammendrag' });
+
+    expect(asked).toEqual(['sammendrag']);
+    expect(seen[0]).not.toHaveProperty('genai_mode');
+  });
+
+  it('refuses a genai_mode that is not a mode id, and a mode the lookup refuses', async () => {
+    const { app } = setup({
+      mode: async () => ({ refused: 'mode_off', message: 'This service has no such mode.' }),
+    });
+    expect(
+      JSON.stringify(await (await call(app, KA, { query: 'x', genai_mode: 'Not A Mode' })).json()),
+    ).toContain('invalid_mode');
+    expect(
+      JSON.stringify(await (await call(app, KA, { query: 'x', genai_mode: 'nope' })).json()),
+    ).toContain('mode_off');
   });
 });

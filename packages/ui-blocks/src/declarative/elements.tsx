@@ -19,6 +19,7 @@ import {
   templateLimits,
   templateLook,
   templateFilterFieldPattern,
+  templateModePattern,
   templatePagePattern,
   templatePropPathPattern,
   templateSpecLimits,
@@ -170,7 +171,14 @@ const eventOf = (
   switch (action.name) {
     case 'ask': {
       const question = text(action.question).trim();
-      return question ? { name: 'ask', question } : undefined;
+      const mode = action.mode === undefined ? undefined : fromProp(action.mode, scope);
+      return question
+        ? {
+            name: 'ask',
+            question,
+            ...(typeof mode === 'string' && templateModePattern.test(mode) ? { mode } : {}),
+          }
+        : undefined;
     }
     case 'notify':
       return { name: 'notify', text: text(action.text) };

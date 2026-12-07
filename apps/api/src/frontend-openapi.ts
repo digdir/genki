@@ -314,6 +314,7 @@ export const AnswerFigure = z
 
 const ResearchScope = z
   .object({
+    question: z.string().optional(),
     brief: z.string(),
     term: z.string().optional(),
     include: z.array(z.string()),
@@ -326,12 +327,12 @@ const ResearchScope = z
         .optional(),
       orgs: z.array(z.string()).optional(),
     }),
-    format: z.enum(['answer-table', 'report']),
+    format: z.enum(['answer-table', 'report', 'answer']),
     estimate: z.object({ kr: z.number(), seconds: z.number().int() }),
     ambiguity: z.object({ question: z.string(), options: z.array(z.string()) }).optional(),
   })
   .describe(
-    'The scope of a deep research run (`scope@1`): what the question means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting.',
+    'The scope of a deep research run (`scope@1`): the question asked, what it means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting.',
   )
   .openapi('ResearchScope');
 
@@ -398,7 +399,14 @@ const ChatRequest = z
       .boolean()
       .optional()
       .describe(
-        "Run this one question with the deep research technique the service's owner bound to the chat block (`research` in `spec.interface.layout`). The server takes the technique and preset from the service definition only. Refused with `research_off` when the service has none, and with 429 `research_limit_reached` once the login has spent the owner's monthly kroner cap for the service.",
+        'Alias for `genai_mode: "research"`, kept for callers from before modes (ADR 0091). Refused with `research_off` when the service has no research mode, and with 429 `research_limit_reached` once the login has spent its monthly kroner cap. Sent together with a `genai_mode` that names another mode, refused with `invalid_mode`.',
+      ),
+    genai_mode: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,31}$/)
+      .optional()
+      .describe(
+        "Run this one question in a mode the service's owner listed on the chat block (`modes` in `spec.interface.layout`), such as `research`. The server takes the mode's technique and preset from the service definition only. Refused with `mode_off` when the service offers no mode with that id, and with 429 `mode_limit_reached` once the login has spent the mode's monthly kroner cap (ADR 0091).",
       ),
     genai_keep: z
       .array(z.string().min(1).max(200))
@@ -676,14 +684,14 @@ export const frontendRoutes: RouteConfig[] = [
         },
       },
       400: v1Error(
-        'invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable, invalid_research, research_off',
+        'invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable, invalid_research, research_off, invalid_mode, mode_off',
       ),
       401: v1Error('Invalid or missing credentials'),
       403: v1Error('The credential may not reach the service or dataset'),
       404: v1Error('model_not_found, agent_not_found, conversation_not_found'),
       409: v1Error('version_not_found'),
       413: v1Error('document_too_large, request_too_large'),
-      429: v1Error('research_limit_reached'),
+      429: v1Error('mode_limit_reached, research_limit_reached'),
       415: v1Error('unsupported_document_type'),
       422: v1Error('document_encrypted, document_no_text, document_too_long'),
       503: v1Error('service_paused'),

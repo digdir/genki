@@ -417,6 +417,29 @@ describe('settings, not fixed values, in a new edition', () => {
     ]);
   });
 
+  it('refuses a fixed mode on an ask and takes it from a text prop', () => {
+    const events = { events: ['ask'] };
+    const ask = (mode: string) => button({ name: 'ask', question: { t: 'title' }, mode });
+    expect(errors(block({ root: ask('research') }, events))).toEqual([
+      {
+        path: 'spec.template.root.event.mode',
+        message:
+          'the button go sends a fixed mode in ask; take it from a prop, such as props.mode, so a service can change it',
+      },
+    ]);
+    expect(
+      errors(
+        block(
+          { root: ask('props.mode') },
+          { ...events, ...props({ mode: { type: 'string', default: 'research' } }) },
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      errors(block({ root: button({ name: 'ask', question: { t: 'title' } }) }, events)),
+    ).toEqual([]);
+  });
+
   it('refuses a fixed field or fixed values in set-filter and takes both from props', () => {
     const events = { events: ['set-filter'] };
     const fixed = button({ name: 'set-filter', field: 'tema', values: ['skatt'] });

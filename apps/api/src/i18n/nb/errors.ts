@@ -683,6 +683,8 @@ export const adapterErrors = defineNamespace({
   discoveryLimited: 'Offentlig oppslag av agenter er begrenset per adresse.',
   researchOff: 'Tjenesten har ikke dyp research.',
   researchLimitReached: 'Månedens dyp research for denne tjenesten er brukt opp.',
+  modeOff: 'Tjenesten har ingen slik modus.',
+  modeLimitReached: 'Månedens kvote for denne modusen i tjenesten er brukt opp.',
 });
 
 export const definitionErrors = defineNamespace({
