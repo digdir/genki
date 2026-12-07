@@ -37,10 +37,7 @@ export const blobMediaOutput = (config: MediaOutputConfig, blobs: BlobStore): Me
 /** Folders that hold one person's or one project's own documents; a media reference never reads them (ADR 0077). */
 const personalFolders = ['users', 'projects'];
 
-/**
- * The stored file of a media reference in `tenant`, or undefined: a clean path outside the personal folders,
- * whose bytes have the reference's sha256. It never throws, so a refusal never carries the path.
- */
+/** A media ref's stored file: clean path, not a personal folder, same sha256; never throws, so no path leaks. */
 const readMediaRef = async (
   blobs: BlobStore,
   tenant: string,

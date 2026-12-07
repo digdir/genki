@@ -283,7 +283,7 @@ const fileRefs = (input: Input): MediaRef[] =>
     ];
   });
 
-/** A caller's data without any value shaped as a media reference, at any depth: only the platform makes those (ADR 0077). */
+/** A caller's data without any value shaped as a media reference: only the platform makes those (ADR 0077). */
 const withoutMediaRefs = (value: unknown, depth = 0): unknown => {
   if (typeof value !== 'object' || value === null || depth > 32) return value;
   if (Array.isArray(value))
