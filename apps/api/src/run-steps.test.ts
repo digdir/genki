@@ -344,6 +344,19 @@ describe('the run mapper', () => {
     expect(run.steps.some((s) => s.title === 'Rerangering feilet' && s.warning)).toBe(true);
   });
 
+  it("a step flow's failed rerank warns on the timeline", () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(900, { kind: 'step', step: 'ranger', stage: 'rerank-failed' }),
+    ]);
+
+    expect(run.stats().warnings).toEqual([
+      'Rerangeringen feilet, så rekkefølgen fra søket ble brukt.',
+    ]);
+    expect(run.steps.some((s) => s.title === 'Rerangering feilet' && s.warning)).toBe(true);
+  });
+
   it('a search with no failed strategy is not marked as a warning', () => {
     seq = 0;
     const search = mapRun([

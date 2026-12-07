@@ -276,6 +276,15 @@ describe('rag-single-shot strategy', () => {
     expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2']);
   });
 
+  it('a successful rerank in rag-single-shot is not shown as a fallback', async () => {
+    const out = await run({ strategy: { topK: 2 } });
+
+    const notice = out.events.find(
+      (e) => e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === 'rerank',
+    );
+    expect(notice?.data).toMatchObject({ kind: 'rerank', fallback: false });
+  });
+
   it("a degraded rerank in rag-single-shot shows as a fallback on the run's timeline", async () => {
     const r = retrieval({
       rerank: async (_query, chunks, _signal, onDegraded) => {

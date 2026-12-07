@@ -286,6 +286,47 @@ describe('step flows over a set of documents', () => {
     expect(retrieval.calls).toEqual([{ method: 'rerank', args: ['resultat', ['dfo-0', 'dfo-1']] }]);
   });
 
+  it('a successful rerank in a step flow sends no failed-rerank notice', async () => {
+    const flow = steps('rangert', [
+      {
+        id: 'hent',
+        block: 'retrieve@1',
+        input: { query: 'resultat' },
+        params: { plan: false },
+      },
+      {
+        id: 'ranger',
+        block: 'rerank@1',
+        input: { query: 'resultat', chunks: '{{hent.chunks}}' },
+      },
+    ]);
+    const retrieval = documentRetrieval();
+
+    const out = await run({ flows: [flow], entry: 'rangert@1', retrieval });
+
+    expect(out.task.status).toBe('completed');
+    expect(retrieval.calls.some((c) => c.method === 'rerank')).toBe(true);
+    expect(notices(out.events).filter((n) => n.stage === 'rerank-failed')).toEqual([]);
+  });
+
+  it('a successful rerank of a read document sends no failed-rerank notice', async () => {
+    const flow = steps('beste', [
+      {
+        id: 'les',
+        block: 'read-document@1',
+        input: { document: 'd-dfo', query: 'resultat' },
+        params: { topK: 1 },
+      },
+    ]);
+    const retrieval = documentRetrieval();
+
+    const out = await run({ flows: [flow], entry: 'beste@1', retrieval });
+
+    expect(out.task.status).toBe('completed');
+    expect(retrieval.calls.some((c) => c.method === 'rerank')).toBe(true);
+    expect(notices(out.events).filter((n) => n.stage === 'rerank-failed')).toEqual([]);
+  });
+
   it("a degraded rerank in a step flow shows as a failed rerank on the run's timeline", async () => {
     const flow = steps('rangert', [
       {
