@@ -88,7 +88,7 @@ describe('the answer actions’ styles', () => {
     ).toContain('gap: var(--genai-answer-actions-row-gap, var(--ds-size-1));');
     expect(
       rule(".uib-answer-actions[data-feedback-form='dialog'] .uib-answer-actions-thumbs"),
-    ).toContain('gap: var(--genai-answer-actions-thumbs-gap, 0px);');
+    ).toContain('gap: var(--genai-answer-actions-thumbs-gap, var(--ds-size-0));');
   });
 
   it('stretch the rows across the column, so the time stands at its far end', () => {
