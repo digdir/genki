@@ -942,6 +942,35 @@ describe('the run mapper', () => {
     ]);
   });
 
+  it('shows a verifier cut short with how many claims it checked', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, {
+        stage: 'verifier',
+        outcome: 'partial',
+        called: true,
+        claims: 34,
+        checked: 30,
+        removed: 0,
+        gaps: [],
+      }),
+    ].flatMap((e) => mapper.push(e));
+
+    expect(mapper.steps.map((s) => [s.summary, s.warning])).toEqual([
+      ['30 av 34 påstander kontrollert', true],
+    ]);
+    expect(mapper.steps[0]?.blocks).toEqual([
+      {
+        kind: 'kv',
+        rows: [
+          ['Påstander', '34'],
+          ['Kontrollert', '30'],
+          ['Tatt ut', '0'],
+        ],
+      },
+    ]);
+  });
+
   it('shows a not covered verdict reached without a model call', () => {
     const mapper = new RunMapper({ details: true });
     [

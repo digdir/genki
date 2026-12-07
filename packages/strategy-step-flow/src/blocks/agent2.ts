@@ -43,16 +43,22 @@ const citedIn = (parts: Part[]) =>
       : [],
   );
 
+export interface ClaimTally {
+  checked: number;
+  supported: number;
+  total?: number;
+}
+
 export interface EvidenceTally {
   read: Set<string>;
-  claims?: { checked: number; supported: number };
+  claims?: ClaimTally;
 }
 
 export const evidenceNotice = (
   step: string,
   read: Iterable<string>,
   cited: string[],
-  claims?: { checked: number; supported: number },
+  claims?: ClaimTally,
 ): Emitted => ({
   type: 'kernel.notice',
   data: {
@@ -81,7 +87,12 @@ const tally = (event: Emitted, seen: EvidenceTally) => {
   if (data.kind === 'read') for (const id of chunkIds(data.chunks)) seen.read.add(id);
   if (data.stage === 'verifier' && typeof data.claims === 'number') {
     const removed = typeof data.removed === 'number' ? data.removed : 0;
-    seen.claims = { checked: data.claims, supported: Math.max(0, data.claims - removed) };
+    const checked = typeof data.checked === 'number' ? data.checked : data.claims;
+    seen.claims = {
+      checked,
+      supported: Math.max(0, checked - removed),
+      ...(checked < data.claims ? { total: data.claims } : {}),
+    };
   }
 };
 

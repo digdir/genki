@@ -17,13 +17,11 @@ const verifier =
   (names: (prompt: string) => string[]) =>
   (request: ChatRequest): string => {
     const prompt = request.messages.at(-1)?.content ?? '';
-    const segments = [...prompt.matchAll(/⟨(\d+)⟩/g)].map((m) => ({
+    const supported = [...prompt.matchAll(/⟨(\d+)⟩/g)].map((m) => ({
       id: Number(m[1]),
-      claim: true,
-      supported: true,
-      excerpts: names(prompt),
+      sources: names(prompt),
     }));
-    return JSON.stringify({ segments, gaps: [] });
+    return JSON.stringify({ supported, unsupported: [], notClaims: [], gaps: [] });
   };
 
 const outputOf = (result: unknown) =>

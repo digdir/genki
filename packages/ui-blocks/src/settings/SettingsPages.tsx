@@ -250,6 +250,7 @@ export interface SettingsAboutYouProps extends SettingsPageNote {
         onEdit?: ((id: string, text: string) => void) | undefined;
         /** «Glem alt», after a confirm in place. */
         onForgetAll?: (() => void) | undefined;
+        retentionDays?: number | undefined;
       }
     | undefined;
   headingLevel?: HeadingLevel | undefined;
@@ -364,8 +365,16 @@ export const SettingsAboutYou = ({
             </Heading>
             <span className="uib-settings-row-description">
               {t('settings.memoriesDescription')}
+              {memories.retentionDays
+                ? ` ${t('settings.memoriesKept', { days: memories.retentionDays })}`
+                : null}
             </span>
           </div>
+          {memories.groups.length === 0 ? (
+            <Paragraph className="uib-settings-row-description" data-size="sm">
+              {t('settings.memoriesNone')}
+            </Paragraph>
+          ) : null}
           {memories.groups.map((group) => (
             <div className="uib-settings-memory-group" key={group.title}>
               <span className="uib-settings-memory-group-title">{group.title}</span>
@@ -673,6 +682,14 @@ export interface SettingsPrivacyProps extends SettingsPageNote {
   download?: SettingsAction | undefined;
   /** «Slett all historikk». The host asks the reader to confirm. */
   clearHistory?: { onClear: () => void } | undefined;
+  memory?:
+    | {
+        notes: number;
+        retentionDays?: number | undefined;
+        onShow?: (() => void) | undefined;
+        onForgetAll?: (() => void) | undefined;
+      }
+    | undefined;
   headingLevel?: HeadingLevel | undefined;
   children?: ReactNode;
   className?: string | undefined;
@@ -686,13 +703,14 @@ export const SettingsPrivacy = ({
   shared,
   download,
   clearHistory,
+  memory,
   headingLevel,
   children,
   settingsNote,
   className,
 }: SettingsPrivacyProps) => {
   const t = useT();
-  const drawn = !!(keepThreads || improve || shared || given(download) || clearHistory);
+  const drawn = !!(keepThreads || improve || shared || given(download) || clearHistory || memory);
   const days = keepThreads?.options ?? [30, 60, 90];
   return (
     <SettingsPage
@@ -713,6 +731,30 @@ export const SettingsPrivacy = ({
       }
       title={t('settings.privacy')}
     >
+      {memory ? (
+        <SettingsRow
+          description={[
+            t('settings.memoryNotes', { count: memory.notes }),
+            memory.retentionDays
+              ? t('settings.memoriesKept', { days: memory.retentionDays })
+              : undefined,
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          title={t('settings.memories')}
+        >
+          {() => (
+            <div className="uib-settings-inline">
+              {memory.onShow ? (
+                <Button data-size="sm" onClick={memory.onShow} variant="secondary">
+                  {t('settings.memoryShow')}
+                </Button>
+              ) : null}
+              {memory.onForgetAll ? <ForgetAll onForgetAll={memory.onForgetAll} /> : null}
+            </div>
+          )}
+        </SettingsRow>
+      ) : null}
       {keepThreads ? (
         <ChoiceRow
           choice={{

@@ -253,6 +253,30 @@ describe('the assistant a layout describes', () => {
     expect(drawn.textContent).toContain('Rapporteringen er fast');
   });
 
+  it('says the written answer is being checked, and why the sources wait, until they come', async () => {
+    const { api } = fakeApi();
+    let release!: () => void;
+    const checked = new Promise<void>((resolve) => (release = resolve));
+    api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      yield { type: 'conversation', conversationId: 't-new' };
+      yield { type: 'text', text: answer };
+      yield { type: 'step', step: { stage: 'answer-written' } };
+      await checked;
+      yield {
+        type: 'done',
+        answer: { id: 'a1', text: answer, sources: [source], citations: [], noAnswer: false },
+      };
+    };
+    draw(state('knowledge-assistant').layout, api);
+    await send();
+    expect(await screen.findByText('Kontrollerer svaret mot kildene …')).toBeTruthy();
+    expect(screen.queryByText('Skriver svar …')).toBeNull();
+    expect(document.body.textContent).toContain('Kildene vises her når kontrollen er ferdig.');
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryByText('Kontrollerer svaret mot kildene …')).toBeNull());
+    expect(document.body.textContent).not.toContain('Kildene vises her når kontrollen er ferdig.');
+  });
+
   it('retitles a step genki names again by its id, rather than adding one (#758)', async () => {
     const { api } = fakeApi();
     const ask0 = api.ask;
@@ -1744,7 +1768,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       expect(within(settingsNav()).getByRole('button', { name: 'Beta-funksjoner' })).toBeTruthy();
     });
 
-    it('ends each page with something to choose with the profile’s note, as the current look’s settings do', async () => {
+    it('ends «Generelt» and «Beta-funksjoner» with the profile’s note, not the pages kept outside the browser', async () => {
       const settingsNote = 'Valgene huskes i denne nettleseren.';
       history.replaceState(null, '', '/#innstillinger');
       render(
@@ -1766,7 +1790,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       expect(pageEnd()).toBe(settingsNote);
       go(/^Om deg/);
       await screen.findByRole('heading', { level: 1, name: 'Om deg' });
-      expect(pageEnd()).toBe(settingsNote);
+      expect(screen.queryByText(settingsNote)).toBeNull();
       go(/^Beta-funksjoner/);
       await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
       expect(pageEnd()).toBe(settingsNote);

@@ -150,7 +150,7 @@ export const cellCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof ch
         asVerifier(ctx),
         verifierRequest(input.query ?? '', lines, evidence, params.temperature),
       );
-      const verdict = parseVerdict(reply.content);
+      const verdict = parseVerdict(reply.content, evidence);
       const byId = new Map(verdict.segments.map((s) => [s.id, s]));
       judged.forEach((cell, i) => {
         const said = byId.get(i + 1);

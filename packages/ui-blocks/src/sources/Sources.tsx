@@ -58,7 +58,14 @@ export type SourcesVariant = 'panel' | 'compact' | 'tool';
 
 /** What became of the answer the sources belong to, or `unasked` before the first question. */
 export type SourcesAnswerStatus =
-  'unasked' | 'streaming' | 'complete' | 'aborted' | 'failed' | 'clarification';
+  | 'unasked'
+  | 'streaming'
+  | 'checking'
+  | 'complete'
+  | 'aborted'
+  | 'failed'
+  | 'clarification'
+  | 'plan';
 
 export interface SourcesProps {
   sources?: readonly SourceDocument[] | undefined;
@@ -186,13 +193,9 @@ const titleKey = (title: string) => title.trim().replace(/\s+/g, ' ').toLocaleLo
 const attachedFile = (source: SourceDocument) =>
   source.documentId?.startsWith('attached:') ?? false;
 
-/**
- * Each document's name, with its id after it when another document has the same title. A kept
- * document counts like any other, so two «Eget dokument» stay apart where no host names them (#1377).
- */
 export const distinctNames = (
   sources: readonly SourceDocument[],
-  name: (title: string, id: string) => string,
+  name: (title: string, n: string) => string,
 ) => {
   const counts = new Map<string, number>();
   for (const source of sources.filter((s) => !attachedFile(s)))
@@ -202,6 +205,7 @@ export const distinctNames = (
   for (const source of sources.filter((s) => s.kind === 'lookup'))
     lookupCounts.set(titleKey(source.title), (lookupCounts.get(titleKey(source.title)) ?? 0) + 1);
   const lookupsSoFar = new Map<string, number>();
+  const documentsSoFar = new Map<string, number>();
   return sources.map((source) => {
     const key = titleKey(source.title);
     if (attachedFile(source) || (counts.get(key) ?? 0) < 2) return source.title.trim();
@@ -211,9 +215,10 @@ export const distinctNames = (
       lookupsSoFar.set(key, n);
       return `${source.title.trim()} (${n})`;
     }
-    return source.documentId
-      ? name(source.title.trim(), source.documentId.split('::').at(-1) ?? source.documentId)
-      : source.title.trim();
+    if (!source.documentId) return source.title.trim();
+    const n = (documentsSoFar.get(key) ?? 0) + 1;
+    documentsSoFar.set(key, n);
+    return name(source.title.trim(), String(n));
   });
 };
 
@@ -468,7 +473,15 @@ const AnswerSwitcher = ({
 };
 
 type EmptyKind =
-  'unasked' | 'none' | 'aborted' | 'failed' | 'clarification' | 'notStored' | 'notKept';
+  | 'unasked'
+  | 'none'
+  | 'aborted'
+  | 'failed'
+  | 'clarification'
+  | 'checking'
+  | 'plan'
+  | 'notStored'
+  | 'notKept';
 
 /** Why an answer has no sources; from a store that keeps none, they are unknown, not empty. */
 const emptyKind = (
@@ -477,7 +490,7 @@ const emptyKind = (
   sourcesNotStored: boolean,
 ): EmptyKind => {
   if (status === 'unasked' || status === 'aborted' || status === 'failed') return status;
-  if (status === 'clarification') return 'clarification';
+  if (status === 'clarification' || status === 'checking' || status === 'plan') return status;
   if (citationCount > 0) return 'notStored';
   return sourcesNotStored ? 'notKept' : 'none';
 };
@@ -511,6 +524,10 @@ const EmptyState = ({
             : t('sources.clarificationTitleUnnamed'),
           t('sources.clarification'),
         ];
+      case 'checking':
+        return [t('sources.checkingTitle'), t('sources.checking')];
+      case 'plan':
+        return [t('sources.unaskedTitle'), t('sources.plan')];
       case 'notStored':
         return [t('sources.notStoredTitle'), t('sources.notStored')];
       case 'notKept':

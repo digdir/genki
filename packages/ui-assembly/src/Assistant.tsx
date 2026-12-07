@@ -64,6 +64,7 @@ import {
   type SourceDocument,
   type SourceSelection,
   type SourceTarget,
+  type SourcesAnswerStatus,
 } from '@genai/ui-blocks';
 import {
   ChristmasLights,
@@ -88,7 +89,8 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { aboutYouProps } from './about-you.js';
+import { aboutYouProps, privacyMemoryProps } from './about-you.js';
+import type { AnswerData } from './api.js';
 import { AfterAnswer } from './after-answer.js';
 import { phrase, useT, type AssemblyTranslator } from './i18n.js';
 import { PlanTurn } from './plan-turn.js';
@@ -238,6 +240,14 @@ const saveFile = (blob: Blob, name: string) => {
 };
 
 // No time at the end of the row: the answer's time said little and crowded the actions.
+const sourcesStatus = (answer: AnswerData | undefined): SourcesAnswerStatus => {
+  if (!answer) return 'unasked';
+  if (answer.plan) return 'plan';
+  if (answer.status === 'streaming' && answer.checking && !answer.sources?.length)
+    return 'checking';
+  return answer.status;
+};
+
 const AnswerRow = ({
   a,
   turn,
@@ -752,9 +762,13 @@ const AssistantLayout = ({
           actions={(turn, parts) => (
             <>
               <PlanTurn a={a} turn={turn} />
-              <SearchedFiles a={a} turn={turn} />
-              <AnswerRow a={a} turn={turn} search={parts.search} />
-              <AfterAnswer a={a} turn={turn} />
+              {turn.plan ? null : (
+                <>
+                  <SearchedFiles a={a} turn={turn} />
+                  <AnswerRow a={a} turn={turn} search={parts.search} />
+                  <AfterAnswer a={a} turn={turn} />
+                </>
+              )}
               {refs.main.length > 0 ? (
                 <div className="uia-answer-blocks">
                   {refs.main.map((ref, i) =>
@@ -1341,9 +1355,9 @@ const AssistantLayout = ({
       color="neutral"
       {...(titled ? {} : { title: false })}
       sources={a.activeAnswer?.sources}
-      answerStatus={a.activeAnswer ? a.activeAnswer.status : 'unasked'}
+      answerStatus={sourcesStatus(a.activeAnswer)}
       citations={a.citations}
-      loading={a.activeAnswer?.status === 'streaming' && !a.activeAnswer.sources}
+      loading={sourcesStatus(a.activeAnswer) === 'streaming' && !a.activeAnswer?.sources}
       corpus={a.corpus?.label}
       assistantName={name}
       target={a.sourceTarget}
@@ -1577,7 +1591,6 @@ const AssistantLayout = ({
           {...aboutYouProps(a)}
           name={a.profile?.signedInAs}
           organisation={a.profile?.organisation}
-          settingsNote={settingsNote}
         />
       ) : settingsView === 'beta' ? (
         <SettingsBeta
@@ -1588,7 +1601,9 @@ const AssistantLayout = ({
           settingsNote={settingsNote}
         />
       ) : settingsView === 'privacy' ? (
-        <SettingsPrivacy settingsNote={settingsNote} />
+        <SettingsPrivacy
+          {...privacyMemoryProps(a, () => startTransition(() => setSettingsView('about-you')))}
+        />
       ) : (
         <SettingsGeneral {...general} settingsNote={settingsNote} />
       );

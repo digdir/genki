@@ -7,6 +7,9 @@ export const nbSources = defineNamespace({
   none: 'Svaret viser ikke til noen utdrag fra dokumentene.',
   unaskedTitle: 'Ingen kilder ennå',
   unasked: 'Kildene vises her når du har stilt et spørsmål.',
+  checkingTitle: 'Kontrollerer svaret mot kildene',
+  checking: 'Kildene vises her når kontrollen er ferdig.',
+  plan: 'Kildene vises her når planen er gjennomført.',
   unaskedQuote:
     'Hvert utdrag er et sitat fra et dokument på {corpus}, med samme nummer som markøren i svaret.',
   unaskedQuoteNoCorpus:
@@ -124,6 +127,9 @@ export const enSources = {
   none: 'The answer cites no excerpts from the documents.',
   unaskedTitle: 'No sources yet',
   unasked: 'The sources show here once you have asked a question.',
+  checkingTitle: 'Checking the answer against the sources',
+  checking: 'The sources show here once the check is done.',
+  plan: 'The sources show here once the plan has run.',
   unaskedQuote:
     'Each excerpt is a quote from a document in {corpus}, with the same number as the marker in the answer.',
   unaskedQuoteNoCorpus:

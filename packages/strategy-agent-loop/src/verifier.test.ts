@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   capEvidence,
   joinAnswer,
+  parseVerdict,
   segmentAnswer,
+  verdictBatches,
   verifiedAnswer,
   type Verdict,
 } from './verifier.js';
@@ -213,6 +215,57 @@ describe('the verdict', () => {
       rules,
     );
     expect(out.gaps).toEqual(['en', 'a', 'b', 'c', 'd']);
+  });
+});
+
+describe('the compact verdict', () => {
+  const evidence = [
+    { id: 'chunk-a', text: 'A', markers: [] },
+    { id: 'chunk-b', text: 'B', markers: [] },
+  ];
+
+  it('maps source refs back to the ids of the sources sent, and an unknown ref backs nothing', () => {
+    const verdict = parseVerdict(
+      JSON.stringify({
+        supported: [
+          { id: 1, sources: ['S2'] },
+          { id: 2, sources: ['S9'] },
+        ],
+        unsupported: [3],
+        notClaims: [4],
+        gaps: [],
+      }),
+      evidence,
+    );
+    expect(verdict.segments).toEqual([
+      { id: 4, claim: false, supported: false, excerpts: [] },
+      { id: 1, claim: true, supported: true, excerpts: ['chunk-b'] },
+      { id: 2, claim: true, supported: true, excerpts: [] },
+      { id: 3, claim: true, supported: false, excerpts: [] },
+    ]);
+  });
+
+  it('never shows an unsupported claim as supported: a segment in two lists counts as unsupported', () => {
+    const verdict = parseVerdict(
+      JSON.stringify({
+        supported: [{ id: 1, sources: ['S1'] }],
+        unsupported: [1],
+        notClaims: [1],
+        gaps: [],
+      }),
+      [{ id: 'c1', text: 'A', markers: [1] }],
+    );
+    expect(verifiedAnswer('A [1].', verdict, rules)).toMatchObject({ removed: 1 });
+  });
+
+  it('splits a long line across checks without losing or repeating a segment', () => {
+    const lines = segmentAnswer(`${'Ja. '.repeat(5)}\n${'Nei. '.repeat(4)}`);
+    const batches = verdictBatches(lines, 3);
+    expect(batches.map((b) => b.flatMap((l) => l.segments.map((s) => s.id)))).toEqual([
+      [1, 2, 3],
+      [4, 5, 6],
+      [7, 8, 9],
+    ]);
   });
 });
 
