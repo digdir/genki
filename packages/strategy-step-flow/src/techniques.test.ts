@@ -4,7 +4,9 @@ import type { Strategy } from '@genai/kernel';
 import { verdictSchemaName } from '@genai/strategy-agent-loop';
 import { chunk, fakeModels, flowFrom, notices, run, steps, tenant } from './harness.test-utils.js';
 
-const recordingAgent = () => {
+const recordingAgent = (
+  verifier: Record<string, unknown> = { claims: 3, removed: 1, outcome: 'partial' },
+) => {
   const configs: Record<string, unknown>[] = [];
   const inputs: Input[] = [];
   const agent: Strategy<unknown> = {
@@ -17,7 +19,7 @@ const recordingAgent = () => {
       yield { type: 'kernel.notice', data: { kind: 'read', chunks: [{ id: 'c1' }, { id: 'c2' }] } };
       yield {
         type: 'kernel.notice',
-        data: { stage: 'verifier', claims: 3, removed: 1, outcome: 'partial' },
+        data: { stage: 'verifier', ...verifier },
       };
       yield {
         type: 'kernel.result',
@@ -211,6 +213,20 @@ describe('techniques in the step-flow runtime', () => {
     });
   });
 
+  it('agent@2 counts only the claims a cut check covered as checked, out of all of them', async () => {
+    const { agent } = recordingAgent({ claims: 34, checked: 30, removed: 2, outcome: 'partial' });
+    const { events } = await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(notices(events)).toContainEqual(
+      expect.objectContaining({
+        stage: 'evidence',
+        claims: { checked: 30, supported: 28, total: 34 },
+      }),
+    );
+  });
+
   it('a fill the runtime cannot run yet refuses the run', async () => {
     const { agent, configs } = recordingAgent();
     const { result } = await run(
@@ -362,10 +378,9 @@ describe('techniques in the step-flow runtime', () => {
         (request) => {
           expect(request.jsonSchema?.name).toBe(verdictSchemaName);
           return JSON.stringify({
-            segments: [
-              { id: 1, claim: true, supported: true, excerpts: ['c2'] },
-              { id: 2, claim: true, supported: false, excerpts: [] },
-            ],
+            supported: [{ id: 1, sources: ['c2'] }],
+            unsupported: [2],
+            notClaims: [],
             gaps: ['månen'],
           });
         },

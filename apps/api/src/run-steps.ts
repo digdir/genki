@@ -52,7 +52,7 @@ export interface EvidenceEntry {
   step: string;
   read: string[];
   cited: string[];
-  claims?: { checked: number; supported: number };
+  claims?: { checked: number; supported: number; total?: number };
 }
 
 export type AgentPhase = 'plan' | 'search' | 'assess' | 'answer';
@@ -1587,27 +1587,36 @@ export class RunMapper {
     const claims = record(data.claims);
     const checked = num(claims.checked);
     const supported = num(claims.supported);
+    const total = num(claims.total);
     const entry: EvidenceEntry = {
       step: String(data.step ?? ''),
       read: strings(data.read),
       cited: strings(data.cited),
       ...(checked === undefined || supported === undefined
         ? {}
-        : { claims: { checked, supported } }),
+        : { claims: { checked, supported, ...(total === undefined ? {} : { total }) } }),
     };
     this.evidence.push(entry);
     this.add(
       this.completed(e, ts, prev, {
         type: 'guard',
         title: t('runs.evidenceTitle', { step: entry.step }),
-        summary: entry.claims
-          ? t('runs.evidenceClaims', {
+        summary: entry.claims?.total
+          ? t('runs.evidenceClaimsPartly', {
               read: entry.read.length,
               cited: entry.cited.length,
               supported: entry.claims.supported,
               checked: entry.claims.checked,
+              total: entry.claims.total,
             })
-          : t('runs.evidenceSummary', { read: entry.read.length, cited: entry.cited.length }),
+          : entry.claims
+            ? t('runs.evidenceClaims', {
+                read: entry.read.length,
+                cited: entry.cited.length,
+                supported: entry.claims.supported,
+                checked: entry.claims.checked,
+              })
+            : t('runs.evidenceSummary', { read: entry.read.length, cited: entry.cited.length }),
         blocks: [],
         ...this.rawOf(data),
       }),
@@ -1704,12 +1713,15 @@ export class RunMapper {
     );
     const claims = num(data.claims) ?? 0;
     const removed = num(data.removed) ?? 0;
+    const checked = num(data.checked) ?? claims;
     const summary =
       data.degraded === true
         ? t('steps.verifierUnchecked')
-        : data.called === false
-          ? t('steps.verifierNoCall', { outcome })
-          : outcome;
+        : checked < claims
+          ? t('steps.verifierPartlyChecked', { checked, claims })
+          : data.called === false
+            ? t('steps.verifierNoCall', { outcome })
+            : outcome;
     this.add(
       this.completed(e, ts, prev, {
         type: 'guard',
@@ -1722,6 +1734,9 @@ export class RunMapper {
                   kind: 'kv' as const,
                   rows: [
                     [t('steps.verifierClaims'), String(claims)],
+                    ...(checked < claims
+                      ? [[t('steps.verifierChecked'), String(checked)] as [string, string]]
+                      : []),
                     [t('steps.verifierRemoved'), String(removed)],
                   ] as [string, string][],
                 },

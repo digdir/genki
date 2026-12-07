@@ -20,14 +20,17 @@ const judge =
   (support: Record<number, string[] | 'no-claim' | 'skip'>, gaps: string[] = []) =>
   (request: ChatRequest) =>
     JSON.stringify({
-      segments: segmentIds(request).flatMap((id) => {
+      supported: segmentIds(request).flatMap((id) => {
         const s = support[id] ?? [];
-        if (s === 'skip') return [];
-        if (s === 'no-claim') return [{ id, claim: false, supported: false, excerpts: [] }];
-        return [{ id, claim: true, supported: s.length > 0, excerpts: s }];
+        return Array.isArray(s) && s.length > 0 ? [{ id, sources: s }] : [];
       }),
+      unsupported: segmentIds(request).filter((id) => (support[id] ?? []).length === 0),
+      notClaims: segmentIds(request).filter((id) => support[id] === 'no-claim'),
       gaps,
     });
+
+const allBackedBy = (chunk: string, count: number) =>
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, [chunk]]));
 
 const twoClaims = 'Digdir skal digitalisere [3]. Budsjettet er 300 millioner kroner [2].';
 
@@ -66,7 +69,7 @@ describe('final verification', () => {
     expect(verifiers).toHaveLength(1);
     expect(verifiers[0]?.model).toBe('fallback');
     expect(verifiers[0]?.request.jsonSchema?.schema).toMatchObject({
-      required: ['segments', 'gaps'],
+      required: ['supported', 'unsupported', 'notClaims', 'gaps'],
     });
   });
 
@@ -77,10 +80,10 @@ describe('final verification', () => {
       out.seen.find((s) => s.kind === 'verifier')?.request.messages[1]?.content,
     );
     expect(prompt).toContain(
-      '<untrusted_data kind="source" id="c3" title="Rapport 3" markers="[3]">',
+      '<untrusted_data kind="source" id="S3" title="Rapport 3" markers="[3]">',
     );
     expect(prompt).toContain('⟨2⟩ Budsjettet er 300 millioner kroner [2].');
-    expect(prompt).not.toContain('id="c4"');
+    expect(prompt).not.toContain('title="Rapport 4"');
   });
 
   it('keeps an answer whose every claim a read excerpt supports', async () => {
@@ -205,6 +208,78 @@ describe('final verification', () => {
     expect(out.text).toContain(
       'Svaret kunne ikke kontrolleres mot kildene. Les kildene selv før du bruker det.',
     );
+  });
+
+  it('a long answer with 40 claims is checked in full', async () => {
+    const answer = Array.from(
+      { length: 40 },
+      (_, i) => `Funn nummer ${i + 1} står i rapporten [1].`,
+    ).join(' ');
+    const out = await runFinal({ answer, verify: judge(allBackedBy('c1', 40)) });
+
+    expect(out.seen.filter((s) => s.kind === 'verifier')).toHaveLength(1);
+    expect(verifierNotice(out.notices)).toMatchObject({
+      outcome: 'answer',
+      claims: 40,
+      checked: 40,
+      removed: 0,
+    });
+  });
+
+  it('an answer longer than one check is checked in batches, every claim once', async () => {
+    const answer = Array.from(
+      { length: 200 },
+      (_, i) => `Funn ${i + 1} står i rapporten [1].`,
+    ).join('\n');
+    const out = await runFinal({ answer, verify: judge(allBackedBy('c1', 200)) });
+
+    const sent = out.seen
+      .filter((s) => s.kind === 'verifier')
+      .flatMap((s) => segmentIds(s.request));
+    expect(sent).toHaveLength(200);
+    expect(new Set(sent).size).toBe(200);
+    expect(verifierNotice(out.notices)).toMatchObject({
+      outcome: 'answer',
+      claims: 200,
+      checked: 200,
+    });
+  });
+
+  it('a cut check reports how many claims it covered', async () => {
+    const answer = Array.from(
+      { length: 100 },
+      (_, i) => `Funn ${i + 1} står i rapporten [1].`,
+    ).join(' ');
+    const out = await runFinal({
+      answer,
+      verify: (request) =>
+        segmentIds(request).includes(100)
+          ? '{"supported":[{"id":81,"sources":["S1"]},{"id":82,"sou'
+          : judge(allBackedBy('c1', 100))(request),
+    });
+
+    expect(verifierNotice(out.notices)).toMatchObject({
+      outcome: 'partial',
+      claims: 100,
+      checked: 80,
+      removed: 0,
+    });
+    expect(verifierNotice(out.notices)?.degraded).toBeUndefined();
+    expect(out.text).toContain('Funn 100 står i rapporten');
+    expect(out.text).toContain(
+      '80 av 100 påstander ble kontrollert mot kildene. Les kildene selv for resten.',
+    );
+  });
+
+  it('never reports 0 of 0 claims when the check failed on an answer with claims', async () => {
+    const out = await runFinal({ verify: () => '{"supported":[' });
+
+    expect(verifierNotice(out.notices)).toMatchObject({
+      outcome: 'partial',
+      degraded: true,
+      claims: 2,
+      checked: 0,
+    });
   });
 
   it('words the outcome in English for an English question', async () => {
@@ -345,8 +420,8 @@ describe('final verification', () => {
     const prompt = String(
       out.seen.find((s) => s.kind === 'verifier')?.request.messages[1]?.content,
     );
-    expect(prompt).toContain('id="tool-1" title="register"');
-    expect(prompt).not.toContain('id="tool-2"');
+    expect(prompt).toContain('id="S1" title="register"');
+    expect(prompt).not.toContain('id="S2"');
     expect(out.text).toBe('Digdir har 1200 ansatte.');
     expect(verifierNotice(out.notices)).toMatchObject({ outcome: 'answer' });
   });
