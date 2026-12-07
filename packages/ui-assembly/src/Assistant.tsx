@@ -705,7 +705,8 @@ const AssistantLayout = ({
             : {})}
           onRegenerate={(turn, question) => {
             const own = a.turns.find((t) => t.id === turn.id || `${t.id}-q` === question?.id);
-            const asked = question?.text ?? own?.question;
+            // The turn's own text: a started plan's message on screen is not what it sent.
+            const asked = own?.question || question?.text;
             if (asked) a.send(asked, { replaces: own?.id ?? turn.id, ...own?.steering });
           }}
           onAtEndChange={setAtEnd}

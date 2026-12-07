@@ -1659,6 +1659,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             }),
           ),
           rules,
+          query,
           unchecked,
         );
         degraded = failed.length > 0 && failed.length === batches.length;

@@ -82,7 +82,10 @@ const owners: Record<string, { sheets: string[]; texts: Record<string, Record<st
 const notABlock = ['shell', 'declarative', 'markdown', 'states', 'seasonal'];
 
 const variableUses = (css: string) => {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+  const text = css
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\( /g, '(');
   const uses: { name: string; fallback: string }[] = [];
   for (let start = text.indexOf('var(--genai-'); start >= 0;) {
     let depth = 0;
@@ -146,6 +149,13 @@ describe('the looks of the built-in blocks', () => {
   it('refuses a stylesheet that reads a variable its manifest does not declare', () => {
     const manifest = manifestOf('sources') as BuiltInLookManifest;
     const css = '.x { gap: var(--genai-sources-made-up-gap, var(--ds-size-2)); }';
+    expect(undeclaredVariables(manifest, css)).toEqual(['--genai-sources-made-up-gap']);
+  });
+
+  it('reads a variable whose var( breaks over lines, as prettier writes a long one', () => {
+    const manifest = manifestOf('sources') as BuiltInLookManifest;
+    const css =
+      '.x {\n  gap: var(\n    --genai-sources-made-up-gap,\n    var(--ds-size-2)\n  );\n}';
     expect(undeclaredVariables(manifest, css)).toEqual(['--genai-sources-made-up-gap']);
   });
 

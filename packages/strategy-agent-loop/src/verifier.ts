@@ -25,8 +25,37 @@ export interface AnswerLine {
   segments: AnswerSegment[];
 }
 
+const profileNote = /^[\s*_]*(?:ut fr[aå] profilen din|based on your profile)\b/i;
 const listPrefix = /^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+/;
 const sentenceEnds = new Set(['.', '!', '?']);
+const abbreviations = new Set([
+  'p',
+  'pp',
+  's',
+  'ss',
+  'nr',
+  'kap',
+  'jf',
+  'ca',
+  'bl.a',
+  'f.eks',
+  'e.g',
+  'i.e',
+  'cf',
+  'fig',
+  'pkt',
+  'vol',
+  'mill',
+  'mrd',
+]);
+
+const endsAbbreviation = (text: string, dot: number) => {
+  const word = /[\p{L}.]/u;
+  let start = dot;
+  while (start > Math.max(0, dot - 6) && word.test(text[start - 1] as string)) start -= 1;
+  if (start > 0 && word.test(text[start - 1] as string)) return false;
+  return abbreviations.has(text.slice(start, dot).toLowerCase());
+};
 
 const markerEnd = (line: string, at: number) => {
   if (line[at] !== '[') return at;
@@ -43,7 +72,7 @@ const sentencesOf = (text: string): { text: string; after: string }[] => {
   let start = 0;
   let i = 0;
   while (i < text.length) {
-    if (!sentenceEnds.has(text[i] as string)) {
+    if (!sentenceEnds.has(text[i] as string) || (text[i] === '.' && endsAbbreviation(text, i))) {
       i += 1;
       continue;
     }
@@ -92,7 +121,7 @@ export const segmentAnswer = (answer: string): AnswerLine[] => {
         line,
         text: s.text,
         after: s.after,
-        claimable: true,
+        claimable: s.text.length > 200 || !profileNote.test(s.text),
       })),
     };
   });
@@ -101,7 +130,9 @@ export const segmentAnswer = (answer: string): AnswerLine[] => {
 export const joinAnswer = (lines: AnswerLine[], keep: (segment: AnswerSegment) => boolean) => {
   const out: string[] = [];
   for (const line of lines) {
-    const kept = line.segments.filter(keep);
+    const left = line.segments.filter(keep);
+    const kept =
+      left.length < line.segments.length ? left.filter((s) => /\p{L}/u.test(s.text)) : left;
     if (line.segments.length && !kept.length) continue;
     const text =
       line.prefix + kept.map((s, i) => s.text + (i < kept.length - 1 ? s.after : '')).join('');
@@ -175,7 +206,7 @@ The answer is split into numbered segments. Put the id of every segment in exact
 - unsupported: claims no source states.
 - notClaims: segments that state no fact. Headings, greetings, transitions, the answer's own caveats and questions back to the user are not claims. A figure, a date, a name, a finding, a rule or what a document says is a claim.
 
-In gaps, name each part of the question the sources do not answer, and the topic of each claim that is not supported, as short phrases in the language of the question. Leave gaps empty when the sources cover the question and every claim.`;
+In gaps, name only the parts of the question the sources do not answer, as short phrases in the language of the question. A claim that is not supported is no gap: it is reported on its own. The user, and what the answer says about them, is never a gap. Leave gaps empty when the sources cover the question.`;
 
 const evidenceChars = 60000;
 const evidenceItemChars = 8000;
@@ -320,7 +351,25 @@ export interface Verification {
   removed: number;
 }
 
-const cleanGaps = (gaps: string[]) =>
+const wordsOf = (text: string) => text.toLowerCase().match(/\p{L}{3,}|\d+/gu) ?? [];
+
+const share = (words: string[], of: ReadonlySet<string>) =>
+  words.length ? words.filter((w) => of.has(w)).length / words.length : 0;
+
+const outsideQuestion = (
+  gap: string,
+  removed: ReadonlySet<string>,
+  question: ReadonlySet<string>,
+) => {
+  const words = wordsOf(gap);
+  return share(words, removed) >= 0.6 && share(words, question) < 0.5;
+};
+
+const cleanGaps = (
+  gaps: string[],
+  removed: ReadonlySet<string> = new Set(),
+  question: ReadonlySet<string> = new Set(),
+) =>
   [
     ...new Set(
       gaps
@@ -330,7 +379,7 @@ const cleanGaps = (gaps: string[]) =>
             .replace(/\s+/g, ' ')
             .trim(),
         )
-        .filter(Boolean),
+        .filter((g) => g && !outsideQuestion(g, removed, question)),
     ),
   ]
     .slice(0, 5)
@@ -340,6 +389,7 @@ export const verifiedAnswer = (
   answer: string,
   verdict: Verdict,
   rules: SupportRules,
+  question = '',
   unchecked: ReadonlySet<number> = new Set(),
 ): Verification => {
   const lines = segmentAnswer(answer);
@@ -350,7 +400,16 @@ export const verifiedAnswer = (
     unchecked,
   );
   const removed = unsupported.size;
-  const gaps = cleanGaps(verdict.gaps);
+  const gaps = cleanGaps(
+    verdict.gaps,
+    new Set(
+      lines
+        .flatMap((l) => l.segments)
+        .filter((s) => unsupported.has(s.id))
+        .flatMap((s) => wordsOf(s.text)),
+    ),
+    new Set(wordsOf(question)),
+  );
   const outcome: VerifierOutcome =
     claims > 0 && removed === claims && uncheckedClaims === 0
       ? 'not-covered'
