@@ -15,8 +15,7 @@ const forwardHost = {
       if (asked.endsWith('.localhost')) request.setHeader('x-forwarded-host', asked);
     }),
 };
-// A hosted client admits writes only from its own hostnames' origins, so the dev server, which
-// stands in for VITE_GENKI_HOST, sends that origin on instead of its own localhost one.
+// A hosted client admits writes only from its own origin, so send VITE_GENKI_HOST's.
 const hostedOrigin = {
   configure: (proxy: { on: (event: 'proxyReq', handler: ProxyReq) => void }) =>
     proxy.on('proxyReq', (request, incoming) => {

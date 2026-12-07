@@ -124,8 +124,7 @@ export const useFeedback = ({
     send({ rating, reasons, comment }, true);
   };
 
-  // Thanks only once the person is done: after «Send», or «Hopp over» on a rating already sent.
-  // While the form is open the rating is sent quietly; a failure is said at once.
+  // Thanks only after «Send» or «Hopp over»; a failure is said at once.
   const message: { text: string; color: 'success' | 'danger' } | undefined =
     result === 'failed'
       ? { text: t('answerActions.notSent'), color: 'danger' }
