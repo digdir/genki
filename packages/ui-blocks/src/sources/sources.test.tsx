@@ -767,16 +767,18 @@ describe('the cards and the search', () => {
     expect(within(region as HTMLElement).getByText(/kudos::2021-3/)).toBeTruthy();
   });
 
-  it('tells two documents with one title apart by their number', () => {
+  it('tells two documents with one title apart by their order, never by their ids', () => {
     render(
       <Sources
         sources={[
-          { ...nkom, documentId: 'kudos::1' },
-          { ...nkom, documentId: 'kudos::2', excerpts: [] },
+          { ...nkom, documentId: 'kudos:eadad713-5b1e-4f0e-9d2c-1a2b3c4d5e6f' },
+          { ...nkom, documentId: 'kudos::90777', excerpts: [] },
         ]}
       />,
     );
+    expect(screen.getByRole('heading', { name: `${nkom.title}, dokument 1` })).toBeTruthy();
     expect(screen.getByRole('heading', { name: `${nkom.title}, dokument 2` })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/eadad713|90777/);
   });
 });
 
@@ -901,6 +903,20 @@ describe('a panel with no sources says why', () => {
     expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
       'Kilder',
     ]);
+  });
+
+  it('says the answer is being checked instead of drawing skeletons while the checks run', () => {
+    draw({ sources: undefined, answerStatus: 'checking' });
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(
+      'Kontrollerer svaret mot kildene',
+    );
+  });
+
+  it('says a plan has no sources yet, never that the answer has none', () => {
+    draw({ sources: [], answerStatus: 'plan' });
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Ingen kilder ennå');
+    expect(document.body.textContent).not.toContain('Ingen kilder til dette svaret');
   });
 
   it('draws nothing when the app passes neither sources nor a status', () => {
@@ -1261,10 +1277,10 @@ describe("the person's own documents (#1377)", () => {
     excerpts: [{ chunkId: `${id}#0`, text: 'Tekst.' }],
   });
 
-  it('two kept documents with the same title are still told apart by their id', () => {
-    expect(distinctNames([kept('k1'), kept('k2')], (title, id) => `${title} (${id})`)).toEqual([
-      'Eget dokument (k1)',
-      'Eget dokument (k2)',
+  it('two kept documents with the same title are still told apart by their order', () => {
+    expect(distinctNames([kept('k1'), kept('k2')], (title, n) => `${title} (${n})`)).toEqual([
+      'Eget dokument (1)',
+      'Eget dokument (2)',
     ]);
   });
 

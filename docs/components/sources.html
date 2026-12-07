@@ -145,7 +145,7 @@
                 its cleaned file name from the reader's own list. Every own file, a kept one too, is
                 «Ditt dokument» under its name, says it has no link, and turns the disclaimer to the
                 one that names the person's own documents; two kept documents with the same title
-                are still told apart by their id where the host does not name them (<a
+                are still told apart by their order where the host does not name them (<a
                   href="https://github.com/digdir/genki/issues/1377"
                   >genki#1377</a
                 >).
@@ -208,10 +208,12 @@
               <li>
                 <code>answerStatus</code> and <code>sourcesNotStored</code>: an empty panel says
                 why. Nothing asked yet, stopped before the sources came, failed, waiting on a
-                question back, or sources the store did not keep. <code>streaming</code> shows the
-                loading state. <code>loading</code> shows it too, before anything is known.
-                <code>assistantName</code> names who asked back, «KI-assistenten» without it. Under
-                a host's <code>ChristmasShown</code>, «Ingen kilder ennå» has a small tree over it.
+                question back, a plan not started yet (<code>plan</code>), the answer being checked
+                against the sources (<code>checking</code>), or sources the store did not keep.
+                <code>streaming</code> shows the loading state. <code>loading</code> shows it too,
+                before anything is known. <code>assistantName</code> names who asked back,
+                «KI-assistenten» without it. Under a host's <code>ChristmasShown</code>, «Ingen
+                kilder ennå» has a small tree over it.
               </li>
               <li>
                 <code>variant</code>: <code>panel</code> (the default), <code>compact</code>, or

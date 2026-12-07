@@ -415,6 +415,7 @@ export const chatLook = {
     'answer.sourceLost': [],
     'answer.sourceLostNote': [],
     'answer.writing': [],
+    'answer.checking': [],
     'answer.noSources': [],
     'answer.readingFiles': ['names'],
     'answer.readingSeconds': ['names', 'seconds'],

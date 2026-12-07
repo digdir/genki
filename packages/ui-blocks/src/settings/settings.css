@@ -315,6 +315,10 @@
     padding-block-start: var(--genai-settings-row-padding-block, var(--ds-size-4));
   }
 
+  .uib-settings-inline > .uib-settings-forget-all {
+    padding-block-start: 0;
+  }
+
   /* The shared threads, each on the quiet ground with «Slutt å dele» at its end. */
   .uib-settings-shared {
     gap: var(--genai-settings-shared-gap, var(--ds-size-2));

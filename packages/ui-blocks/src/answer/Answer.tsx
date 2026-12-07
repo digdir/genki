@@ -124,6 +124,7 @@ export interface AnswerProps {
    * screen reader.
    */
   reading?: AnswerReading | undefined;
+  checking?: boolean | undefined;
   /** The row under a finished answer, such as copying and feedback. */
   actions?: ReactNode;
   /** Who answered, for a screen reader. Without it, the AI assistant. */
@@ -327,6 +328,7 @@ export const Answer = ({
   onRegenerate,
   failure,
   reading,
+  checking,
   actions,
   assistantName,
   headingLevel = 3,
@@ -668,7 +670,7 @@ export const Answer = ({
         {streaming && !empty ? (
           <p aria-hidden="true" className="uib-answer-writing">
             <Spinner aria-hidden="true" data-size="xs" />
-            {t('answer.writing')}
+            {checking ? t('answer.checking') : t('answer.writing')}
           </p>
         ) : null}
         {aborted ? (

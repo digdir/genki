@@ -34,9 +34,9 @@ const view = (): MemoryView => ({
   ],
 });
 
-const fakes = (memoryOn = true) => {
+const fakes = (memoryOn = true, given: MemoryView = view()) => {
   const memory: MemoryApi = {
-    load: vi.fn(async () => (memoryOn ? view() : undefined)),
+    load: vi.fn(async () => (memoryOn ? given : undefined)),
     saveAbout: vi.fn(async () => {}),
     setRemember: vi.fn(async () => {}),
     edit: vi.fn(async () => {}),
@@ -78,7 +78,12 @@ const fakes = (memoryOn = true) => {
 const layout = fromTemplate('knowledge-assistant-next').layout;
 const profile = { assistantName: 'KA', signedInAs: 'Kari Marie Nordmann', organisation: 'Digdir' };
 
-const draw = (api: AssistantApi, address: string, look = layout) => {
+const draw = (
+  api: AssistantApi,
+  address: string,
+  look = layout,
+  shown: typeof profile & { settingsNote?: string } = profile,
+) => {
   history.replaceState(null, '', address);
   render(
     <Assistant
@@ -86,7 +91,7 @@ const draw = (api: AssistantApi, address: string, look = layout) => {
       layout={look}
       service="ka"
       tenant="digdir"
-      profile={profile}
+      profile={shown}
       threadInUrl
       colorScheme="light"
       onColorSchemeChange={vi.fn()}
@@ -94,15 +99,16 @@ const draw = (api: AssistantApi, address: string, look = layout) => {
   );
 };
 
-const aboutYou = async () => {
-  await screen.findByRole('heading', { level: 1, name: 'Generelt' });
+const settingsPage = async (name: string) => {
   fireEvent.click(
-    within(screen.getByRole('navigation', { name: 'Innstillinger' })).getByRole('button', {
-      name: /^Om deg/,
+    within(await screen.findByRole('navigation', { name: 'Innstillinger' })).getByRole('button', {
+      name: new RegExp(`^${name}`),
     }),
   );
-  await screen.findByRole('heading', { level: 1, name: 'Om deg' });
+  await screen.findByRole('heading', { level: 1, name });
 };
+
+const aboutYou = () => settingsPage('Om deg');
 
 beforeEach(() => {
   window.matchMedia = ((media: string) => ({
@@ -235,6 +241,43 @@ describe('memory in the hosted assistant', () => {
       ),
     );
     expect(screen.getByText('Jobber med datadeling i kommunene')).toBeTruthy();
+  });
+
+  it('«Personvern og data» says what is remembered, for how long, and offers «Glem alt»', async () => {
+    const { api, memory } = fakes(true, { ...view(), retentionDays: 180 });
+    draw(api, '/#innstillinger');
+    await settingsPage('Personvern og data');
+    expect(screen.queryByText('Ingen valg her ennå.')).toBeNull();
+    expect(
+      await screen.findByText(
+        '1 notat fra tidligere tråder. Notater som ikke er brukt på 180 dager, slettes.',
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Glem alt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Glem alt' }));
+    await waitFor(() => expect(memory.forgetAll).toHaveBeenCalledWith('ka'));
+    fireEvent.click(screen.getByRole('button', { name: 'Se alt' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Om deg' })).toBeTruthy();
+  });
+
+  it('«Om deg» lists what is remembered even when it is nothing, and offers «Glem alt» for the profile', async () => {
+    const { api } = fakes(true, { ...view(), memories: [], retentionDays: 180 });
+    draw(api, '/#innstillinger');
+    await aboutYou();
+    expect(await screen.findByText('Ingenting ennå.')).toBeTruthy();
+    expect(screen.getByText(/Notater som ikke er brukt på 180 dager, slettes\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Glem alt' })).toBeTruthy();
+  });
+
+  it('never says server-kept memory is kept in the browser', async () => {
+    const note = 'Valgene huskes i denne nettleseren.';
+    const { api } = fakes();
+    draw(api, '/#innstillinger', layout, { ...profile, settingsNote: note });
+    expect(await screen.findByText(note)).toBeTruthy();
+    await aboutYou();
+    expect(screen.queryByText(note)).toBeNull();
+    await settingsPage('Personvern og data');
+    expect(screen.queryByText(note)).toBeNull();
   });
 
   it('leaves «Om deg» out of the current look when the service has memory off', async () => {

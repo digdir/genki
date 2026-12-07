@@ -137,6 +137,31 @@ describe('sparring in the hosted assistant', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Start' })).toBeNull());
   });
 
+  it('a plan card is not an answer: no copy or feedback row, and its sources are not «none»', async () => {
+    const { api } = fake((params) =>
+      params.plan ? { sources } : { text: 'Forslag til plan.', plan },
+    );
+    render(
+      <Assistant
+        api={api}
+        layout={layout(true)}
+        service="ka"
+        tenant="digdir"
+        onFeedback={vi.fn()}
+      />,
+    );
+    await ask('Hva hindrer datadeling?');
+    await screen.findByRole('button', { name: 'Start' });
+    expect(screen.queryByRole('button', { name: /^Kopier/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Nyttig|Ikke nyttig)$/ })).toBeNull();
+    expect(document.body.textContent).not.toContain('Ingen kilder til dette svaret');
+    expect(document.body.textContent).toContain('Kildene vises her når planen er gjennomført.');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    });
+    expect(await screen.findByRole('button', { name: /^Kopier/ })).toBeTruthy();
+  });
+
   it('after «Start» the person’s message says «Start planen», not the sub-questions it sent', async () => {
     const { api, asked } = fake((params) =>
       params.plan ? { sources } : { text: 'Forslag til plan.', plan },

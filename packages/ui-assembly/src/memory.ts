@@ -20,6 +20,7 @@ export interface MemoryView {
   about: AboutYouFields;
   remember: boolean;
   memories: RememberedItem[];
+  retentionDays?: number | undefined;
 }
 
 /** `/api/memory` for one service; `load` gives undefined when the service has memory off. */
