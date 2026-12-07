@@ -96,7 +96,12 @@ describe('citation backfill when the agent answers without citing', () => {
     expect(out.text).toBe('Digdir skal levere en ny strategi i 2025 [1].');
     expect(out.meta).toEqual({ citations: [{ index: 1, chunkId: 'c2' }] });
     expect(out.sources.map((s) => s.chunkId)).toEqual(['c2']);
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: false,
+    });
     expect(out.notices).toContainEqual({ stage: 'answer-discarded', reason: 'uncited' });
   });
 
@@ -143,7 +148,12 @@ describe('citation backfill when the agent answers without citing', () => {
     expect(out.text).toBe('Jeg fant ingen informasjon om dette i kunnskapsbasen.');
     expect(out.meta).toEqual({ citations: [], noAnswer: true });
     expect(out.seen.filter((s) => s.kind === 'synth')).toHaveLength(1);
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: false });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: false,
+      refusal: true,
+    });
   });
 
   it('replaces a refusal written after reading with a cited answer synthesised from what was read', async () => {
@@ -163,7 +173,12 @@ describe('citation backfill when the agent answers without citing', () => {
     });
 
     expect(out.text).toBe('Svaret er 42 [1].');
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: true,
+    });
   });
 
   it('keeps a refusal written after searching only, without reading anything', async () => {
@@ -206,7 +221,12 @@ describe('citation backfill when the agent answers without citing', () => {
 
     expect(out.text).toBe('Svaret er trolig 42.');
     expect(out.meta).toEqual({ citations: [] });
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: false });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: false,
+      refusal: false,
+    });
   });
 
   it('does not report the citations of a rejected draft for a different final answer', async () => {
@@ -239,7 +259,7 @@ describe('settling citations on the final answer', () => {
       w.lastGeneratedResponse = 'Svar [1].';
     });
 
-    expect(settleCitations('Svar.', w)).toEqual({ action: 'carry-through' });
+    expect(settleCitations('Svar.', w)).toEqual({ action: 'carry-through', refusal: false });
   });
 
   it('cites what it read instead of carrying through a draft the gates rejected', () => {
@@ -250,7 +270,11 @@ describe('settling citations on the final answer', () => {
       w.lastGenerateInsufficient = true;
     });
 
-    expect(settleCitations('Svar.', w)).toEqual({ action: 'backfill', readFirst: [] });
+    expect(settleCitations('Svar.', w)).toEqual({
+      action: 'backfill',
+      readFirst: [],
+      refusal: false,
+    });
   });
 
   it('backfills a refusal written after reading, even over chunks the read evaluation found non-supporting', () => {
@@ -264,11 +288,13 @@ describe('settling citations on the final answer', () => {
     expect(settleCitations(refusal, unsupported)).toEqual({
       action: 'backfill',
       readFirst: [],
+      fresh: true,
       refusal: true,
     });
     expect(settleCitations(refusal, searchedOnly)).toEqual({
       action: 'keep',
       reason: 'no-answer-text',
+      refusal: true,
     });
   });
 
@@ -283,6 +309,7 @@ describe('settling citations on the final answer', () => {
 
     expect(settleCitations('Jeg fant ingen informasjon om dette.', w)).toEqual({
       action: 'carry-through',
+      refusal: true,
     });
   });
 
@@ -295,6 +322,7 @@ describe('settling citations on the final answer', () => {
     expect(settleCitations('Svaret er 42.', w)).toEqual({
       action: 'keep',
       reason: 'no-supporting-chunks',
+      refusal: false,
     });
   });
 });
@@ -331,6 +359,7 @@ describe('a decline after the gate judged the evidence', () => {
       stage: 'citations',
       action: 'keep',
       reason: 'declined-after-insufficient',
+      refusal: true,
     });
     expect(out.notices.filter((n) => n.stage === 'answer-discarded')).toEqual([]);
   });
@@ -356,6 +385,7 @@ describe('a decline after the gate judged the evidence', () => {
       stage: 'citations',
       action: 'keep',
       reason: 'declined-after-insufficient',
+      refusal: true,
     });
     expect(out.notices.filter((n) => n.stage === 'answer-discarded')).toEqual([]);
   });
@@ -376,7 +406,12 @@ describe('a decline after the gate judged the evidence', () => {
       },
     });
 
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: true,
+    });
   });
 
   it("keeps a decline when the last read check found the chunks outside the question's scope", () => {
@@ -388,6 +423,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(decline, w)).toEqual({
       action: 'keep',
       reason: 'declined-after-insufficient',
+      refusal: true,
     });
   });
 
@@ -402,6 +438,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(partial, w)).toEqual({
       action: 'keep',
       reason: 'declined-after-insufficient',
+      refusal: true,
     });
   });
 
@@ -415,6 +452,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(decline, w)).toEqual({
       action: 'keep',
       reason: 'declined-after-insufficient',
+      refusal: true,
     });
   });
 
@@ -428,6 +466,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(decline, w)).toEqual({
       action: 'backfill',
       readFirst: [],
+      fresh: true,
       refusal: true,
     });
   });
@@ -442,6 +481,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(decline, w)).toEqual({
       action: 'keep',
       reason: 'declined-after-insufficient',
+      refusal: true,
     });
   });
 
@@ -454,6 +494,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(decline, w)).toEqual({
       action: 'keep',
       reason: 'declined-after-insufficient',
+      refusal: true,
     });
   });
 
@@ -467,6 +508,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(decline, w)).toEqual({
       action: 'backfill',
       readFirst: [],
+      fresh: true,
       refusal: true,
     });
   });
@@ -488,7 +530,7 @@ describe('a decline after the gate judged the evidence', () => {
 
     expect(out.text).toBe(`${brunostDecline}\n\n${brunostOffer}`);
     expect(out.meta).toEqual({ citations: [], noAnswer: true });
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'decline' });
+    expect(out.notices).toContainEqual({ stage: 'citations', action: 'decline', refusal: true });
     expect(out.notices).toContainEqual({ stage: 'answer-discarded', reason: 'beyond-decline' });
   });
 
@@ -515,7 +557,12 @@ describe('a decline after the gate judged the evidence', () => {
     });
 
     expect(out.text).toContain('har flatet ut [1].');
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: false,
+    });
   });
 
   it('keeps a short decline after the read check found a gap', async () => {
@@ -538,6 +585,7 @@ describe('a decline after the gate judged the evidence', () => {
       stage: 'citations',
       action: 'keep',
       reason: 'declined-after-insufficient',
+      refusal: true,
     });
   });
 
@@ -549,7 +597,11 @@ describe('a decline after the gate judged the evidence', () => {
       judged(w, 'insufficient');
     });
 
-    expect(settleCitations(answer, w)).toEqual({ action: 'backfill', readFirst: [] });
+    expect(settleCitations(answer, w)).toEqual({
+      action: 'backfill',
+      readFirst: [],
+      refusal: false,
+    });
   });
 
   it('keeps an offer that opens with «Hvis du vil» after the cut', () => {
@@ -563,6 +615,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(`${brunostDecline}\n\n${brunostExtra}\n\n${offer}`, w)).toEqual({
       action: 'decline',
       text: `${brunostDecline}\n\n${offer}`,
+      refusal: true,
     });
   });
 
@@ -591,7 +644,12 @@ describe('a decline after the gate judged the evidence', () => {
     expect(out.text).toContain(
       'For 2023 viser rapporten at kostnaden var 40 millioner kroner [1].',
     );
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: true,
+    });
   });
 
   it('cuts to the decline when nothing read supports it', () => {
@@ -604,6 +662,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(supportedDraft, w)).toEqual({
       action: 'decline',
       text: 'Jeg fant ikke tall for 2024.\n\nVil du at jeg søker etter tallene for 2024?',
+      refusal: true,
     });
   });
 
@@ -613,7 +672,11 @@ describe('a decline after the gate judged the evidence', () => {
       readCheck(w, 'insufficient');
     });
 
-    expect(settleCitations(supportedDraft, w)).toEqual({ action: 'backfill', readFirst: [] });
+    expect(settleCitations(supportedDraft, w)).toEqual({
+      action: 'backfill',
+      readFirst: [],
+      refusal: true,
+    });
   });
 
   it('cuts a decline with an extra section and no offer to its first paragraph', () => {
@@ -626,6 +689,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(`${brunostDecline}\n\n${brunostExtra}`, w)).toEqual({
       action: 'decline',
       text: brunostDecline,
+      refusal: true,
     });
   });
 
@@ -637,7 +701,11 @@ describe('a decline after the gate judged the evidence', () => {
       judged(w, 'insufficient');
     });
 
-    expect(settleCitations(answer, w)).toEqual({ action: 'backfill', readFirst: [] });
+    expect(settleCitations(answer, w)).toEqual({
+      action: 'backfill',
+      readFirst: [],
+      refusal: false,
+    });
   });
 
   it('still rewrites a decline with an extra section when the gate judged the evidence sufficient', () => {
@@ -649,6 +717,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(brunostDraft, w)).toEqual({
       action: 'backfill',
       readFirst: [],
+      fresh: true,
       refusal: true,
     });
   });
@@ -674,6 +743,7 @@ describe('a decline after the gate judged the evidence', () => {
     expect(settleCitations(decline, w)).toEqual({
       action: 'backfill',
       readFirst: [],
+      fresh: true,
       refusal: true,
     });
   });
@@ -754,7 +824,12 @@ describe('an answer after running out of rounds', () => {
       'Jeg fant bare delvis svargrunnlag: Digdir skal levere en strategi i 2025 [1].',
     );
     expect(out.meta).toEqual({ citations: [{ index: 1, chunkId: 'c2' }] });
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: false,
+    });
   });
 });
 
@@ -943,7 +1018,12 @@ describe('adding citations to a draft', () => {
 
     expect(reworded.replace(' [1]', '').length).toBe(list.length);
     expect(out.text).toBe(list);
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: false });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: false,
+      refusal: false,
+    });
   });
 
   it('does not use a rewrite that drops part of the draft', async () => {
@@ -954,13 +1034,168 @@ describe('adding citations to a draft', () => {
 
     expect(shorter.replace(' [1]', '').length / list.length).toBeGreaterThan(0.8);
     expect(out.text).toBe(list);
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: false });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: false,
+      refusal: false,
+    });
   });
 
   it('does not narrow the answer to what it can cite', async () => {
     const out = await uncitedList('Konteksten inneholder tildelingsbrev for 2019 [1].');
 
     expect(out.text).toBe(list);
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: false });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: false,
+      refusal: false,
+    });
+  });
+});
+
+describe('an answer that mentions a gap after its first paragraph (#1257)', () => {
+  const lateCaveat = [
+    'Arbeidet med KI i staten har vokst fra enkeltprosjekter i 2020 til en felles satsing i 2025 [7].',
+    'I 2023 kom de første retningslinjene for bruk av generativ KI i forvaltningen [12].',
+    '## Begrensninger\nJeg fant ingen evaluering i utvalget som måler effekten av satsingen.',
+  ].join('\n\n');
+  const lateCaveatCited = [
+    'Arbeidet med KI i staten har vokst fra enkeltprosjekter i 2020 til en felles satsing i 2025 [1].',
+    'I 2023 kom de første retningslinjene for bruk av generativ KI i forvaltningen [2].',
+    '## Begrensninger\nJeg fant ingen evaluering i utvalget som måler effekten av satsingen.',
+  ].join('\n\n');
+  const notEnough = 'Det er ikke nok informasjon i kildene til å svare.';
+  // Cites the draft when asked to, and reads as insufficient when asked for a fresh answer, as in run 5e6a3c58.
+  const citesOnlyTheDraft = (cited: string) => (request: { messages: { content: string }[] }) =>
+    request.messages[1]?.content.includes('kind="draft-answer"') ? cited : notEnough;
+
+  const answered = (answer: string, cited: string, read?: (() => string)[]) =>
+    run({
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['utviklingen av KI-arbeidet'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2'] })]),
+            () => result(answer),
+          ],
+          ...(read ? { read } : {}),
+          synth: [citesOnlyTheDraft(cited)],
+        },
+      },
+    });
+
+  it('keeps a full answer that ends with «Jeg fant ingen evaluering i utvalget …» as an answer and adds footnotes to its own text', async () => {
+    const out = await answered(lateCaveat, lateCaveatCited);
+
+    expect(draftIn(out)).toContain('Jeg fant ingen evaluering i utvalget');
+    expect(out.text).toBe(lateCaveatCited);
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: false,
+    });
+    expect(out.notices.filter((n) => n.reason === 'unknown-markers')).toEqual([]);
+  });
+
+  it('adds footnotes to an answer whose last paragraph matches an insufficient phrase («Jeg finner ikke grunnlag i kildene …»)', async () => {
+    const answer =
+      'Satsingen har gitt flere felles løsninger.\n\nJeg finner ikke grunnlag i kildene for å si hvor stor effekten var.';
+    const cited =
+      'Satsingen har gitt flere felles løsninger [1].\n\nJeg finner ikke grunnlag i kildene for å si hvor stor effekten var.';
+    const out = await answered(answer, cited, [
+      () =>
+        readSignal('gap-remaining', {
+          supported_claims: [{ claim_id: 'topic-match', support: 'explicit', chunk_ids: ['c1'] }],
+        }),
+    ]);
+
+    expect(out.text).toBe(cited);
+    expect(out.notices).toContainEqual(
+      expect.objectContaining({ stage: 'citations', action: 'backfill', adopted: true }),
+    );
+  });
+
+  it("removes the draft's own markers before adding footnotes, so an old [3] never cites the new excerpt 3", async () => {
+    const answer = 'Kostnaden var 40 millioner kroner i 2023 [3].';
+    const out = await answered(answer, 'Kostnaden var 40 millioner kroner i 2023 [1].');
+
+    expect(draftIn(out)).toContain('Kostnaden var 40 millioner kroner i 2023.');
+    expect(draftIn(out)).not.toContain('[3]');
+    expect(out.text).toBe('Kostnaden var 40 millioner kroner i 2023 [1].');
+  });
+
+  it('records refusal on the citations notice when the check ran, and leaves it out for a cited answer', async () => {
+    const decline = await answered('Jeg finner ingen kilder om KI-arbeidet i 2019.', 'Ubrukt.');
+    const cited = await run({
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['x'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+            () => result('', [call('generate_response', { query: 'x' })]),
+            () => result('Svar [1].'),
+          ],
+          synth: [() => 'Svar [1].'],
+        },
+      },
+    });
+
+    expect(decline.notices.find((n) => n.stage === 'citations')).toMatchObject({ refusal: true });
+    expect(cited.notices.find((n) => n.stage === 'citations')).toEqual({
+      stage: 'citations',
+      action: 'keep',
+      reason: 'cited',
+    });
+  });
+
+  it('counts a short answer whose decline is in its second paragraph as an answer', () => {
+    const answer =
+      'Rapporten beskriver ordningen for kystruten.\n\nJeg fant ikke tallene for 2024.';
+    const w = workspaceWith((w) => readInto(w, 1, 2));
+
+    expect(settleCitations(answer, w)).toEqual({
+      action: 'backfill',
+      readFirst: [],
+      refusal: false,
+    });
+  });
+
+  it('still treats «Jeg finner ingen kilder om X.» on its own as a decline', () => {
+    const answer = 'Jeg finner ingen kilder om X.';
+    const judgedGap = workspaceWith((w) => {
+      readInto(w, 1, 2);
+      judged(w, 'insufficient');
+    });
+    const notJudged = workspaceWith((w) => readInto(w, 1, 2));
+
+    expect(settleCitations(answer, judgedGap)).toEqual({
+      action: 'keep',
+      reason: 'declined-after-insufficient',
+      refusal: true,
+    });
+    expect(settleCitations(answer, notJudged)).toEqual({
+      action: 'backfill',
+      readFirst: [],
+      fresh: true,
+      refusal: true,
+    });
+  });
+
+  it('cites an answer with a late caveat itself instead of carrying an earlier cited draft through over it', () => {
+    const w = workspaceWith((w) => {
+      readInto(w, 1);
+      w.citationIndex = buildCitationIndex(['c1']);
+      w.lastGeneratedResponse = 'Et tidligere utkast [1].';
+      w.lastGenerateInsufficient = true;
+    });
+
+    expect(settleCitations(lateCaveat, w)).toEqual({
+      action: 'backfill',
+      readFirst: [],
+      refusal: false,
+    });
   });
 });

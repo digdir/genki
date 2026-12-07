@@ -128,7 +128,12 @@ describe('citing excerpts, not documents', () => {
       citations: [{ index: 1, chunkId: 'c2', document: 'd1' }],
       citeBy: 'excerpt',
     });
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: false,
+    });
   });
 
   it('keeps a bracketed year and every marker that leads to an excerpt', () => {

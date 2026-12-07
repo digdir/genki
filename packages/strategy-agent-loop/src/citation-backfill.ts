@@ -86,11 +86,15 @@ const opensWithDecline = (answer: string) => {
   return first.length <= shortDeclineChars && !first.endsWith(':') && soundsLikeRefusal(first);
 };
 
-export type CitationSettlement =
+type Settlement =
   | { action: 'keep'; reason: string }
   | { action: 'carry-through' }
   | { action: 'decline'; text: string }
-  | { action: 'backfill'; readFirst: string[]; refusal?: true };
+  // `fresh`: write a new answer from what was read instead of citing the draft.
+  | { action: 'backfill'; readFirst: string[]; fresh?: true };
+
+/** `refusal` says whether the answer was judged a refusal; it is absent when it was not judged. */
+export type CitationSettlement = Settlement & { refusal?: boolean };
 
 const readPool = (workspace: Workspace): Chunk[] => {
   const read = workspace.readChunkIds();
@@ -139,7 +143,12 @@ const nothingReadSupports = (workspace: Workspace) => {
 export const settleCitations = (answer: string, workspace: Workspace): CitationSettlement => {
   if (validateCitations(answer, workspace.citationIndex).grounded)
     return { action: 'keep', reason: 'cited' };
-  const refusal = soundsLikeRefusal(answer);
+  // A refusal opens with its decline; a caveat further on is part of an answer (#1257).
+  const refusal = opensWithDecline(answer);
+  return { ...settle(answer, workspace, refusal), refusal };
+};
+
+const settle = (answer: string, workspace: Workspace, refusal: boolean): Settlement => {
   const generated = workspace.lastGeneratedResponse;
   if (
     generated &&
@@ -152,16 +161,12 @@ export const settleCitations = (answer: string, workspace: Workspace): CitationS
     if (workspace.citationIndex.size > 0) return { action: 'keep', reason: 'generated-uncited' };
     if (!declineJudged(workspace))
       return refusalBackfillCandidates(workspace).length
-        ? { action: 'backfill', readFirst: [], refusal: true }
+        ? { action: 'backfill', readFirst: [], fresh: true }
         : { action: 'keep', reason: 'no-answer-text' };
     // A section after an opening decline adds only what is beside the question.
-    if (opensWithDecline(answer)) {
-      const decline = declineOnly(answer);
-      if (decline === answer.trim())
-        return { action: 'keep', reason: 'declined-after-insufficient' };
-      if (nothingReadSupports(workspace)) return { action: 'decline', text: decline };
-    }
-    // Only mentions finding nothing: cite it as the answer it is.
+    const decline = declineOnly(answer);
+    if (decline === answer.trim()) return { action: 'keep', reason: 'declined-after-insufficient' };
+    if (nothingReadSupports(workspace)) return { action: 'decline', text: decline };
   }
   if (backfillCandidates(workspace).length) return { action: 'backfill', readFirst: [] };
   if (workspace.readChunkIds().size > 0) return { action: 'keep', reason: 'no-supporting-chunks' };
@@ -176,6 +181,8 @@ const withoutMarkers = (text: string) =>
     .replace(/ ?\[\d+\]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+
+const markersOff = (text: string) => text.replace(/ ?\[\d+\]/g, '');
 
 export const keepsTheDraft = (cited: string, draft: string) =>
   withoutMarkers(cited) === withoutMarkers(draft);
@@ -193,7 +200,12 @@ const citeDraft = async (
   } = env.citeBy === 'excerpt' ? numberByExcerpt(candidates) : numberByDocument(candidates);
   const written = await env.synthesize(
     env.systemPrompt + skillsSection([...workspace.loadedSkills.values()]),
-    citeDraftPrompt(context, untrustedData('draft-answer', draft), env.citeBy === 'excerpt'),
+    // The draft's own [n] would keep any number that fits the new excerpts (#1257).
+    citeDraftPrompt(
+      context,
+      untrustedData('draft-answer', markersOff(draft)),
+      env.citeBy === 'excerpt',
+    ),
   );
   if (written === undefined) return undefined;
   const cleaned = stripSourceLists(normaliseCitationMarkers(written, (n) => numbered.has(n)));
@@ -202,12 +214,8 @@ const citeDraft = async (
       ? locateSentences(cleaned, numbered, chunks)
       : unlocated(cleaned, numbered);
   const { text, index } = located;
-  if (
-    !validateCitations(text, index).grounded ||
-    insufficientContextResponse(text) ||
-    !keepsTheDraft(text, draft)
-  )
-    return undefined;
+  // A caveat in the draft is kept, so its wording says nothing about the citing (#1257).
+  if (!validateCitations(text, index).grounded || !keepsTheDraft(text, draft)) return undefined;
   workspace.citationIndex = index;
   workspace.citationQuotes = located.quotes;
   workspace.sentenceIds = { located: located.located, missed: located.missed };
@@ -221,7 +229,7 @@ const citeDraft = async (
 export const backfillCitations = async (
   env: ToolEnvironment,
   readFirst: string[],
-  refusal = false,
+  fresh = false,
   draft?: string,
 ): Promise<string | undefined> => {
   const { workspace } = env;
@@ -231,9 +239,9 @@ export const backfillCitations = async (
     workspace.recordRead({ chunkIds: chunks.map((c) => c.chunkId) }, chunks);
     workspace.addChunks(chunks);
   }
-  const candidates = refusal ? refusalBackfillCandidates(workspace) : backfillCandidates(workspace);
+  const candidates = fresh ? refusalBackfillCandidates(workspace) : backfillCandidates(workspace);
   if (candidates.length === 0) return undefined;
-  if (!refusal && readFirst.length === 0 && draft?.trim()) return citeDraft(env, draft, candidates);
+  if (!fresh && readFirst.length === 0 && draft?.trim()) return citeDraft(env, draft, candidates);
   const previous = workspace.contextDocs;
   workspace.contextDocs = candidates;
   try {
