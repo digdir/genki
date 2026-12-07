@@ -25,6 +25,7 @@ export interface ChatItem {
   key: string;
   role: 'user' | 'director';
   text: string;
+  list?: string[];
   note?: string;
   changes?: ChatChange[];
   runId?: string;
@@ -87,6 +88,13 @@ const Bubble = ({
         ) : (
           item.text
         )}
+        {item.list?.length ? (
+          <ul className="dchat-list">
+            {item.list.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        ) : null}
         {item.note ? <div className="dchat-note">{item.note}</div> : null}
         {cost || item.runId ? (
           <div className="dchat-meta">

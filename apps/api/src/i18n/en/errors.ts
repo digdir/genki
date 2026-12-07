@@ -783,6 +783,7 @@ export const demoErrors = {
   demoStillTrue: 'still is true or left out',
   demoUnknownScreen: 'not a known screen of the demo app',
   demoCueUnsaid: 'a cue word is a word the step says',
+  demoCueUnsaidNamed: 'a cue word is a word the step says, and {cue} is not',
   demoClaimSource: 'a claim needs a source',
   directorNotAScene: 'not a scene of the demo',
   directorNotSetUp: 'the demo director is not set up',

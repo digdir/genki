@@ -986,6 +986,11 @@ a.dstudio-crumb:hover {
   color: var(--ds-color-accent-base-contrast-default);
 }
 
+.dchat-list {
+  margin: var(--ds-size-1) 0 0;
+  padding-inline-start: var(--ds-size-5);
+}
+
 .dchat-note {
   margin-top: 2px;
   font-size: 12px;

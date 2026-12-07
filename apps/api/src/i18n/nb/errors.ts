@@ -791,6 +791,7 @@ export const demoErrors = defineNamespace({
   demoStillTrue: 'still er true eller utelatt',
   demoUnknownScreen: 'ikke en kjent skjerm i appen demoen viser',
   demoCueUnsaid: 'et stikkord er et ord steget sier',
+  demoCueUnsaidNamed: 'et stikkord er et ord steget sier, og {cue} er ikke det',
   demoClaimSource: 'en påstand trenger en kilde',
   directorNotAScene: 'ikke en scene i demoen',
   directorNotSetUp: 'demoregissøren er ikke satt opp',

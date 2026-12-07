@@ -257,15 +257,21 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
       ]);
       navigate('/demos', { demo: saved.id });
     } catch (error) {
+      const broken =
+        error instanceof ApiError && error.problem?.type === draftInvalidType
+          ? draftErrorLines(t, error.problem.errors ?? [])
+          : undefined;
       setItems((all) => [
         ...all.filter((i) => !i.typing),
         {
           key: `failed-${all.length}`,
           role: 'director',
-          text:
-            error instanceof ApiError && error.problem?.type === draftInvalidType
+          text: broken?.length
+            ? t('studio.draftInvalidRules')
+            : broken
               ? t('studio.draftInvalid')
               : briefProblem(t, f.number, error, brief, 'studio.draftFailed'),
+          ...(broken?.length ? { list: broken } : {}),
         },
       ]);
     } finally {
@@ -555,6 +561,51 @@ export const briefProblem = (
   const errors = error.problem?.errors ?? [];
   if (errors.some((e) => /key or token/.test(e.message))) return t('studio.briefHasKey');
   return t('studio.briefRefusedPlain');
+};
+
+const draftRules: { match: RegExp; rule: PlainKey }[] = [
+  {
+    match: /^(not a screen of the demo app|ikke en skjerm i demoappen)/,
+    rule: 'studio.draftRuleScreen',
+  },
+  {
+    match: /^(not a step of the stored demo|ikke et steg i den lagrede demoen)/,
+    rule: 'studio.draftRuleKeep',
+  },
+  { match: /^(a draft has no links|et utkast har ingen lenker)/, rule: 'studio.draftRuleLink' },
+  { match: /never a selector/, rule: 'studio.draftRuleFocus' },
+  { match: /^Too big/, rule: 'studio.draftRuleTooLong' },
+];
+
+const cueOf = /(?:, and "(.{1,80})" is not|, og "(.{1,80})" er ikke det)$/;
+const stepOf = /^steps\.(\d{1,2})(?:\.|$)/;
+const shownLines = 6;
+
+export const draftErrorLines = (
+  t: Translate,
+  errors: readonly { path?: string; message: string }[],
+): string[] => {
+  const lines = [
+    ...new Set(
+      errors.map((e) => {
+        const found = cueOf.exec(e.message);
+        const cue = found?.[1] ?? found?.[2];
+        const rule = cue
+          ? t('studio.draftRuleCue', { cue })
+          : t(draftRules.find((r) => r.match.test(e.message))?.rule ?? 'studio.draftRuleOther');
+        const step = stepOf.exec(e.path ?? '')?.[1];
+        return step === undefined
+          ? t('studio.draftRuleFilm', { rule })
+          : t('studio.draftRuleScene', { n: Number(step) + 1, rule });
+      }),
+    ),
+  ];
+  return lines.length > shownLines
+    ? [
+        ...lines.slice(0, shownLines - 1),
+        t('studio.draftRulesMore', { count: lines.length - shownLines + 1 }),
+      ]
+    : lines;
 };
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
