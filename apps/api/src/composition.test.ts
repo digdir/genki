@@ -18,6 +18,7 @@ import {
   InMemoryClients,
   InMemoryIdentities,
   overrideScope,
+  serviceEntraScope,
   type ClientDefinition,
 } from '@genai/identity';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
@@ -471,6 +472,8 @@ const boot = async (
     clients?: Parameters<typeof createPlatform>[0]['clients'];
     researchSpend?: InMemoryResearchSpend;
     now?: () => number;
+    onWarning?: (message: string) => void;
+    lockdown?: boolean;
   } = {},
 ) => {
   const model = await fakeHttp(extra.reply ?? modelReply);
@@ -499,6 +502,8 @@ const boot = async (
     ...(extra.clients ? { clients: extra.clients } : {}),
     ...(extra.researchSpend ? { researchSpend: extra.researchSpend } : {}),
     ...(extra.now ? { now: extra.now } : {}),
+    ...(extra.onWarning ? { onWarning: extra.onWarning } : {}),
+    ...(extra.lockdown ? { lockdown: { configuredKeys: new Set<string>() } } : {}),
     secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
     ...(extra.seedOnly ? {} : { knowledgeEngines: [search.engine] }),
     // A knowledge server as the API has outside tests; nothing here searches it, so it never connects.
@@ -2514,6 +2519,12 @@ describe('a login’s memory in a service', () => {
     tenant: '991825827',
     confinedTo: { tenant: '991825827', service: 'husk', client: 'husk-host' },
   };
+  const hosted: Principal = {
+    ...kari,
+    subject: 'kari-hosted',
+    client: 'husk-host-login',
+    confinedTo: { tenant: '991825827', service: 'husk', client: 'husk-host' },
+  } as Principal;
   const service = (id: string, memory?: Record<string, unknown>) => ({
     apiVersion: 'genai/v1',
     kind: 'Service',
@@ -2528,8 +2539,9 @@ describe('a login’s memory in a service', () => {
       ...(memory ? { memory } : {}),
     },
   });
-  const setup = async () => {
+  const setup = async (more: { reply?: typeof modelReply; lockdown?: boolean } = {}) => {
     const audit: AuditEntry[] = [];
+    const warnings: string[] = [];
     const log = new InMemoryEventLog();
     const clients = new InMemoryClients();
     await clients.save({
@@ -2560,21 +2572,25 @@ describe('a login’s memory in a service', () => {
               ? { principal: ola }
               : token === 'Bearer guest'
                 ? { principal: guest }
-                : token === 'Bearer frontend'
-                  ? { principal: frontend, externalUsers: true }
-                  : token === 'Bearer test-frontend'
-                    ? {
-                        principal: {
-                          ...frontend,
-                          confinedTo: {
-                            tenant: '991825827',
-                            service: 'husk',
-                            environments: ['test'],
-                          },
-                        },
-                        externalUsers: true,
-                      }
-                    : undefined;
+                : token === 'Bearer hosted'
+                  ? { principal: hosted }
+                  : token === 'Bearer service-login'
+                    ? { principal: { ...hosted, scopes: [serviceEntraScope] } }
+                    : token === 'Bearer frontend'
+                      ? { principal: frontend, externalUsers: true }
+                      : token === 'Bearer test-frontend'
+                        ? {
+                            principal: {
+                              ...frontend,
+                              confinedTo: {
+                                tenant: '991825827',
+                                service: 'husk',
+                                environments: ['test'],
+                              },
+                            },
+                            externalUsers: true,
+                          }
+                        : undefined;
         },
       },
       {
@@ -2584,6 +2600,9 @@ describe('a login’s memory in a service', () => {
         prices: {
           'foundry-openai/gpt-5.6-terra': { inputPerThousand: 0.05, outputPerThousand: 0.15 },
         },
+        onWarning: (message) => void warnings.push(message),
+        ...(more.reply ? { reply: more.reply } : {}),
+        ...(more.lockdown ? { lockdown: true } : {}),
       },
     );
     for (const s of [service('husk', {}), service('glemsk')])
@@ -2634,7 +2653,7 @@ describe('a login’s memory in a service', () => {
         for await (const event of log.read(task, 0, () => false)) all.push(event);
       return JSON.stringify(all);
     };
-    return { ...booted, audit, as, ask, memories, learnt, logged };
+    return { ...booted, audit, warnings, as, ask, memories, learnt, logged };
   };
 
   it('no memory is read or written when the service has no spec.memory', async () => {
@@ -2669,6 +2688,41 @@ describe('a login’s memory in a service', () => {
     expect(saved[0]?.task).toMatch(/.+/);
     const next = await ask('kari', 'husk', 'Hva sier rapportene om det jeg jobber med?');
     expect(next).toContain('Jobber med datadeling i kommunene');
+  });
+
+  it('learns from a login confined to the hosted app of the service', async () => {
+    const { as, ask, learnt } = await setup();
+    await as('hosted')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('hosted', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    expect((await learnt('hosted')).map((m) => m.text)).toEqual([
+      'Jobber med datadeling i kommunene',
+    ]);
+  });
+
+  it('learns in lockdown from a hosted app’s login, which may invoke only its service', async () => {
+    const { as, ask, learnt } = await setup({ lockdown: true });
+    await as('service-login')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('service-login', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    expect((await learnt('service-login')).map((m) => m.text)).toEqual([
+      'Jobber med datadeling i kommunene',
+    ]);
+  });
+
+  it('warns with the step only when learning fails', async () => {
+    const { as, ask, memories, warnings } = await setup({
+      reply: (body) =>
+        JSON.stringify(body).includes('Du velger hva')
+          ? { ...modelReply(body), status: 400 }
+          : modelReply(body),
+    });
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    const learning = () => warnings.filter((w) => w.startsWith('memory learning'));
+    for (let i = 0; i < 50 && learning().length === 0; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(learning()).toEqual(['memory learning failed: writer']);
+    expect(warnings.join('\n')).not.toMatch(/datadeling|kommunene|rådgiver/i);
+    expect((await memories('kari')).memories).toEqual([]);
   });
 
   it('a memory of one login is neither read, changed nor forgotten by another', async () => {
