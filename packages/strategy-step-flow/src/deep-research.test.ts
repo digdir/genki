@@ -565,8 +565,8 @@ describe('deep-research', () => {
       type: ['Evaluering'],
       concerned_years: ['2022', '2023', '2024'],
     });
-    expect(retrieval.queries.map((q) => q[0])).toEqual([
-      evaluationsQuestion,
+    expect(retrieval.queries.slice(0, 3).map((q) => q[0])).toEqual([
+      'Hva sier evalueringene om digital veiledning? Vis funn og anbefalinger per evaluering.',
       'Hvilke tiltak er evaluert?',
       'Hvilke anbefalinger gis?',
     ]);

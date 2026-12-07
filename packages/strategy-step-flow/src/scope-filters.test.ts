@@ -86,6 +86,8 @@ const evaluations = {
 
 const question = 'Hva sier evalueringer 2022 til 2024 om digital veiledning?';
 
+const searchedQuestion = 'Hva sier evalueringer om digital veiledning?';
+
 const researchFlow = (limit = 20) =>
   steps('scoped', [
     {
@@ -144,7 +146,7 @@ describe('plan scope as hard filters', () => {
     await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(evaluations));
 
     expect(retrieval.searched.map((s) => s.queries)).toEqual(
-      [question, ...evaluations.subQuestions].map((q) => [q]),
+      [searchedQuestion, ...evaluations.subQuestions].map((q) => [q]),
     );
     expect(retrieval.calls.some((c) => c.method === 'plan')).toBe(false);
   });
@@ -156,9 +158,41 @@ describe('plan scope as hard filters', () => {
     await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
 
     expect(retrieval.searched.map((s) => s.queries[0])).toEqual([
-      question,
+      searchedQuestion,
       'Hvilke tiltak er evaluert?',
       evaluations.brief,
+    ]);
+  });
+
+  it('leaves the years the filter holds out of every search, so no title rises for naming a year', async () => {
+    const retrieval = corpusRetrieval();
+
+    await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(evaluations));
+
+    expect(retrieval.searched.flatMap((s) => s.queries).join(' ')).not.toMatch(/20\d\d/);
+    expect(retrieval.searched[0]?.filters?.concerned_years).toEqual([2022, 2023, 2024]);
+  });
+
+  it('keeps the years in the search when the scope does not filter on them', async () => {
+    const retrieval = corpusRetrieval();
+    const scope = { ...evaluations, filters: { types: ['Evaluering'] } };
+
+    await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
+
+    expect(retrieval.searched[0]?.queries).toEqual([question]);
+  });
+
+  it('adds the scope term to each sub-question search that does not name it', async () => {
+    const retrieval = corpusRetrieval();
+    const scope = { ...evaluations, term: 'digital veiledning' };
+
+    await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
+
+    expect(retrieval.searched.map((s) => s.queries[0])).toEqual([
+      searchedQuestion,
+      'Hvilke tiltak for digital veiledning er evaluert?',
+      'Hva var effekten for brukerne? digital veiledning',
+      'Hvilke anbefalinger gis? digital veiledning',
     ]);
   });
 
@@ -185,7 +219,11 @@ describe('plan scope as hard filters', () => {
     const notice = notices(out.events).find((n) => n.kind === 'retrieval');
     expect(notice?.filters).toEqual({ types: ['Evaluering'], years: { from: 2022, to: 2024 } });
     expect(notice?.searches).toEqual(
-      [question, ...evaluations.subQuestions].map((query) => ({ query, hits: 4, documents: 4 })),
+      [searchedQuestion, ...evaluations.subQuestions].map((query) => ({
+        query,
+        hits: 4,
+        documents: 4,
+      })),
     );
     expect(notice?.documents).toBe(4);
   });

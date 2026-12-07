@@ -43,7 +43,7 @@ import {
   withSteering,
 } from '@genai/kernel';
 import { languageInstructionsConfig, untrustedData } from '@genai/port-model';
-import { uncoveredNote, uncoveredQuestions } from '@genai/strategy-agent-loop';
+import { covers, uncoveredNote, uncoveredQuestions } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import { isPause, type BlockRegistry, type FlowRuntimeConfig } from './blocks.js';
 import { StepFailure } from './blocks/model.js';
@@ -386,6 +386,21 @@ const supportedSources = (value: unknown): unknown[] =>
     (s) => !(isRecord(s) && s.supported === false) && sourceText(s).trim() !== '',
   );
 
+export type Coverage = 'covered' | 'thin' | 'missing';
+
+export const maxCoverageQuestionLength = 300;
+
+export const coverageOf = (questions: readonly string[], sources: readonly unknown[]) =>
+  questions.map((question) => {
+    const documents = new Set(
+      sources
+        .filter((s) => covers(question, sourceText(s)))
+        .map((s) => (isRecord(s) && typeof s.document === 'string' ? s.document : sourceKey(s))),
+    ).size;
+    const status: Coverage = documents === 0 ? 'missing' : documents === 1 ? 'thin' : 'covered';
+    return { question: question.slice(0, maxCoverageQuestionLength), status, documents };
+  });
+
 const questionsOf = (value: unknown): string[] =>
   Array.isArray(value)
     ? value.filter((q): q is string => typeof q === 'string' && q.trim() !== '')
@@ -723,7 +738,7 @@ class Runner {
     const repeat = step.repeat as NonNullable<FlowStep['repeat']>;
     const max = Math.min(repeat.max, this.bounds.rounds ?? repeat.max);
     if (isCoveredUntil(repeat.until))
-      return yield* this.runUntilCovered(repeat.steps, repeat.until, max, frame, key);
+      return yield* this.runUntilCovered(step, repeat.until, max, frame, key);
     const until = repeat.until;
     const iterations: unknown[] = [];
     let met = false;
@@ -743,7 +758,7 @@ class Runner {
   }
 
   private async *runUntilCovered(
-    steps: FlowStep[],
+    step: FlowStep,
     until: CoveredUntil,
     max: number,
     frame: Frame,
@@ -756,6 +771,18 @@ class Runner {
         if (!sources.has(sourceKey(source))) sources.set(sourceKey(source), source);
     };
     const missingNow = () => uncoveredQuestions(questions, [...sources.values()].map(sourceText));
+    const steps = (step.repeat as NonNullable<FlowStep['repeat']>).steps;
+    const covered = (round: number): Emitted => ({
+      type: 'kernel.notice',
+      data: {
+        kind: 'coverage',
+        step: step.id,
+        ...(step.name ? { name: step.name } : {}),
+        path: key,
+        round,
+        coverage: coverageOf(questions, [...sources.values()]),
+      },
+    });
     gather(this.scope(frame));
     const iterations: unknown[] = [];
     let missing = missingNow();
@@ -781,7 +808,9 @@ class Runner {
       last = done.round;
       gather(this.scope(inner));
       missing = missingNow();
+      yield covered(i + 1);
     }
+    if (iterations.length === 0 && questions.length > 0) yield covered(0);
     return {
       status: 'done',
       output: {
@@ -791,6 +820,7 @@ class Runner {
         rounds: iterations.length,
         missing,
         sources: [...sources.values()],
+        coverage: coverageOf(questions, [...sources.values()]),
         stopped,
       },
       ...(missing.length > 0 ? { gaps: missing } : {}),
