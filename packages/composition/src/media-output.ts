@@ -38,7 +38,11 @@ export const blobMediaOutput = (config: MediaOutputConfig, blobs: BlobStore): Me
 const personalFolders = ['users', 'projects'];
 
 /** The folder name as a case-blind store finds it: SMB shares ignore letter case and trailing dots. */
-const storedName = (segment: string) => segment.toLowerCase().replace(/\.+$/, '');
+const storedName = (segment: string) => {
+  let end = segment.length;
+  while (end > 0 && segment[end - 1] === '.') end -= 1;
+  return segment.slice(0, end).toLowerCase();
+};
 
 /** A media ref's stored file: clean path, not a personal folder, same sha256; never throws, so no path leaks. */
 const readMediaRef = async (
@@ -47,7 +51,7 @@ const readMediaRef = async (
   ref: { tenant: string; path: string; sha256: string },
 ) => {
   const top = ref.path.split('/')[0] ?? '';
-  if (ref.tenant !== tenant || personalFolders.includes(storedName(top)) || !pathIn(ref.path, top))
+  if (ref.tenant !== tenant || !pathIn(ref.path, top) || personalFolders.includes(storedName(top)))
     return undefined;
   const found = await blobs.get({ tenant, path: ref.path }).catch(() => undefined);
   return found && sha256(found.body) === ref.sha256 ? found : undefined;
