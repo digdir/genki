@@ -1,5 +1,11 @@
 import type { Part } from '@genai/contracts';
-import { defaultMaxOutputTokens, normaliseCitationMarkers, untrustedData } from '@genai/port-model';
+import {
+  defaultMaxOutputTokens,
+  normaliseCitationMarkers,
+  untrustedData,
+  type ChatRequest,
+} from '@genai/port-model';
+import { truncatedNotes } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import type { Block, BlockContext } from '../blocks.js';
 import {
@@ -10,7 +16,8 @@ import {
 } from '../prompts.js';
 import type { FlowChunk, FlowRetrieval } from '../services.js';
 import { contextFromChunks } from './context.js';
-import { callModel, withUntrustedNote } from './model.js';
+import { callModel, maxRepairTokens, withUntrustedNote } from './model.js';
+import { languageOf } from './plan.js';
 import {
   knownValues,
   namesFilters,
@@ -427,7 +434,8 @@ export const synthesizeBlock: Block<
     const context = docs
       .map((d, i) => `[${i + 1}] ${untrustedData('source', d.content, { id: d.source })}`)
       .join('\n\n');
-    const result = yield* callModel(ctx, {
+    const maxTokens = params.maxTokens ?? defaultMaxOutputTokens;
+    const request: ChatRequest = {
       purpose: 'answer',
       messages: [
         {
@@ -445,18 +453,31 @@ export const synthesizeBlock: Block<
         },
       ],
       temperature: params.temperature,
-      maxTokens: params.maxTokens ?? defaultMaxOutputTokens,
-    });
+      maxTokens,
+    };
+    let result = yield* callModel(ctx, request);
+    // A cut-off answer gets one more try with twice the room, as askForObject gives a cut-off object.
+    const retryTokens = Math.min(maxRepairTokens, maxTokens * 2);
+    if (result.finishReason === 'length')
+      result = yield* callModel(ctx, { ...request, maxTokens: retryTokens });
+    const cut = result.finishReason === 'length';
+    if (cut)
+      yield {
+        type: 'kernel.notice',
+        data: { stage: 'answer-truncated', step: ctx.step, maxTokens: retryTokens },
+      };
     const answer = normaliseCitationMarkers(result.content, (n) => n in index);
     const renumbered = renumberCitations(answer, parseCitations(answer, index), index);
     const insufficiency = detectInsufficientContext(renumbered.text);
     return {
-      response: renumbered.text,
+      // A cut-off answer says so in its own text, as the agent loop's does.
+      response: cut ? `${renumbered.text}\n\n${truncatedNotes[languageOf(ctx)]}` : renumbered.text,
       citations: renumbered.citations,
       citationIndex: renumbered.index,
       citationValidation: validateCitations(renumbered.text, renumbered.index),
       insufficientContext: insufficiency.insufficient,
       insufficientContextSignal: insufficiency.signal,
+      ...(cut ? { truncated: true } : {}),
     };
   },
 };

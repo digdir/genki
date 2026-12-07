@@ -256,7 +256,7 @@ const citeInstruction =
 const repairInstruction =
   'The previous answer was not one complete, valid JSON object. Answer again with only the JSON object, as short as the schema allows.';
 
-const maxRepairTokens = 64000;
+export const maxRepairTokens = 64000;
 const fittedTokens = (chars: number) =>
   Math.min(32000, Math.max(8000, 6000 + Math.ceil(chars / 3)));
 

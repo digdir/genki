@@ -9,6 +9,7 @@ import {
   type ResearchScope,
 } from '@genai/contracts';
 import type { ChatRequest } from '@genai/port-model';
+import { truncatedNotes } from '@genai/strategy-agent-loop';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -598,6 +599,32 @@ describe('deep-research', () => {
     expect(prompt).toContain('Målet til eval22');
     expect(prompt).toContain('Resultatet til eval24');
     expect(textOf(parts)).toContain('Rapportene peker mot mer deling');
+  });
+
+  it('ends a report still cut off after the retry with a note that it was cut off', async () => {
+    const retrieval = kudosRetrieval();
+    const report = scripted(() => true);
+    const cutOff = (request: ChatRequest) =>
+      request.jsonSchema
+        ? report(request)
+        : { truncated: 'Årsrapporten for 2022 har levert verdi' };
+    const models = fakeModels({ primary: [cutOff], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: approved('report'),
+        models,
+        retrieval,
+      },
+      ask(afterStart),
+    );
+
+    expect(models.seen.filter((s) => !s.request.jsonSchema)).toHaveLength(2);
+    expect(textOf(out.result as Part[])).toBe(
+      `Årsrapporten for 2022 har levert verdi\n\n${truncatedNotes.nb}`,
+    );
   });
 
   it('gives a short answer from the best excerpts when the plan asks for one', async () => {
