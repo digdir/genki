@@ -21,7 +21,7 @@ import { blockCode } from './block-code.js';
 import { blockLook } from './block-look.js';
 import { blockTemplate, extensible } from './block-template.js';
 import { flowSettingsSchema } from './flow-settings.js';
-import { chatResearchOf, serviceInterface } from './service-interface.js';
+import { chatModesOf, serviceInterface } from './service-interface.js';
 
 export const orgNumber = z.string().regex(/^\d{9}$/, 'must be a nine-digit organisation number');
 const slug = z
@@ -768,10 +768,12 @@ export const flowUsesOf = (
   },
 ): FlowUse[] => {
   const service = flowOf(spec.strategy);
-  const research = chatResearchOf(spec.interface?.layout);
   return [
     ...(service ? [{ flow: service, path: 'spec.strategy.config.flow' }] : []),
-    ...(research ? [{ flow: research.technique, path: `${research.path}.technique` }] : []),
+    ...chatModesOf(spec.interface?.layout).map((mode) => ({
+      flow: mode.technique,
+      path: `${mode.path}.technique`,
+    })),
     ...(spec.variants ?? []).flatMap((v, i): FlowUse[] => {
       if (typeof v === 'string') return [];
       const own = v.strategy && flowOf(v.strategy);

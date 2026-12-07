@@ -25,8 +25,9 @@ export const nbPlan = defineNamespace({
   yearsTo: 'til {to}',
   allOrgs: 'Alle virksomheter',
   answerAs: 'Svaret blir',
-  answerTable: 'Kort svar og tabell',
+  answerTable: 'Tabell',
   report: 'Rapport',
+  shortAnswer: 'Kort svar',
   cost: 'ca. {minutes} min, ca. {kr} kr',
   edit: 'Endre',
 });
@@ -55,8 +56,9 @@ export const enPlan = {
   yearsTo: 'up to {to}',
   allOrgs: 'All organisations',
   answerAs: 'The answer is',
-  answerTable: 'Short answer and table',
+  answerTable: 'Table',
   report: 'Report',
+  shortAnswer: 'Short answer',
   cost: 'about {minutes} min, about {kr} kr',
   edit: 'Edit',
 } satisfies Translation<typeof nbPlan>;

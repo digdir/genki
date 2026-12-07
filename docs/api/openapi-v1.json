@@ -385,7 +385,7 @@
             }
           },
           "400": {
-            "description": "invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable, invalid_research, research_off",
+            "description": "invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable, invalid_research, research_off, invalid_mode, mode_off",
             "content": {
               "application/json": {
                 "schema": {
@@ -465,7 +465,7 @@
             }
           },
           "429": {
-            "description": "research_limit_reached",
+            "description": "mode_limit_reached, research_limit_reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -1378,7 +1378,12 @@
           },
           "genai_research": {
             "type": "boolean",
-            "description": "Run this one question with the deep research technique the service's owner bound to the chat block (`research` in `spec.interface.layout`). The server takes the technique and preset from the service definition only. Refused with `research_off` when the service has none, and with 429 `research_limit_reached` once the login has spent the owner's monthly kroner cap for the service."
+            "description": "Alias for `genai_mode: \"research\"`, kept for callers from before modes (ADR 0091). Refused with `research_off` when the service has no research mode, and with 429 `research_limit_reached` once the login has spent its monthly kroner cap. Sent together with a `genai_mode` that names another mode, refused with `invalid_mode`."
+          },
+          "genai_mode": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "description": "Run this one question in a mode the service's owner listed on the chat block (`modes` in `spec.interface.layout`), such as `research`. The server takes the mode's technique and preset from the service definition only. Refused with `mode_off` when the service offers no mode with that id, and with 429 `mode_limit_reached` once the login has spent the mode's monthly kroner cap (ADR 0091)."
           },
           "genai_keep": {
             "type": "array",
@@ -2127,6 +2132,9 @@
       "ResearchScope": {
         "type": "object",
         "properties": {
+          "question": {
+            "type": "string"
+          },
           "brief": {
             "type": "string"
           },
@@ -2183,7 +2191,8 @@
             "type": "string",
             "enum": [
               "answer-table",
-              "report"
+              "report",
+              "answer"
             ]
           },
           "estimate": {
@@ -2229,7 +2238,7 @@
           "format",
           "estimate"
         ],
-        "description": "The scope of a deep research run (`scope@1`): what the question means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting."
+        "description": "The scope of a deep research run (`scope@1`): the question asked, what it means and does not, sub-questions, filters, format and an estimate in kroner and seconds. With `ambiguity` the user picks an option as `term` before starting."
       },
       "ServiceDataset": {
         "type": "object",

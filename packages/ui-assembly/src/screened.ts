@@ -1,4 +1,4 @@
-import type { DroppedDocument } from '@genai/ui-blocks';
+import type { DroppedDocument, FilterField, FilterSelection } from '@genai/ui-blocks';
 import { useState } from 'react';
 import type { StepFrame } from './procedure.js';
 
@@ -16,6 +16,23 @@ export const droppedOf = (frame: StepFrame): DroppedDocument[] | undefined => {
       },
     ];
   });
+};
+
+export const filtersFound = (
+  frame: StepFrame,
+  fields: readonly FilterField[] | undefined,
+): FilterSelection | undefined => {
+  if (frame.stage !== 'documents' || typeof frame.filters !== 'object' || !frame.filters)
+    return undefined;
+  const given = frame.filters as Record<string, unknown>;
+  const found = (fields ?? []).flatMap((field) => {
+    const values = given[field.id];
+    const kept = Array.isArray(values)
+      ? values.filter((v): v is string => typeof v === 'string' && v !== '')
+      : [];
+    return kept.length ? [[field.id, kept] as const] : [];
+  });
+  return found.length ? Object.fromEntries(found) : undefined;
 };
 
 export const useAddedBack = (thread: string | undefined) => {

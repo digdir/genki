@@ -8,6 +8,7 @@ import {
   copyOwner,
   documentId,
   knowledgeListingOf,
+  memoryListingProgress,
   parquetSourcesOf,
   pipelineSpec,
   uploadDocumentId,
@@ -179,6 +180,8 @@ const scenario = async (
     filters?: DatasetConfig['filters'];
     /** Whether the catalog's latest version of the dataset is a deletion. */
     deleted?: () => boolean;
+    /** Collects, per listing, the run whose kept pages it was given; none when it was given none. */
+    listed?: { progress: string | undefined }[];
   } = {},
 ) => {
   datasets += 1;
@@ -247,7 +250,11 @@ const scenario = async (
       ownerPrepares.push(generation);
       return prepareGeneration(owner(), d, generation);
     },
-    listingOf: async (pipeline: PipelineSpec, scope, s) => {
+    ...(extra.listed
+      ? { listingProgress: (run) => Object.assign(memoryListingProgress(), { run: run.id }) }
+      : {}),
+    listingOf: async (pipeline: PipelineSpec, scope, s, _converter, progress) => {
+      extra.listed?.push({ progress: (progress as { run?: string } | undefined)?.run });
       const listing = await knowledgeListingOf(pipeline, sourceOptions ?? { folderRoot }, scope, s);
       return {
         ...listing,
@@ -553,6 +560,18 @@ describe('knowledge.ingest and knowledge.index', () => {
     const v = await versions(s.dataset.id, s.generation);
     expect(v?.data_version).toBe('1');
     expect(v?.last_change).toBe('1');
+  }, 60_000);
+
+  it("the ingest job's listing reads on from its own run's kept pages (issue 1416)", async () => {
+    const listed: { progress: string | undefined }[] = [];
+    const s = await scenario({}, undefined, { listed });
+    await s.file('a.md', '# A\n\nInnhold i a.');
+    const run = await startRun(s.dataset.id);
+    await handler(
+      s.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    expect(listed).toEqual([{ progress: run }]);
   }, 60_000);
 
   it("an index job names its document by the record's number, never its source id", async () => {
@@ -1380,6 +1399,16 @@ describe('knowledge.push-2', () => {
     await s.pushAndIndex(removed.value.id, 'a.md');
     expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['b']);
     expect(await reportOf(removed.value.id)).toMatchObject({ deleted: 1 });
+  }, 60_000);
+
+  it('a push job keeps no listing pages: only the ingest job hands back (issue 1416)', async () => {
+    const listed: { progress: string | undefined }[] = [];
+    const s = await uploads({ listed });
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    const { value } = await s.pushed('a.md');
+    await handler(s.work.platform, knowledgePush2Queue.name)(s.pushJob(value.id, 'a.md'));
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.every((l) => l.progress === undefined)).toBe(true);
   }, 60_000);
 
   it('a handler run twice leaves the same result (knowledge.push-2)', async () => {

@@ -234,6 +234,7 @@ export const catalogueUi: Translation<typeof nb> = {
     krPerDocument: 'The cost of reading and checking one document in the estimate.',
     baseSeconds: 'The time of planning and writing in the estimate.',
     secondsPerDocument: 'The time of reading and checking one document in the estimate.',
+    format: 'The form the answer takes. The form the user asks for wins.',
     retrieval: 'Overrides the search settings for this step.',
     reason: 'Why the case needs approval.',
     prompt: 'The text the approver sees.',

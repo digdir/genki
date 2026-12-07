@@ -1,6 +1,6 @@
 # 0078 One verifier at the end of an agent run, per claim, with an abstain policy
 
-Status: proposed, 2026-12-01 (built behind `verification: final`; the cascade stays the default)
+Status: accepted, 2026-12-06 (built behind `verification: final`; the cascade stays the default). Proposed 2026-12-01
 
 Left: the cascade itself is not removed or changed. No service uses `final` yet: it is chosen per service or variant after a golden-set run. The hosted assistant's `missing` step frame (component page «Fremgangsmåte») does not read the verifier's gaps yet.
 
@@ -37,3 +37,11 @@ We turned down replacing the cascade outright: no golden-set run has compared th
 - The verifier adds one model call per answer, on the role model the owner chooses; its cost goes into the cost model before a service turns it on.
 - The segmenter splits at full stops, so an abbreviation can split a sentence in two; each half is judged on its own, which can remove more than needed but never keeps an unsupported claim.
 - Not built: a golden-set comparison of `final` against the cascade, the `missing` step frame for the hosted assistant, and removing the cascade.
+
+## Verified by
+
+- No per-round judge, one verifier call: `packages/strategy-agent-loop/src/final-verifier.test.ts` "runs no per-round judge and calls the verifier once on its own role model"
+- An unsupported claim is removed: `packages/strategy-agent-loop/src/final-verifier.test.ts` "removes an unsupported claim and names what is missing"
+- No supported claim means not covered: `packages/strategy-agent-loop/src/final-verifier.test.ts` "answers not covered, with no sources or citations, when no claim is supported"
+- A partial answer can become not covered: `packages/strategy-agent-loop/src/final-verifier.test.ts` "turns a partial answer into not covered when the service does not show partial answers"
+- No usable verdict marks the answer unchecked: `packages/strategy-agent-loop/src/final-verifier.test.ts` "marks the answer as unchecked when the verifier gives no usable verdict"

@@ -138,27 +138,27 @@ describe('plan scope as hard filters', () => {
     });
   });
 
-  it('searches once per sub-question of the plan under its filters, without planning queries', async () => {
+  it('searches with the question first and once per sub-question of the plan under its filters, without planning queries', async () => {
     const retrieval = corpusRetrieval();
 
     await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(evaluations));
 
     expect(retrieval.searched.map((s) => s.queries)).toEqual(
-      evaluations.subQuestions.map((q) => [q]),
+      [question, ...evaluations.subQuestions].map((q) => [q]),
     );
     expect(retrieval.calls.some((c) => c.method === 'plan')).toBe(false);
   });
 
-  it('adds the brief and the question when the plan has fewer than three sub-questions', async () => {
+  it('adds the brief when the question and the sub-questions make fewer than three searches', async () => {
     const retrieval = corpusRetrieval();
     const scope = { ...evaluations, subQuestions: ['Hvilke tiltak er evaluert?'] };
 
     await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
 
     expect(retrieval.searched.map((s) => s.queries[0])).toEqual([
+      question,
       'Hvilke tiltak er evaluert?',
       evaluations.brief,
-      question,
     ]);
   });
 
@@ -185,7 +185,7 @@ describe('plan scope as hard filters', () => {
     const notice = notices(out.events).find((n) => n.kind === 'retrieval');
     expect(notice?.filters).toEqual({ types: ['Evaluering'], years: { from: 2022, to: 2024 } });
     expect(notice?.searches).toEqual(
-      evaluations.subQuestions.map((query) => ({ query, hits: 4, documents: 4 })),
+      [question, ...evaluations.subQuestions].map((query) => ({ query, hits: 4, documents: 4 })),
     );
     expect(notice?.documents).toBe(4);
   });

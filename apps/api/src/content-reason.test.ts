@@ -84,6 +84,7 @@ const metadataRoutes = new Set([
   'GET /tenants/:tenant/connectors/network',
   'GET /tenants/:tenant/datasets',
   'GET /tenants/:tenant/datasets/:dataset/pipelines',
+  'GET /tenants/:tenant/datasets/:dataset/conversions',
   'GET /tenants/:tenant/datasets/:dataset/pipelines/:id',
   'GET /tenants/:tenant/datasets/:dataset/pipelines/:id/estimate',
   'GET /tenants/:tenant/datasets/:dataset/pipelines/:id/executions',

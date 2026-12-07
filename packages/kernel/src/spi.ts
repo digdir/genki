@@ -111,6 +111,7 @@ export interface TurnSteering {
   plan?: ResearchPlan;
   refine?: Record<string, unknown>;
   followUps?: true;
+  mode?: string;
 }
 
 export interface InvocationContext {

@@ -43,6 +43,10 @@
   gap: 16px;
 }
 
+.v3-quality-send {
+  flex-basis: 100%;
+}
+
 .v3-quality-lead {
   margin: 0;
   color: var(--ds-color-neutral-text-subtle);

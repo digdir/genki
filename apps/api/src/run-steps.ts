@@ -573,7 +573,7 @@ export interface RunMapperOptions {
   usage?: boolean;
   startedAt?: string;
   erased?: boolean;
-  research?: boolean;
+  mode?: string | undefined;
 }
 
 export class RunMapper {
@@ -582,7 +582,7 @@ export class RunMapper {
   private readonly details: boolean;
   private readonly usageShown: boolean;
   private readonly erased: boolean;
-  private readonly research: boolean;
+  private readonly mode: string | undefined;
   private start: number | undefined;
   private prev: number | undefined;
   private out: RunChange[] = [];
@@ -628,7 +628,7 @@ export class RunMapper {
     this.details = options.details ?? false;
     this.usageShown = options.usage ?? true;
     this.erased = options.erased ?? false;
-    this.research = options.research ?? false;
+    this.mode = options.mode;
     if (options.startedAt) this.start = Date.parse(options.startedAt);
   }
 
@@ -1454,9 +1454,12 @@ export class RunMapper {
       id: `e${e.seq}`,
       type: 'technique',
       title: t('runs.techniqueTitle', { name: localName(data.name) ?? ref, ref }),
-      summary: this.research
+      summary: this.mode
         ? t('runs.techniqueFromChat', {
-            research: composerWords(requestLocale())('composer.research'),
+            research:
+              this.mode === 'research'
+                ? composerWords(requestLocale())('composer.research')
+                : this.mode,
           })
         : '',
       at: this.offset(ts),

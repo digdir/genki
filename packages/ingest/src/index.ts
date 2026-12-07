@@ -42,5 +42,6 @@ export * from './heading-levels.js';
 export * from './docling-output.js';
 export * from './text-layer-parts.js';
 export * from './cellar.js';
+export * from './listing-progress.js';
 export * from './host-pacer.js';
 export * from './cellar-xhtml.js';

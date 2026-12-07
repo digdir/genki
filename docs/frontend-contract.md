@@ -435,7 +435,7 @@ A service built on the `sparring` technique may answer a broad question with a p
 
 Show the plan so the user can change, remove or add a sub-question and change the scope and format, then send it back with the next question in the same conversation as `genai_plan`. Unknown fields are dropped; a plan without a question answers `400 invalid_plan`. The plan is written into the stored question text, so the thread shows what was asked, and it goes through the same input checks as the question. Only `genai_plan` on `/v1/chat/completions` starts a plan: `plan` or `refine` in tool-call arguments, A2A data parts or MCP arguments is ignored.
 
-A deep research step (`scope@1`) sends a **scope**: the same kind of plan with `research`, `brief`, `term`, `include` and `exclude` (what the question means and does not), `subQuestions` (the plan's `questions`), `filters` (`types`, `years: { from, to }`, `orgs`), `format` (`answer-table` or `report`) and `estimate` (`kr` and `seconds`). When a term has two meanings it also carries `ambiguity: { question, options }`: ask the question, and send the picked option back as `term` without `ambiguity`; a plan sent back with `ambiguity` shows the card again. The brief, the term, the rules (`+` included, `×` left out) and the filters are written into the question text like the sub-questions, and the server recomputes the estimate.
+A deep research step (`scope@1`) sends a **scope**: the same kind of plan with `research`, `question` (the question the scope was drawn from; send it back unchanged), `brief`, `term`, `include` and `exclude` (what the question means and does not), `subQuestions` (the plan's `questions`), `filters` (`types`, `years: { from, to }`, `orgs`), `format` (`answer-table`, `report` or `answer`, a short answer; the run gives the form the user leaves picked) and `estimate` (`kr` and `seconds`). When a term has two meanings it also carries `ambiguity: { question, options }`: ask the question, and send the picked option back as `term` without `ambiguity`; a plan sent back with `ambiguity` shows the card again. The brief, the term, the rules (`+` included, `×` left out) and the filters are written into the question text like the sub-questions, and the server recomputes the estimate.
 
 **Refine.** Under a finished answer with sources, send a short question (the chip's label) with `genai_refine` in the same conversation:
 
@@ -448,14 +448,16 @@ A deep research step (`scope@1`) sends a **scope**: the same kind of plan with `
 - Without `conversation_id`, or with an unknown `ask`, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
 - To regenerate a plan or refine turn, send its `genai_plan` or `genai_refine` again. The stored user message keeps them in `input.plan` and `input.refine`.
 
-### Deep research for one question
+### Modes for one question
 
-A service's owner can bind a deep research technique to Chat: `research: { technique, preset, monthlyKr }` on the chat block in `spec.interface.layout`. A frontend that sees it shows a «Dyp research» chip in the composer, on for the next question only, and sends that question with `"genai_research": true`.
+A service's owner can give Chat modes, each a technique the reader turns on for one question: `modes: [{ id, label: { nb, en }, technique, preset, monthlyKr, agentMaySuggest }]` on the chat block in `spec.interface.layout`. Deep research is one mode, `research`; the older `research: { technique, preset, monthlyKr }` on the chat block still works and is read as the mode `research` labelled «Dyp research» / «Deep research». A frontend shows one chip per mode in the composer, labelled in the reader's language, on for the next question only, and sends that question with `"genai_mode": "<id>"`.
 
-- The server runs the technique and preset the definition names, for that turn only, in the same conversation. Nothing the caller sends chooses them.
-- A service without `research` answers `400 research_off`. Once the login has spent `monthlyKr` kroner on research for the service this calendar month (UTC), it answers `429 research_limit_reached`; show that the month's deep research is used up and let the reader ask without it.
-- Spend is counted from the priced model calls of research runs, per login, service and month. A run already started finishes even if it goes over.
-- A research technique may answer with a plan card first (the `deep-research` technique always does, with a scope). Send the edited plan back with `"genai_research": true` as well as `genai_plan`, or the turn runs the service's own technique instead.
+- The server runs the technique and preset the definition names for that mode, for that turn only, in the same conversation. Nothing the caller sends chooses them.
+- `"genai_research": true` is an alias for `"genai_mode": "research"`. Sending both with different modes answers `400 invalid_mode`, as does a `genai_mode` that is not a mode id.
+- A mode the service does not offer answers `400 mode_off`. Once the login has spent the mode's `monthlyKr` kroner this calendar month (UTC), it answers `429 mode_limit_reached`; show that the month's allowance for that mode is used up and let the reader ask without it. Through the alias the same refusals keep their old codes, `400 research_off` and `429 research_limit_reached`.
+- Spend is counted from the priced model calls of mode runs, per login, service, mode and month. A run already started finishes even if it goes over. Each mode has its own cap; spending one leaves the others as they were.
+- The same mode is open on MCP (`genai_mode` in the tool's arguments) and A2A (`genai_mode` in the message's `metadata`), with the same cap and refusals.
+- A mode's technique may answer with a plan card first (the `deep-research` technique always does, with a scope). Send the edited plan back with the same `genai_mode` as well as `genai_plan`, or the turn runs the service's own technique instead.
 
 ### Suggested follow-up questions
 
@@ -512,7 +514,7 @@ Without `genai_stream: "live"` the `sources` frame comes before the text and the
 A step flow service (strategy `step-flow`) sends its progress in the same `genai_step` frames, with `label` in the language of `Accept-Language` (bokmål when it names neither `nb` nor `en`):
 
 - `stage` names the work: `search`, `rank`, `plan`, `documents`, `screen`, `read`, `extract`, `row`, `table`, `write` or `verify`. Show `label`; the stage is for code.
-- `documents` carries `count`, the documents the flow found («Fant 12 dokumenter»).
+- `documents` carries `count`, the documents the flow found («Fant 12 dokumenter»), and `filters` when the flow narrowed them: the values it filtered on per dataset field id, at most 8 fields of 20 values each, 100 characters per value (for example `{ "type": ["Evaluering"], "concerned_years": ["2022", "2023", "2024"] }`).
 - A frame with `items` counts through a list: `item` of `items`, as in «Leser dokument 3 av 12». It replaces the earlier frame of the same `stage` that has `items`, so show it in that frame's place rather than as a new step.
 - A `screen` frame with `dropped` comes after a flow screened its candidate documents (block `screen@1`): `count` (the candidates) and `dropped`, at most 60, each with `id`, `title`, `reason` (one line from the screening model) and `url` when it is http or https. Show them as «Valgt bort (N)». To add one back, send its `id` in `"genai_keep": ["<id>"]` with the next question in the same conversation: at most 60 ids, else 400 `invalid_keep`. The run gets them as `input.keep`, and `screen@1` keeps a candidate with one of those ids without asking the model; an id that is not among its candidates changes nothing.
 - A `row` frame is one checked table row, as it is done: `columns` (the column labels as `{ "nb", "en" }`, `null` for a gap), and `row` with `at` (its place in the list, from 0), `document` (the document's title) and `values` (one per column, `null` where the sources did not support a value). Rows can come out of order when the flow reads several documents at once; sort them by `at`. They are a preview: the `table` and `figures` frames at the end are the result.
@@ -596,7 +598,7 @@ await platform.facets({ tenant: 'digdir', datasetConfigKey: 'kudos', fields: ['o
 await platform.feedback({ taskId: answer.taskId!, rating: 'up' });
 ```
 
-`platform.stream(request, { steps: true })` returns an async iterator of `task`, `conversation`, `text`, `retract`, `step`, `reasoning`, `sources`, `follow-ups` and `done` events. `followUps: true` on the request sends `genai_follow_ups`, and the answer carries them as `followUps`. `research: true` sends `genai_research`. Errors are `ApiError` with `status`, `code` and `fieldErrors`. In a browser, pass `token: () => getAnsattportenToken()` instead of `apiKey`.
+`platform.stream(request, { steps: true })` returns an async iterator of `task`, `conversation`, `text`, `retract`, `step`, `reasoning`, `sources`, `follow-ups` and `done` events. `followUps: true` on the request sends `genai_follow_ups`, and the answer carries them as `followUps`. `research: true` sends `genai_research`, and `mode: "<id>"` sends `genai_mode`. Errors are `ApiError` with `status`, `code` and `fieldErrors`. In a browser, pass `token: () => getAnsattportenToken()` instead of `apiKey`.
 
 `platform.cancel(taskId)` stops a run, as in Stopping a run, and answers `{ taskId, status }`. `platform.stream` yields the run's id first, as a `task` event, so a stream can be stopped while it runs.
 

@@ -76,7 +76,7 @@ import {
   SettingsRegistry,
   strategyKey,
   toCapabilities,
-  researchCapabilityOf,
+  modeCapabilityOf,
   type PromptFiles,
   serviceDataLocation,
   validateDefinition,
@@ -207,8 +207,9 @@ import {
   InMemoryResearchSpend,
   researchMonth,
   researchPersonOfTask,
-  researchServiceOf,
-  researchTurn,
+  modeServiceOf,
+  modeSpendKey,
+  modeTurn,
   type ResearchSpendStore,
 } from './research-turns.js';
 import { guestAdminHandlers, registerGuestRoutes } from './app-guest-routes.js';
@@ -1719,18 +1720,18 @@ export const createPlatform = async (input: PlatformInput) => {
     await addGuestCost(appGuests, guest, cost, new Date());
   };
   const researchSpend = input.researchSpend ?? new InMemoryResearchSpend();
-  const meterResearch = async (event: Pick<Event, 'task' | 'data'>) => {
+  const meterMode = async (event: Pick<Event, 'task' | 'data'>) => {
     const cost = usageCostOf(event);
     if (!cost) return;
     let task = (await taskStore.get(event.task))?.task;
     for (let depth = 0; task?.parent && depth < 8; depth += 1)
       task = (await taskStore.get(task.parent))?.task;
-    const research = task ? researchServiceOf(task.service.capability.id) : undefined;
+    const metered = task ? modeServiceOf(task.service.capability.id) : undefined;
     const person = task ? researchPersonOfTask(task.principal) : undefined;
-    if (!task || !research || !person || research.tenant !== task.owner) return;
+    if (!task || !metered || !person || metered.tenant !== task.owner) return;
     await researchSpend.add(
-      research.tenant,
-      research.service,
+      metered.tenant,
+      modeSpendKey(metered.service, metered.mode),
       person,
       researchMonth(input.now ? new Date(input.now()) : new Date()),
       cost,
@@ -1761,8 +1762,8 @@ export const createPlatform = async (input: PlatformInput) => {
         await meterGuest(event).catch((error: unknown) =>
           input.logger?.('guest usage not counted', { error: String(error) }),
         );
-        await meterResearch(event).catch((error: unknown) =>
-          input.logger?.('research usage not counted', { error: String(error) }),
+        await meterMode(event).catch((error: unknown) =>
+          input.logger?.('mode usage not counted', { error: String(error) }),
         );
       }
       if (
@@ -2490,14 +2491,15 @@ export const createPlatform = async (input: PlatformInput) => {
     }
     return pinned;
   };
-  const registerResearch = async (
+  const registerMode = async (
     found: { definition: ServiceDefinition; version: number; files?: PromptFiles },
     base: string,
+    mode: string,
   ) => {
     const compiled = (await definitions.capabilities()).find(
       (c) => c.capability.descriptor.id === base,
     );
-    const own = researchCapabilityOf(found.definition, found.version, base, found.files);
+    const own = modeCapabilityOf(found.definition, found.version, base, mode, found.files);
     if (!own || !compiled) return undefined;
     const shared = compiled.capability.descriptor.availableTo;
     const descriptor = { ...own.descriptor };
@@ -2508,7 +2510,7 @@ export const createPlatform = async (input: PlatformInput) => {
     if (!registry.all().some((c) => c.descriptor.id === id)) {
       const decorated = limited(
         await decorate(capability, {
-          compiled: { ...compiled, capability, variant: 'research', chat: false },
+          compiled: { ...compiled, capability, variant: mode, chat: false },
           definition: found.definition,
           origin: 'service',
         }),
@@ -2517,6 +2519,17 @@ export const createPlatform = async (input: PlatformInput) => {
     }
     return id;
   };
+  const modeLookup = modeTurn({
+    definition: async (tenant, service, version) => {
+      const found = await definitions.get('Service', tenant, service, version);
+      return found?.definition.kind === 'Service' && found.definition.metadata.tenant === tenant
+        ? { definition: found.definition, version: found.version, files: found.files }
+        : undefined;
+    },
+    register: registerMode,
+    spend: researchSpend,
+    ...(input.now ? { now: () => new Date(input.now?.() ?? 0) } : {}),
+  });
   const healthOf = (compiled: CompiledCapability) =>
     serviceHealth(
       (compiled.capability.config as { model?: ServiceModels } | undefined)?.model,
@@ -3625,6 +3638,7 @@ export const createPlatform = async (input: PlatformInput) => {
         auth: principalAuth,
         overridePolicy,
         modelsOf,
+        mode: modeLookup,
         conversations: conversationTurns(
           conversations,
           callerOf,
@@ -3658,18 +3672,7 @@ export const createPlatform = async (input: PlatformInput) => {
         },
         filterIssues: async (principal, entry, filters) =>
           askFilterIssues(knowledge, principal, entry, filters),
-        research: researchTurn({
-          definition: async (tenant, service, version) => {
-            const found = await definitions.get('Service', tenant, service, version);
-            return found?.definition.kind === 'Service' &&
-              found.definition.metadata.tenant === tenant
-              ? { definition: found.definition, version: found.version, files: found.files }
-              : undefined;
-          },
-          register: registerResearch,
-          spend: researchSpend,
-          ...(input.now ? { now: () => new Date(input.now?.() ?? 0) } : {}),
-        }),
+        mode: modeLookup,
         serviceInterface: async (entry) => {
           const [tenant, service] = entry.capability.split('/');
           const found =
@@ -3762,6 +3765,7 @@ export const createPlatform = async (input: PlatformInput) => {
         resolver,
         auth: principalAuth,
         modelsOf,
+        mode: modeLookup,
         taskIds: async (principal) => (await taskIndex.all(principal.tenant)).map((t) => t.task),
         exposed: async (entry) => (await a2aExposure(entry.capability))?.a2a === true,
         publicDiscovery: {

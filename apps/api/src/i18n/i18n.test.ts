@@ -10,6 +10,7 @@ import {
   sceneProblem,
   stepSoundProblem,
 } from '@genai/contracts';
+import { researchLimitReached, researchOff } from '../research-turns.js';
 import { en, localeMiddleware, nb, requestLocale, t, translateMessage } from './index.js';
 
 const app = new Hono();
@@ -175,6 +176,31 @@ describe('API languages', () => {
     expect(await body(get('/openai', 'nb'))).toEqual({
       error: { message: '`model` er påkrevd.', code: 'missing_model' },
     });
+  });
+
+  const refusal = async (message: string, language: string) => {
+    const refusing = new Hono();
+    refusing.use('*', localeMiddleware);
+    refusing.get('/', (c) => c.json({ error: { message, code: 'refused' } }, 400));
+    const answer = await body(refusing.request('/', { headers: { 'accept-language': language } }));
+    return (answer.error as { message: string }).message;
+  };
+
+  it("refuses deep research past the monthly cap in the reader's language", async () => {
+    expect(await refusal(researchLimitReached, 'nb')).toBe(
+      'Månedens dyp research for denne tjenesten er brukt opp.',
+    );
+    expect(await refusal(researchLimitReached, 'en')).toBe(
+      "This month's deep research allowance for this service is used up.",
+    );
+  });
+
+  it("says a service has no deep research in the reader's language, from the API and the adapter alike", async () => {
+    expect(await refusal(researchOff, 'nb')).toBe('Tjenesten har ikke dyp research.');
+    expect(await refusal('This service has no deep research.', 'nb')).toBe(
+      'Tjenesten har ikke dyp research.',
+    );
+    expect(await refusal(researchOff, 'en')).toBe('This service has no deep research.');
   });
 
   it('translates problems from the real app in both directions', async () => {
