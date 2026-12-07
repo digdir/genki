@@ -40,7 +40,7 @@ Run every command through the Node that mise pins (`mise exec -- <command>` if y
 
 1. `npm run verify` is green on the final tree, after your last edit.
 2. The model review runs in CI on the first push and posts everything it finds at once. Run `/review-change` (or `.claude/skills/review-change/SKILL.md`) first in a fresh agent that sees only the diff, REVIEW.md and `.github/review-security.md`, and fix what it finds.
-3. When the change touches `.tsx`, `.css` or i18n text, run `message-check` (`.claude/skills/message-check/SKILL.md`): does each error, confirmation or notice need to be there, and does it use Designsystemet's kind and wording. The Claude Code hook blocks the push until it has run on the change.
+3. When the change touches `.tsx`, `.css` or i18n text, run `error-check` (`.claude/skills/error-check/SKILL.md`): does each error, confirmation or notice need to be there, and does it use Designsystemet's kind and wording. The Claude Code hook blocks the push until it has run on the change.
 4. Fill in the pull request template with Risk and Undo; tick only what is true. One change per pull request.
 
 When the same mistake comes back, add the rule here or in REVIEW.md, with a test if a test can hold it.

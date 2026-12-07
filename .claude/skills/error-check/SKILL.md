@@ -1,9 +1,9 @@
 ---
-name: message-check
+name: error-check
 description: Check the error messages, confirmations and notices a frontend change shows against Designsystemet - first whether a message is needed at all, then which kind (ValidationMessage, ErrorSummary, Alert, system notification) and its wording in bokmål and English. Runs before every push of a change to .tsx, .css or i18n text (the Bash hook blocks the push until it has); also use when asked "trenger dette en melding?", "hvilken feilmelding?" or to review messages in a screen.
 ---
 
-# Message check
+# Error check
 
 Designsystemet has one answer for each kind of message, and one way to word it. This check reads the messages a change adds or changes, and the places where it should have one, and says what Designsystemet wants instead. It quality-assures; it does not rewrite on its own.
 
@@ -19,7 +19,7 @@ The rules below are built on four pages. Read them when a case is not covered he
 Before `git push` and `gh pr create`, the Bash hook in `scripts/agent-hook.ts` blocks while the change since `origin/main` touches `.tsx` or `.css` under `apps/*/src` or `packages/*/src`, or an i18n catalogue there (`i18n.ts`, files under `i18n/`, `text.ts` and `*-text.ts`; tests excluded), and this check has not run on that exact change. After the report, and after any fixes, record it:
 
 ```sh
-node scripts/agent-hook.ts message-check-done
+node scripts/agent-hook.ts error-check-done
 ```
 
 The record is a hash of the diff of those files, so a later edit to them asks for the check again; edits elsewhere do not. When the check runs again on the same branch, read only the hunks the last run in this session did not see. In CI, REVIEW.md's Always check list points the review here.
@@ -94,11 +94,11 @@ Group by file. Each finding has `file:line` as a link relative to the repository
 - **Wording**: the text breaks a rule in step 4; give the new text in bokmål and English.
 - **Missing**: something can fail or succeed unseen.
 
-End with the counts. Write the report in the language the user writes in, briefly. Then record the check (`node scripts/agent-hook.ts message-check-done`) and ask once which findings to fix. A finding the user declines is still recorded; mention it in the pull request.
+End with the counts. Write the report in the language the user writes in, briefly. Then record the check (`node scripts/agent-hook.ts error-check-done`) and ask once which findings to fix. A finding the user declines is still recorded; mention it in the pull request.
 
 ## 6. Fix, when asked
 
 - Make the change in genki: `packages/ui-blocks`, `packages/ui-assembly`, the app, and the i18n catalogues, never in a vendored copy.
 - Keep the tests' roles and names working; update the tests that assert the old text, and add one whose name states the rule when the timing or kind changes ("shows the thanks only after Send or Skip").
 - A block's change updates its page in `docs/components` and adds a change note, as AGENTS.md says.
-- Run the tests for the files you touched, then `node scripts/agent-hook.ts message-check-done` again.
+- Run the tests for the files you touched, then `node scripts/agent-hook.ts error-check-done` again.

@@ -49,7 +49,7 @@ export interface TreeState {
   fresh: boolean;
   /** The hash of the change to screens and their text, when there is one. */
   messages?: string;
-  /** The hash the message check last ran on. */
+  /** The hash the error check last ran on. */
   messagesChecked?: string;
 }
 
@@ -109,21 +109,21 @@ const pushesOrOpensPr = (segment: string) => {
 
 export const isPushCommand = (command: string) => command.split(/[;&|(\n]/).some(pushesOrOpensPr);
 
-// Screens, their styles and the text users read: what the message check looks at.
+// Screens, their styles and the text users read: what the error check looks at.
 const messagePath =
   /^(apps|packages)\/[^/]+\/src\/(?!.*\.(test|stories)\.)(.+\.(tsx|css)|(.+\/)?i18n(\.ts|\/.+\.(ts|json))|(.+\/)?([^/]+-)?text\.ts)$/;
 
 export const touchesMessages = (path: string) => messagePath.test(path);
 
-export const messageCheckMessage =
-  'the change touches screens or their text and the message check has not run on it: follow .claude/skills/message-check/SKILL.md, then run node scripts/agent-hook.ts message-check-done';
+export const errorCheckMessage =
+  'the change touches screens or their text and the error check has not run on it: follow .claude/skills/error-check/SKILL.md, then run node scripts/agent-hook.ts error-check-done';
 
 export const bashDecision = (command: string, state: TreeState): Decision => {
   if (!isPushCommand(command) || !state.ownChanges) return allow;
   if (!state.fresh)
     return { code: 2, stderr: `${staleMessage}, so git push and gh pr create are blocked` };
   if (state.messages && state.messages !== state.messagesChecked)
-    return { code: 2, stderr: `${messageCheckMessage}, so git push and gh pr create are blocked` };
+    return { code: 2, stderr: `${errorCheckMessage}, so git push and gh pr create are blocked` };
   return allow;
 };
 
@@ -153,7 +153,7 @@ export const prePushDecision = (
 };
 
 const messageStampPath = (root: string) =>
-  resolve(root, git(root, ['rev-parse', '--git-dir']), 'genki-message-check-ok');
+  resolve(root, git(root, ['rev-parse', '--git-dir']), 'genki-error-check-ok');
 
 /** A hash of the change to screens and their text since base, or undefined when there is none. */
 export const messagesHash = (root: string, base: string, tree: string): string | undefined => {
@@ -186,15 +186,15 @@ const treeState = (root: string, withMessages = false): TreeState => {
   };
 };
 
-const messageCheckDone = (root: string): number => {
+const errorCheckDone = (root: string): number => {
   const base = mergeBase(root);
   const hash = base ? messagesHash(root, base, workingTree(root)) : undefined;
   if (!hash) {
-    console.log('message check: the change touches no screens or their text');
+    console.log('error check: the change touches no screens or their text');
     return 0;
   }
   writeFileSync(messageStampPath(root), `${hash}\n`);
-  console.log('message check: recorded for the current change to screens and their text');
+  console.log('error check: recorded for the current change to screens and their text');
   return 0;
 };
 
@@ -285,8 +285,8 @@ const emit = (decision: Decision) => {
 
 const main = async () => {
   const mode = process.argv[2];
-  if (mode === 'message-check-done')
-    process.exit(messageCheckDone(repoOf(process.cwd()) ?? process.cwd()));
+  if (mode === 'error-check-done')
+    process.exit(errorCheckDone(repoOf(process.cwd()) ?? process.cwd()));
   const stdin = readStdin();
   if (mode === 'pre-push') process.exit(prePush(repoOf(process.cwd()) ?? process.cwd(), stdin));
   const input = JSON.parse(stdin || '{}') as HookInput;

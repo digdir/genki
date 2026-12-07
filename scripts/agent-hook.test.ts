@@ -157,20 +157,20 @@ describe('the Bash hook', () => {
     expect(bashDecision('git push', noDiff).code).toBe(0);
   });
 
-  it('blocks a push of a change to screens or their text until the message check has run on it', () => {
+  it('blocks a push of a change to screens or their text until the error check has run on it', () => {
     const screens = { ...fresh, messages: 'diff1' };
-    expect(bashDecision('git push', screens).stderr).toMatch(/message-check/);
+    expect(bashDecision('git push', screens).stderr).toMatch(/error-check/);
     expect(bashDecision('gh pr create', { ...screens, messagesChecked: 'diff0' }).code).toBe(2);
     expect(bashDecision('git push', { ...screens, messagesChecked: 'diff1' }).code).toBe(0);
   });
 
-  it('asks for verify before the message check when both are missing', () => {
+  it('asks for verify before the error check when both are missing', () => {
     expect(bashDecision('git push', { ...stale, messages: 'diff1' }).stderr).toMatch(
       /run npm run verify/,
     );
   });
 
-  it('runs the message check only on screens, their styles and user-facing text', () => {
+  it('runs the error check only on screens, their styles and user-facing text', () => {
     for (const path of [
       'packages/ui-blocks/src/answer-actions/Feedback.tsx',
       'packages/ui-blocks/src/answer-actions/answer-actions.css',
@@ -195,8 +195,8 @@ describe('the Bash hook', () => {
       expect(touchesMessages(path), path).toBe(false);
   });
 
-  it('asks for the message check again after an edit to screens or their text, not after edits elsewhere', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'genki-message-check-'));
+  it('asks for the error check again after an edit to screens or their text, not after edits elsewhere', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-error-check-'));
     try {
       const git = (...args: string[]) =>
         spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout.trim();
