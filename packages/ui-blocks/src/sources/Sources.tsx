@@ -145,10 +145,7 @@ const classes = (...names: (string | false | undefined)[]) => names.filter(Boole
 /** A «Les side N» link is drawn only where the address opens that page. */
 export const reachesPage = (url: string, page: number) => url.endsWith(`#page=${page}`);
 
-/**
- * A «Les avsnittet» link is drawn only for an excerpt with no page whose http or https address
- * opens an element of its page, `#<id>` (issue 1351).
- */
+/** A «Les avsnittet» link is drawn only where an http(s) address opens an element, `#<id>`. */
 export const reachesElement = (url: string) => /^https?:\/\/[^#]*#./i.test(url);
 
 /** «side 12», or «side 12–13» for an excerpt that runs on to a later page. */
@@ -396,10 +393,7 @@ export const useExcerptName = () => {
           : t('sources.excerptNameUnnumbered');
 };
 
-/**
- * «Les side N på Kudos», or «Les avsnittet» for an excerpt of a web page with no page, named in one
- * piece: a hidden box would add a space before a comma.
- */
+/** «Les side N på Kudos» or «Les avsnittet», named in one piece, so no space before a comma. */
 export const PageLink = ({
   href,
   page,

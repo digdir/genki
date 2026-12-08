@@ -87,10 +87,7 @@ const wholePage = (value: unknown) =>
 const elementLink = (url: string | undefined) =>
   url !== undefined && /^https?:\/\/[^#]*#./i.test(url) ? url : undefined;
 
-/**
- * An excerpt's page, the page it ends on when later, and its PDF at that page (http or https); for
- * an excerpt with no page, its web page at the element it starts in.
- */
+/** An excerpt's pages and its http(s) PDF at its page, else its web page at its element. */
 const pageOf = (e: Record<string, unknown>) => {
   const page = wholePage(e.page);
   const url = str(e.url);

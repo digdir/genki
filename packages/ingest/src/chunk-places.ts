@@ -173,16 +173,10 @@ export const placeChunks = (
   return { ...doc, chunks, phrases };
 };
 
-/**
- * The key in a chunk's metadata for the id of the element it starts in. A hit's fields take its
- * chunk's metadata over its document's fields, so it is a name no document field uses.
- */
+/** A chunk's metadata key for its element's id; no document field may use it (issue 1351). */
 export const elementIdKey = 'element_id';
 
-/**
- * The id a `CssSelector` starts from, unescaped as CSS reads it, when its first step is `#id`
- * (`selectorOf` in html-parts.ts writes it with `cssEscape`). Undefined for one that starts at `body`.
- */
+/** The id a `CssSelector` starts from, CSS-unescaped, when its first step is `#id`. */
 export const selectorId = (selector: string): string | undefined => {
   if (!selector.startsWith('#')) return undefined;
   const chars = [...selector];
@@ -213,12 +207,7 @@ export const selectorId = (selector: string): string | undefined => {
 const selectorOfPart = (part: ConversionPart) =>
   part.regions.find((region) => region.locator?.type === 'CssSelector')?.locator?.value;
 
-/**
- * The element a chunk of a web page starts in, by its id (issue 1351): the id its first part's
- * `CssSelector` starts from, the part's own or the nearest element around it with one; else the id
- * of the heading its section starts with, the last heading at or before its first part, when that
- * heading's selector is its own `#id`. Undefined for parts without selectors, such as a PDF's.
- */
+/** A chunk's element id: its first part's selector's, else its section heading's own (ADR 0055). */
 export const chunkElementId = (
   units: readonly ConversionUnit[],
   seqFrom: number,

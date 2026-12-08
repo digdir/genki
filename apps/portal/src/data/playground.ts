@@ -430,10 +430,7 @@ export const sourceUrl = (source: PlaygroundSource) => {
   return undefined;
 };
 
-/**
- * The source's PDF at its page, from an http(s) file address only; for a source with no page, its
- * web page at the element it starts in, `#<id>` percent-encoded (issue 1351).
- */
+/** The source's PDF at its page, or its web page at its element (`#<id>`, issue 1351). */
 export const sourcePageLink = (source: PlaygroundSource) => {
   if (source.page === undefined) {
     const page = sourceUrl(source)?.split('#', 1)[0];
