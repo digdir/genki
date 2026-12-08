@@ -738,6 +738,57 @@ describe('live dataset detail', () => {
     expect(cleared.source).not.toHaveProperty('pace');
   });
 
+  it("the portal's source settings show the stored chunking with its label from the API", async () => {
+    const strategy = { kind: 'parts-section', splitMaxLength: 4000 };
+    const website = {
+      id: 'website',
+      version: 2,
+      spec: {
+        name: 'Nettsidene til Testetaten',
+        source: {
+          kind: 'website' as const,
+          sitemap: 'https://testetaten.example.no/sitemap.xml',
+          include: [],
+          exclude: ['/sok'],
+        },
+        schedule: 'daily' as const,
+        chunking: { strategy },
+      },
+    };
+    // ChunkStrategy@v1 as the API serves it without Accept-Language: both languages.
+    const schema = {
+      'x-label': { nb: 'Oppdeling', en: 'Chunking' },
+      oneOf: [
+        {
+          type: 'object',
+          'x-label': { nb: 'Etter overskrifter', en: 'By headings' },
+          properties: { kind: { type: 'string', const: 'header-based' } },
+        },
+        {
+          type: 'object',
+          'x-label': { nb: 'Avsnitt fra konverteringen', en: 'Sections from the conversion' },
+          properties: {
+            kind: { type: 'string', const: 'parts-section' },
+            splitMaxLength: { type: 'integer' },
+          },
+        },
+      ],
+    };
+    const { fetch } = recorded({}, (url, method) =>
+      url.endsWith('/schemas/ChunkStrategy@v1')
+        ? Response.json(schema)
+        : method === 'GET' && url.endsWith('/datasets/nettsider/pipelines')
+          ? Response.json({ data: [website], backend: { name: 'knowledge-jobs', available: true } })
+          : undefined,
+    );
+    await renderLive(`${nettsider}?tab=source`, fetch);
+    const about = await screen.findByRole('region', { name: 'Om dokumentsamlingen' });
+    const term = await within(about).findByText('Oppdeling');
+    expect(term.tagName).toBe('DT');
+    expect(term.nextElementSibling?.textContent).toBe('Avsnitt fra konverteringen');
+    expect(within(about).queryByRole('combobox', { name: 'Oppdeling' })).toBeNull();
+  });
+
   it('the settings form refuses a pace outside 1 to 60', async () => {
     const { calls, fetch } = recorded();
     await renderLive(`${nettsider}?tab=source`, fetch);

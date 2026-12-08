@@ -3,6 +3,8 @@ import {
   defaultStrategy,
   cellarNarrowing,
   cellarOnKnowledgeOnly,
+  chunkStrategyKinds,
+  isPartsStrategy,
   knowledgeSourceRefusal,
   kudosNarrowing,
   partsChunkingRefusal,
@@ -360,6 +362,10 @@ export type PipelineResult =
   | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean };
 
 const kind = 'ingestion-pipeline';
+
+/** Why a saved pipeline on the knowledge database keeps its chunking (issue 139). */
+export const chunkingLockMessage =
+  "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with";
 const scheduleKind = 'ingestion-schedule';
 const deleteHoldKind = 'dataset-delete';
 const scheduleActor = 'platform:ingestion-schedule';
@@ -603,6 +609,27 @@ export class IngestionService {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
+  /** A dataset's default strategy, parts kinds and locked pipelines, deleted ones too (issue 1276). */
+  async chunking(scope: string, dataset: string) {
+    const onKnowledge = this.options.jobs?.runsAsJobs(dataset) ?? false;
+    const refused = partsChunkingRefusal(
+      { chunking: pipelineSpec.shape.chunking.parse({ strategy: defaultStrategy(true) }) },
+      onKnowledge,
+    );
+    const kinds = Object.keys(chunkStrategyKinds).filter((k) => isPartsStrategy({ kind: k }));
+    return {
+      default: defaultStrategy(onKnowledge),
+      parts: refused
+        ? { available: false, reason: refused.message, kinds }
+        : { available: true, kinds },
+      locked: Object.fromEntries(
+        onKnowledge
+          ? (await this.pipelineIdsEver(scope, dataset)).map((id) => [id, chunkingLockMessage])
+          : [],
+      ) as Record<string, string>,
+    };
+  }
+
   async pipelineIdsEver(scope: string, dataset: string): Promise<string[]> {
     return (await this.options.store.latest({ kind, scope }))
       .filter((e) => e.id.startsWith(`${dataset}#`))
@@ -766,8 +793,7 @@ export class IngestionService {
     if (before?.success && JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking))
       return {
         path: 'spec.chunking',
-        message:
-          "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with",
+        message: chunkingLockMessage,
       };
     return undefined;
   }

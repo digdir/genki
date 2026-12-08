@@ -375,6 +375,28 @@ const PipelineInput = pipelineSpec
 const PipelineChange = pipelineSpec
   .extend({ id: z.string().optional(), chunking: ChunkingInput })
   .openapi('IngestionPipelineChange', { description: 'The whole spec; id is ignored' });
+/** What the pipeline form shows of a dataset's chunking (issue 1276). */
+const PipelineChunking = z
+  .object({
+    default: savedChunking.shape.strategy
+      .unwrap()
+      .describe('The strategy a new pipeline that names none is saved with'),
+    parts: z
+      .object({
+        available: z.boolean(),
+        reason: z.string().optional(),
+        kinds: z.array(z.string()).describe('The strategy kinds that chunk from conversion parts'),
+      })
+      .describe(
+        'Whether a parts strategy can be used on this dataset, and why not, in the language Accept-Language names',
+      ),
+    locked: z
+      .record(z.string(), z.string())
+      .describe(
+        'The pipelines whose chunking cannot change, each with the reason, in the language Accept-Language names: a pipeline on the knowledge database keeps the chunking its generation was filled with, and a deleted one keeps it for a save under its id',
+      ),
+  })
+  .openapi('IngestionPipelineChunking');
 const ScheduledPipeline = Pipeline.extend({ nextRunAt: z.string().nullable() }).openapi(
   'IngestionPipeline',
 );
@@ -1104,7 +1126,11 @@ const pipelineRoutes = (base: Base): RouteConfig[] => {
       request: { params: params() },
       responses: {
         200: json(
-          z.object({ data: z.array(ScheduledPipeline), backend: BackendStatus }),
+          z.object({
+            data: z.array(ScheduledPipeline),
+            backend: BackendStatus,
+            chunking: PipelineChunking,
+          }),
           'Pipelines',
         ),
         ...guarded(base),

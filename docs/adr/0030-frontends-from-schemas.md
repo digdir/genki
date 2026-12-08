@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-10-12 (a: partly built; b: built, proven by two contract-only builds; the retired workspace noted, 2026-12-06)
 
-Not built yet (a): portal screens for settings, guardrails, service input fields, tool-connection registration, datasets, triggers and the catalogues still use handwritten forms. Built: the server, the shared renderer, the console schema browser, portal step-flow block params and portal service strategy settings.
+Not built yet (a): portal screens for settings, guardrails, service input fields, tool-connection registration, datasets, triggers and the catalogues still use handwritten forms. Built: the server, the shared renderer, the console schema browser, portal step-flow block params, portal service strategy settings and the console's chunking picker for a pipeline (`ChunkStrategy@v1`, issue 1276).
 
 The decision has two parts that can succeed or fail separately: (a) schemas and the shared renderer for the platform's own screens, and (b) schemas and the published contract for external and LLM-generated frontends.
 
@@ -55,3 +55,5 @@ The platform's promise is configuration and API first (ADR 0023): a new service,
 - A service schema is hidden from other services: `apps/api/src/service-schema.test.ts` "a service key cannot see the schema of another service or another tenant"
 - The form schema validates like the API: `apps/api/src/service-schema.test.ts` "the form schema accepts and rejects the same input as the API validation"
 - The strategy screen sets only described keys: `apps/portal/src/screens/service/strategy-schema.test.tsx` "writes no key the served strategy schema leaves undescribed"
+- The chunking strategies are served as a schema: `apps/api/src/schemas.test.ts` "/schemas serves ChunkStrategy with every kind the pipeline schema accepts, labelled in bokmål and English"
+- The console draws the chunking picker from it: `apps/console/src/chunking-picker.test.tsx` "the pipeline form lists the strategy kinds the API serves, with their labels in bokmål and English"
