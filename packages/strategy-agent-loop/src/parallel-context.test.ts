@@ -82,6 +82,55 @@ describe('parallel tool calls', () => {
     expect(second).toContain('chunk_id=c2');
   });
 
+  it('two searches in one turn run at once, reach the backend once each, and come back in call order', async () => {
+    let inFlight = 0;
+    let most = 0;
+    const r = retrieval();
+    const searched: unknown[] = [];
+    const impl = {
+      ...r.impl,
+      search: async (
+        queries: string[],
+        options: Parameters<typeof r.impl.search>[1],
+        signal: AbortSignal,
+      ) => {
+        searched.push({ queries, ...options });
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, queries[0] === 'a' ? 30 : 5));
+        inFlight -= 1;
+        return r.impl.search(queries, options, signal);
+      },
+    };
+    const filtered = { fields: [{ field: 'orgs_short', selected_options: ['DIGDIR'] }] };
+    const out = await run({
+      retrieval: impl,
+      config: configWith({}),
+      scripts: {
+        primary: {
+          loop: [
+            () =>
+              result('', [
+                call('search', { queries: ['a'] }),
+                call('search', { queries: ['b'], filter_by: filtered }),
+              ]),
+            () => result('Ferdig.'),
+          ],
+        },
+      },
+    });
+
+    expect(most).toBe(2);
+    expect(searched).toEqual([
+      { queries: ['a'] },
+      { queries: ['b'], filters: [{ field: 'orgs_short', selectedOptions: ['DIGDIR'] }] },
+    ]);
+    expect(out.notices.filter((n) => n.kind === 'retrieval').map((n) => n.queries)).toEqual([
+      ['a'],
+      ['b'],
+    ]);
+  });
+
   it('parallel reads never spend more reads than the budget has left', async () => {
     const r = retrieval();
     const out = await run({
@@ -183,6 +232,40 @@ describe('the ledger context policy', () => {
       'Already read and kept in the evidence ledger, not read again: "c1"',
     );
     expect(rawToolMessages(out.loops[4])[3]).toMatch(/^Already read and kept/);
+  });
+
+  it('a range read with the ledger on skips the chunks already read, and says so when all were', async () => {
+    const store = new Map([
+      ['c1', chunk(1)],
+      ['c6', chunk(6, { document: 'd1', position: 1 })],
+      ['c2', chunk(2)],
+    ]);
+    const r = retrieval({}, store);
+    const out = await run({
+      retrieval: r.impl,
+      config: configWith({ context: 'ledger' }),
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['x'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+            () =>
+              result('', [call('read_chunks', { doc_num: 'd1', chunk_range: { from: 0, to: 4 } })]),
+            () =>
+              result('', [call('read_chunks', { doc_num: 'd1', chunk_range: { from: 0, to: 4 } })]),
+            () => result('Ferdig.'),
+          ],
+        },
+      },
+    });
+
+    const range = rawToolMessages(out.loops[3])[2];
+    expect(range).toContain('chunk_id=c6');
+    expect(range).not.toContain('chunk_id=c1 ');
+    expect(range).toContain('Already read and kept in the evidence ledger, not read again: "c1"');
+    expect(rawToolMessages(out.loops[4])[3]).toMatch(
+      /^Already read and kept in the evidence ledger, not read again: "c1" "c6"/,
+    );
   });
 
   it('keeps everything and reads again without the ledger', async () => {
