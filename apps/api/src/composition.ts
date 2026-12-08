@@ -7,6 +7,7 @@ import {
   type ModelDiscoverySettings,
   createRuntime,
   defaultPlatformTenant,
+  blobMediaReader,
   defaultServiceLimits,
   InMemoryConfigEntryStore,
   strategyModelNeeds,
@@ -3677,10 +3678,7 @@ export const createPlatform = async (input: PlatformInput) => {
         ),
         ...(blobStore ? { documents: uploads } : {}),
         media: {
-          get: async (tenant, path) => {
-            const found = await blobStore.get({ tenant, path });
-            return found && { body: found.body, contentType: found.info.contentType };
-          },
+          get: (tenant, path, sha256) => blobMediaReader(blobStore)({ tenant, path, sha256 }),
         },
         filterIssues: async (principal, entry, filters) =>
           askFilterIssues(knowledge, principal, entry, filters),
