@@ -310,6 +310,16 @@
                     "en": "Longest time (seconds)"
                   },
                   "x-widget": "number"
+                },
+                "answerSeconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 300,
+                  "x-label": {
+                    "nb": "Tid satt av til svaret (sekunder)",
+                    "en": "Time kept for the answer (seconds)"
+                  },
+                  "x-widget": "number"
                 }
               },
               "additionalProperties": false,

@@ -453,6 +453,20 @@
                 "en": "When the time is used up, the agent answers from what it has read. Not set means no time limit."
               },
               "x-widget": "number"
+            },
+            "answerSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 300,
+              "x-label": {
+                "nb": "Tid satt av til svaret (sekunder)",
+                "en": "Time kept for the answer (seconds)"
+              },
+              "x-help": {
+                "nb": "Trekkes fra den lengste tiden. Når tiden er brukt, hoppes fotnoter og kontroll over. Ikke satt gir ingen egen tid.",
+                "en": "Taken from the longest time. When the time is used up, footnotes and the check are skipped. Not set keeps no time apart."
+              },
+              "x-widget": "number"
             }
           },
           "additionalProperties": false,
@@ -513,6 +527,105 @@
             "en": "Longest answer (tokens)"
           },
           "x-widget": "number",
+          "x-right": "manage-services"
+        },
+        "maxOutputTokens": {
+          "type": "object",
+          "properties": {
+            "agent": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 4000,
+              "x-label": {
+                "nb": "Agentens runder",
+                "en": "The agent's rounds"
+              },
+              "x-widget": "number"
+            },
+            "writer": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 4000,
+              "x-label": {
+                "nb": "Svaret",
+                "en": "The answer"
+              },
+              "x-widget": "number"
+            },
+            "judge": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 8000,
+              "x-label": {
+                "nb": "Egenvurderingen",
+                "en": "The self-check"
+              },
+              "x-widget": "number"
+            },
+            "verifier": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 12000,
+              "x-label": {
+                "nb": "Kontrollen til slutt",
+                "en": "The final check"
+              },
+              "x-widget": "number"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Lengste svar per rolle (tokens)",
+            "en": "Longest reply per role (tokens)"
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
+        },
+        "effort": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "x-label": {
+            "nb": "Tenkning i agentens runder",
+            "en": "Thinking in the agent's rounds"
+          },
+          "x-help": {
+            "nb": "Tenkningen teller med i lengden. Ikke satt gir ingen tenkning.",
+            "en": "Thinking counts towards the length. Not set means no thinking."
+          },
+          "x-enumLabels": {
+            "low": {
+              "nb": "Lite",
+              "en": "Little"
+            },
+            "medium": {
+              "nb": "Middels",
+              "en": "Medium"
+            },
+            "high": {
+              "nb": "Mye",
+              "en": "A lot"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "continueCutAnswers": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Fortsett et svar som ble kuttet",
+            "en": "Continue an answer that was cut"
+          },
+          "x-help": {
+            "nb": "Et svar som når lengdegrensen, bes én gang om å fortsette der det stoppet.",
+            "en": "An answer that reaches the length limit is asked once to continue where it stopped."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
           "x-right": "manage-services"
         },
         "evaluatorTemperature": {

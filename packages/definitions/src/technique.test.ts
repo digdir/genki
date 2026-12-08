@@ -169,6 +169,22 @@ describe('techniques', () => {
     expect(recommended?.instructions).not.toBe(today?.instructions);
   });
 
+  it('ka-agent keeps time for the answer and continues cut answers only in its whole-run preset', () => {
+    const recommended = compiled(technique('ka-agent'), 'recommended').agents.research;
+    const wholeRun = compiled(technique('ka-agent'), 'recommended-whole-run').agents.research;
+    const today = compiled(technique('ka-agent'), 'today').agents.research;
+
+    expect(wholeRun).toEqual({
+      ...recommended,
+      budget: { ...(recommended?.budget as object), answerSeconds: 30 },
+      continueCutAnswers: true,
+    });
+    for (const config of [today, recommended]) {
+      expect(config?.continueCutAnswers).toBeUndefined();
+      expect((config?.budget as { answerSeconds?: number }).answerSeconds).toBeUndefined();
+    }
+  });
+
   it('a service on ka-agent sets its own instructions and answer length, up to the budget Kunnskapsassistenten runs today', () => {
     const ka = technique('ka-agent');
     const { research } = compiled(ka, 'today', undefined, {
@@ -413,14 +429,17 @@ describe('techniques', () => {
     );
   });
 
-  it('only custom effort runs until effort presets exist', () => {
-    expect(() => agentLoopConfigOf({ effort: 'custom' })).not.toThrow();
+  it('effort fast and deep run as low and high reasoning effort on agent turns, custom leaves it to advanced', () => {
+    expect(agentLoopConfigOf({ effort: 'fast' }).effort).toBe('low');
+    expect(agentLoopConfigOf({ effort: 'deep' }).effort).toBe('high');
+    expect(agentLoopConfigOf({ effort: 'custom' }).effort).toBeUndefined();
+    expect(agentLoopConfigOf({ effort: 'custom', advanced: { effort: 'medium' } }).effort).toBe(
+      'medium',
+    );
     const agent = technique('agent');
-    const step = { ...firstStep(agent), params: { effort: 'fast' } };
+    const step = { ...firstStep(agent), params: { effort: 'deep' } };
 
-    expect(errorsOf({ ...agent, spec: { ...agent.spec, steps: [step] } })).toEqual([
-      'effort fast is not something the runtime can run yet; use custom',
-    ]);
+    expect(errorsOf({ ...agent, spec: { ...agent.spec, steps: [step] } })).toEqual([]);
   });
 });
 

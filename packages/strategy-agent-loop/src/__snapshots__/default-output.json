@@ -866,7 +866,8 @@
        "content": "User query:\nHva hindrer deling?\n\nQuery intent JSON:\n{\"answer-type\":\"lookup\",\"entity\":null,\"year-or-date\":null,\"metric\":null,\"doc-family-preference\":null,\"scope-signals\":[]}\n\nEvidence plan JSON:\n{\"required_claims\":[{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]}\n\nCurrently unresolved claims JSON:\n[{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]\n\nNewly read chunks JSON:\n[{\"chunk_id\":\"c1\",\"doc_num\":\"d1\",\"chunk_index\":0,\"title\":\"Rapport 1\",\"publisher\":null,\"metadata\":null,\"content\":\"Juss er den største hindringen. Mange er usikre på hjemmel.\"},{\"chunk_id\":\"c2\",\"doc_num\":\"d2\",\"chunk_index\":0,\"title\":\"Rapport 2\",\"publisher\":null,\"metadata\":null,\"content\":\"Turnover var 8 prosent. Sykefraværet var 5,1 prosent.\"}]\n\nReturn JSON only.\nUse exactly this shape:\n{\"status\":\"support-found | gap-remaining | conflicting | unclear\",\"scope_assessment\":\"aligned | partially-aligned | wrong-scope | ambiguous\",\"supported_claims\":[{\"claim_id\":\"claim-id\",\"support\":\"explicit | partial\",\"chunk_ids\":[\"chunk-id\"],\"notes\":\"optional short explanation\"}],\"remaining_gaps\":[{\"claim_id\":\"claim-id\",\"reason\":\"not-addressed | ambiguous | wrong-scope | contradiction\",\"critical\":true}],\"contradictions\":[{\"claim_id\":\"claim-id\",\"chunk_ids\":[\"chunk-a\",\"chunk-b\"],\"summary\":\"optional short contradiction summary\"}],\"next_action_hint\":\"read-more | re-search | ask-clarification | finalize\",\"confidence\":0}"
       }
      ],
-     "temperature": 0
+     "temperature": 0,
+     "maxTokens": 8000
     }
    },
    {
@@ -1098,7 +1099,8 @@
        "content": "User query:\nHva hindrer deling?\n\nQuery intent JSON:\n{\"answer-type\":\"lookup\",\"entity\":null,\"year-or-date\":null,\"metric\":null,\"doc-family-preference\":null,\"scope-signals\":[]}\n\nEvidence plan JSON:\n{\"required_claims\":[{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]}\n\nCurrently unresolved claims JSON:\n[{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]\n\nNewly read chunks JSON:\n[{\"chunk_id\":\"c1\",\"doc_num\":\"d1\",\"chunk_index\":0,\"title\":\"Rapport 1\",\"publisher\":null,\"metadata\":null,\"content\":\"Juss er den største hindringen. Mange er usikre på hjemmel.\"},{\"chunk_id\":\"c2\",\"doc_num\":\"d2\",\"chunk_index\":0,\"title\":\"Rapport 2\",\"publisher\":null,\"metadata\":null,\"content\":\"Turnover var 8 prosent. Sykefraværet var 5,1 prosent.\"}]\n\nReturn JSON only.\nUse exactly this shape:\n{\"status\":\"support-found | gap-remaining | conflicting | unclear\",\"scope_assessment\":\"aligned | partially-aligned | wrong-scope | ambiguous\",\"supported_claims\":[{\"claim_id\":\"claim-id\",\"support\":\"explicit | partial\",\"chunk_ids\":[\"chunk-id\"],\"notes\":\"optional short explanation\"}],\"remaining_gaps\":[{\"claim_id\":\"claim-id\",\"reason\":\"not-addressed | ambiguous | wrong-scope | contradiction\",\"critical\":true}],\"contradictions\":[{\"claim_id\":\"claim-id\",\"chunk_ids\":[\"chunk-a\",\"chunk-b\"],\"summary\":\"optional short contradiction summary\"}],\"next_action_hint\":\"read-more | re-search | ask-clarification | finalize\",\"confidence\":0}"
       }
      ],
-     "temperature": 0
+     "temperature": 0,
+     "maxTokens": 8000
     }
    },
    {
@@ -1987,7 +1989,8 @@
        "content": "User query:\nOg turnover?\n\nQuery intent JSON:\n{\"answer-type\":\"lookup\",\"entity\":\"Og\",\"year-or-date\":null,\"metric\":null,\"doc-family-preference\":null,\"scope-signals\":[]}\n\nEvidence plan JSON:\n{\"required_claims\":[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Og\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]}\n\nCurrently unresolved claims JSON:\n[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Og\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]\n\nNewly read chunks JSON:\n[{\"chunk_id\":\"c1\",\"doc_num\":\"d1\",\"chunk_index\":0,\"title\":\"Rapport 1\",\"publisher\":null,\"metadata\":null,\"content\":\"Juss er den største hindringen. Mange er usikre på hjemmel.\"},{\"chunk_id\":\"c2\",\"doc_num\":\"d2\",\"chunk_index\":0,\"title\":\"Rapport 2\",\"publisher\":null,\"metadata\":null,\"content\":\"Turnover var 8 prosent. Sykefraværet var 5,1 prosent.\"}]\n\nReturn JSON only.\nUse exactly this shape:\n{\"status\":\"support-found | gap-remaining | conflicting | unclear\",\"scope_assessment\":\"aligned | partially-aligned | wrong-scope | ambiguous\",\"supported_claims\":[{\"claim_id\":\"claim-id\",\"support\":\"explicit | partial\",\"chunk_ids\":[\"chunk-id\"],\"notes\":\"optional short explanation\"}],\"remaining_gaps\":[{\"claim_id\":\"claim-id\",\"reason\":\"not-addressed | ambiguous | wrong-scope | contradiction\",\"critical\":true}],\"contradictions\":[{\"claim_id\":\"claim-id\",\"chunk_ids\":[\"chunk-a\",\"chunk-b\"],\"summary\":\"optional short contradiction summary\"}],\"next_action_hint\":\"read-more | re-search | ask-clarification | finalize\",\"confidence\":0}"
       }
      ],
-     "temperature": 0
+     "temperature": 0,
+     "maxTokens": 8000
     }
    },
    {
@@ -2227,7 +2230,8 @@
        "content": "User query:\nOg turnover?\n\nQuery intent JSON:\n{\"answer-type\":\"lookup\",\"entity\":\"Og\",\"year-or-date\":null,\"metric\":null,\"doc-family-preference\":null,\"scope-signals\":[]}\n\nEvidence plan JSON:\n{\"required_claims\":[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Og\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]}\n\nCurrently unresolved claims JSON:\n[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Og\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]\n\nNewly read chunks JSON:\n[{\"chunk_id\":\"c1\",\"doc_num\":\"d1\",\"chunk_index\":0,\"title\":\"Rapport 1\",\"publisher\":null,\"metadata\":null,\"content\":\"Juss er den største hindringen. Mange er usikre på hjemmel.\"},{\"chunk_id\":\"c2\",\"doc_num\":\"d2\",\"chunk_index\":0,\"title\":\"Rapport 2\",\"publisher\":null,\"metadata\":null,\"content\":\"Turnover var 8 prosent. Sykefraværet var 5,1 prosent.\"}]\n\nReturn JSON only.\nUse exactly this shape:\n{\"status\":\"support-found | gap-remaining | conflicting | unclear\",\"scope_assessment\":\"aligned | partially-aligned | wrong-scope | ambiguous\",\"supported_claims\":[{\"claim_id\":\"claim-id\",\"support\":\"explicit | partial\",\"chunk_ids\":[\"chunk-id\"],\"notes\":\"optional short explanation\"}],\"remaining_gaps\":[{\"claim_id\":\"claim-id\",\"reason\":\"not-addressed | ambiguous | wrong-scope | contradiction\",\"critical\":true}],\"contradictions\":[{\"claim_id\":\"claim-id\",\"chunk_ids\":[\"chunk-a\",\"chunk-b\"],\"summary\":\"optional short contradiction summary\"}],\"next_action_hint\":\"read-more | re-search | ask-clarification | finalize\",\"confidence\":0}"
       }
      ],
-     "temperature": 0
+     "temperature": 0,
+     "maxTokens": 8000
     }
    },
    {
@@ -2557,9 +2561,22 @@
    {
     "type": "kernel.notice",
     "data": {
+     "stage": "answer-truncated",
+     "maxTokens": 4000
+    }
+   },
+   {
+    "type": "kernel.part.delta",
+    "data": {
+     "text": "\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
+    }
+   },
+   {
+    "type": "kernel.notice",
+    "data": {
      "event": "agent/finalized",
      "iteration": 2,
-     "response-length": 42
+     "response-length": 151
     }
    },
    {
@@ -2569,7 +2586,7 @@
       "mime": "text/plain",
       "body": {
        "kind": "text",
-       "text": "Turnover var 8 prosent [1].³ Mange er usik"
+       "text": "Turnover var 8 prosent [1].³ Mange er usik\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
       },
       "meta": {
        "citations": [
@@ -2585,7 +2602,8 @@
          }
         }
        ],
-       "citeBy": "excerpt"
+       "citeBy": "excerpt",
+       "truncated": true
       }
      },
      {
@@ -2666,7 +2684,7 @@
     "mime": "text/plain",
     "body": {
      "kind": "text",
-     "text": "Turnover var 8 prosent [1].³ Mange er usik"
+     "text": "Turnover var 8 prosent [1].³ Mange er usik\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
     },
     "meta": {
      "citations": [
@@ -2682,7 +2700,8 @@
        }
       }
      ],
-     "citeBy": "excerpt"
+     "citeBy": "excerpt",
+     "truncated": true
     }
    },
    {
@@ -3180,7 +3199,8 @@
        "content": "User query:\nSi mer.\n\nQuery intent JSON:\n{\"answer-type\":\"lookup\",\"entity\":\"Si\",\"year-or-date\":null,\"metric\":null,\"doc-family-preference\":null,\"scope-signals\":[]}\n\nEvidence plan JSON:\n{\"required_claims\":[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Si\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]}\n\nCurrently unresolved claims JSON:\n[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Si\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]\n\nNewly read chunks JSON:\n[{\"chunk_id\":\"c1\",\"doc_num\":\"d1\",\"chunk_index\":0,\"title\":\"Rapport 1\",\"publisher\":null,\"metadata\":null,\"content\":\"Juss er den største hindringen. Mange er usikre på hjemmel.\"},{\"chunk_id\":\"c2\",\"doc_num\":\"d2\",\"chunk_index\":0,\"title\":\"Rapport 2\",\"publisher\":null,\"metadata\":null,\"content\":\"Turnover var 8 prosent. Sykefraværet var 5,1 prosent.\"}]\n\nReturn JSON only.\nUse exactly this shape:\n{\"status\":\"support-found | gap-remaining | conflicting | unclear\",\"scope_assessment\":\"aligned | partially-aligned | wrong-scope | ambiguous\",\"supported_claims\":[{\"claim_id\":\"claim-id\",\"support\":\"explicit | partial\",\"chunk_ids\":[\"chunk-id\"],\"notes\":\"optional short explanation\"}],\"remaining_gaps\":[{\"claim_id\":\"claim-id\",\"reason\":\"not-addressed | ambiguous | wrong-scope | contradiction\",\"critical\":true}],\"contradictions\":[{\"claim_id\":\"claim-id\",\"chunk_ids\":[\"chunk-a\",\"chunk-b\"],\"summary\":\"optional short contradiction summary\"}],\"next_action_hint\":\"read-more | re-search | ask-clarification | finalize\",\"confidence\":0}"
       }
      ],
-     "temperature": 0
+     "temperature": 0,
+     "maxTokens": 8000
     }
    },
    {
@@ -3428,7 +3448,8 @@
        "content": "User query:\nSi mer.\n\nQuery intent JSON:\n{\"answer-type\":\"lookup\",\"entity\":\"Si\",\"year-or-date\":null,\"metric\":null,\"doc-family-preference\":null,\"scope-signals\":[]}\n\nEvidence plan JSON:\n{\"required_claims\":[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Si\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]}\n\nCurrently unresolved claims JSON:\n[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Si\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]\n\nNewly read chunks JSON:\n[{\"chunk_id\":\"c1\",\"doc_num\":\"d1\",\"chunk_index\":0,\"title\":\"Rapport 1\",\"publisher\":null,\"metadata\":null,\"content\":\"Juss er den største hindringen. Mange er usikre på hjemmel.\"},{\"chunk_id\":\"c2\",\"doc_num\":\"d2\",\"chunk_index\":0,\"title\":\"Rapport 2\",\"publisher\":null,\"metadata\":null,\"content\":\"Turnover var 8 prosent. Sykefraværet var 5,1 prosent.\"}]\n\nReturn JSON only.\nUse exactly this shape:\n{\"status\":\"support-found | gap-remaining | conflicting | unclear\",\"scope_assessment\":\"aligned | partially-aligned | wrong-scope | ambiguous\",\"supported_claims\":[{\"claim_id\":\"claim-id\",\"support\":\"explicit | partial\",\"chunk_ids\":[\"chunk-id\"],\"notes\":\"optional short explanation\"}],\"remaining_gaps\":[{\"claim_id\":\"claim-id\",\"reason\":\"not-addressed | ambiguous | wrong-scope | contradiction\",\"critical\":true}],\"contradictions\":[{\"claim_id\":\"claim-id\",\"chunk_ids\":[\"chunk-a\",\"chunk-b\"],\"summary\":\"optional short contradiction summary\"}],\"next_action_hint\":\"read-more | re-search | ask-clarification | finalize\",\"confidence\":0}"
       }
      ],
-     "temperature": 0
+     "temperature": 0,
+     "maxTokens": 8000
     }
    },
    {
@@ -3933,7 +3954,7 @@
       },
       {
        "role": "assistant",
-       "content": "Turnover var 8 prosent [1].³ Mange er usik"
+       "content": "Turnover var 8 prosent [1].³ Mange er usik\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
       },
       {
        "role": "user",
@@ -4141,7 +4162,7 @@
       },
       {
        "role": "assistant",
-       "content": "Turnover var 8 prosent [1].³ Mange er usik"
+       "content": "Turnover var 8 prosent [1].³ Mange er usik\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
       },
       {
        "role": "user",
@@ -4347,7 +4368,8 @@
        "content": "User query:\nOg dokumentene?\n\nQuery intent JSON:\n{\"answer-type\":\"lookup\",\"entity\":\"Og\",\"year-or-date\":null,\"metric\":null,\"doc-family-preference\":null,\"scope-signals\":[]}\n\nEvidence plan JSON:\n{\"required_claims\":[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Og\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]}\n\nCurrently unresolved claims JSON:\n[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Og\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]\n\nNewly read chunks JSON:\n[{\"chunk_id\":\"c1\",\"doc_num\":\"d1\",\"chunk_index\":0,\"title\":\"Rapport 1\",\"publisher\":null,\"metadata\":null,\"content\":\"Juss er den største hindringen. Mange er usikre på hjemmel.\"},{\"chunk_id\":\"c2\",\"doc_num\":\"d2\",\"chunk_index\":0,\"title\":\"Rapport 2\",\"publisher\":null,\"metadata\":null,\"content\":\"Turnover var 8 prosent. Sykefraværet var 5,1 prosent.\"}]\n\nReturn JSON only.\nUse exactly this shape:\n{\"status\":\"support-found | gap-remaining | conflicting | unclear\",\"scope_assessment\":\"aligned | partially-aligned | wrong-scope | ambiguous\",\"supported_claims\":[{\"claim_id\":\"claim-id\",\"support\":\"explicit | partial\",\"chunk_ids\":[\"chunk-id\"],\"notes\":\"optional short explanation\"}],\"remaining_gaps\":[{\"claim_id\":\"claim-id\",\"reason\":\"not-addressed | ambiguous | wrong-scope | contradiction\",\"critical\":true}],\"contradictions\":[{\"claim_id\":\"claim-id\",\"chunk_ids\":[\"chunk-a\",\"chunk-b\"],\"summary\":\"optional short contradiction summary\"}],\"next_action_hint\":\"read-more | re-search | ask-clarification | finalize\",\"confidence\":0}"
       }
      ],
-     "temperature": 0
+     "temperature": 0,
+     "maxTokens": 8000
     }
    },
    {
@@ -4381,7 +4403,7 @@
       },
       {
        "role": "assistant",
-       "content": "Turnover var 8 prosent [1].³ Mange er usik"
+       "content": "Turnover var 8 prosent [1].³ Mange er usik\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
       },
       {
        "role": "user",
@@ -4603,7 +4625,8 @@
        "content": "User query:\nOg dokumentene?\n\nQuery intent JSON:\n{\"answer-type\":\"lookup\",\"entity\":\"Og\",\"year-or-date\":null,\"metric\":null,\"doc-family-preference\":null,\"scope-signals\":[]}\n\nEvidence plan JSON:\n{\"required_claims\":[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Og\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]}\n\nCurrently unresolved claims JSON:\n[{\"claim_id\":\"target-entity\",\"text\":\"Evidence is about Og\",\"kind\":\"scope\",\"critical\":true},{\"claim_id\":\"topic-match\",\"text\":\"Evidence directly matches the topic\",\"kind\":\"topic\",\"critical\":true},{\"claim_id\":\"answer-bearing-evidence\",\"text\":\"Evidence contains answer-bearing details\",\"kind\":\"support\",\"critical\":true}]\n\nNewly read chunks JSON:\n[{\"chunk_id\":\"c1\",\"doc_num\":\"d1\",\"chunk_index\":0,\"title\":\"Rapport 1\",\"publisher\":null,\"metadata\":null,\"content\":\"Juss er den største hindringen. Mange er usikre på hjemmel.\"},{\"chunk_id\":\"c2\",\"doc_num\":\"d2\",\"chunk_index\":0,\"title\":\"Rapport 2\",\"publisher\":null,\"metadata\":null,\"content\":\"Turnover var 8 prosent. Sykefraværet var 5,1 prosent.\"}]\n\nReturn JSON only.\nUse exactly this shape:\n{\"status\":\"support-found | gap-remaining | conflicting | unclear\",\"scope_assessment\":\"aligned | partially-aligned | wrong-scope | ambiguous\",\"supported_claims\":[{\"claim_id\":\"claim-id\",\"support\":\"explicit | partial\",\"chunk_ids\":[\"chunk-id\"],\"notes\":\"optional short explanation\"}],\"remaining_gaps\":[{\"claim_id\":\"claim-id\",\"reason\":\"not-addressed | ambiguous | wrong-scope | contradiction\",\"critical\":true}],\"contradictions\":[{\"claim_id\":\"claim-id\",\"chunk_ids\":[\"chunk-a\",\"chunk-b\"],\"summary\":\"optional short contradiction summary\"}],\"next_action_hint\":\"read-more | re-search | ask-clarification | finalize\",\"confidence\":0}"
       }
      ],
-     "temperature": 0
+     "temperature": 0,
+     "maxTokens": 8000
     }
    },
    {
@@ -4820,9 +4843,22 @@
    {
     "type": "kernel.notice",
     "data": {
+     "stage": "answer-truncated",
+     "maxTokens": 4000
+    }
+   },
+   {
+    "type": "kernel.part.delta",
+    "data": {
+     "text": "\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
+    }
+   },
+   {
+    "type": "kernel.notice",
+    "data": {
      "event": "agent/finalized",
      "iteration": 1,
-     "response-length": 32
+     "response-length": 141
     }
    },
    {
@@ -4832,11 +4868,12 @@
       "mime": "text/plain",
       "body": {
        "kind": "text",
-       "text": "Beste svar ut fra det jeg fant ¹"
+       "text": "Beste svar ut fra det jeg fant ¹\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
       },
       "meta": {
        "citations": [],
-       "citeBy": "excerpt"
+       "citeBy": "excerpt",
+       "truncated": true
       }
      },
      {
@@ -4925,11 +4962,12 @@
     "mime": "text/plain",
     "body": {
      "kind": "text",
-     "text": "Beste svar ut fra det jeg fant ¹"
+     "text": "Beste svar ut fra det jeg fant ¹\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
     },
     "meta": {
      "citations": [],
-     "citeBy": "excerpt"
+     "citeBy": "excerpt",
+     "truncated": true
     }
    },
    {
@@ -5037,7 +5075,7 @@
       },
       {
        "role": "assistant",
-       "content": "Turnover var 8 prosent [1].³ Mange er usik"
+       "content": "Turnover var 8 prosent [1].³ Mange er usik\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
       },
       {
        "role": "user",
@@ -5253,7 +5291,7 @@
       },
       {
        "role": "assistant",
-       "content": "Turnover var 8 prosent [1].³ Mange er usik"
+       "content": "Turnover var 8 prosent [1].³ Mange er usik\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
       },
       {
        "role": "user",
@@ -5485,7 +5523,7 @@
       },
       {
        "role": "assistant",
-       "content": "Turnover var 8 prosent [1].³ Mange er usik"
+       "content": "Turnover var 8 prosent [1].³ Mange er usik\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*"
       },
       {
        "role": "user",

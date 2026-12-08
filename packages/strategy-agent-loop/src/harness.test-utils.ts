@@ -1,6 +1,12 @@
 import type { Event, Part, Principal } from '@genai/contracts';
 import { createKernel, type Capability, type PortProvider, type TurnSteering } from '@genai/kernel';
-import type { ChatRequest, ChatResult, ModelPort, ToolCall } from '@genai/port-model';
+import type {
+  Capability as ModelCapability,
+  ChatRequest,
+  ChatResult,
+  ModelPort,
+  ToolCall,
+} from '@genai/port-model';
 import { ToolRegistry } from '@genai/port-tools';
 import {
   createAgentLoop,
@@ -98,13 +104,14 @@ type Step = (request: ChatRequest, signal: AbortSignal) => ChatResult | Promise<
 export interface Script {
   loop: Step[];
   synth?: ((request: ChatRequest) => string | ChatResult)[];
-  read?: ((prompt: string) => string | Promise<string>)[];
+  read?: ((prompt: string) => string | ChatResult | Promise<string | ChatResult>)[];
   sufficiency?: ((prompt: string) => string)[];
   smallTalk?: (message: string) => string;
-  verify?: (request: ChatRequest) => string;
+  verify?: (request: ChatRequest) => string | ChatResult;
   final?: string | ChatResult;
   deltas?: string[];
   failFirst?: Error;
+  capabilities?: ModelCapability[];
 }
 
 export const models = (scripts: Record<string, Script>, stream = false) => {
@@ -139,11 +146,13 @@ export const models = (scripts: Record<string, Script>, stream = false) => {
         }
         if (request.jsonSchema?.name === verdictSchemaName) {
           seen.push({ model: ref.id, kind: 'verifier', request });
-          return result(script.verify?.(request) ?? '{}');
+          const verdict = script.verify?.(request) ?? '{}';
+          return typeof verdict === 'string' ? result(verdict) : verdict;
         }
         if (system === readEvaluatorSystemPrompt) {
           seen.push({ model: ref.id, kind: 'read', request });
-          return result(await (pick(script.read, 'read') ?? allSupported)(user));
+          const judged = await (pick(script.read, 'read') ?? allSupported)(user);
+          return typeof judged === 'string' ? result(judged) : judged;
         }
         if (system === smallTalkCheck) {
           seen.push({ model: ref.id, kind: 'small-talk', request });
@@ -171,7 +180,7 @@ export const models = (scripts: Record<string, Script>, stream = false) => {
         info: () => ({
           id: ref.id,
           residency: 'norway',
-          capabilities: stream ? ['stream', 'tools'] : ['tools'],
+          capabilities: script.capabilities ?? (stream ? ['stream', 'tools'] : ['tools']),
         }),
         chat: async (request) => {
           const r = await next(request);

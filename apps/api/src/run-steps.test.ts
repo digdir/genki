@@ -903,6 +903,32 @@ describe('the run mapper', () => {
     });
   });
 
+  it('says why a run stopped on its time budget, and what it skipped at the end', () => {
+    seq = 0;
+    const run = mapRun([
+      notice(0, { stage: 'time-budget', reason: 'loop', seconds: 150, answerSeconds: 30 }),
+      notice(1, {
+        stage: 'time-budget',
+        reason: 'finalize',
+        seconds: 150,
+        skipped: ['citations', 'citation-gaps', 'verifier'],
+      }),
+    ]);
+
+    expect(run.steps.map((s) => [s.title, s.summary, s.warning])).toEqual([
+      [
+        'Tiden var brukt opp',
+        'Agenten sluttet å søke og lese for å holde tidsgrensen på 150 sekunder.',
+        true,
+      ],
+      [
+        'Tiden var brukt opp',
+        'Tidsgrensen på 150 sekunder var nådd, så dette ble ikke gjort: fotnotene, kontrollen av svaret.',
+        true,
+      ],
+    ]);
+  });
+
   it.each([
     ['chunk-ids', {}, 'Gjorde tekstbit-id-er i svaret om til kildehenvisninger.'],
     ['unknown-markers', {}, 'Fjernet kildehenvisninger som ikke pekte på noen kilde.'],

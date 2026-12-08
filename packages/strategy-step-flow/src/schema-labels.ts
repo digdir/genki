@@ -174,6 +174,7 @@ const nb = {
   'stop.budget.readChars': { label: 'Flest tegn som leses' },
   'stop.budget.chunksPerRead': { label: 'Flest tekstbiter per lesing' },
   'stop.budget.seconds': { label: 'Lengste tid (sekunder)' },
+  'stop.budget.answerSeconds': { label: 'Tid satt av til svaret (sekunder)' },
   effort: {
     label: 'Innsats',
     values: { fast: 'Rask', deep: 'Grundig', custom: 'Egendefinert' },
@@ -319,6 +320,7 @@ const en: Record<keyof typeof nb, LabelText> = {
   'stop.budget.readChars': { label: 'Most characters read' },
   'stop.budget.chunksPerRead': { label: 'Most text chunks per read' },
   'stop.budget.seconds': { label: 'Longest time (seconds)' },
+  'stop.budget.answerSeconds': { label: 'Time kept for the answer (seconds)' },
   effort: {
     label: 'Effort',
     values: { fast: 'Fast', deep: 'Thorough', custom: 'Custom' },
