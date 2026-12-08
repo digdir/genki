@@ -13,7 +13,7 @@ import {
   type QueueWork,
   type RunJobs,
 } from '@genai/jobs';
-import { CellarQueryRefused, CellarRecordRefused } from '@genai/ingest';
+import { CellarQueryRefused } from '@genai/ingest';
 import type { StoredConversions } from '@genai/port-knowledge';
 import {
   executionScope,
@@ -94,10 +94,7 @@ const errorKind = (error: unknown) => {
     error: error instanceof Error ? error.name : typeof error,
     ...(typeof code === 'string' || typeof code === 'number' ? { code: String(code) } : {}),
     // Only genki's own detail and CELLAR's public refusal text: a library's detail can quote a row.
-    ...((error instanceof KnowledgeJobFailed ||
-      error instanceof CellarQueryRefused ||
-      error instanceof CellarRecordRefused) &&
-    error.detail
+    ...((error instanceof KnowledgeJobFailed || error instanceof CellarQueryRefused) && error.detail
       ? { detail: error.detail }
       : {}),
   };
