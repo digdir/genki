@@ -36,3 +36,22 @@ export const convertingStep = (converter: DocumentConverter): DocumentConverter 
     ...(html ? { html: (file) => inStep('convert', () => html.call(converter, file)) } : {}),
   };
 };
+
+/** Why an index job stopped on a fault genki itself found, as a fixed code (issue 1486). */
+export type IndexFaultReason =
+  | 'record_not_in_dataset'
+  | 'no_stored_parts'
+  | 'no_vector'
+  | 'not_parquet_row'
+  | 'outside_folder'
+  | 'outside_dataset';
+
+/** A fault on the index path; it keeps the name Error, so a record's stored reason is unchanged. */
+export class IndexFault extends Error {
+  constructor(
+    readonly reason: IndexFaultReason,
+    message: string,
+  ) {
+    super(message);
+  }
+}

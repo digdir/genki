@@ -22,7 +22,7 @@ import { partsUnitChunks } from './parts-unit.js';
 import { ConversionPending, type DocumentFile } from './converter.js';
 import { copiedDocument, type CopiedSource } from './copy-listing.js';
 import { embedIndexDocument, toIndexDocument } from './index-writer.js';
-import { inStep } from './failure-step.js';
+import { IndexFault, inStep } from './failure-step.js';
 import { prepareDocument, type SourceDocument } from './pipeline.js';
 
 export type {
@@ -202,7 +202,10 @@ export const indexRecord = async (
   const found = await options.records.find(options.record);
   if (!found) return undefined;
   if (found.dataset !== options.dataset)
-    throw new Error(`record ${options.record} is not a record of ${options.dataset}`);
+    throw new IndexFault(
+      'record_not_in_dataset',
+      `record ${options.record} is not a record of ${options.dataset}`,
+    );
   const record = found;
   // Before anything is downloaded or embedded: VACUUM holds the generation, so the job gives way.
   if (!(await options.records.writable(options.generation)))
@@ -344,7 +347,9 @@ const writeRecord = async (
   const doc = parts ? placeMixed(withUrl, named, parts.placed) : placeChunks(withUrl, named);
   // Chunks whose text the generation already holds for the document keep their vectors (issue 749).
   const embedder = options.embedder;
-  const held = embedder ? await options.records.heldVectors(record, options.generation) : undefined;
+  const held = embedder
+    ? await inStep('store', () => options.records.heldVectors(record, options.generation))
+    : undefined;
   const written = embedder
     ? await inStep('embed', () => embedIndexDocument(doc, embedder, undefined, held))
     : doc;
@@ -457,7 +462,8 @@ const partsChunksOf = (
         );
       return;
     }
-    if (!config.fallback) throw new Error('a parts chunking read a file with no stored parts');
+    if (!config.fallback)
+      throw new IndexFault('no_stored_parts', 'a parts chunking read a file with no stored parts');
     if (text.trim() === '') return;
     fellBack += 1;
     for (const chunk of chunkDocument(document.docNum, [text], headings, document.location))

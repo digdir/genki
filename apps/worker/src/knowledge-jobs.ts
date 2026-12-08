@@ -14,13 +14,16 @@ import {
   type RunJobs,
 } from '@genai/jobs';
 import {
+  CellarListingIncomplete,
   CellarQueryRefused,
+  CellarUnavailable,
   ConversionRefused,
   DocumentTooLargeError,
   failedStep,
   FileChanged,
   FileGone,
   HttpStatusError,
+  IndexFault,
   PageGone,
   ResponseTooLarge,
   StaleRecord,
@@ -156,6 +159,12 @@ const reasonOf = (error: unknown): Record<string, unknown> => {
   if (error instanceof EmbeddingError) return { reason: 'embedding' };
   if (error instanceof GateError) return { reason: 'gate_refused', code: error.refusal };
   if (error instanceof CellarQueryRefused) return { reason: 'cellar_query_refused' };
+  if (error instanceof CellarUnavailable) return { reason: 'cellar_unavailable' };
+  if (error instanceof CellarListingIncomplete) return { reason: 'cellar_listing_incomplete' };
+  // CELLAR's 404 class is not exported, so it is known by its name.
+  if (error instanceof Error && error.name === 'CellarNotFound')
+    return { reason: 'cellar_not_found' };
+  if (error instanceof IndexFault) return { reason: error.reason };
   if (error instanceof GenerationBusy) return { reason: 'generation_busy' };
   if (error instanceof StaleRecord) return { reason: 'stale_record' };
   if (error instanceof PageGone) return { reason: 'page_gone' };
@@ -179,11 +188,7 @@ export const failureFields = (queue: string, error: unknown): Record<string, unk
     ...reasonOf(error),
   });
 
-/**
- * A job queue whose `knowledge.*` handlers log each failed attempt before pg-boss records it on the
- * job (issue 532): the queue, the job id, the attempt, what follows and the error's name and code,
- * never its message or the job's data, so no source id (ADR 0042). Every `work` goes through it, the night window's too.
- */
+/** Logs every failed `knowledge.*` attempt with only `failureLineFields`, never a message (ADR 0042). */
 const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
   new Proxy(queue, {
     get(target, property) {

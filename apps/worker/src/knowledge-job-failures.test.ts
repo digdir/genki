@@ -1,6 +1,7 @@
 import {
   InMemoryJobQueue,
   knowledgeBuildQueue,
+  knowledgeIndexQueue,
   knowledgeSeedQueue,
   queueWork,
   type JobQueue,
@@ -8,15 +9,23 @@ import {
   type RunJobs,
 } from '@genai/jobs';
 import {
+  CellarListingIncomplete,
   CellarQueryRefused,
+  CellarUnavailable,
   ConversionRefused,
   DocumentTooLargeError,
+  FileChanged,
+  FileGone,
   HttpStatusError,
+  IndexFault,
   markStep,
+  PageGone,
   ResponseTooLarge,
+  StaleRecord,
 } from '@genai/ingest';
 import { GateError } from '@genai/kernel';
 import { EmbeddingError } from '@genai/port-embedding';
+import { GenerationBusy } from '@genai/port-knowledge';
 import { describe, expect, it, vi } from 'vitest';
 import {
   failureFields,
@@ -58,6 +67,7 @@ const workerJobs = async (error: () => Error) => {
     knowledgeWork: [
       queueWork(knowledgeSeedQueue, failing(knowledgeSeedQueue.name)),
       queueWork(knowledgeBuildQueue, failing(knowledgeBuildQueue.name)),
+      queueWork(knowledgeIndexQueue, failing(knowledgeIndexQueue.name)),
     ],
     open: async () => {
       const queue = new InMemoryJobQueue({ now: () => now, pollMs: 10 });
@@ -237,11 +247,17 @@ describe('the reason a knowledge job failed (issue 1486)', () => {
     const w = await workerJobs(() =>
       markStep(new HttpStatusError(503, `GET ${url} answered 503`), 'fetch'),
     );
-    await w.jobs.knowledge?.send(knowledgeSeedQueue, seedBatch);
+    await w.jobs.knowledge?.send(knowledgeIndexQueue, {
+      run: 'run-1',
+      tenant: 'platform',
+      generation: 'g20261208',
+      record: '8',
+    });
 
     await vi.waitFor(() => expect(w.logged).toHaveLength(1));
 
     expect(w.logged[0]?.fields).toMatchObject({
+      queue: 'knowledge.index',
       step: 'fetch',
       error: 'HttpStatusError',
       reason: 'http_status',
@@ -253,7 +269,11 @@ describe('the reason a knowledge job failed (issue 1486)', () => {
   it.each([
     ['fetch', new HttpStatusError(404, 'not found'), { reason: 'http_status', status: 404 }],
     ['convert', new ConversionRefused('a.pdf', 'unsupported_type'), { reason: 'unsupported_type' }],
-    ['chunk', new Error('a parts chunking read a file with no stored parts'), {}],
+    [
+      'chunk',
+      new IndexFault('no_stored_parts', 'a parts chunking read a file with no stored parts'),
+      { reason: 'no_stored_parts' },
+    ],
     [
       'embed',
       new EmbeddingError('rate_limited', 'slow down'),
@@ -269,12 +289,29 @@ describe('the reason a knowledge job failed (issue 1486)', () => {
       Object.assign(new Error('deadlock'), { name: 'error', code: '40P01' }),
       { code: '40P01' },
     ],
+    ['fetch', new PageGone('gone'), { reason: 'page_gone' }],
+    ['fetch', new FileChanged('changed'), { reason: 'file_changed' }],
+    ['fetch', new FileGone('gone'), { reason: 'file_gone' }],
+    ['fetch', new CellarUnavailable('down'), { reason: 'cellar_unavailable' }],
+    ['fetch', new CellarListingIncomplete('short'), { reason: 'cellar_listing_incomplete' }],
+    ['fetch', Object.assign(new Error('x'), { name: 'AbortError' }), { reason: 'aborted' }],
+    ['store', new GenerationBusy('g-1'), { reason: 'generation_busy' }],
+    ['store', new StaleRecord('stale'), { reason: 'stale_record' }],
+    ['store', new IndexFault('record_not_in_dataset', 'x'), { reason: 'record_not_in_dataset' }],
   ] as const)('a failure in %s logs that step and its reason', (step, error, reason) => {
     expect(failureFields(index, markStep(error, step))).toEqual({
       step,
       error: error.name,
       ...reason,
     });
+  });
+
+  it('a CELLAR query refusal and a text CELLAR does not have log their reasons', () => {
+    const refused = new CellarQueryRefused('cellar:subjects:REG', 0, 400, 'Error SP030: bad');
+    expect(failureFields(index, refused)).toMatchObject({ reason: 'cellar_query_refused' });
+    // CELLAR's 404 class is not exported, so it is known by its name.
+    const notFound = Object.assign(new Error('x'), { name: 'CellarNotFound' });
+    expect(failureFields(index, notFound)).toMatchObject({ reason: 'cellar_not_found' });
   });
 
   it('an unknown error logs only its name and code, with the step other', () => {

@@ -11,11 +11,13 @@ import {
   copyOwner,
   doclingIdentity,
   doclingKey,
+  failedStep,
   FileUnreachable,
   htmlParts,
   isPartsStrategy,
   indexRecord,
   ingestListing,
+  markStep,
   pushRecord,
   doclingParts,
   looksLikePdf,
@@ -981,11 +983,13 @@ export const knowledgeWork = (
     const code = causeCodes(error);
     const detail = doclingDetailOf(error);
     // The code and detail go on the error too, so the failed-job log can name them (issue 532).
-    return new KnowledgeJobFailed(
+    const failed = new KnowledgeJobFailed(
       `converting a file of record ${record} failed: ${code}${detail ? ` (${detail})` : ''}`,
       code,
       detail,
     );
+    const step = failedStep(error);
+    return step ? markStep(failed, step) : failed;
   };
 
   /**
@@ -1409,7 +1413,7 @@ export const knowledgeWork = (
       } catch (error) {
         const failure =
           error instanceof FetchFailed ? fetchRefusalOf(error.cause) : refusalOf(error);
-        if (!failure) throw error instanceof FetchFailed ? error.cause : error;
+        if (!failure) throw error instanceof FetchFailed ? markStep(error.cause, 'fetch') : error;
         if (file && key.converter === doclingIdentity.name)
           await textLayerAfterRefusal(conversions, file, job.data.file, Boolean(partsKey));
         // A refusal is stored with no pages, which ends the waits: documents skip the file.
