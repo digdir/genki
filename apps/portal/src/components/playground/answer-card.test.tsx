@@ -366,6 +366,46 @@ describe('source excerpts in Prøveområde', () => {
     expect(within(other).queryByRole('link', { name: /Les side/ })).toBeNull();
   });
 
+  it('the playground links an HTML excerpt at its element', () => {
+    const page = 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj';
+    card(
+      result({
+        sources: [
+          {
+            chunkId: 'c1',
+            title: 'AI-forordningen',
+            url: page,
+            text: 'Plikter.',
+            elementId: 'art_26',
+          },
+          {
+            chunkId: 'c2',
+            title: 'Notat',
+            url: 'javascript:alert(1)',
+            text: 'Råd.',
+            elementId: 'a',
+          },
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Detaljer om AI-forordningen' }));
+    const detail = screen
+      .getByRole('region', { name: 'Tekst fra AI-forordningen' })
+      .closest('section') as HTMLElement;
+    const link = within(detail).getByRole('link', {
+      name: 'Les avsnittet i AI-forordningen (åpnes i ny fane)',
+    });
+    expect(link.getAttribute('href')).toBe(`${page}#art_26`);
+    expect(link.textContent).toBe('Les avsnittet');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Detaljer om Notat' }));
+    const other = screen
+      .getByRole('region', { name: 'Tekst fra Notat' })
+      .closest('section') as HTMLElement;
+    // Only an http or https document address is a link.
+    expect(within(other).queryByRole('link', { name: /Les avsnittet/ })).toBeNull();
+  });
+
   it('keeps the dataset and a single ordinal in the list, with technical identifiers behind info', () => {
     card(
       result({

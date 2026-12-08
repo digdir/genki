@@ -85,7 +85,7 @@ export const answerDocumentRoutes = ({
       const document = answerDocumentOf(answer, words, title);
       const { mediaType, render } = answerFormats[format];
       const body = render(document, words);
-      return c.body(body.slice().buffer, 200, {
+      return c.body(new Uint8Array(body), 200, {
         'content-type': mediaType,
         'content-length': String(body.byteLength),
         'content-disposition': attachment(answerFileName(document.title, format)),

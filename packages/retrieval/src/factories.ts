@@ -50,6 +50,8 @@ export interface RetrievedSummary {
   pageEnd?: number;
   /** The chunk's PDF as its document's record names it, for a link to `#page=N`. */
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in, for a link to `#id` (issue 1351). */
+  elementId?: string;
   score?: number;
   rerankScore?: number;
   rank?: number;
@@ -59,6 +61,7 @@ export interface RetrievedSummary {
   publisher?: string;
   /** The document's type, «Årsrapport», as its fields name it. */
   documentType?: string;
+  concernedYear?: number;
   /** Hits on the same page of other records of this report, left out for this one (issue 677). */
   copies?: { chunkId: string; document?: string }[];
   /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
@@ -166,6 +169,14 @@ const documentTypeOf = (fields: Record<string, unknown>) => {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 };
 
+const concernedYearOf = (fields: Record<string, unknown>) => {
+  const raw = joined(fields, 'concerned_years');
+  const years = (Array.isArray(raw) ? raw : [raw])
+    .map((v) => (typeof v === 'number' ? v : typeof v === 'string' ? Number(v.trim()) : Number.NaN))
+    .filter((v) => Number.isInteger(v) && v >= 1000 && v <= 9999);
+  return years.length ? Math.max(...years) : undefined;
+};
+
 const versionOf = (fields: Record<string, unknown>) => {
   const value = joined(fields, 'document_version') ?? joined(fields, 'version');
   return typeof value === 'string' && value.trim()
@@ -218,10 +229,17 @@ const describe = (
       'fileUrl',
       typeof base.fields.fileUrl === 'string' ? base.fields.fileUrl : undefined,
     ),
+    ...optional(
+      'elementId',
+      typeof base.fields.element_id === 'string' && base.fields.element_id !== ''
+        ? base.fields.element_id
+        : undefined,
+    ),
     ...optional('version', versionOf(base.fields)),
     ...optional('publishedAt', publishedAtOf(base.fields)),
     ...optional('publisher', publisherOf(base.fields)),
     ...optional('documentType', documentTypeOf(base.fields)),
+    ...optional('concernedYear', concernedYearOf(base.fields)),
     ...optional('own', ownOf(base.fields.own)),
   };
 };

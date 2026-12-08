@@ -39,6 +39,8 @@ export interface HostWait {
 export interface HostPacerOptions {
   /** The least time between two requests to one host; one second unless a test says otherwise. */
   intervalMs?: number;
+  /** A host's own gap where its operator names one, in place of `intervalMs`; `hostGapsMs` by default. */
+  hostGapsMs?: Readonly<Record<string, number>>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   /** From 0 to 1, for the backoff's jitter. */
@@ -54,6 +56,12 @@ export interface HostPacerOptions {
 
 /** One request a second per host: the pace CELLAR's operators ask of automated clients. */
 export const hostIntervalMs = 1000;
+/** Stortinget allows 100 calls a minute and answers 429 above it: one call per 650 ms stays under. */
+export const stortingetGapMs = 650;
+/** Hosts whose operators name their own limit, by hostname (issue 1322). */
+export const hostGapsMs: Readonly<Record<string, number>> = {
+  'data.stortinget.no': stortingetGapMs,
+};
 /** A longer Crawl-delay counts as this: an index job lives 30 minutes. */
 export const longestCrawlDelayMs = 60_000;
 /** A request its host holds back longer than this fails, and the queue retries the job later. */
@@ -198,6 +206,8 @@ const raced = (work: Promise<void>, signal: AbortSignal | undefined) => {
 /** One slot per host and interval, in the order asked; a slot counts as given, not as read. */
 export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
   const interval = options.intervalMs ?? hostIntervalMs;
+  const gaps = options.hostGapsMs ?? hostGapsMs;
+  const gapOf = (host: string) => gaps[host] ?? interval;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? pause;
   const random = options.random ?? Math.random;
@@ -264,7 +274,7 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
     turn.signal?.throwIfAborted();
     if (now() - state.robotsReadAt >= robotsKeptMs) {
       // Reading robots.txt is a request to the host too, so it takes a slot of its own.
-      await slot(host, state, Math.max(interval, state.crawlDelayMs), turn.signal);
+      await slot(host, state, Math.max(gapOf(host), state.crawlDelayMs), turn.signal);
       try {
         const robots = await readRobots(origin, {
           ...turn.web,
@@ -272,7 +282,7 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
         });
         state.robotsReadAt = now();
         const delay = robots === undefined ? undefined : crawlDelayOf(robots);
-        state.crawlDelayMs = delay !== undefined && delay > interval ? delay : 0;
+        state.crawlDelayMs = delay !== undefined && delay > gapOf(host) ? delay : 0;
         if (state.crawlDelayMs)
           options.onWait?.({ host, waitMs: state.crawlDelayMs, cause: 'crawl-delay' });
       } catch {
@@ -281,7 +291,7 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
         state.robotsReadAt = now() - robotsKeptMs + robotsRetryMs;
       }
     }
-    await slot(host, state, Math.max(interval, state.crawlDelayMs), turn.signal);
+    await slot(host, state, Math.max(gapOf(host), state.crawlDelayMs), turn.signal);
   };
 
   return {
@@ -290,7 +300,7 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
       const origin = originOf(url);
       const state = stateOf(host);
       const { paceMs, signal } = turn;
-      if (!paceMs || paceMs <= interval)
+      if (!paceMs || paceMs <= gapOf(host))
         return raced(
           queued(state, () => hostTurn(host, origin, state, turn)),
           signal,

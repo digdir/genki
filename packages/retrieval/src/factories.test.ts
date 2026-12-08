@@ -280,6 +280,23 @@ describe('agent retrieval factory', () => {
     ]);
   });
 
+  it('a retrieved chunk carries the year its document is about, the latest of several, from concerned_years', async () => {
+    const s = stub([], {
+      c1: { concerned_years: [2023, 2024] },
+      c2: { concerned_years: ['2022'] },
+      c3: { concerned_years: [] },
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+
+    expect(read.map((c) => [c.chunkId, c.concernedYear])).toEqual([
+      ['c1', 2024],
+      ['c2', 2022],
+      ['c3', undefined],
+    ]);
+  });
+
   it("a retrieved chunk carries its document's type from document_type, never from a loader's type", async () => {
     const s = stub([], {
       c1: { document_type: 'Tildelingsbrev', type: 'Årsrapport' },
@@ -377,6 +394,22 @@ describe('agent retrieval factory', () => {
       fileUrl: pdf,
       headers: ['3 Funn', '3.1 Kommunene'],
     });
+  });
+
+  it("a hit's element id reaches the source record from the chunk's metadata", async () => {
+    const s = stub([], { c1: { element_id: 'art_26' }, c3: { element_id: 42 } });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['plikter'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.elementId])).toEqual([
+      ['c1', 'art_26'],
+      ['c2', undefined],
+      // Only a non-empty string is an id.
+      ['c3', undefined],
+    ]);
+    expect(found.chunks.find((c) => c.chunkId === 'c1')?.elementId).toBe('art_26');
   });
 
   it('a search result names the records of one report it left out for a hit', async () => {

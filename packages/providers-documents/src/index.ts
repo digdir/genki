@@ -225,7 +225,7 @@ const pdfPages = async (
 const docxToMarkdown = async (file: DocumentFile, maxUnzippedBytes: number) => {
   const unzipped = declaredUnzippedBytes(file.bytes);
   if (unzipped !== undefined && unzipped > maxUnzippedBytes)
-    throw new DocumentTooLargeError(file.name, maxUnzippedBytes);
+    throw new DocumentTooLargeError(file.name, maxUnzippedBytes, unzipped);
   const result = await mammoth.convertToHtml(
     { buffer: Buffer.from(file.bytes) },
     {
@@ -243,7 +243,8 @@ export const createLocalConverter = (options: LocalConverterOptions = {}): Docum
   return {
     extensions: localConverterExtensions,
     convert: async (file) => {
-      if (file.bytes.byteLength > maxBytes) throw new DocumentTooLargeError(file.name, maxBytes);
+      if (file.bytes.byteLength > maxBytes)
+        throw new DocumentTooLargeError(file.name, maxBytes, file.bytes.byteLength);
       const kind = kindOf(file);
       if (kind === '.pdf')
         return {
@@ -288,7 +289,8 @@ export const readPdfLayout = async (
 ): Promise<PdfLayout> => {
   const maxBytes = limits.maxBytes ?? 50 * 1024 * 1024;
   const maxPages = limits.maxPages ?? 2000;
-  if (bytes.byteLength > maxBytes) throw new DocumentTooLargeError('pdf', maxBytes);
+  if (bytes.byteLength > maxBytes)
+    throw new DocumentTooLargeError('pdf', maxBytes, bytes.byteLength);
   const task = getDocument({
     data: new Uint8Array(bytes),
     disableFontFace: true,

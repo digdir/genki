@@ -1,0 +1,17 @@
+dataset: digdir/stortinget
+id: stortinget
+spec:
+  name: Stortingets innstillinger og skriftlige spørsmål
+  description: Alle innstillinger fra 2011-2012, lest fra data.stortinget.no (HTML fra 2016-2017, XML før), og alle besvarte skriftlige spørsmål fra kopien stortinget@1 holder, hver natt etter verktøyets synkronisering (issue 1322). Delt opp ved hver overskrift på nivå 1 til 3. Kilde Stortinget, NLOD 2.0.
+  source:
+    kind: stortinget
+  chunking:
+    strategy:
+      kind: parts-section
+      splitMaxLength: 4000
+    minimumLength: 1
+    maximumLength: 4000
+  # A text Stortinget no longer has is skipped with a reason, which is no failure; any error an index job ends with is one.
+  maxDocumentFailures: 500
+  schedule: daily
+  enabled: true

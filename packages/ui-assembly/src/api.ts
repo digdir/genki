@@ -485,7 +485,8 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
         ...(typeof heading === 'string' ? { heading } : {}),
         ...(page === undefined ? {} : { page }),
         ...(pageEnd !== undefined && page !== undefined && pageEnd > page ? { pageEnd } : {}),
-        ...(page !== undefined && typeof link === 'string' && /^https?:\/\//i.test(link)
+        ...(typeof link === 'string' &&
+        (page !== undefined ? /^https?:\/\//i : /^https?:\/\/[^#]*#./i).test(link)
           ? { url: link }
           : {}),
         ...(text ? {} : { textUnavailable: true }),

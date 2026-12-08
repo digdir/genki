@@ -137,7 +137,7 @@ export const taskExportModule: PlatformModuleFactory = (deps) => {
             data: json(retentionFor(mountDeps.settings, tenant, compiled)),
           },
         ]);
-        return c.body(archive.slice().buffer, 200, {
+        return c.body(new Uint8Array(archive), 200, {
           'content-type': 'application/zip',
           'content-disposition': `attachment; filename="task-${task.id}.zip"`,
           'genai-task': audit.task,

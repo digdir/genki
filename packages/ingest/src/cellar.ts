@@ -959,19 +959,27 @@ const fetchTexts = async (
   return files;
 };
 
+/** A record the loader refuses; its detail names the wrong field, never its value. */
+export class CellarRecordRefused extends Error {
+  override readonly name = 'CellarRecordRefused';
+  constructor(readonly detail: string) {
+    super(`the record is not a cellar document: ${detail}`);
+  }
+}
+
+/** A CELEX number: sector 0-9 or E (EFTA), then letters, digits, brackets and dashes. */
+const celexNumber = /^[0-9E][0-9A-Z()-]{4,40}$/;
+
 /** A record as the listing wrote it, refused when it is not one. */
 const cellarRecordOf = (record: Record<string, unknown>): CellarRecord => {
   const { celex, part, title, url, fields } = record;
-  if (
-    typeof celex !== 'string' ||
-    !/^[0-9][0-9A-Z()-]{4,40}$/.test(celex) ||
-    !['whole', 'articles', 'recitals'].includes(String(part)) ||
-    typeof title !== 'string' ||
-    typeof url !== 'string' ||
-    !fields ||
-    typeof fields !== 'object'
-  )
-    throw new Error('the record is not a cellar document');
+  if (typeof celex !== 'string' || !celexNumber.test(celex))
+    throw new CellarRecordRefused('its celex is not a CELEX number');
+  if (!['whole', 'articles', 'recitals'].includes(String(part)))
+    throw new CellarRecordRefused('its part is not whole, articles or recitals');
+  if (typeof title !== 'string') throw new CellarRecordRefused('it has no title');
+  if (typeof url !== 'string') throw new CellarRecordRefused('it has no url');
+  if (!fields || typeof fields !== 'object') throw new CellarRecordRefused('it has no fields');
   return record as unknown as CellarRecord;
 };
 
