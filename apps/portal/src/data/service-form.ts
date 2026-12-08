@@ -187,9 +187,28 @@ export const languageModeOf = (spec: ServiceSpec): LanguageMode => {
   return mode === 'nb' || mode === 'nn' || mode === 'en' ? mode : 'same';
 };
 
+type LanguageGuard = Record<string, unknown>;
+
+export const languageGuardOf = (spec: ServiceSpec): LanguageGuard | undefined => {
+  const guard = spec.guardrails?.language;
+  return guard && typeof guard === 'object' ? (guard as LanguageGuard) : undefined;
+};
+
+export const fixedAnswerLanguageOf = (
+  spec: ServiceSpec,
+): Exclude<LanguageMode, 'same'> | undefined => {
+  const mode = languageGuardOf(spec)?.mode;
+  return mode === 'nb' || mode === 'nn' || mode === 'en' ? mode : undefined;
+};
+
 export const withLanguageMode = (spec: ServiceSpec, mode: LanguageMode): SpecPatch => ({
-  guardrails: { ...spec.guardrails, language: { mode } },
+  guardrails: { ...spec.guardrails, language: { ...languageGuardOf(spec), mode } },
 });
+
+export const withoutLanguageGuard = (spec: ServiceSpec, keepEmpty: boolean): SpecPatch => {
+  const rest = without(spec.guardrails, 'language');
+  return { guardrails: Object.keys(rest).length || keepEmpty ? rest : undefined };
+};
 
 export const withRisk = (risk: RiskClass): SpecPatch => ({
   riskClass: risk,

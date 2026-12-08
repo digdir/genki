@@ -20,7 +20,15 @@ import { stateColor, stateLabel } from '../service/ServiceAddress';
 import { useServiceAddress } from '../service/service-address';
 import { useServiceV3 } from './context';
 import type { Edition } from '../service/sections';
-import { v3AdvancedItemOf, v3Href, v3TabLabels, v3Tabs, type V3Tab } from './tabs';
+import {
+  v3AdvancedItemOf,
+  v3Href,
+  v3TabLabels,
+  v3Tabs,
+  v3Published,
+  v3TabsAfterPublish,
+  type V3Tab,
+} from './tabs';
 import './edition.css';
 
 export interface FrameStatus {
@@ -121,6 +129,7 @@ export const ServiceV3Header = ({
   publishHref,
   publishBlocked,
   publishPrimary,
+  next,
   more,
   compact = false,
 }: {
@@ -132,6 +141,8 @@ export const ServiceV3Header = ({
   publishHref: string | undefined;
   publishBlocked?: string | undefined;
   publishPrimary: boolean;
+  /** The next step in place of Publiser, while a new service is still being set up. */
+  next?: { label: string; href: string } | undefined;
   more: ReactNode;
   compact?: boolean;
 }) => {
@@ -230,7 +241,11 @@ export const ServiceV3Header = ({
               {t('v3Frame.try')}
             </Button>
           )}
-          {publishHref ? (
+          {next ? (
+            <Button asChild variant="primary" data-size="sm">
+              <a href={next.href}>{next.label}</a>
+            </Button>
+          ) : publishHref ? (
             <Button asChild variant={publishPrimary ? 'primary' : 'secondary'} data-size="sm">
               <a
                 href={publishHref}
@@ -312,8 +327,7 @@ export const ServiceV3Tabs = ({
   aside?: ReactNode;
 }) => {
   const t = useT();
-  const { isNew, inUse } = useServiceV3();
-  const published = !isNew && inUse !== undefined;
+  const published = v3Published(useServiceV3());
   return (
     <div className="v3-tab-row">
       <LinkTabs
@@ -322,7 +336,7 @@ export const ServiceV3Tabs = ({
         focusFirstWhenNone
         current={current ?? ''}
         tabs={v3Tabs
-          .filter((tab) => published || tab !== 'quality')
+          .filter((tab) => published || !v3TabsAfterPublish.includes(tab))
           .map((tab) => ({
             key: tab,
             label: t(v3TabLabels[tab]),

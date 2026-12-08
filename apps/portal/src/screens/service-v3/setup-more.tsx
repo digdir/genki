@@ -24,16 +24,13 @@ import {
   examplesOf,
   inputChoiceOn,
   inputChoices,
-  languageModeOf,
   withConversationFiles,
   withKeptDocuments,
   withExamples,
   withFallback,
   withInputChoice,
-  withLanguageMode,
   withOutputKind,
   type InputChoice,
-  type LanguageMode,
 } from '../../data/service-form';
 import { takesOf } from '../../data/strategies';
 import { useNarrow, type AsyncState } from '../../hooks';
@@ -62,13 +59,6 @@ const outputKeys: Record<OutputKind, [PlainKey, PlainKey]> = {
   fields: ['setup.outputFields', 'setup.outputFieldsDesc'],
   document: ['setup.outputDocument', 'setup.outputDocumentDesc'],
   table: ['setup.outputTable', 'setup.outputTableDesc'],
-};
-
-const languageKeys: Record<LanguageMode, PlainKey> = {
-  nb: 'setup.langNb',
-  nn: 'setup.langNn',
-  en: 'setup.langEn',
-  same: 'setup.langSame',
 };
 
 const templateKeys: Record<string, PlainKey> = {
@@ -134,7 +124,6 @@ const flipped = (spec: ServiceSpec, key: (typeof keptRows)[number]['key']) => ({
 
 const inputIds = Object.keys(inputChoices) as InputChoice[];
 const outputIds = Object.keys(outputKeys) as OutputKind[];
-const languageIds = Object.keys(languageKeys) as LanguageMode[];
 
 export const MoreSection = ({ catalog }: { catalog: AsyncState<CatalogModel[]> }) => {
   const t = useT();
@@ -165,7 +154,6 @@ export const MoreSection = ({ catalog }: { catalog: AsyncState<CatalogModel[]> }
     spec.model.fallback
       ? (catalogModelName(spec.model.fallback, models) ?? spec.model.fallback)
       : t('setup.noFallback');
-  const languageText = (spec: ServiceSpec) => t(languageKeys[languageModeOf(spec)]);
   const examplesText = (spec: ServiceSpec) =>
     t('v3Setup.examplesCount', { count: examplesOf(spec).length });
   const reads = readsConversationFiles(s.strategy.id);
@@ -402,29 +390,6 @@ export const MoreSection = ({ catalog }: { catalog: AsyncState<CatalogModel[]> }
                     {`${m.name ?? m.id} (${text.where(m.residency)})`}
                   </Select.Option>
                 ))}
-            </Select>
-          }
-        />
-        <MoreRow
-          draft={isNew}
-          rowKey="language"
-          label={t('v3Setup.languageRow')}
-          value={languageText(s)}
-          inUseValue={inUse ? languageText(inUse.spec) : undefined}
-          editor={
-            <Select
-              aria-label={t('v3Setup.languageRow')}
-              value={languageModeOf(s)}
-              onChange={(e) => {
-                const mode = e.target.value as LanguageMode;
-                patch((cur) => withLanguageMode(cur.spec, mode));
-              }}
-            >
-              {languageIds.map((mode) => (
-                <Select.Option key={mode} value={mode}>
-                  {t(languageKeys[mode])}
-                </Select.Option>
-              ))}
             </Select>
           }
         />

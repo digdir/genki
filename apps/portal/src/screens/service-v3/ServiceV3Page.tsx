@@ -36,7 +36,7 @@ import { instructionChangeSize } from './setup-instructions';
 import { SetupV3 } from './SetupV3';
 import { requirementsHref } from './quality-requirements';
 import { TryPane } from './TryPane';
-import { setupAnchor, v3Href, v3Path, type V3AdvancedItem } from './tabs';
+import { setupAnchor, v3Href, v3Path, v3Published, v3ShownTab, type V3AdvancedItem } from './tabs';
 import './v3.css';
 
 export type ServiceV3Base = Omit<ServiceV3Value, 'rail' | 'highlight' | 'highlighted'>;
@@ -71,20 +71,26 @@ export const changeHref = (id: string, c: DraftChange) =>
       ? v3Href(id, 'quality')
       : c.topic === 'design'
         ? v3Href(id, 'interface')
-        : c.topic === 'instructions' || c.topic === 'examples' || c.topic === 'languages'
-          ? v3Href(id, 'setup', 'test', '/instructions')
-          : c.topic === 'sourceRule' || c.area === 'guards'
-            ? v3Href(id, 'advanced', 'test', '/config')
-            : setupSections.has(c.area)
-              ? v3Href(id, 'setup', 'test', `/${setupAnchor(c.area)}`)
-              : c.area === 'other'
-                ? v3Href(id, 'setup')
-                : v3Href(
-                    id,
-                    'advanced',
-                    'test',
-                    `/${c.area === 'input' || c.area === 'result' ? 'how' : c.area}`,
-                  );
+        : c.topic === 'purpose'
+          ? v3Href(id, 'setup', 'test', '/publish')
+          : c.topic === 'languages'
+            ? v3Href(id, 'setup', 'test', `/${setupAnchor('purpose')}`)
+            : c.topic === 'instructions' || c.topic === 'examples'
+              ? v3Href(id, 'setup', 'test', '/instructions')
+              : c.topic === 'guard' && c.subject === 'language'
+                ? v3Href(id, 'setup', 'test', '/language')
+                : c.topic === 'sourceRule' || c.area === 'guards'
+                  ? v3Href(id, 'advanced', 'test', '/config')
+                  : setupSections.has(c.area)
+                    ? v3Href(id, 'setup', 'test', `/${setupAnchor(c.area)}`)
+                    : c.area === 'other'
+                      ? v3Href(id, 'setup')
+                      : v3Href(
+                          id,
+                          'advanced',
+                          'test',
+                          `/${c.area === 'input' || c.area === 'result' ? 'how' : c.area}`,
+                        );
 
 const railChoices = new WeakMap<object, Map<string, boolean>>();
 
@@ -118,7 +124,9 @@ export const ServiceV3Page = ({
   const t = useT();
   const v4 = useFlag('serviceV4');
   const sheet = useSheet();
-  const { routeId, tab, edition, changes, readOnly, canPublish, isNew } = base;
+  const { routeId, edition, changes, readOnly, canPublish, isNew } = base;
+  const published = v3Published(base);
+  const tab = v3ShownTab(base.tab, published);
   const railChoice = railChoiceFor(base.api);
   const [open, setRailOpen] = useState(
     () =>
@@ -265,7 +273,7 @@ export const ServiceV3Page = ({
         : isNew
           ? { text: t('v3Frame.statusNew'), tone: 'neutral' }
           : { text: t('v3Frame.statusPublished'), tone: 'published' };
-  const value: ServiceV3Value = { ...base, changeNames, rail, highlight, highlighted };
+  const value: ServiceV3Value = { ...base, tab, changeNames, rail, highlight, highlighted };
   const main = publish ? (
     <PublishV3 setup={publish} />
   ) : tab === 'overview' ? (
@@ -281,6 +289,8 @@ export const ServiceV3Page = ({
   ) : (
     <AdvancedV3 legacy={legacyAdvanced} />
   );
+  const publishHref =
+    canPublish && !readOnly ? `#${v3Path(routeId, 'setup', '/publish')}` : undefined;
   const switchable = !isNew && base.inUse !== undefined;
   return (
     <ServiceV3Provider value={value}>
@@ -294,13 +304,20 @@ export const ServiceV3Page = ({
             status={status}
             railOpen={open}
             onTry={() => (open ? close() : show('try'))}
-            publishHref={
-              canPublish && !readOnly ? `#${v3Path(routeId, 'setup', '/publish')}` : undefined
-            }
+            publishHref={publishHref}
             publishBlocked={
               canPublish && edition === 'inUse' ? t('v3Frame.publishFromTest') : undefined
             }
             publishPrimary={changes.length > 0 || isNew}
+            next={
+              published || publish
+                ? undefined
+                : tab === 'setup'
+                  ? { label: t('v3Frame.toInterface'), href: v3Href(routeId, 'interface', edition) }
+                  : publishHref
+                    ? { label: t('v3Frame.toPublish'), href: publishHref }
+                    : undefined
+            }
             more={more}
             compact={v4}
           />

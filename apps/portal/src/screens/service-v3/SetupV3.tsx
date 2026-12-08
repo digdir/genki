@@ -27,6 +27,7 @@ import {
   type SectionMarker,
   type SetupNotice,
 } from './setup-parts';
+import { LanguageSetting } from './setup-language';
 import { SourcesSection } from './setup-sources';
 import { V3Layout } from './layout';
 import './setup.css';
@@ -159,7 +160,11 @@ export const SetupV3 = () => {
               {...(tuning ? {} : { onSwitchModel: () => setOpen('model') })}
             />
           ) : null}
-          <AboutSection />
+          <AboutSection
+            extra={
+              <LanguageSetting mainLanguage={definition.spec.strategy.id !== 'remote-agent'} />
+            }
+          />
           <InstructionsSection
             classic={cardLayout}
             onBig={() => {
