@@ -51,6 +51,8 @@ export const threadsLook = {
     '--genai-threads-no-matches-gap': { type: 'size', default: 'size.2' },
     '--genai-threads-overlay-background': { type: 'surfaceColor', default: 'color.surface-hover' },
     '--genai-threads-overlay-color': { type: 'textColor', default: 'color.text-subtle' },
+    '--genai-threads-overlay-edge-gap': { type: 'size', default: 'size.4' },
+    '--genai-threads-overlay-max-inline-size': { type: 'fixed', default: '45ch' },
     '--genai-threads-overlay-padding-block': { type: 'size', default: 'size.1' },
     '--genai-threads-overlay-padding-inline': { type: 'size', default: 'size.2' },
     '--genai-threads-overlay-shadow': { type: 'shadow', default: 'shadow.md' },

@@ -163,6 +163,16 @@ describe('Parquet source', () => {
     expect(parse(['status'], { status: 'x' })).toBe(false);
   });
 
+  it("refuses a mapping that stores a chunk's element id, the anchor a source's excerpt opens", () => {
+    const parse = (metadata: unknown[]) =>
+      parquetMapping.safeParse({
+        fields: { id: 'id', title: 'title', text: ['summary'], metadata },
+      }).success;
+
+    expect(parse(['element_id'])).toBe(false);
+    expect(parse([{ column: 'anchor', as: 'element_id' }])).toBe(false);
+  });
+
   it('names the mapped columns a file lacks', () => {
     expect(parquetColumns(mapping)).toContain('safety_topics');
     expect(missingColumns(mapping, ['id', 'title', 'summary', 'notes', 'official_url'])).toEqual([

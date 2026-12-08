@@ -20,6 +20,7 @@ export const datasets = defineNamespace({
   sourceDatabase: 'Database',
   sourceParquet: 'Parquet',
   sourceCellar: 'EU-rettsakter fra CELLAR',
+  sourceStortinget: 'Stortingets innstillinger og skriftlige spørsmål',
   sourceNone: 'Ingen kilde ennå',
   sourceSharedWithYou: '{source}, delt med dere',
   statusReady: 'Klar',

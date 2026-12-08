@@ -432,6 +432,54 @@ export class PostgresStortinget {
     return rows[0] ? caseOf(rows[0]) : undefined;
   }
 
+  /** Each stored case's committee and publication links, without its texts (issue 1322). */
+  async caseLinks() {
+    const { rows } = await this.pool.query<{
+      id: number;
+      session: string;
+      committee_id: string | null;
+      committee: string | null;
+      publications: { title: string; url: string }[] | null;
+    }>(
+      `select id, session, committee_id, committee, detail -> 'publications' as publications
+         from stortinget_cases order by session, id`,
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      session: r.session,
+      committee: r.committee_id
+        ? { id: r.committee_id, name: r.committee ?? r.committee_id }
+        : null,
+      publications: r.publications ?? [],
+    }));
+  }
+
+  /** Every answered question, without its question, reasons or answer (issue 1322). */
+  async answeredQuestions() {
+    const { rows } = await this.pool.query<{
+      id: number;
+      number: number;
+      session: string;
+      title: string;
+      minister_id: string | null;
+      minister: string | null;
+      dated: Date | null;
+      answered: Date;
+    }>(
+      `select id, number, session, title, minister_id, minister, dated, answered
+         from stortinget_questions where answered is not null order by session, id`,
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      number: r.number,
+      session: r.session,
+      title: r.title,
+      to: r.minister_id ? { id: r.minister_id, title: r.minister ?? '' } : null,
+      dated: iso(r.dated),
+      answered: r.answered.toISOString(),
+    }));
+  }
+
   async question(by: { id: number } | { session: string; number: number }) {
     const { rows } =
       'id' in by

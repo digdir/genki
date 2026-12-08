@@ -320,6 +320,13 @@ describe('the steps verify runs', () => {
     expect(adr(['apps/api/src/a.ts', 'scripts/comment-check.ts'])).toBeUndefined();
   });
 
+  it('runs the ADR check when the index script changes', () => {
+    const adr = verifySteps(
+      plan({ changedFiles: [], changedPaths: ['scripts/adr-index.ts'] }),
+    ).find((s) => s.name === 'adr')?.display;
+    expect(adr).toBe('npm run adr:check -- abc123');
+  });
+
   it('runs only the static steps with --static', () => {
     expect(names(plan({ staticOnly: true }))).not.toContain('tests');
     expect(names(plan({ staticOnly: true }))).not.toContain('size');

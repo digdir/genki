@@ -9,6 +9,14 @@ import { capitalize, javaSplit } from './text.js';
 /** A response larger than the caller's limit; the download stops there. */
 export class ResponseTooLarge extends Error {
   override readonly name = 'ResponseTooLarge';
+  /** The limit in bytes, and how many bytes were read when it was passed: the failed-job log names both. */
+  readonly limit?: number;
+  readonly size?: number;
+  constructor(message: string, measured: { limit?: number; size?: number } = {}) {
+    super(message);
+    if (measured.limit !== undefined) this.limit = measured.limit;
+    if (measured.size !== undefined) this.size = measured.size;
+  }
 }
 
 export interface FetchPolicy {
@@ -325,7 +333,10 @@ export const guardedFetchStream = async (
           }
           total += value.byteLength;
           if (total > maxBytes)
-            throw new ResponseTooLarge(`Website response exceeds size limit of ${maxBytes} bytes`);
+            throw new ResponseTooLarge(`Website response exceeds size limit of ${maxBytes} bytes`, {
+              limit: maxBytes,
+              size: total,
+            });
           await consume(value);
         }
         return response.headers;
@@ -453,6 +464,10 @@ export const crawlSitemap = async (
         if (error instanceof ResponseTooLarge)
           throw new ResponseTooLarge(
             `Sitemap ${current} is larger than the limit of ${policy.maxSitemapBytes} bytes`,
+            {
+              limit: policy.maxSitemapBytes,
+              ...(error.size !== undefined ? { size: error.size } : {}),
+            },
           );
         throw error;
       },

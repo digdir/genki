@@ -270,6 +270,8 @@ export const sourcesLook = {
     'sources.openData': [],
     'sources.readPage': ['page'],
     'sources.readPageOn': ['page', 'corpus'],
+    'sources.readSection': [],
+    'sources.readSectionOn': ['corpus'],
     'sources.opensInNewTab': [],
     'sources.noPublicLink': [],
     'sources.ownDocumentNoLink': [],

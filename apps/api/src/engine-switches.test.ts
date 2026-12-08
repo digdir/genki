@@ -1040,47 +1040,54 @@ describe('operators switching the engine of a platform dataset', () => {
     });
   });
 
-  it('a switch to an engine other than the knowledge database cannot re-ingest or copy a cellar pipeline', async () => {
-    const entries = new InMemoryConfigEntryStore();
-    const booted = await boot({ entries });
-    const { call } = booted;
-    const id = 'digdir/eu-dokumenter';
-    await createPlatformDataset(booted, id);
-    const saved = await call(`${operatorBase(id)}/pipelines`, {
-      as: 'drift',
-      body: {
-        id: 'eu',
-        name: 'EU',
-        source: { kind: 'kudos', types: ['Tildelingsbrev'] },
-        chunking: { minimumLength: 1 },
-      },
-    });
-    expect(saved.status).toBe(201);
-    // A cellar pipeline with a chunking any engine takes, written past the API.
-    const [entry] = (await entries.latest({ kind: 'ingestion-pipeline' })).filter((e) =>
-      e.id.startsWith(`${id}#`),
-    );
-    if (!entry) throw new Error('no pipeline entry');
-    await appendVersion(entries, {
-      ...entry,
-      spec: { ...(entry.spec as Record<string, unknown>), source: { kind: 'cellar' } },
-      by: 'drift',
-      reason: 'test',
-      at: new Date().toISOString(),
-    });
-
-    const estimate = await json<SwitchEstimate>(
-      await call(`${operatorBase(id)}/engine-switches/estimate?to=lokal&method=reingest`, {
+  it.each([
+    ['cellar', 'Innlesingen eu leser fra CELLAR, og det kan bare kunnskapsdatabasen fylles fra.'],
+    [
+      'stortinget',
+      'Innlesingen eu leser fra Stortinget, og det kan bare kunnskapsdatabasen fylles fra.',
+    ],
+  ])(
+    'a switch to an engine other than the knowledge database cannot re-ingest or copy a %s pipeline',
+    async (kind, reason) => {
+      const entries = new InMemoryConfigEntryStore();
+      const booted = await boot({ entries });
+      const { call } = booted;
+      const id = 'digdir/eu-dokumenter';
+      await createPlatformDataset(booted, id);
+      const saved = await call(`${operatorBase(id)}/pipelines`, {
         as: 'drift',
-      }),
-    );
+        body: {
+          id: 'eu',
+          name: 'EU',
+          source: { kind: 'kudos', types: ['Tildelingsbrev'] },
+          chunking: { minimumLength: 1 },
+        },
+      });
+      expect(saved.status).toBe(201);
+      // A pipeline of the source with a chunking any engine takes, written past the API.
+      const [entry] = (await entries.latest({ kind: 'ingestion-pipeline' })).filter((e) =>
+        e.id.startsWith(`${id}#`),
+      );
+      if (!entry) throw new Error('no pipeline entry');
+      await appendVersion(entries, {
+        ...entry,
+        spec: { ...(entry.spec as Record<string, unknown>), source: { kind } },
+        by: 'drift',
+        reason: 'test',
+        at: new Date().toISOString(),
+      });
 
-    // Off the knowledge database, every run of the cellar pipeline would fail.
-    const reason =
-      'Innlesingen eu leser fra CELLAR, og det kan bare kunnskapsdatabasen fylles fra.';
-    expect(estimate.copy).toMatchObject({ available: false, reason });
-    expect(estimate.reingest).toMatchObject({ available: false, reason });
-  });
+      const estimate = await json<SwitchEstimate>(
+        await call(`${operatorBase(id)}/engine-switches/estimate?to=lokal&method=reingest`, {
+          as: 'drift',
+        }),
+      );
+
+      // Off the knowledge database, every run of the pipeline would fail.
+      expect(estimate.copy).toMatchObject({ available: false, reason });
+      expect(estimate.reingest).toMatchObject({ available: false, reason });
+    },
+  );
 
   it('re-ingests Kudos into another engine through the converter', async () => {
     const booted = await boot();

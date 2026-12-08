@@ -12,12 +12,15 @@ export interface SourceRecord {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in (issue 1351). */
+  elementId?: string;
   document?: string;
   position?: number;
   version?: string;
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  concernedYear?: number;
   tool?: string;
   /** A tool source from a tool's own data, «Oppslag» in «Kilder» (#758). */
   kind?: 'lookup';

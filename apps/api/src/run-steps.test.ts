@@ -1100,6 +1100,23 @@ describe('the run mapper', () => {
     });
   });
 
+  it('shows the follow-up questions as «Foreslo oppfølgingsspørsmål» with how many, not as an unknown event', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, { stage: 'follow-ups', model: 'billig', questions: 3, 'duration-ms': 800 }),
+      notice(1, { stage: 'follow-ups', model: 'billig', questions: 0, timedOut: true }),
+    ]).steps;
+
+    expect(steps[0]).toMatchObject({
+      title: 'Foreslo oppfølgingsspørsmål',
+      summary: '3 spørsmål',
+    });
+    expect(steps[1]).toMatchObject({
+      title: 'Foreslo oppfølgingsspørsmål',
+      summary: 'Ingen forslag',
+    });
+  });
+
   it('shows a checked row as «Rad sjekket» with its document and place, not as an unknown event', () => {
     seq = 0;
     const events = [

@@ -34,6 +34,7 @@ export interface ChunkSummary {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  elementId?: string;
   score?: number;
   rerankScore?: number;
   rank?: number;
@@ -41,6 +42,7 @@ export interface ChunkSummary {
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  concernedYear?: number;
   hitCount?: number;
   searchTypes?: string[];
   matchedQuestions?: string[];

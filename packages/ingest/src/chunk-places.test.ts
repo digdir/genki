@@ -184,6 +184,76 @@ describe('chunks placed from parts', () => {
     ).chunks;
   };
 
+  const elementIds = (html: string, splitMaxLength = 4000) => {
+    const units = htmlParts(html);
+    const parts = partsSectionChunks(units, { splitMaxLength });
+    const doc = toIndexDocument(
+      'side',
+      { id: 'side', title: 'Side' },
+      parts.map((chunk, position) => ({
+        chunk_id: `c${position}`,
+        chunk_index: position,
+        content_markdown: chunk.text,
+      })),
+      [],
+    );
+    const file = {
+      name: 'side.html',
+      pages: [],
+      parts: { conversion: '7', derivation: 'html-parts', units },
+    };
+    return placePartsChunks(
+      doc,
+      [file],
+      parts.map((chunk) => ({ file: 0, chunk })),
+    ).chunks.map((c) => [c.text.slice(0, 12), c.metadata?.element_id]);
+  };
+
+  it("a chunk keeps the id its first part's selector starts from", () => {
+    expect(
+      elementIds(
+        '<html><body><main><div id="art_26"><h2>Article 26</h2><p>Deployers shall take measures.</p></div></main></body></html>',
+      ),
+    ).toEqual([['Article 26\n\n', 'art_26']]);
+  });
+
+  it("a chunk that starts mid-section keeps the id of its section's heading", () => {
+    const long = (n: number) => `Paragraph ${n} ${'tekst '.repeat(30)}`;
+    const ids = elementIds(
+      `<html><body><main><h2 id="art_3">Article 3</h2><p>${long(1)}</p><p>${long(2)}</p><p>${long(3)}</p></main></body></html>`,
+      250,
+    );
+    expect(ids.length).toBeGreaterThan(1);
+    expect(ids.slice(1).map(([text]) => text)).toContain('Paragraph 2 ');
+    expect(ids.map(([, id]) => id)).toEqual(ids.map(() => 'art_3'));
+  });
+
+  it("a chunk with no id around its first part or on its section's heading keeps none", () => {
+    const ids = elementIds(
+      '<html><body><main><h2>Ansvar</h2><p>Om ansvar.</p></main></body></html>',
+    );
+    expect(ids).toEqual([['Ansvar\n\nOm a', undefined]]);
+  });
+
+  it("a chunk takes its section heading's id only when that id is the heading's own", () => {
+    const long = (n: number) => `Paragraph ${n} ${'tekst '.repeat(30)}`;
+    const ids = elementIds(
+      `<html><body><main><div id="intro"><h2>Ansvar</h2></div><p>${long(1)}</p><p>${long(2)}</p><p>${long(3)}</p></main></body></html>`,
+      250,
+    );
+    expect(ids.length).toBeGreaterThan(1);
+    expect(ids[0]?.[1]).toBe('intro');
+    expect(ids.slice(1).map(([, id]) => id)).toEqual(ids.slice(1).map(() => undefined));
+  });
+
+  it('a chunk keeps its id raw, not CSS-escaped', () => {
+    expect(
+      elementIds(
+        '<html><body><main><section id="1. ledd/a"><h2>Ledd</h2><p>Tekst.</p></section></main></body></html>',
+      ),
+    ).toEqual([['Ledd\n\nTekst.', '1. ledd/a']]);
+  });
+
   it('a section unit gives a chunk no page, for Word and HTML; only a page unit does', () => {
     // A web page's units are sections, as a Word file's are (both from sectionUnits).
     const sections = htmlParts(

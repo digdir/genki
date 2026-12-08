@@ -174,6 +174,70 @@ describe('the sources block', () => {
     expect(within(rowOf(/4 Råd/)).queryByRole('link', { name: /Les side/ })).toBeNull();
   });
 
+  const aiAct: SourceDocument = {
+    index: 1,
+    title: 'AI-forordningen',
+    url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+    documentId: 'eu:32024R1689',
+    excerpts: [
+      {
+        chunkId: 'a26',
+        text: 'Idriftsettere skal treffe egnede tekniske og organisatoriske tiltak.',
+        heading: 'Artikkel 26',
+        url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj#art_26',
+      },
+      { chunkId: 'a27', text: 'Vurdering av grunnleggende rettigheter.', heading: 'Artikkel 27' },
+    ],
+  };
+
+  it('Sources draws «Les avsnittet» for an excerpt whose url opens its element', () => {
+    render(<Sources sources={[aiAct]} corpus="EUR-Lex" />);
+    fireEvent.click(toggleOf(/Artikkel 26/));
+    fireEvent.click(toggleOf(/Artikkel 27/));
+    const link = within(rowOf(/Artikkel 26/)).getByRole('link', {
+      name: /^Les avsnittet på EUR-Lex, .*AI-forordningen \(åpnes i ny fane\)$/,
+    });
+    expect(link.getAttribute('href')).toBe('https://eur-lex.europa.eu/eli/reg/2024/1689/oj#art_26');
+    // An excerpt with no id has no link of its own, and no page either.
+    expect(within(rowOf(/Artikkel 27/)).queryByRole('link')).toBeNull();
+    expect(within(rowOf(/Artikkel 26/)).queryByText(/^side/)).toBeNull();
+    cleanup();
+    render(
+      <InLocale locale="en">
+        <Sources sources={[aiAct]} />
+      </InLocale>,
+    );
+    fireEvent.click(toggleOf(/Artikkel 26/));
+    expect(
+      within(rowOf(/Artikkel 26/)).getByRole('link', { name: /^Read the section,/ }),
+    ).toBeTruthy();
+  });
+
+  it('Sources draws «Les avsnittet» only for an http(s) address with an element', () => {
+    const [excerpt] = aiAct.excerpts;
+    if (!excerpt) throw new Error('aiAct has an excerpt');
+    for (const url of [
+      'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+      'https://eur-lex.europa.eu/eli/reg/2024/1689/oj#',
+      'javascript:alert(1)#art_26',
+      'mailto:x@example.org#art_26',
+    ]) {
+      render(
+        <Sources sources={[{ ...aiAct, excerpts: [{ ...excerpt, url }] }]} corpus="EUR-Lex" />,
+      );
+      fireEvent.click(toggleOf(/Artikkel 26/));
+      expect(within(rowOf(/Artikkel 26/)).queryByRole('link'), url).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("«Les dokumentet» still opens the document's page", () => {
+    render(<Sources sources={[aiAct]} corpus="EUR-Lex" />);
+    expect(
+      screen.getByRole('link', { name: /^Les dokumentet på EUR-Lex/ }).getAttribute('href'),
+    ).toBe('https://eur-lex.europa.eu/eli/reg/2024/1689/oj');
+  });
+
   it('keeps the page link and the actions for an open excerpt', () => {
     draw({ citations: cite('kudos::2021-1'), excerptActions: () => <button>Lagre</button> });
     expect(screen.queryByRole('link', { name: /Les side 12 på Kudos/ })).toBeNull();
