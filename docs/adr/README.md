@@ -2,7 +2,7 @@
 
 Each record says whether it is built, and names what is missing if not. Numbers that are not listed (0009, 0012 to 0014, 0016, 0018 and 0019) were withdrawn or merged into other records before the repository was published. 0056 and 0074 were never used on main.
 
-A record's `Status:` line starts with `proposed`, `accepted`, `superseded` or `withdrawn`, then the date, then in brackets how much is built, starting with a build state such as `built`, `partly built` or `not built`. The table under Records is built from each record's heading and the first clause of that bracket: change the record's `Status:` line and run `npm run adr:index`, never the table. `npm run adr:check` fails while the table is not what the records give.
+A record's `Status:` line starts with `proposed`, `accepted`, `superseded` or `withdrawn` (a superseded record names the record that replaced it, with a link), then the date, then in brackets how much is built, starting with a build state such as `built`, `partly built` or `not built`. The table under Records is built from each record's heading and the first clause of that bracket: change the record's `Status:` line and run `npm run adr:index`, never the table. `npm run adr:check` fails while the table is not what the records give.
 
 ## Verified by
 
@@ -19,12 +19,14 @@ The claim in a few words, a colon, the test file in backticks, then the exact ti
 - a named file does not exist, or has no test with that title that CI always runs: a test that is `.skip` or `.todo`, conditional (`.skipIf`, `.runIf`), or inside such a `describe` does not count,
 - two records share a number (gaps are fine),
 - a link points at a record that does not exist, or a `Status:` line has another value,
-- an accepted record added or changed in the pull request has no `## Verified by`.
+- an accepted record added or changed in the pull request has no `## Verified by`,
+- the table under Records is not what the records give (`npm run adr:index` writes it; `npm run adr:index -- --check` only checks it).
 
 Accepted records from before the rule are listed in [verified-by-baseline.txt](verified-by-baseline.txt). The list may only shrink: a record that gets the section, or is changed, leaves it. The check reads titles that are string literals, template strings (a `${...}` matches any text) and `it.each` tables (`%s` and `$name` match any text). A title built only from a variable or a function call cannot be matched; name another test, or give that one a literal title.
 
 ## Records
 
+<!-- adr-index -->
 <!-- prettier-ignore-start -->
 | ADR | Title | Status |
 | --- | --- | --- |
@@ -65,7 +67,7 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0042](0042-the-knowledge-database.md) | The knowledge database | Proposed, partly built |
 | [0043](0043-code-runs-in-agentctl.md) | Code runs in agentctl, not in the platform | Proposed, partly built |
 | [0044](0044-stateless-openai-responses.md) | Stateless OpenAI Responses behind the model port | Accepted, built |
-| [0045](0045-data-stays-in-the-eu-eea.md) | Data stays in the EU/EEA; the region is an operating detail | Proposed, built |
+| [0045](0045-data-stays-in-the-eu-eea.md) | Data stays in the EU/EEA; the region is an operating detail | Proposed, partly built |
 | [0046](0046-admin-mcp-for-coding-agents.md) | Coding agents work on genki through a local admin MCP server | Proposed, built |
 | [0047](0047-one-governed-path-for-model-operations.md) | One governed path for model operations | Accepted, partly built |
 | [0048](0048-connections-serve-many-apis.md) | Connections serve many APIs, models bind one per operation | Proposed, partly built |
@@ -88,7 +90,7 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0066](0066-genki-serves-a-cited-remote-pdf.md) | genki serves a cited remote PDF from allowed origins | Accepted, built |
 | [0067](0067-interface-blocks-are-block-definitions.md) | Interface blocks are Block definitions | Proposed, partly built |
 | [0068](0068-layered-agent-prompt.md) | The agent prompt layers the owner on a platform base | Accepted, built |
-| [0069](0069-code-blocks-run-in-a-sandboxed-frame.md) | Code blocks run in a sandboxed frame from a block origin | Accepted, built |
+| [0069](0069-code-blocks-run-in-a-sandboxed-frame.md) | Code blocks run in a sandboxed frame from a block origin | Accepted, built, not deployed |
 | [0070](0070-versioned-content-master-keys.md) | Versioned content master keys | Proposed, built |
 | [0071](0071-feature-flags.md) | Feature flags | Accepted, built |
 | [0072](0072-operators-own-the-platform.md) | Operators own the platform | Proposed, built |
@@ -97,7 +99,7 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0076](0076-dependencies-earn-their-place.md) | Dependencies earn their place | Accepted, partly built |
 | [0077](0077-one-upload-intake-two-destinations.md) | One upload intake, two destinations, and kept documents per user | Accepted, partly built |
 | [0078](0078-one-verifier-at-the-end-of-an-agent-run.md) | One verifier at the end of an agent run, per claim, with an abstain policy | Accepted, built behind `verification: final` |
-| [0079](0079-agentic-blocks-and-recipes-inside-a-service.md) | Agentic building blocks and recipes inside a service | Superseded, in large part by ADR 0084 |
+| [0079](0079-agentic-blocks-and-recipes-inside-a-service.md) | Agentic building blocks and recipes inside a service | Superseded, partly built |
 | [0080](0080-run-toolbox-for-own-engines.md) | Run toolbox for own engines and external blocks | Accepted, not built |
 | [0081](0081-a-project-goal-joins-the-answer-instructions.md) | A project's goal joins the answer instructions | Accepted, built |
 | [0082](0082-numbers-tools-over-synced-open-data.md) | Numbers tools over synced open data | Accepted, built for the state accounts, `state-accounts@1`, and for Stortinget's cases and written questions, `stortinget@1` |

@@ -215,6 +215,13 @@ describe('the ADR check', () => {
     expect(check({ ...records, [indexPath]: readme })).toEqual([
       `${indexPath}: the index is not what the ADRs give; run npm run adr:index and commit the result`,
     ]);
+    expect(check({ ...records, [indexPath]: '# Architecture decisions\n' })).toEqual([
+      `${indexPath}: has no ${indexStart} line to put the index under`,
+    ]);
+    const probe = { 'docs/adr/0099-Probe.md': adr('0099', 'proposed') };
+    expect(check({ ...records, ...probe, [indexPath]: current })).toEqual([
+      'docs/adr/0099-Probe.md: the file name is not NNNN-short-title.md',
+    ]);
   });
 
   it('a baseline entry that has Verified by, is gone or is not accepted fails the check', () => {
