@@ -38,17 +38,17 @@ How a service works is one way of working per variant (ADR 0031), chosen from si
 
 `agent@2` is a model that picks its own tools in a loop. Its params are typed and checked at publish. `agent@1` stays as it is.
 
-| Block        | Param            | For the owner                                                                      | Runs as today's `agent-loop`                                                                           |
-| ------------ | ---------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Agent        | `instructions`   | What it should do                                                                  | `instructions`, `promptSections` (ADR 0068)                                                            |
-| Tools        | `tools`          | What it may use: search, read, plan, rerank, filters, granted tools, pinned skills | the six built-ins (`packages/strategy-agent-loop/src/tools.ts:1217-1238`), `spec.tools`, `spec.skills` |
-| Writer       | `writer`         | How the answer is written                                                          | `model.roles.synthesis`, `generationPrompt`, `synthesisTemperature`, `synthesisMaxTokens`, `citeBy`    |
-| Stop rule    | `stop`           | When it stops looking                                                              | `maxIterations`, `budget.*`                                                                            |
-| Effort       | `effort`         | «Rask», «Grundig» or «Egen» (`fast`, `deep`, `custom`)                             | A preset over `stop` and `tools`                                                                       |
-| Source check | `source-check@1` | Every claim checked against what was read                                          | The verifier of ADR 0078 (`verification: final`)                                                       |
+| Block        | Param            | For the owner                                                                      | Runs as today's `agent-loop`                                                                                 |
+| ------------ | ---------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Agent        | `instructions`   | What it should do                                                                  | `instructions`, `promptSections` (ADR 0068)                                                                  |
+| Tools        | `tools`          | What it may use: search, read, plan, rerank, filters, granted tools, pinned skills | the six built-ins (`packages/strategy-agent-loop/src/tools.ts:1217-1238`), `spec.tools`, `spec.skills`       |
+| Writer       | `writer`         | How the answer is written                                                          | `model.roles.synthesis`, `generationPrompt`, `synthesisTemperature`, `synthesisMaxTokens`, `citeBy`          |
+| Stop rule    | `stop`           | When it stops looking                                                              | `maxIterations`, `budget.*`                                                                                  |
+| Effort       | `effort`         | «Rask», «Grundig» or «Egen» (`fast`, `deep`, `custom`)                             | `effort: low` or `high` (reasoning effort on agent turns, thinking counted in their cap); `custom` sets none |
+| Source check | `source-check@1` | Every claim checked against what was read                                          | The verifier of ADR 0078 (`verification: final`)                                                             |
 
 - **Every other `agent-loop` key goes in `advanced`,** with the same validation as `agentLoopConfig` (`packages/strategy-agent-loop/src/index.ts:173-209`), so any valid `agent-loop` config can be held as blocks.
-- **Publish refuses what the loop cannot honour yet:** a built-in tool switched off, a per-tool description, an effort other than `custom` before the presets exist. Each comes with the loop change that gives it a key, defaulting to today's behaviour.
+- **Publish refuses what the loop cannot honour yet:** a built-in tool switched off, a per-tool description. Each comes with the loop change that gives it a key, defaulting to today's behaviour.
 - **Fixed steps around the agent are ordinary steps,** such as `classify@1` before it or `approval@1` after it.
 
 ### The source check

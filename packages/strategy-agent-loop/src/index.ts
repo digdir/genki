@@ -108,6 +108,16 @@ import {
 import { verifierText } from './verifier-text.js';
 import { citeGaps } from './citation-gaps.js';
 import { endsAsCut } from './truncation.js';
+import {
+  continuedOnce,
+  efforts,
+  plainWrite,
+  judged,
+  outputCapDefaults,
+  outputRoles,
+  thinkingReserve,
+  type OutputRole,
+} from './output-caps.js';
 import { skillCatalog, useSkill, useSkillTool, withLoadedSkills } from './skills.js';
 import { sourcesPart, type SourceRecord } from './sources.js';
 import {
@@ -175,6 +185,7 @@ export * from './execution.js';
 export * from './intent.js';
 export * from './parallel-fetches.js';
 export * from './phases.js';
+export * from './output-caps.js';
 export * from './plan-coverage.js';
 export * from './prompts.js';
 export * from './service-card.js';
@@ -235,6 +246,22 @@ export const sessionFor = (
   return shared ?? new ModelSession(ctx, model);
 };
 
+const outputCap = (role: OutputRole) =>
+  z.number().int().positive().meta({ 'x-fallback': outputCapDefaults[role] }).optional();
+
+export const outputCapsOf = (settings: {
+  synthesisMaxTokens?: number | undefined;
+  maxOutputTokens?: Partial<Record<OutputRole, number | undefined>> | undefined;
+}): Record<OutputRole, number> =>
+  Object.fromEntries(
+    outputRoles.map((role) => [
+      role,
+      settings.maxOutputTokens?.[role] ??
+        (role === 'agent' || role === 'writer' ? settings.synthesisMaxTokens : undefined) ??
+        outputCapDefaults[role],
+    ]),
+  ) as Record<OutputRole, number>;
+
 export const agentLoopConfig = z.strictObject({
   instructions: instructionsConfig.optional(),
   promptSections: z
@@ -249,6 +276,7 @@ export const agentLoopConfig = z.strictObject({
       readChars: z.number().int().positive().optional(),
       chunksPerRead: z.number().int().min(1).max(50).optional(),
       seconds: z.number().int().min(10).max(600).optional(),
+      answerSeconds: z.number().int().min(0).max(300).optional(),
     })
     .optional(),
   maxIterations: z.number().int().min(1).max(30).meta({ 'x-fallback': 10 }).optional(),
@@ -260,6 +288,16 @@ export const agentLoopConfig = z.strictObject({
     .positive()
     .meta({ 'x-fallback': defaultMaxOutputTokens })
     .optional(),
+  maxOutputTokens: z
+    .strictObject({
+      agent: outputCap('agent'),
+      writer: outputCap('writer'),
+      judge: outputCap('judge'),
+      verifier: outputCap('verifier'),
+    })
+    .optional(),
+  effort: z.enum(efforts).optional(),
+  continueCutAnswers: z.boolean().optional(),
   evaluatorTemperature: z.number().min(0).max(2).meta({ 'x-fallback': 0 }).optional(),
   noToolCallRetry: z.boolean().optional(),
   noAnswerText: z.string().min(1).max(500).optional(),
@@ -422,10 +460,13 @@ export class ModelSession {
     }
   }
 
-  chat(request: ChatRequest, onDelta?: (text: string) => void): Promise<ChatResult> {
+  chat(asked: ChatRequest, onDelta?: (text: string) => void): Promise<ChatResult> {
     let delivered = false;
     return this.#withFallback(
       async (port) => {
+        const { reasoning, ...plain } = asked;
+        const request =
+          reasoning && !port.info().capabilities.includes('reasoning') ? plain : asked;
         if (!onDelta || !port.info().capabilities.includes('stream')) return port.chat(request);
         for await (const chunk of port.chatStream(request)) {
           if (chunk.kind === 'done') return chunk.result;
@@ -675,6 +716,21 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       seconds === undefined
         ? undefined
         : Math.max(0, seconds - Math.floor((clock().getTime() - startedAt) / 1000));
+    const reserved = settings.budget?.answerSeconds;
+    const timedFinish = seconds !== undefined && reserved !== undefined;
+    const answerSeconds = seconds === undefined ? 0 : Math.min(reserved ?? 0, seconds);
+    const loopSecondsLeft = () => {
+      const left = secondsLeft();
+      return left === undefined ? undefined : Math.max(0, left - answerSeconds);
+    };
+    const caps = outputCapsOf(settings);
+    const effort = settings.effort;
+    const continueCut = settings.continueCutAnswers === true;
+    const cutAt = new Map<string, number>();
+    const markCut = (text: string, cap: number) => {
+      workspace.cutAnswers.push(text);
+      cutAt.set(text, cap);
+    };
     const language = questionLanguage(
       query,
       Array.isArray(config.languages) ? config.languages[0] : undefined,
@@ -771,14 +827,18 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     let toolCalled = false;
     const evaluator: Evaluator = async (system, user, schema) =>
       (
-        await judgeSession.chat({
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-          ...(schema ? { jsonSchema: schema } : {}),
-          temperature: settings.evaluatorTemperature ?? 0,
-        })
+        await judged(
+          (request) => judgeSession.chat(request),
+          {
+            messages: [
+              { role: 'system', content: system },
+              { role: 'user', content: user },
+            ],
+            ...(schema ? { jsonSchema: schema } : {}),
+            temperature: settings.evaluatorTemperature ?? 0,
+          },
+          caps.judge,
+        )
       ).content;
 
     let smallTalk: Promise<boolean> | undefined;
@@ -809,27 +869,28 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       synthesize: async (system, user, writesAnswer = false, maxTokens) => {
         const shown =
           citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
-        const written = await synthesisSession.chat(
-          {
-            purpose: 'answer',
-            messages: [
-              { role: 'system', content: system },
-              { role: 'user', content: user },
-            ],
-            temperature: settings.synthesisTemperature ?? 0.1,
-            maxTokens: Math.max(
-              settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
-              maxTokens ?? 0,
-            ),
-          },
-          (text) => {
-            onStream();
-            shown.push(text);
-          },
-        );
+        const write = (request: ChatRequest, onDelta?: (text: string) => void) =>
+          synthesisSession.chat(request, onDelta);
+        const cap = Math.max(caps.writer, maxTokens ?? 0);
+        const request: ChatRequest = {
+          purpose: 'answer',
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          temperature: settings.synthesisTemperature ?? 0.1,
+          maxTokens: cap,
+        };
+        const streamed = (text: string) => {
+          onStream();
+          shown.push(text);
+        };
+        const written =
+          writesAnswer && continueCut
+            ? await continuedOnce(write, request, streamed)
+            : await write(request, streamed);
         shown.end();
-        if (writesAnswer && written.finishReason === 'length')
-          workspace.cutAnswers.push(written.content);
+        if (writesAnswer && written.finishReason === 'length') markCut(written.content, cap);
         const refused = refusalOf(written);
         refusal ??= refused;
         return refused ? undefined : written.content;
@@ -862,7 +923,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               ['characters', b.readCharsRemaining, b.maxReadChars],
             ] as const)
           : []),
-        ...(seconds === undefined ? [] : ([['seconds', secondsLeft() ?? 0, seconds]] as const)),
+        ...(seconds === undefined
+          ? []
+          : ([['seconds', loopSecondsLeft() ?? 0, seconds - answerSeconds]] as const)),
       ]);
     };
     const readTexts = () =>
@@ -879,7 +942,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       const b = workspace.budget();
       return (
         iteration >= toolRounds - 1 ||
-        secondsLeft() === 0 ||
+        loopSecondsLeft() === 0 ||
         (b.searchExhausted && (b.readsExhausted || b.readCharsExhausted))
       );
     };
@@ -932,8 +995,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
 
     for (; iteration < toolRounds && !finalized; iteration += 1) {
       if (ctx.signal.aborted) throw new Error('cancelled');
-      if (secondsLeft() === 0) {
-        yield { type: 'kernel.notice', data: { stage: 'time-budget', seconds, iteration } };
+      if (loopSecondsLeft() === 0) {
+        yield {
+          type: 'kernel.notice',
+          data: { stage: 'time-budget', reason: 'loop', seconds, answerSeconds, iteration },
+        };
         break;
       }
       const tools =
@@ -945,15 +1011,19 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         type: 'kernel.notice',
         data: { event: 'agent/iteration-started', iteration, 'max-iterations': maxIterations },
       };
-      const turn = await session.chat({
+      const turnRequest: ChatRequest = {
         purpose: 'answer',
         messages: [...messages],
         tools,
         temperature,
-        maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
-      });
+        maxTokens: caps.agent + (effort ? thinkingReserve[effort] : 0),
+        ...(effort ? { reasoning: effort } : {}),
+      };
+      const turn = continueCut
+        ? await continuedOnce((request) => session.chat(request), turnRequest)
+        : await session.chat(turnRequest);
       if (turn.finishReason === 'length' && turn.toolCalls.length === 0)
-        workspace.cutAnswers.push(turn.content);
+        markCut(turn.content, turnRequest.maxTokens ?? caps.agent);
       const assistant: ChatMessage = {
         role: 'assistant',
         content: turn.content,
@@ -1457,6 +1527,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const lastCheck = await applyReadCheck();
     if (lastCheck) yield lastCheck;
     const finalizeStarted = Date.now();
+    const skippedForTime: string[] = [];
+    const timeUp = (step: string) => {
+      if (!timedFinish || secondsLeft() !== 0) return false;
+      skippedForTime.push(step);
+      return true;
+    };
     if (!clarification && blank(answer)) {
       const stored = workspace.lastGeneratedResponse?.trim()
         ? workspace.lastGeneratedResponse
@@ -1475,7 +1551,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         const gaps = answerTurnGaps(latestGaps(workspace));
         try {
           const fallback = yield* withDeltas((push) =>
-            session.chat(
+            (continueCut ? continuedOnce : plainWrite)(
+              (request, onDelta) => session.chat(request, onDelta),
               {
                 purpose: 'answer',
                 messages: [
@@ -1484,9 +1561,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
                   { role: 'system', content: exhaustionNudge },
                 ],
                 temperature,
-                ...(strict
-                  ? { maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens }
-                  : {}),
+                ...(strict || continueCut ? { maxTokens: caps.writer } : {}),
               },
               push,
             ),
@@ -1496,7 +1571,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               type: 'kernel.notice',
               data: { stage: 'answer-written', iteration: lastIteration },
             };
-          if (fallback.finishReason === 'length') workspace.cutAnswers.push(fallback.content);
+          if (fallback.finishReason === 'length') markCut(fallback.content, caps.writer);
           refusal = refusalOf(fallback);
           if (refusal) {
             yield refusedNotice(refusal, iteration);
@@ -1586,7 +1661,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       let uncited = 0;
       if (settlement.action === 'carry-through') settled = workspace.lastGeneratedResponse;
       else if (settlement.action === 'decline') settled = settlement.text;
-      else if (settlement.action === 'backfill') {
+      else if (settlement.action === 'backfill' && !timeUp('citations')) {
         try {
           settled = await backfillCitations(
             environment(
@@ -1620,7 +1695,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         resent = true;
       }
       // Only cited excerpts are published, so each factual block needs its own [N] (#1051).
-      if (citeBy === 'excerpt' && validateCitations(answer, workspace.citationIndex).grounded) {
+      if (
+        citeBy === 'excerpt' &&
+        validateCitations(answer, workspace.citationIndex).grounded &&
+        !timeUp('citation-gaps')
+      ) {
         const filled = await citeGaps(
           environment(
             () => undefined,
@@ -1695,11 +1774,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       }
     }
 
-    const wasCut =
-      strict &&
-      !clarification &&
-      answer !== undefined &&
-      workspace.cutAnswers.some((c) => endsAsCut(answer as string, c));
+    const cutFrom =
+      clarification || answer === undefined
+        ? undefined
+        : workspace.cutAnswers.find((c) => endsAsCut(answer as string, c));
+    const wasCut = cutFrom !== undefined;
 
     let verifiedOutcome: VerifierOutcome | undefined;
     if (
@@ -1723,10 +1802,14 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         const { evidence, rules } = runEvidence(workspace, citeBy, extraSources, toolEvidence);
         const readIds = workspace.readChunkIds();
         const batches = verdictBatches(segmentAnswer(answer));
+        const late = timeUp('verifier');
         const settled = await Promise.allSettled(
           batches.map(async (lines) => {
-            const reply = await verifierSession.chat(
+            if (late) throw new Error('the time budget ran out before the verifier');
+            const reply = await judged(
+              (request) => verifierSession.chat(request),
               verifierRequest(query, lines, evidence, settings.evaluatorTemperature ?? 0),
+              caps.verifier,
             );
             return parseVerdict(reply.content, evidence);
           }),
@@ -1839,6 +1922,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       workspace.citations = citationsFor(answer, workspace);
     }
 
+    if (skippedForTime.length)
+      yield {
+        type: 'kernel.notice',
+        data: { stage: 'time-budget', reason: 'finalize', seconds, skipped: skippedForTime },
+      };
+
     const foundNothing =
       verifiedOutcome === 'not-covered' ||
       (!clarification &&
@@ -1869,7 +1958,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         type: 'kernel.notice',
         data: {
           stage: 'answer-truncated',
-          maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
+          maxTokens: (cutFrom === undefined ? undefined : cutAt.get(cutFrom)) ?? caps.writer,
         },
       };
       const note = `\n\n${truncatedNotes[language]}`;

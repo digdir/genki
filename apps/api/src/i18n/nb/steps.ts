@@ -190,6 +190,12 @@ export const steps = defineNamespace({
   truncatedTitle: 'Svaret ble kuttet',
   truncated: 'Svaret nådde lengdegrensen på {tokens} tokens og ble kuttet.',
   exhaustedTitle: 'Brukte opp rundene',
+  timeBudgetTitle: 'Tiden var brukt opp',
+  timeBudgetLoop: 'Agenten sluttet å søke og lese for å holde tidsgrensen på {seconds} sekunder.',
+  timeBudgetFinalize:
+    'Tidsgrensen på {seconds} sekunder var nådd, så dette ble ikke gjort: {skipped}.',
+  timeBudgetCitations: 'fotnotene',
+  timeBudgetVerifier: 'kontrollen av svaret',
   exhausted: 'Agenten brukte opp alle rundene ({count}) uten et ferdig svar.',
   stopReason: 'Stopp',
   stop_stop: 'ferdig',

@@ -33,7 +33,7 @@ spec:
           verifier: verify-claims-final@1
           roundCheck: empty@1
         settings: &recommended
-          research.instructions: >
+          research.instructions: &recommendedInstructions >
             ## Rolle og oppgave
 
 
@@ -200,7 +200,7 @@ spec:
             Avslutt med det siste faglige poenget. Ikke avslutt med generelle tilbud eller spørsmål
             som «Er det noe annet jeg kan hjelpe deg med?», «Si fra hvis du vil vite mer» eller
             «Håper dette var nyttig».
-          research.writer:
+          research.writer: &recommendedWriter
             citeBy: excerpt
             maxTokens: 12000
           research.stop:
@@ -216,7 +216,7 @@ spec:
             instructionsInAnswer: true
             sources: cited
             strictAnswers: true
-            vocabulary:
+            vocabulary: &recommendedVocabulary
               metrics: [årsverk, ansatte, stillinger, employees, fte]
               documentFamilies:
                 - { name: årsrapport, terms: [årsrapport, annual report] }
@@ -238,6 +238,36 @@ spec:
                 - { term: rapport, alternatives: [report] }
                 - { term: forskrift, alternatives: [regulation] }
                 - { term: veileder, alternatives: [guidance] }
+            search:
+              snippets: true
+            abstain:
+              partial: gaps
+      - id: recommended-whole-run
+        title:
+          nb: Anbefalt, holder tiden for hele kjøringen
+          en: Recommended, keeps to the time for the whole run
+        fills:
+          verifier: verify-claims-final@1
+          roundCheck: empty@1
+        settings:
+          research.instructions: *recommendedInstructions
+          research.writer: *recommendedWriter
+          research.stop:
+            maxIterations: 12
+            budget:
+              reads: 20
+              seconds: 150
+              answerSeconds: 30
+              searches: 30
+              readChars: 90000
+          research.advanced:
+            temperature: 0.3
+            noAnswerText: Kildene i Kudos dekker ikke dette.
+            instructionsInAnswer: true
+            sources: cited
+            strictAnswers: true
+            continueCutAnswers: true
+            vocabulary: *recommendedVocabulary
             search:
               snippets: true
             abstain:

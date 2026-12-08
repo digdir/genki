@@ -240,6 +240,7 @@ const agentBudget = z.strictObject({
   readChars: z.number().int().positive().optional(),
   chunksPerRead: z.number().int().min(1).max(50).optional(),
   seconds: z.number().int().min(10).max(600).optional(),
+  answerSeconds: z.number().int().min(0).max(300).optional(),
 });
 
 export const agentLoopKeys = [
@@ -252,6 +253,9 @@ export const agentLoopKeys = [
   'temperature',
   'synthesisTemperature',
   'synthesisMaxTokens',
+  'maxOutputTokens',
+  'effort',
+  'continueCutAnswers',
   'evaluatorTemperature',
   'noToolCallRetry',
   'noAnswerText',
@@ -311,6 +315,8 @@ export const agent2Params = z.strictObject({
 });
 export type Agent2Params = z.output<typeof agent2Params>;
 
+const reasoningEffort = { fast: 'low', deep: 'high' } as const;
+
 const fillsFor = (fills: SlotFills | undefined): Record<AgentSlot, string> => ({
   ...classicFills,
   ...Object.fromEntries(Object.entries(fills ?? {}).filter(([slot]) => slot in agentSlots)),
@@ -343,6 +349,9 @@ export const agentLoopConfigOf = (
     maxIterations: params.stop?.maxIterations,
     synthesisTemperature: params.writer?.temperature,
     synthesisMaxTokens: params.writer?.maxTokens,
+    ...(params.effort === 'custom' || params.effort === undefined
+      ? {}
+      : { effort: reasoningEffort[params.effort] }),
     citeBy: params.writer?.citeBy,
     ablate: ablate.size > 0 ? agentLoopStages.filter((s) => ablate.has(s)) : undefined,
     verification,
@@ -501,11 +510,6 @@ export const checkTechnique = (definition: StepFlowDefinition): TechniqueProblem
               message: issue.message,
             })),
           );
-        else if (parsed.data.effort !== undefined && parsed.data.effort !== 'custom')
-          problems.push({
-            path: `${path}.params.effort`,
-            message: `effort ${parsed.data.effort} is not something the runtime can run yet; use custom`,
-          });
       }
     },
     'spec.steps',

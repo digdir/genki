@@ -77,13 +77,13 @@
             "maxTokens",
             "reasoning"
           ],
+          "tools": [],
+          "instructions": "instructions",
           "models": [
             {
               "use": "primary"
             }
-          ],
-          "tools": [],
-          "instructions": "instructions"
+          ]
         },
         {
           "id": "guardrails",
@@ -211,6 +211,9 @@
             "budget.readChars",
             "budget.chunksPerRead",
             "budget.seconds",
+            "budget.answerSeconds",
+            "maxOutputTokens.agent",
+            "effort",
             "search.titleOverlapWeight",
             "search.strategyQuota",
             "search.autoReadTopK",
@@ -243,6 +246,8 @@
           "settings": [
             "promptSections.gate",
             "evaluatorTemperature",
+            "maxOutputTokens.judge",
+            "maxOutputTokens.verifier",
             "ablate",
             "verification",
             "abstain.partial"
@@ -274,6 +279,8 @@
             "generationPrompt",
             "synthesisTemperature",
             "synthesisMaxTokens",
+            "maxOutputTokens.writer",
+            "continueCutAnswers",
             "instructionsInAnswer",
             "languageInstructions",
             "citeBy",
@@ -421,13 +428,13 @@
             "en": "One search in the document collections with the question."
           },
           "settings": ["topK"],
+          "tools": [],
           "models": [
             {
               "use": "planner",
               "fallback": "primary"
             }
-          ],
-          "tools": []
+          ]
         },
         {
           "id": "rank",
@@ -460,14 +467,14 @@
             "synthesisTemperature",
             "synthesisMaxTokens"
           ],
+          "tools": [],
+          "instructions": "generationPrompt",
           "models": [
             {
               "use": "synthesis",
               "fallback": "primary"
             }
-          ],
-          "tools": [],
-          "instructions": "generationPrompt"
+          ]
         }
       ],
       "newConfig": {},

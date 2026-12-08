@@ -977,6 +977,7 @@ export class RunMapper {
     if (stage === 'answer-truncated') return this.truncated(e, ts, data);
     if (stage === 'exhausted' || stage === 'recovered-empty') return this.exhausted(e, ts, data);
     if (stage === 'model-refused') return this.refused(e, ts, data);
+    if (stage === 'time-budget') return this.timeBudget(e, ts, data);
     if (stage === 'follow-ups') return this.followUps(e, ts, data);
     if (kind === 'decision') return this.decision(e, ts, data);
     if (kind === 'documents') {
@@ -1951,6 +1952,33 @@ export class RunMapper {
       summary: text,
       at: this.offset(ts),
       state: 'partial',
+      warning: true,
+      blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
+  private timeBudget(e: Event, ts: number, data: Data) {
+    this.enter('answer');
+    const seconds = num(data.seconds) ?? '?';
+    const skipped = [
+      ...new Set(
+        (Array.isArray(data.skipped) ? data.skipped : []).map((step) =>
+          step === 'verifier' ? t('steps.timeBudgetVerifier') : t('steps.timeBudgetCitations'),
+        ),
+      ),
+    ];
+    const text =
+      data.reason === 'finalize'
+        ? t('steps.timeBudgetFinalize', { seconds, skipped: skipped.join(', ') })
+        : t('steps.timeBudgetLoop', { seconds });
+    this.warn(text);
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.timeBudgetTitle'),
+      summary: text,
+      at: this.offset(ts),
       warning: true,
       blocks: [],
       ...this.rawOf(data),

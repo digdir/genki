@@ -570,8 +570,14 @@
                 the answer, and the sentence check showed as «Ukjent hendelse». The sentence check
                 is now «Kontrollerte kildehenvisningene per setning». With
                 <code>strictAnswers</code>
-                an answer the strategy writes after the gate has its own step, «Skrev svaret», and a
-                cut answer is a warning step, «Svaret ble kuttet».
+                an answer the strategy writes after the gate has its own step, «Skrev svaret».
+              </li>
+              <li>
+                A cut answer is a warning step, «Svaret ble kuttet», in every service, with or
+                without <code>strictAnswers</code>, and it names the length limit of the call that
+                was cut. A run that stops on its time budget is a warning step, «Tiden var brukt
+                opp»: it says the agent stopped searching and reading to keep the limit, or, with
+                <code>budget.answerSeconds</code>, which finishing steps were skipped.
               </li>
               <li>
                 Hypothesis: A4 works best. It allows for the filter changing, and the placement

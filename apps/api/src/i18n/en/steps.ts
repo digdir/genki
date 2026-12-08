@@ -192,6 +192,13 @@ export const steps = {
   truncatedTitle: 'The answer was cut off',
   truncated: 'The answer reached the length limit of {tokens} tokens and was cut off.',
   exhaustedTitle: 'Used up the rounds',
+  timeBudgetTitle: 'The time ran out',
+  timeBudgetLoop:
+    'The agent stopped searching and reading to keep the time limit of {seconds} seconds.',
+  timeBudgetFinalize:
+    'The time limit of {seconds} seconds was reached, so this was not done: {skipped}.',
+  timeBudgetCitations: 'the footnotes',
+  timeBudgetVerifier: 'the check of the answer',
   exhausted: 'The agent used up all its rounds ({count}) without a finished answer.',
   stopReason: 'Stop',
   stop_stop: 'finished',

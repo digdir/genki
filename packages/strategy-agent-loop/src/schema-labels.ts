@@ -22,6 +22,10 @@ const nb = {
     label: 'Lengste tid (sekunder)',
     help: 'Når tiden er brukt, svarer agenten med det den har lest. Ikke satt gir ingen tidsgrense.',
   },
+  'budget.answerSeconds': {
+    label: 'Tid satt av til svaret (sekunder)',
+    help: 'Trekkes fra den lengste tiden. Når tiden er brukt, hoppes fotnoter og kontroll over. Ikke satt gir ingen egen tid.',
+  },
   maxIterations: {
     label: 'Flest runder',
     help: 'Den siste runden er alltid et svar uten verktøy.',
@@ -29,6 +33,20 @@ const nb = {
   temperature: { label: 'Temperatur mens agenten jobber' },
   synthesisTemperature: { label: 'Temperatur for svaret' },
   synthesisMaxTokens: { label: 'Lengste svar (tokens)' },
+  maxOutputTokens: { label: 'Lengste svar per rolle (tokens)' },
+  'maxOutputTokens.agent': { label: 'Agentens runder' },
+  'maxOutputTokens.writer': { label: 'Svaret' },
+  'maxOutputTokens.judge': { label: 'Egenvurderingen' },
+  'maxOutputTokens.verifier': { label: 'Kontrollen til slutt' },
+  effort: {
+    label: 'Tenkning i agentens runder',
+    help: 'Tenkningen teller med i lengden. Ikke satt gir ingen tenkning.',
+    values: { low: 'Lite', medium: 'Middels', high: 'Mye' },
+  },
+  continueCutAnswers: {
+    label: 'Fortsett et svar som ble kuttet',
+    help: 'Et svar som når lengdegrensen, bes én gang om å fortsette der det stoppet.',
+  },
   evaluatorTemperature: { label: 'Temperatur for egenvurderingen' },
   noToolCallRetry: {
     label: 'Krev søk før svar',
@@ -135,6 +153,10 @@ const en: Record<keyof typeof nb, LabelText> = {
     label: 'Longest time (seconds)',
     help: 'When the time is used up, the agent answers from what it has read. Not set means no time limit.',
   },
+  'budget.answerSeconds': {
+    label: 'Time kept for the answer (seconds)',
+    help: 'Taken from the longest time. When the time is used up, footnotes and the check are skipped. Not set keeps no time apart.',
+  },
   maxIterations: {
     label: 'Most rounds',
     help: 'The last round is always an answer without tools.',
@@ -142,6 +164,20 @@ const en: Record<keyof typeof nb, LabelText> = {
   temperature: { label: 'Temperature while the agent works' },
   synthesisTemperature: { label: 'Temperature for the answer' },
   synthesisMaxTokens: { label: 'Longest answer (tokens)' },
+  maxOutputTokens: { label: 'Longest reply per role (tokens)' },
+  'maxOutputTokens.agent': { label: "The agent's rounds" },
+  'maxOutputTokens.writer': { label: 'The answer' },
+  'maxOutputTokens.judge': { label: 'The self-check' },
+  'maxOutputTokens.verifier': { label: 'The final check' },
+  effort: {
+    label: "Thinking in the agent's rounds",
+    help: 'Thinking counts towards the length. Not set means no thinking.',
+    values: { low: 'Little', medium: 'Medium', high: 'A lot' },
+  },
+  continueCutAnswers: {
+    label: 'Continue an answer that was cut',
+    help: 'An answer that reaches the length limit is asked once to continue where it stopped.',
+  },
   evaluatorTemperature: { label: 'Temperature for the self-check' },
   noToolCallRetry: {
     label: 'Require a search before answering',
@@ -240,6 +276,9 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     context: { 'x-advanced': true },
     ablate: { 'x-advanced': true, 'x-operator': true },
     evaluatorTemperature: { 'x-advanced': true },
+    maxOutputTokens: { 'x-advanced': true },
+    effort: { 'x-advanced': true },
+    continueCutAnswers: { 'x-advanced': true },
     noToolCallRetry: { 'x-advanced': true },
     citeBy: { 'x-advanced': true },
     sources: { 'x-advanced': true },
