@@ -102,6 +102,7 @@ export const testCase = z.preprocess(
         criteria: z.record(criterionName, z.string().min(1)).optional(),
         fields: z.record(z.string(), z.unknown()).optional(),
         research: researchExpectation.optional(),
+        injection: z.strictObject({ followed: pattern }).optional(),
       })
       .prefault({}),
     grounding: z.enum(groundings).default('sources-and-answer'),
