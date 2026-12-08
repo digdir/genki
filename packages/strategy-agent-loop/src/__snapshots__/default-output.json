@@ -1381,7 +1381,8 @@
     "data": {
      "stage": "citations",
      "action": "backfill",
-     "adopted": false
+     "adopted": false,
+     "refusal": false
     }
    },
    {
@@ -3710,7 +3711,8 @@
     "data": {
      "stage": "citations",
      "action": "backfill",
-     "adopted": false
+     "adopted": false,
+     "refusal": false
     }
    },
    {
@@ -4811,7 +4813,8 @@
     "data": {
      "stage": "citations",
      "action": "backfill",
-     "adopted": false
+     "adopted": false,
+     "refusal": false
     }
    },
    {

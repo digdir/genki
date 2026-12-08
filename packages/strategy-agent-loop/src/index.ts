@@ -1513,7 +1513,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               () => undefined,
             ),
             settlement.readFirst,
-            settlement.refusal,
+            settlement.fresh,
             answer,
           );
         } catch (error) {
@@ -1527,6 +1527,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           action: settlement.action,
           ...(settlement.action === 'keep' ? { reason: settlement.reason } : {}),
           ...(settlement.action === 'backfill' ? { adopted: settled !== undefined } : {}),
+          ...(settlement.refusal === undefined ? {} : { refusal: settlement.refusal }),
         },
       };
       let resent = false;

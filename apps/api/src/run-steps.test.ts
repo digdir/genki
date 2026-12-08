@@ -955,6 +955,19 @@ describe('the run mapper', () => {
     ]);
   });
 
+  it('shows refusal in the raw details of the citations step on the run timeline', () => {
+    const mapper = new RunMapper({ details: true });
+    mapper.push(
+      notice(0, { stage: 'citations', action: 'backfill', adopted: true, refusal: false }),
+    );
+
+    expect(mapper.steps[0]).toMatchObject({
+      title: 'Kontrollerte kildehenvisningene',
+      summary: 'La til kildehenvisninger i svaret',
+      raw: { refusal: false },
+    });
+  });
+
   it('shows the final verifier with its claims, what it removed and what is missing', () => {
     const mapper = new RunMapper({ details: true });
     [

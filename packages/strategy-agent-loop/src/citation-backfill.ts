@@ -71,10 +71,20 @@ const paragraphsOf = (text: string) =>
     .map((p) => p.trim())
     .filter(Boolean);
 
+const headingOnly = (paragraph: string) => /^#{1,6}\s/.test(paragraph) && !paragraph.includes('\n');
+
+// The paragraphs up to the first that is not a heading on its own, so «## Svar» is not the opening.
+const openingOf = (paragraphs: string[]) => {
+  const body = paragraphs.findIndex((p) => !headingOnly(p));
+  return paragraphs.slice(0, body === -1 ? paragraphs.length : body + 1);
+};
+
 /** A decline's first paragraph and its closing offer, without what the model added between them. */
 export const declineOnly = (text: string): string => {
-  const [first = '', ...rest] = paragraphsOf(text);
-  const last = rest.at(-1);
+  const paragraphs = paragraphsOf(text);
+  const opening = openingOf(paragraphs);
+  const first = opening.join('\n\n');
+  const last = paragraphs.slice(opening.length).at(-1);
   return last && offerOpening.test(last.toLowerCase()) ? `${first}\n\n${last}` : first;
 };
 
@@ -82,15 +92,19 @@ const shortDeclineChars = 300;
 
 // A short first paragraph that declines, not one that leads into a list («… for 2025:»).
 const opensWithDecline = (answer: string) => {
-  const first = paragraphsOf(answer)[0] ?? '';
+  const first = openingOf(paragraphsOf(answer)).at(-1) ?? '';
   return first.length <= shortDeclineChars && !first.endsWith(':') && soundsLikeRefusal(first);
 };
 
-export type CitationSettlement =
+type Settlement =
   | { action: 'keep'; reason: string }
   | { action: 'carry-through' }
   | { action: 'decline'; text: string }
-  | { action: 'backfill'; readFirst: string[]; refusal?: true };
+  // `fresh`: write a new answer from what was read instead of citing the draft.
+  | { action: 'backfill'; readFirst: string[]; fresh?: true };
+
+/** `refusal` says whether the answer was judged a refusal; it is absent when it was not judged. */
+export type CitationSettlement = Settlement & { refusal?: boolean };
 
 const readPool = (workspace: Workspace): Chunk[] => {
   const read = workspace.readChunkIds();
@@ -139,7 +153,12 @@ const nothingReadSupports = (workspace: Workspace) => {
 export const settleCitations = (answer: string, workspace: Workspace): CitationSettlement => {
   if (validateCitations(answer, workspace.citationIndex).grounded)
     return { action: 'keep', reason: 'cited' };
-  const refusal = soundsLikeRefusal(answer);
+  // A refusal opens with its decline; a caveat further on is part of an answer (#1257).
+  const refusal = opensWithDecline(answer);
+  return { ...settle(answer, workspace, refusal), refusal };
+};
+
+const settle = (answer: string, workspace: Workspace, refusal: boolean): Settlement => {
   const generated = workspace.lastGeneratedResponse;
   if (
     generated &&
@@ -152,16 +171,12 @@ export const settleCitations = (answer: string, workspace: Workspace): CitationS
     if (workspace.citationIndex.size > 0) return { action: 'keep', reason: 'generated-uncited' };
     if (!declineJudged(workspace))
       return refusalBackfillCandidates(workspace).length
-        ? { action: 'backfill', readFirst: [], refusal: true }
+        ? { action: 'backfill', readFirst: [], fresh: true }
         : { action: 'keep', reason: 'no-answer-text' };
     // A section after an opening decline adds only what is beside the question.
-    if (opensWithDecline(answer)) {
-      const decline = declineOnly(answer);
-      if (decline === answer.trim())
-        return { action: 'keep', reason: 'declined-after-insufficient' };
-      if (nothingReadSupports(workspace)) return { action: 'decline', text: decline };
-    }
-    // Only mentions finding nothing: cite it as the answer it is.
+    const decline = declineOnly(answer);
+    if (decline === answer.trim()) return { action: 'keep', reason: 'declined-after-insufficient' };
+    if (nothingReadSupports(workspace)) return { action: 'decline', text: decline };
   }
   if (backfillCandidates(workspace).length) return { action: 'backfill', readFirst: [] };
   if (workspace.readChunkIds().size > 0) return { action: 'keep', reason: 'no-supporting-chunks' };
@@ -171,11 +186,12 @@ export const settleCitations = (answer: string, workspace: Workspace): CitationS
     : { action: 'keep', reason: 'nothing-retrieved' };
 };
 
-const withoutMarkers = (text: string) =>
-  text
-    .replace(/ ?\[\d+\]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+// Footnote-sized numbers only, so «[2024]» and a link such as «[1](https://…)» stay as written.
+const draftMarker = / ?\[\d{1,3}\](?!\()/g;
+
+const withoutMarkers = (text: string) => text.replace(draftMarker, '').replace(/\s+/g, ' ').trim();
+
+const markersOff = (text: string) => text.replace(draftMarker, '');
 
 export const keepsTheDraft = (cited: string, draft: string) =>
   withoutMarkers(cited) === withoutMarkers(draft);
@@ -193,7 +209,12 @@ const citeDraft = async (
   } = env.citeBy === 'excerpt' ? numberByExcerpt(candidates) : numberByDocument(candidates);
   const written = await env.synthesize(
     env.systemPrompt + skillsSection([...workspace.loadedSkills.values()]),
-    citeDraftPrompt(context, untrustedData('draft-answer', draft), env.citeBy === 'excerpt'),
+    // The draft's own [n] would keep any number that fits the new excerpts (#1257).
+    citeDraftPrompt(
+      context,
+      untrustedData('draft-answer', markersOff(draft)),
+      env.citeBy === 'excerpt',
+    ),
   );
   if (written === undefined) return undefined;
   const cleaned = stripSourceLists(normaliseCitationMarkers(written, (n) => numbered.has(n)));
@@ -202,12 +223,8 @@ const citeDraft = async (
       ? locateSentences(cleaned, numbered, chunks)
       : unlocated(cleaned, numbered);
   const { text, index } = located;
-  if (
-    !validateCitations(text, index).grounded ||
-    insufficientContextResponse(text) ||
-    !keepsTheDraft(text, draft)
-  )
-    return undefined;
+  // A caveat in the draft is kept, so its wording says nothing about the citing (#1257).
+  if (!validateCitations(text, index).grounded || !keepsTheDraft(text, draft)) return undefined;
   workspace.citationIndex = index;
   workspace.citationQuotes = located.quotes;
   workspace.sentenceIds = { located: located.located, missed: located.missed };
@@ -221,7 +238,7 @@ const citeDraft = async (
 export const backfillCitations = async (
   env: ToolEnvironment,
   readFirst: string[],
-  refusal = false,
+  fresh = false,
   draft?: string,
 ): Promise<string | undefined> => {
   const { workspace } = env;
@@ -231,9 +248,9 @@ export const backfillCitations = async (
     workspace.recordRead({ chunkIds: chunks.map((c) => c.chunkId) }, chunks);
     workspace.addChunks(chunks);
   }
-  const candidates = refusal ? refusalBackfillCandidates(workspace) : backfillCandidates(workspace);
+  const candidates = fresh ? refusalBackfillCandidates(workspace) : backfillCandidates(workspace);
   if (candidates.length === 0) return undefined;
-  if (!refusal && readFirst.length === 0 && draft?.trim()) return citeDraft(env, draft, candidates);
+  if (!fresh && readFirst.length === 0 && draft?.trim()) return citeDraft(env, draft, candidates);
   const previous = workspace.contextDocs;
   workspace.contextDocs = candidates;
   try {
