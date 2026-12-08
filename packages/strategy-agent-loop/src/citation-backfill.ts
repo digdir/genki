@@ -12,7 +12,12 @@ import {
 } from './citations.js';
 import { citeDraftPrompt, isFallbackText } from './prompts.js';
 import { skillsSection } from './skills.js';
-import { insufficientContextResponse, runBuiltinTool, type ToolEnvironment } from './tools.js';
+import {
+  insufficientContextResponse,
+  runBuiltinTool,
+  runNumbers,
+  type ToolEnvironment,
+} from './tools.js';
 import type { Chunk, Workspace } from './workspace.js';
 
 export const backfillReadLimit = 5;
@@ -225,7 +230,9 @@ const citeDraft = async (
     context,
     index: numbered,
     chunks,
-  } = env.citeBy === 'excerpt' ? numberByExcerpt(candidates) : numberByDocument(candidates);
+  } = env.citeBy === 'excerpt'
+    ? numberByExcerpt(candidates, runNumbers(env))
+    : numberByDocument(candidates);
   const written = await env.synthesize(
     env.systemPrompt + skillsSection([...workspace.loadedSkills.values()]),
     // The draft's own [n] would keep any number that fits the new excerpts (#1257).
@@ -243,7 +250,7 @@ const citeDraft = async (
   );
   const located =
     env.citeBy === 'excerpt'
-      ? locateSentences(cleaned, numbered, chunks)
+      ? locateSentences(cleaned, numbered, chunks, runNumbers(env))
       : unlocated(cleaned, numbered);
   const { text, index } = located;
   // A caveat in the draft is kept, so its wording says nothing about the citing (#1257).

@@ -3,6 +3,8 @@ import {
   baseConfig,
   call,
   chunk,
+  decision,
+  readSignal,
   rawToolMessages,
   result,
   retrieval,
@@ -183,5 +185,34 @@ describe('an answer the agent writes itself', () => {
     const sources = out.parts.find((p) => p.mime === SOURCES_MIME);
 
     expect(sources?.body).toMatchObject({ json: { excerptsRead: 2 } });
+  });
+
+  it('an answer the agent writes after generate_response cites the excerpt it read under that cite_as number', async () => {
+    const out = await run({
+      retrieval: retrieval({}, store).impl,
+      config: kaToday,
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['turnover Digdir 2024'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c2', 'c1'] })]),
+            () => result('', [call('generate_response', { query: 'turnover' })]),
+            () => result('Digdir hadde 394 ansatte i 2024 [2]. Turnover var 8 prosent [1].'),
+          ],
+          synth: [() => 'Digdir hadde 394 ansatte [2:1].'],
+          read: [() => readSignal('gap-remaining', { scope_assessment: 'ambiguous' })],
+          sufficiency: [() => decision('insufficient', 're-search')],
+        },
+      },
+    });
+    const generated = out.seen.find((s) => s.kind === 'synth')?.request.messages[1]?.content ?? '';
+
+    expect(rawToolMessages(out.loops[2]).at(-1)).toContain('--- chunk_id=c2 cite_as=[1] ');
+    expect(generated).toMatch(/\[1\] <untrusted_data kind="source" id="d2"/);
+    expect(out.text).toBe('Digdir hadde 394 ansatte i 2024 [1]. Turnover var 8 prosent [2].');
+    expect(out.meta?.citations).toEqual([
+      expect.objectContaining({ index: 1, chunkId: 'c1' }),
+      expect.objectContaining({ index: 2, chunkId: 'c2' }),
+    ]);
   });
 });

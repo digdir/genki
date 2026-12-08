@@ -2538,6 +2538,16 @@
    {
     "type": "kernel.notice",
     "data": {
+     "stage": "sentence-citations",
+     "located": 1,
+     "missed": 0,
+     "cited": 1,
+     "uncited": 0
+    }
+   },
+   {
+    "type": "kernel.notice",
+    "data": {
      "stage": "answer-discarded",
      "reason": "renumbered"
     }
@@ -2546,16 +2556,6 @@
     "type": "kernel.part.delta",
     "data": {
      "text": "Turnover var 8 prosent [1].³ Mange er usik"
-    }
-   },
-   {
-    "type": "kernel.notice",
-    "data": {
-     "stage": "sentence-citations",
-     "located": 1,
-     "missed": 0,
-     "cited": 1,
-     "uncited": 0
     }
    },
    {

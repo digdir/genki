@@ -319,6 +319,7 @@ export class Workspace {
   citations: Citation[] = [];
   citationIndex: CitationIndex = new Map();
   excerptNumbers = new Map<string, number>();
+  excerptChunks: CitationIndex = new Map();
   /** The cited sentences of each excerpt marker, when the model cited them by id (#971). */
   citationQuotes: CitationQuotes = new Map();
   /** Sentence ids in the adopted answer: found in their excerpt, or not. */
@@ -525,16 +526,18 @@ export class Workspace {
       .map((x) => x.chunk);
   }
 
-  numberExcerpt(chunkId: string): number {
-    const known = this.excerptNumbers.get(chunkId);
+  numberExcerpt(chunkId: string, place?: string): number {
+    const key = place === undefined ? chunkId : `${chunkId}#${place}`;
+    const known = this.excerptNumbers.get(key);
     if (known !== undefined) return known;
     const n = this.excerptNumbers.size + 1;
-    this.excerptNumbers.set(chunkId, n);
+    this.excerptNumbers.set(key, n);
+    this.excerptChunks.set(n, chunkId);
     return n;
   }
 
   excerptIndex(): CitationIndex {
-    return new Map([...this.excerptNumbers].map(([chunkId, n]) => [n, chunkId]));
+    return new Map(this.excerptChunks);
   }
 
   readChunkIds(): Set<string> {

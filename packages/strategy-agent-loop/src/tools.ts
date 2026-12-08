@@ -610,6 +610,11 @@ const ensureEvidencePlan = (env: ToolEnvironment) => {
   );
 };
 
+export const runNumbers =
+  (env: ToolEnvironment) =>
+  (chunkId: string, place?: string): number =>
+    env.workspace.numberExcerpt(chunkId, place);
+
 const excerptNumbers = (env: ToolEnvironment) =>
   env.citeBy === 'excerpt' ? (chunkId: string) => env.workspace.numberExcerpt(chunkId) : undefined;
 
@@ -1201,7 +1206,7 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
     context,
     index: numbered,
     chunks: ordered,
-  } = env.citeBy === 'excerpt' ? numberByExcerpt(docs) : numberByDocument(docs);
+  } = env.citeBy === 'excerpt' ? numberByExcerpt(docs, runNumbers(env)) : numberByDocument(docs);
   let index = numbered;
   let text: string;
   try {
@@ -1225,7 +1230,9 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
     };
   }
   const located =
-    env.citeBy === 'excerpt' ? locateSentences(text, index, ordered) : unlocated(text, index);
+    env.citeBy === 'excerpt'
+      ? locateSentences(text, index, ordered, runNumbers(env))
+      : unlocated(text, index);
   workspace.restream = located.text !== withoutSentenceIds(text);
   text = located.text;
   index = located.index;

@@ -79,6 +79,7 @@ import {
   chunkIdsToMarkers,
   documentKey,
   dropUnknownMarkers,
+  numberByAppearance,
   numberByPublished,
   parseCitations,
   sentenceIdFilter,
@@ -1486,7 +1487,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       answer !== undefined &&
       parseCitations(answer, workspace.citationIndex).length === 0
     ) {
-      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy);
+      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy, (id) =>
+        workspace.numberExcerpt(id),
+      );
       if (marked) {
         workspace.citationIndex = marked.index;
         workspace.citationQuotes = new Map();
@@ -1502,8 +1505,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       citeBy === 'excerpt' &&
       !clarification &&
       answer !== undefined &&
-      answer !== workspace.lastGeneratedResponse &&
-      parseCitations(answer, workspace.citationIndex).length === 0
+      answer !== workspace.lastGeneratedResponse
     ) {
       const own = resolveReadNumbers(answer, workspace);
       if (own) {
@@ -1853,6 +1855,17 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         }
       } catch (error) {
         if (ctx.signal.aborted) throw error;
+      }
+    }
+    if (!clarification && citeBy === 'excerpt' && answer && workspace.citations.length) {
+      const shown = numberByAppearance(answer, workspace.citations, workspace.citationQuotes);
+      workspace.citations = shown.citations;
+      workspace.citationIndex = shown.index;
+      workspace.citationQuotes = shown.quotes;
+      if (shown.text !== answer) {
+        yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'renumbered' } };
+        yield { type: 'kernel.part.delta', data: { text: shown.text } };
+        answer = shown.text;
       }
     }
     const publishedChunks =
