@@ -1,6 +1,6 @@
 # 0038 The AI Gateway as a usage source, key issuer and model route
 
-Status: proposed, 2026-10-20 (amended 2026-11-03: contract written, sign-in, money, step 4 headers; step 1 built, 2026-11-03)
+Status: proposed, 2026-10-20 (partly built: step 1, usage, 2026-11-03; amended 2026-11-03: contract written, sign-in, money, step 4 headers)
 
 ## Context
 

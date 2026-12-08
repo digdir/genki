@@ -1,6 +1,6 @@
 # 0052 Answers cite excerpts, not whole documents
 
-Status: proposed, 2026-11-03 (prototype, agent loop and, since 2026-12-02, `rag-single-shot`; `@genai/client` passes the markers on, 2026-11-10; stored conversation turns keep the markers, 2026-11-12; the playground gives them, 2026-11-24; markers carry the cited sentences as a quote, 2026-11-24; `rag-single-shot` takes the same `citeBy`, 2026-12-02; strict answers as an opt-in, 2026-12-02)
+Status: proposed, 2026-11-03 (built and in use: prototype, agent loop and, since 2026-12-02, `rag-single-shot`; `@genai/client` passes the markers on, 2026-11-10; stored conversation turns keep the markers, 2026-11-12; the playground gives them, 2026-11-24; markers carry the cited sentences as a quote, 2026-11-24; `rag-single-shot` takes the same `citeBy`, 2026-12-02; strict answers as an opt-in, 2026-12-02)
 
 Left: the `step-flow` strategy keeps numbering documents. A quote's position and page selectors wait for conversion parts (#638).
 

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { indexPath, renderIndex } from './adr-index.ts';
 
 export const adrDir = 'docs/adr';
 export const baselinePath = `${adrDir}/verified-by-baseline.txt`;
@@ -240,7 +241,12 @@ export const checkAdrs = (adrs: string[], files: Files, change: Change): string[
     for (const target of new Set(adrLinks(path, files.read(path) ?? '')))
       if (!present.has(target.slice(adrDir.length + 1)))
         errors.push(`${path}: links to ${target}, which does not exist`);
-
+  const index = files.read(indexPath);
+  const records = adrs.map((name) => ({ name, source: files.read(at(name)) ?? '' }));
+  if (index !== undefined && index !== renderIndex(index, records))
+    errors.push(
+      `${indexPath}: the index is not what the ADRs give; run npm run adr:index and commit the result`,
+    );
   return errors;
 };
 
@@ -289,7 +295,9 @@ const main = () => {
   const errors = checkRepo(root, base, args[1]);
   for (const error of errors) console.error(error);
   if (errors.length) process.exit(1);
-  console.log('adr: numbers unique, statuses valid, links and Verified by tests found');
+  console.log(
+    'adr: numbers unique, statuses valid, links and Verified by tests found, index up to date',
+  );
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();
