@@ -1,8 +1,4 @@
-/**
- * The one client for data.stortinget.no (issue 1322): stortinget@1's nightly sync (ADR 0082) and the
- * stortinget source both read through it, and through one host pacer, so together they keep under
- * Stortinget's 100 calls a minute.
- */
+/** The one client for data.stortinget.no, shared by stortinget@1's sync and the stortinget source (issue 1322). */
 import { stortingetGapMs, type HostPacer } from './host-pacer.js';
 import { defaultFetchPolicy, guardedFetchBytes, HttpStatusError } from './website.js';
 import type { GuardedFetchOptions } from './website.js';
@@ -13,10 +9,7 @@ export const stortingetBase = `https://${stortingetHost}/eksport/`;
 /** The first session both read: stortinget@1's cases and questions and the innstillinger. */
 export const firstStortingetSession = '2011-2012';
 
-/**
- * After a 429, the pacer holds data.stortinget.no at least a minute for every caller, and the same
- * call is tried again, this many times.
- */
+/** After a 429 the pacer holds data.stortinget.no this long for every caller, and the call is tried again. */
 export const stortingetRetryWaitMs = 60_000;
 export const stortingetRetries = 5;
 /** A budget innstilling's HTML is about 2 MB; a list or text far over that is not Stortinget's. */
@@ -62,10 +55,7 @@ export interface StortingetClient {
   json(path: string, query: Record<string, string>): Promise<unknown>;
 }
 
-/**
- * Each call waits its turn in the pacer. A 429 holds the host in the pacer for every caller, a minute
- * at least, and the call is tried again, five times, before it fails.
- */
+/** Each call waits its turn in the pacer; a 429 holds the host for every caller, five times before it fails. */
 export const stortingetClient = (options: StortingetClientOptions): StortingetClient => {
   const text = async (path: string, query: Record<string, string>) => {
     const url = `${stortingetBase}${path}?${new URLSearchParams(query)}`;

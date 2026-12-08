@@ -25,10 +25,7 @@ export const firstSession = firstStortingetSession;
 
 /** Stortinget allows 100 calls a minute and answers 429 above it: one call per 650 ms stays under. */
 export const callGapMs = stortingetGapMs;
-/**
- * When the worker syncs each night, Oslo time: before the platform's daily ingestion slot at 03:00,
- * so the stortinget pipeline reads the night's copy (issue 1322).
- */
+/** The nightly sync, Oslo time: 50 minutes before the daily ingestion slot at 03:00 (issue 1322). */
 export const stortingetSyncCron = '10 2 * * *';
 /** A list with fewer ids than this share of the stored session's is short, and changes nothing. */
 const shortShare = 0.9;
@@ -57,10 +54,7 @@ export interface StortingetSyncDeps {
   onSession?: (session: string, result: { ok: boolean; error?: string }) => void;
   /** False once this replica has lost the lease: the sync stops before its next call. */
   held?: () => boolean | Promise<boolean>;
-  /**
-   * The pacer the stortinget source waits in too, so both keep under Stortinget's limit together
-   * (issue 1322). Left out, the sync paces itself alone, as in tests.
-   */
+  /** The pacer the stortinget source waits in too (issue 1322); left out, the sync paces itself alone. */
   pacer?: HostPacer;
 }
 

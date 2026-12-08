@@ -46,10 +46,7 @@ const everySession = (url: string) => {
   return undefined;
 };
 
-/**
- * A clock whose sleeps end in the order they are due, so two callers that wait at once are timed as
- * they would be: each wakes when the clock reaches its time, not when the other's sleep moves it.
- */
+/** A clock whose sleeps end in the order they are due, so two waiting callers are timed as they would be. */
 const virtualClock = () => {
   let at = Date.parse('2026-12-05T02:10:00Z');
   const timers: { due: number; done: () => void }[] = [];

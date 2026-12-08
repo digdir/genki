@@ -1,10 +1,4 @@
-/**
- * The HTML a stortinget source writes each innstilling and written question as (issue 1322).
- * Stortinget's own HTML and XML have no heading tags: a section is an element with a title child
- * (`strtngt_tittel` in its HTML, `tit` or `Tittel` in its XML). The writer gives the innstilling's
- * name its h1 and each section a heading by how deep it lies, h2 to h5, so `html-parts` gives them
- * parts and `parts-section` chunks by them. Every file carries Stortinget's credit in its text.
- */
+/** Each innstilling and written question as HTML, its sections as h2 to h5 by depth (issue 1322, ADR 0082). */
 import { DOMParser } from '@xmldom/xmldom';
 import { parse as parseHtml, type DefaultTreeAdapterMap } from 'parse5';
 
@@ -147,10 +141,7 @@ const isList = (e: Element, dialect: Dialect) =>
 const isItem = (e: Element, dialect: Dialect) =>
   dialect === 'html' ? e.tag === 'li' : e.tag === 'pkt';
 
-/**
- * The nodes' text: block markup, such as each paragraph of a cell, is set apart by a space, inline
- * markup is not, so no space comes before the punctuation after it.
- */
+/** The nodes' text: block markup is set apart by a space, inline markup is not. */
 const inlineText = (nodes: Node[], dialect: Dialect): string =>
   nodes
     .map((n) =>
@@ -224,10 +215,7 @@ const htmlTable = (table: Element, dialect: Dialect): string => {
   return tableHtml(head, body);
 };
 
-/**
- * A CALS table (`tgroup`, `row`, `entry`): `namest` to `nameend`, or a `spanspec` by its name, spans
- * columns, `morerows` rows.
- */
+/** A CALS table: `namest` to `nameend`, or a `spanspec` by name, spans columns, `morerows` rows. */
 const calsTable = (table: Element, dialect: Dialect): string => {
   const head: Cell[][] = [];
   const body: Cell[][] = [];

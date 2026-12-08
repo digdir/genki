@@ -1,20 +1,4 @@
-/**
- * The stortinget source (issue 1322): every innstilling Stortinget has published since 2011-2012,
- * read from data.stortinget.no, and every answered written question, written from the copy
- * stortinget@1 keeps (ADR 0082), kept in step by its pipeline's daily runs.
- *
- * The listing reads Stortinget's list of innstillinger for each session, one call each, and the
- * copy's cases and answered questions. It counts as complete only when every session's list came
- * back in its layout, held every innstilling the copy's cases link from that session (at least
- * 90 %), and was not empty for a closed session; otherwise it fails, and the run changes and
- * deletes nothing. When the copy does not hold a session yet, the listing is incomplete and deletes
- * nothing. A document that leaves the listing is deleted after two complete runs (ADR 0042,
- * "Ingestion runs"). An innstilling is read again only when its listing changes, so older sessions
- * cost one call a run.
- *
- * Innstillinger from 2016-2017 are read as HTML, earlier ones as XML, the only format Stortinget
- * has for them. Every call waits its turn in the host pacer stortinget@1's sync uses too.
- */
+/** The stortinget source: innstillinger since 2011-2012 and answered written questions (issue 1322, ADR 0082). */
 import { z } from 'zod';
 import type { Chunk } from './chunk-document.js';
 import type { DocumentConverter } from './converter.js';
@@ -435,10 +419,7 @@ export const loadStortingetDocument = async (
   });
 };
 
-/**
- * A stortinget source's listing for a run on the knowledge database (ADR 0042): every innstilling
- * and answered question, or a failure that changes nothing, and each document loaded from its record.
- */
+/** A stortinget source's listing: every innstilling and answered question, or a failure that changes nothing. */
 export const stortingetListing = (
   _spec: StortingetSourceSpec,
   options: { access?: StortingetAccess; converter?: DocumentConverter; signal: AbortSignal },

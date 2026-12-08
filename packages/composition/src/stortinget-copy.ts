@@ -1,11 +1,7 @@
 import { writtenQuestionUrl, type StortingetCopy } from '@genai/ingest';
 import type { StortingetStore } from './stortinget-store.js';
 
-/**
- * stortinget@1's stored copy as the stortinget source reads it (issue 1322): the cases' committees
- * and innstilling links, and the answered written questions, so the source asks Stortinget for none
- * of them again.
- */
+/** stortinget@1's copy as the stortinget source reads it: case links and answered questions (issue 1322). */
 export const stortingetCopy = (store: StortingetStore): StortingetCopy => ({
   sessions: async () => (await store.sessions()).map((s) => s.session),
   caseLinks: async () =>
