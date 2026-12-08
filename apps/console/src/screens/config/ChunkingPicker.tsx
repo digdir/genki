@@ -58,6 +58,7 @@ export const ChunkingPicker = ({
   facts,
   spec,
   pipeline,
+  newId,
   readOnly,
   attempt,
   onChange,
@@ -68,6 +69,8 @@ export const ChunkingPicker = ({
   spec: Spec | undefined;
   /** The saved pipeline's id; undefined for a new one. */
   pipeline: string | undefined;
+  /** The id typed for a new pipeline: a deleted pipeline's id keeps its chunking. */
+  newId: string;
   readOnly: boolean;
   /** Save attempts so far: after one, an empty required setting is marked. */
   attempt: number;
@@ -100,7 +103,7 @@ export const ChunkingPicker = ({
     const variant = variants.options.find((o) => o.value === kind);
     return variant ? helpOf(variant.schema, locale) : undefined;
   };
-  const locked = pipeline ? facts?.locked[pipeline] : undefined;
+  const locked = facts?.locked[pipeline ?? newId];
   const partsRefused = facts && !facts.parts.available ? facts.parts.reason : undefined;
   // "Standard" leaves the strategy out, so the API picks the dataset's: only before a first save.
   const standard = !pipeline || !strategy;

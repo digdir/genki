@@ -218,12 +218,13 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
         fieldsIncomplete={(spec) =>
           strategies.status === 'ready' && strategyIncomplete(strategies.data, spec)
         }
-        fields={({ entry, spec, readOnly, attempt, onChange }) => (
+        fields={({ entry, newId, spec, readOnly, attempt, onChange }) => (
           <ChunkingPicker
             api={api}
             facts={chunking}
             spec={spec}
             pipeline={entry?.id}
+            newId={newId}
             readOnly={readOnly}
             attempt={attempt}
             onChange={onChange}

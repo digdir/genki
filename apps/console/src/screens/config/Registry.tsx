@@ -64,6 +64,8 @@ interface Props {
 /** Fields above the JSON editor that read and write the spec in the JSON field, such as the chunking picker. */
 export type FieldsAbove = (props: {
   entry: ConfigEntry | undefined;
+  /** The id typed for a new entry; empty for a saved one. */
+  newId: string;
   spec: Record<string, unknown> | undefined;
   readOnly: boolean;
   /** Save attempts so far, so the fields can mark what is missing after one. */
@@ -352,6 +354,7 @@ export const Editor = ({
       {fields
         ? fields({
             entry,
+            newId: entry ? '' : id.trim(),
             spec: specIn(text),
             readOnly,
             attempt,

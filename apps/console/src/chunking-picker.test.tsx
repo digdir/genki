@@ -395,7 +395,7 @@ describe('the chunking picker in the pipeline form (issue 1276)', () => {
   });
 
   it('a change of language keeps the pipeline open in the form', async () => {
-    const { api } = platform(base, { data: [], chunking: onKnowledge }, {}, (call) =>
+    const { api, calls } = platform(base, { data: [], chunking: onKnowledge }, {}, (call) =>
       call.path === base ? new Promise((done) => setTimeout(done, 50)) : Promise.resolve(),
     );
     const screenIn = (preference: Locale) => (
@@ -409,6 +409,28 @@ describe('the chunking picker in the pipeline form (issue 1276)', () => {
     rerender(screenIn('en'));
     await screen.findByRole('combobox', { name: 'Chunking' });
     expect((screen.getByRole('textbox', { name: 'Id' }) as HTMLInputElement).value).toBe('sider');
+    // The reasons are read again in the new language.
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (c) => c.method === 'GET' && c.path === base && c.headers.get('accept-language') === 'en',
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("a new pipeline under a deleted pipeline's id shows its chunking locked", async () => {
+    const { api } = platform(base, {
+      data: [],
+      chunking: { ...onKnowledge, locked: { sider: lockReason } },
+    });
+    render(<Pipelines api={api} base={base} />);
+    const picker = (await openNew()) as HTMLSelectElement;
+    await waitFor(() => expect(optionLabels(picker)).toHaveLength(6));
+    expect(picker.disabled).toBe(false);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Id' }), { target: { value: 'sider' } });
+    await waitFor(() => expect(picker.disabled).toBe(true));
+    expect(screen.getByText(`Oppdelingen kan ikke endres: ${lockReason}`)).toBeTruthy();
   });
 
   it('the picker writes the strategy where the chunking stands in the JSON field', () => {
