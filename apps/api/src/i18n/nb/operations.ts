@@ -49,5 +49,7 @@ export const operations = defineNamespace({
     'Innlesingen {pipeline} deler opp etter konverteringens deler, som bare finnes i kunnskapsdatabasen.',
   switchCellarPipeline:
     'Innlesingen {pipeline} leser fra CELLAR, og det kan bare kunnskapsdatabasen fylles fra.',
+  switchStortingetPipeline:
+    'Innlesingen {pipeline} leser fra Stortinget, og det kan bare kunnskapsdatabasen fylles fra.',
   switchRunCancelled: 'Kjøringen {run} ble avbrutt.',
 });

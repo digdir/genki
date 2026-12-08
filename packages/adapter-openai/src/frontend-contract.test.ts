@@ -519,6 +519,53 @@ describe('/v1 frontend contract: sources', () => {
       expect(body.sources[0]?.url).toBe('https://x.no/d1');
     });
 
+    it("an HTML excerpt links to its document's url at #<id>", async () => {
+      paged({ elementId: 'art_26' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts.map((e) => [e.chunk_id, e.page, e.url])).toEqual([
+        ['c1', undefined, 'https://x.no/d1#art_26'],
+        ['c1b', undefined, undefined],
+      ]);
+      // The source's own link stays the document's page.
+      expect(body.sources[0]?.url).toBe('https://x.no/d1');
+    });
+
+    it("an excerpt's id is percent-encoded into the link's fragment", async () => {
+      paged({ elementId: '1. ledd/a"<b>' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts[0]?.url).toBe('https://x.no/d1#1.%20ledd%2Fa%22%3Cb%3E');
+    });
+
+    it("an excerpt's anchor replaces a fragment the document's url already has", async () => {
+      paged({ url: 'https://x.no/d1?lang=nb#top', elementId: 'art_26' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts[0]?.url).toBe('https://x.no/d1?lang=nb#art_26');
+    });
+
+    it('an excerpt with an id but no http(s) document url gets no link', async () => {
+      paged({ url: 'javascript:alert(1)', elementId: 'art_26' }, { url: '', elementId: 'art_27' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts.map((e) => e.url)).toEqual([undefined, undefined]);
+    });
+
+    it('an excerpt with an empty id gets no link', async () => {
+      paged({ elementId: '' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts[0]?.url).toBeUndefined();
+    });
+
+    it("a PDF excerpt's link stays #page=N", async () => {
+      paged({ page: 12, fileUrl: pdf, elementId: 'art_26' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts[0]).toMatchObject({ page: 12, url: `${pdf}#page=12` });
+    });
+
     it("an excerpt whose file has no address in the document's record gets no page link", async () => {
       paged({ page: 12 }, { page: 14, fileUrl: 'javascript:alert(1)' });
       const body = (await (await setup().ask({})).json()) as { sources: Source[] };

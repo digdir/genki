@@ -205,7 +205,7 @@ const Source = z
           .string()
           .optional()
           .describe(
-            "The excerpt's PDF opened at its page, `…#page=N`: the address the document's own record gives the excerpt's file. Present only for an http or https PDF; the source's `url` stays the document's page.",
+            "Where the excerpt opens. For a PDF excerpt with a `page`: its PDF opened at that page, `…#page=N`, the address the document's own record gives the excerpt's file, present only for an http or https PDF. For an excerpt of a web page with no `page`: the document's http or https page opened at the element the excerpt starts in, `…#<id>`, present only when the index knows that element's id. The source's `url` stays the document's page.",
           ),
         markers: z
           .array(z.string())

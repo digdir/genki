@@ -9,6 +9,7 @@ import { isPartsStrategy, type ChunkDocumentConfig, type ChunkStrategy } from '.
 import type { MetadataStyle } from './chunking.js';
 import { convertingStep, IndexFault } from './failure-step.js';
 import { cellarListing, cellarSourceSpec, type CellarAccess } from './cellar.js';
+import { stortingetListing, stortingetSourceSpec, type StortingetAccess } from './stortinget.js';
 import type { ListingProgress } from './listing-progress.js';
 import { processHostPacer, webPace, type HostPacer } from './host-pacer.js';
 import type { DocumentConverter, DocumentFile } from './converter.js';
@@ -333,6 +334,7 @@ export const pipelineSpec = z.strictObject({
       mapping: rowMapping,
     }),
     cellarSourceSpec,
+    stortingetSourceSpec,
   ]),
   chunking: z
     .strictObject({
@@ -500,6 +502,8 @@ export interface IngestSourceOptions {
   parquet?: ParquetSources;
   /** CELLAR's pacer and clock; by default the process's pacer and the day in Oslo (issue 1376). */
   cellar?: CellarAccess;
+  /** stortinget@1's copy, and Stortinget's request and pacer (issue 1322). */
+  stortinget?: StortingetAccess;
   /** The run's kept listing pages: a long listing's next attempt reads on from them (issue 1416). */
   listingProgress?: ListingProgress;
   /** Every website and CELLAR request waits its host's turn here; by default the process's. */
@@ -913,6 +917,10 @@ export const kudosClientFor = (access: KudosAccess = {}, name?: KudosProfile['na
 export const cellarOnKnowledgeOnly =
   'a cellar source fills only a dataset on the knowledge database';
 
+/** A stortinget source keeps its documents by the knowledge database's listing rules (issue 1322). */
+export const stortingetOnKnowledgeOnly =
+  'a stortinget source fills only a dataset on the knowledge database';
+
 /** Lists the pipeline's source and returns it as an ingest source that fetches each document. */
 export const sourceOf = async (
   spec: PipelineSpec,
@@ -925,6 +933,7 @@ export const sourceOf = async (
   const problem = sourceProblem(spec, options);
   if (problem) throw new Error(problem);
   if (source.kind === 'cellar') throw new Error(cellarOnKnowledgeOnly);
+  if (source.kind === 'stortinget') throw new Error(stortingetOnKnowledgeOnly);
   if (source.kind === 'website') {
     const policy = websiteFetchPolicy({
       sitemapUrl: source.sitemap,
@@ -1021,6 +1030,7 @@ export const knowledgeSourceKinds = [
   'kudos',
   'parquet',
   'cellar',
+  'stortinget',
 ] as const;
 
 export const knowledgeSourceRefusal = (kind: PipelineSpec['source']['kind']) =>
@@ -1364,6 +1374,12 @@ export const knowledgeListingOf = async (
       },
     );
   }
+  if (source.kind === 'stortinget')
+    return stortingetListing(source, {
+      access: { pacer: options.hosts ?? processHostPacer, ...options.stortinget },
+      ...(converter ? { converter } : {}),
+      signal,
+    });
   if (source.kind === 'cellar')
     return cellarListing(source, {
       access: { pacer: options.hosts ?? processHostPacer, ...options.cellar },

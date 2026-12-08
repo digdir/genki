@@ -1,6 +1,6 @@
 # 0045 Data stays in the EU/EEA; the region is an operating detail
 
-Status: proposed, 2026-10-31 (one environment, 2026-11-19; backups as they are, the gateway live, the Typesense cluster gone, 2026-12-06)
+Status: proposed, 2026-10-31 (partly built; one environment, 2026-11-19; backups as they are, not geo-redundant, the gateway live, the Typesense cluster gone, 2026-12-06)
 
 ## Context
 

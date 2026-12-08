@@ -396,6 +396,22 @@ describe('agent retrieval factory', () => {
     });
   });
 
+  it("a hit's element id reaches the source record from the chunk's metadata", async () => {
+    const s = stub([], { c1: { element_id: 'art_26' }, c3: { element_id: 42 } });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['plikter'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.elementId])).toEqual([
+      ['c1', 'art_26'],
+      ['c2', undefined],
+      // Only a non-empty string is an id.
+      ['c3', undefined],
+    ]);
+    expect(found.chunks.find((c) => c.chunkId === 'c1')?.elementId).toBe('art_26');
+  });
+
   it('a search result names the records of one report it left out for a hit', async () => {
     const report = (own: boolean) => ({
       key: 'årsrapport|983544622|2023|årsrapport',

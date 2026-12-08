@@ -194,6 +194,7 @@ export const touchesAdrs = (paths: string[]) =>
       path.startsWith('docs/adr/') ||
       path.endsWith('.md') ||
       path === 'scripts/adr-check.ts' ||
+      path === 'scripts/adr-index.ts' ||
       /\.test\.tsx?$/.test(path),
   );
 

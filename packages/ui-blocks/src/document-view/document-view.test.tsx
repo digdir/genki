@@ -542,6 +542,37 @@ describe('the link to the original', () => {
     ).toBeTruthy();
   });
 
+  it('links to the element a web page excerpt starts in, and only through an http(s) #id', () => {
+    const act: SourceDocument = {
+      index: 1,
+      title: 'AI-forordningen',
+      url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+      documentId: 'eu:32024R1689',
+      excerpts: [
+        {
+          chunkId: 'a26',
+          text: 'Idriftsettere skal treffe egnede tiltak.',
+          heading: 'Artikkel 26',
+          url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj#art_26',
+        },
+        {
+          chunkId: 'a27',
+          text: 'Vurdering av grunnleggende rettigheter.',
+          heading: 'Artikkel 27',
+          url: 'javascript:alert(1)#art_27',
+        },
+      ],
+    };
+    render(
+      <DocumentView sources={[act]} target={{ documentId: 'eu:32024R1689' }} corpus="EUR-Lex" />,
+    );
+    const link = within(passageOf(/Idriftsettere/)).getByRole('link', {
+      name: /^Les avsnittet på EUR-Lex/,
+    });
+    expect(link.getAttribute('href')).toBe('https://eur-lex.europa.eu/eli/reg/2024/1689/oj#art_26');
+    expect(within(passageOf(/Vurdering/)).queryByRole('link')).toBeNull();
+  });
+
   it('names the page link in one piece, so no browser reads a space before the comma', () => {
     draw();
     const link = within(passageOf(/594,2/)).getByRole('link', { name: /^Les side 12/ });
