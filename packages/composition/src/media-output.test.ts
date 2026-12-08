@@ -56,6 +56,7 @@ const smbShare = (blobs: BlobStore): BlobStore => {
     head: (key) => blobs.head(fold(key)),
     list: (t, prefix) => blobs.list(t, prefix),
     delete: (key) => blobs.delete(fold(key)),
+    deleteFolder: (t, folder) => blobs.deleteFolder(t, folder),
   };
 };
 
