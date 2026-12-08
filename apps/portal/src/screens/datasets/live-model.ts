@@ -43,6 +43,7 @@ export const sourceText: Record<DatasetSourceKind, PlainKey> = {
   database: 'datasets.sourceDatabase',
   parquet: 'datasets.sourceParquet',
   cellar: 'datasets.sourceCellar',
+  stortinget: 'datasets.sourceStortinget',
   endpoint: 'datasets.sourceEndpoint',
   none: 'datasets.sourceNone',
 };

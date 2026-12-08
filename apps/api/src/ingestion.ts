@@ -3,6 +3,7 @@ import {
   defaultStrategy,
   cellarNarrowing,
   cellarOnKnowledgeOnly,
+  stortingetOnKnowledgeOnly,
   chunkStrategyKinds,
   isPartsStrategy,
   knowledgeSourceRefusal,
@@ -674,6 +675,9 @@ export class IngestionService {
         partsChunkingRefusal(parsed.data, onKnowledge) ??
         (parsed.data.source.kind === 'cellar' && !onKnowledge
           ? { path: 'spec.source.kind', message: cellarOnKnowledgeOnly }
+          : undefined) ??
+        (parsed.data.source.kind === 'stortinget' && !onKnowledge
+          ? { path: 'spec.source.kind', message: stortingetOnKnowledgeOnly }
           : undefined) ??
         (await this.#narrowing(input, parsed.data)) ??
         (this.options.jobs?.runsAsJobs(input.dataset)
