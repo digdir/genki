@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import { dirname, join } from 'node:path';
 import {
   byPath,
+  checkFolder,
   checkKey,
   checkPath,
   checkTenant,
@@ -106,5 +107,18 @@ export class FileSystemBlobStore implements BlobStore {
     await rm(this.#data(key), { force: true });
     await rm(this.#meta(key), { force: true });
     return existed;
+  }
+
+  async deleteFolder(tenant: string, folder: string): Promise<void> {
+    checkFolder(tenant, folder);
+    const segments = folder.split('/').filter(Boolean);
+    // Metadata first; a write landing meanwhile fails a pass with ENOTEMPTY, so rm retries.
+    for (const half of ['meta', 'data'])
+      await rm(join(this.root, tenant, half, ...segments), {
+        recursive: true,
+        force: true,
+        maxRetries: 3,
+        retryDelay: 50,
+      });
   }
 }
