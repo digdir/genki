@@ -805,7 +805,7 @@ export const rangeReadSuggestion = (workspace: Workspace) => {
   );
   const candidates = new Map<
     string,
-    { total: number; title?: string; url?: string; chunkId: string }[]
+    { total: number; title?: string; url?: string; chunkId: string; position?: number }[]
   >();
   for (const id of last.returnedChunkIds) {
     const chunk = workspace.chunks.get(id);
@@ -818,6 +818,7 @@ export const rangeReadSuggestion = (workspace: Workspace) => {
       ...(chunk.title === undefined ? {} : { title: chunk.title }),
       ...(chunk.url === undefined ? {} : { url: chunk.url }),
       chunkId: chunk.chunkId,
+      ...(chunk.position === undefined ? {} : { position: chunk.position }),
     });
     candidates.set(chunk.document, list);
   }
@@ -832,19 +833,37 @@ export const rangeReadSuggestion = (workspace: Workspace) => {
     const unread = Array.from({ length: first.total }, (_, i) => i).filter(
       (i) => !readIndices.has(i),
     );
-    if (unread.length > 0) {
+    const anchor = bestHitIndex(workspace, document) ?? first.position ?? 0;
+    const from = anchor === 0 ? 0 : Math.max(1, anchor - 1);
+    const chunkRange = {
+      from,
+      to: Math.min(first.total - 1, from + workspace.budget().chunksPerRead - 1),
+    };
+    if (unread.some((i) => i >= chunkRange.from && i <= chunkRange.to)) {
       return {
         document,
         title: first.title,
         totalChunks: first.total,
         readIndices: [...readIndices].sort((a, b) => a - b),
         unreadIndices: unread,
-        chunkRange: { from: 0, to: first.total - 1 },
+        chunkRange,
         triggeringChunkId: first.chunkId,
       };
     }
   }
   return undefined;
+};
+
+const bestHitIndex = (workspace: Workspace, document: string) => {
+  let best: { index: number; score: number[] } | undefined;
+  for (const search of workspace.searches)
+    for (const s of search.summaries) {
+      const index = s['chunk-index'];
+      if (s['doc-num'] !== document || index === null) continue;
+      const score = hitScore(s);
+      if (!best || higher(score, best.score)) best = { index, score };
+    }
+  return best?.index;
 };
 
 const ednVector = (xs: number[]) => `[${xs.join(' ')}]`;
@@ -853,7 +872,7 @@ export const rangeReadHintText = (s: NonNullable<ReturnType<typeof rangeReadSugg
   `\n\n[SYSTEM: The chunks you just read came from doc_num="${s.document}"` +
   (s.title ? ` (title="${s.title}", total_chunks=${s.totalChunks})` : '') +
   `. You have read chunk_index(es) ${ednVector(s.readIndices)} from this doc but chunk_index(es) ${ednVector(s.unreadIndices)} are still unread in the SAME doc.` +
-  ' The answer is often in an adjacent chunk — before issuing any new search, call read_chunks with these exact args: {"doc_num": "' +
+  ' The answer is often in an adjacent chunk, so before issuing any new search, call read_chunks with these exact args: {"doc_num": "' +
   s.document +
   `", "chunk_range": {"from": ${s.chunkRange.from}, "to": ${s.chunkRange.to}}}.]`;
 

@@ -29,6 +29,8 @@ import { textOf, toolRef, type ToolPort } from '@genai/port-tools';
 import { z } from 'zod';
 import { runtimeSkills } from '@genai/strategy-single-call';
 import { inferQueryIntent } from './intent.js';
+import { ContextLedger, contextPolicies } from './context-ledger.js';
+import { parallelRetrieval } from './parallel-fetches.js';
 import {
   maxPlanNudges,
   planNote,
@@ -166,8 +168,10 @@ export * from './attached.js';
 export * from './lookups.js';
 export * from './citation-backfill.js';
 export * from './citations.js';
+export * from './context-ledger.js';
 export * from './execution.js';
 export * from './intent.js';
+export * from './parallel-fetches.js';
 export * from './phases.js';
 export * from './plan-coverage.js';
 export * from './prompts.js';
@@ -261,6 +265,7 @@ export const agentLoopConfig = z.strictObject({
   citeBy: z.enum(['document', 'excerpt']).optional(),
   sources: z.enum(['cited', 'read']).optional(),
   strictAnswers: z.boolean().optional(),
+  context: z.enum(contextPolicies).optional(),
   search: z
     .strictObject({
       titleOverlapWeight: z.number().min(0).max(20).optional(),
@@ -644,6 +649,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const activeFilters = activeFiltersOf(retrievalRequest);
     const searchable = await options.retrieval(ctx, config, retrievalRequest);
     const retrieval = searchable ?? withoutDataset;
+    let turnRetrieval = retrieval;
+    const ledger = settings.context === 'ledger' ? new ContextLedger() : undefined;
     const extra = await openExtraTools(ctx, config);
     const session = new ModelSession(ctx, config.model);
     const synthesisSession = sessionFor(ctx, config.model, 'synthesis', session);
@@ -770,7 +777,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
 
     const environment = (push: (text: string) => void, onStream: () => void): ToolEnvironment => ({
       workspace,
-      retrieval,
+      retrieval: turnRetrieval,
       query,
       history,
       signal: ctx.signal,
@@ -811,6 +818,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       },
       ...(settings.generationPrompt ? { generationPrompt: settings.generationPrompt } : {}),
       ...(settings.citeBy ? { citeBy: settings.citeBy } : {}),
+      ...(ledger ? { dedupeReads: true } : {}),
     });
 
     let answer: string | undefined;
@@ -1021,6 +1029,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       let generated = false;
       let drafted: string | undefined;
       let streamed = false;
+      if (searchable)
+        turnRetrieval = parallelRetrieval(
+          { workspace, retrieval, ...(ledger ? { dedupeReads: true } : {}) },
+          turn.toolCalls,
+          ctx.signal,
+        );
       for (const call of turn.toolCalls) {
         toolCalled = true;
         const args = parseArguments(call.arguments);
@@ -1046,6 +1060,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         let lookup: SourceRecord | undefined;
         if (!args.ok) content = `Error: ${args.error}`;
         else if (searchable && isBuiltinTool(call.name)) {
+          const readsBefore = workspace.reads.length;
           const outcome: ToolOutcome = yield* withDeltas((push) =>
             runBuiltinTool(
               call.name as BuiltinToolName,
@@ -1056,6 +1071,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             ),
           );
           content = outcome.content;
+          if (call.name === 'read_chunks')
+            ledger?.record(
+              call.id,
+              workspace.reads.slice(readsBefore).flatMap((r) => r.returnedChunkIds),
+              workspace,
+            );
           if (outcome.planned)
             yield { type: 'kernel.notice', data: { kind: 'plan', ...outcome.planned } };
           if (outcome.retrieved)
@@ -1174,6 +1195,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           'result-summary': content.slice(0, 400),
         });
       }
+      turnRetrieval = retrieval;
       yield {
         type: 'kernel.notice',
         data: { event: 'agent/turn-completed', iteration, 'tool-calls': toolCalls },
@@ -1310,6 +1332,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         };
 
       const remaining = budgetNote();
+      const turnStart = messages.length;
       messages = [
         ...messages,
         assistant,
@@ -1319,6 +1342,20 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           content: `${r.content}\n\n${remaining}`,
         })),
       ];
+      const cleared = ledger?.clear(messages, turnStart);
+      if (cleared) {
+        messages = cleared.messages;
+        yield {
+          type: 'kernel.notice',
+          data: {
+            stage: 'context-cleared',
+            iteration,
+            results: cleared.results,
+            'tokens-before': cleared.tokensBefore,
+            'tokens-after': cleared.tokensAfter,
+          },
+        };
+      }
       fallbackMessages = messages;
       const generatedResponse = workspace.lastGeneratedResponse?.trim()
         ? workspace.lastGeneratedResponse
