@@ -1585,8 +1585,15 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         citeBy === 'excerpt' &&
         (workspace.citations.length || (strict && !soundsLikeRefusal(answer)))
       ) {
-        const coverage = strict
-          ? claimCoverage(answer, (n) => workspace.citationIndex.has(n))
+        const toolCited = strict
+          ? citeToolSources(answer, toolSources, workspace.citationIndex, workspace.citations)
+          : undefined;
+        const toolNumbers = new Set(toolCited?.citations.map((c) => c.index));
+        const coverage = toolCited
+          ? claimCoverage(
+              toolCited.text,
+              (n) => workspace.citationIndex.has(n) || toolNumbers.has(n),
+            )
           : undefined;
         yield {
           type: 'kernel.notice',

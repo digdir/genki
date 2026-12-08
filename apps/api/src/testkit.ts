@@ -423,6 +423,7 @@ export const bootPlatform = async (options: BootOptions = {}) => {
       ...(options.appLockdown ? { lockdown: true } : {}),
       unmaskedInput: platform.unmaskedInput,
       themeProblems: platform.themeProblems,
+      missingFlows: platform.missingFlows,
       tenantQuota: platform.quota,
       inbox: platform.inbox,
       tenantDirectory: () => platform.directory.list(),

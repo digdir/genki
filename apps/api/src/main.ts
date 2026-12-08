@@ -1003,6 +1003,7 @@ const app = createApp(version, {
     serviceAddress: platform.serviceAddress,
     unmaskedInput: platform.unmaskedInput,
     themeProblems: platform.themeProblems,
+    missingFlows: platform.missingFlows,
     names: actorNames(configEntries),
     targetNames: auditTargetNames(configEntries, platformTenant),
     lockdown,

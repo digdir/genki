@@ -21,6 +21,7 @@ export interface ConfigEntryStore {
   append(entry: ConfigEntry<unknown>): Promise<void>;
   history(kind: string, scope: string, id: string): Promise<ConfigEntry<unknown>[]>;
   latest(filter?: ConfigEntryFilter): Promise<ConfigEntry<unknown>[]>;
+  exclusive?<T>(key: string, work: () => Promise<T>): Promise<T>;
 }
 
 const keyOf = (kind: string, scope: string, id: string) => `${kind}\u0000${scope}\u0000${id}`;
