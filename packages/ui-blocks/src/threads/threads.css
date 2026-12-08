@@ -312,8 +312,8 @@
   /* Beside its row, outside the list, so every row stays a target; no wider than a line reads well. */
   .uib-threads[data-variant='nav'] .uib-threads-overlay {
     box-sizing: border-box;
-    inset-inline-end: var(--genai-threads-overlay-edge-gap, var(--ds-size-4));
     inline-size: fit-content;
+    margin-inline-end: var(--genai-threads-overlay-edge-gap, var(--ds-size-4));
     max-inline-size: var(--genai-threads-overlay-max-inline-size, 45ch);
     overflow: hidden;
     padding: var(--genai-threads-thread-padding-block, var(--ds-size-1))

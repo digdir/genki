@@ -33,7 +33,20 @@ afterEach(() => {
     Reflect.deleteProperty(HTMLElement.prototype, name);
   for (const [name, descriptor] of Object.entries(windowSize))
     if (descriptor) Object.defineProperty(window, name, descriptor);
+  Reflect.deleteProperty(document.documentElement, 'clientWidth');
+  document.documentElement.removeAttribute('dir');
+  document.documentElement.style.direction = '';
 });
+
+/** A right-to-left page, whose window is 1440 wide whatever a test set every element's width to. */
+const rightToLeft = () => {
+  document.documentElement.setAttribute('dir', 'rtl');
+  document.documentElement.style.direction = 'rtl';
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    value: 1440,
+  });
+};
 
 /** jsdom lays nothing out, so this sets what a browser measured at 1440 × 900, before the render. */
 const layOut = ({
@@ -43,11 +56,13 @@ const layOut = ({
   listEnd = 256,
   firstTop = 222,
   boxHeight = 104,
+  linkEnd = listEnd,
   cutAtEnd = false,
 }: Partial<
-  Record<'width' | 'height' | 'listStart' | 'listEnd' | 'firstTop' | 'boxHeight', number> & {
-    cutAtEnd: boolean;
-  }
+  Record<
+    'width' | 'height' | 'listStart' | 'listEnd' | 'firstTop' | 'boxHeight' | 'linkEnd',
+    number
+  > & { cutAtEnd: boolean }
 > = {}) => {
   // Every title is cut below its line, or at its end in the one-line list, so each row has a box.
   const sizes = cutAtEnd
@@ -67,7 +82,11 @@ const layOut = ({
     if (this.classList.contains('scroller')) return new DOMRect(16, 112, 240, 688);
     const lines = [...document.querySelectorAll<HTMLElement>('.uib-threads-row')];
     const line = lines.indexOf(this.closest<HTMLElement>('.uib-threads-row') as HTMLElement);
-    return line >= 0 ? rect(line) : new DOMRect();
+    if (line < 0) return new DOMRect();
+    // The link ends before its line where the «…» stands beside it, as where nothing can hover.
+    if (this.classList.contains('uib-threads-thread'))
+      return new DOMRect(listStart, rect(line).top, linkEnd - listStart, 32);
+    return rect(line);
   });
   return () => [...document.querySelectorAll('.uib-threads-row')].map((_, index) => rect(index));
 };
@@ -208,20 +227,18 @@ describe('the box a cut title shows in the design’s list, `variant="nav"`', ()
     expect(box()?.style.insetInlineStart).toBe('256px');
   });
 
+  it('opens beside the whole line, past the «…» that stands beside the link where nothing can hover', () => {
+    layOut({ listEnd: 256, linkEnd: 220 });
+    draw();
+    fireEvent.pointerEnter(row(long));
+    expect(box()?.style.insetInlineStart).toBe('256px');
+  });
+
   it('opens to the left of the row in a right-to-left page', () => {
+    rightToLeft();
     // The list at the window's right edge, from 1184 to 1412 of 1440.
     layOut({ listStart: 1184, listEnd: 1412 });
-    render(
-      <div dir="rtl" style={{ direction: 'rtl' }}>
-        <Threads
-          threads={threads}
-          threadHref={(thread) => `/threads/${thread.id}`}
-          newThreadHref="/"
-          variant="nav"
-          onRename={() => {}}
-        />
-      </div>,
-    );
+    draw();
     fireEvent.pointerEnter(row(long));
     // Measured from the right edge, the inline start in this direction: it ends where the row begins.
     expect(box()?.style.insetInlineStart).toBe(`${1440 - 1184}px`);
@@ -238,6 +255,15 @@ describe('the box a cut title shows in kunnskapsassistenten’s list, the defaul
     expect(shown.style.insetBlockStart).toBe('258px');
     expect(shown.style.maxInlineSize).toContain('calc(100vw - 28px');
     expect(shown.getAttribute('data-size')).toBe('sm');
+  });
+
+  it('measures its box from the right edge in a right-to-left page, so it opens over its own row', () => {
+    rightToLeft();
+    layOut({ cutAtEnd: true, listStart: 1184, listEnd: 1412 });
+    draw({ variant: undefined });
+    fireEvent.pointerEnter(row(long));
+    expect(box()?.style.insetInlineStart).toBe('28px');
+    expect(box()?.style.maxInlineSize).toContain('calc(100vw - 28px');
   });
 
   it('closes when the pointer moves onto the row’s «…», which stands over the box', () => {

@@ -106,8 +106,10 @@ describe('the Threads styles', () => {
 
   it('size the design’s box beside its row to a line that reads well, inside the window’s edge (kunnskapsassistenten #289)', () => {
     const box = ruleFor(".uib-threads[data-variant='nav'] .uib-threads-overlay");
+    // A margin, not a second inset: with both, a list whose direction is not the page's lands at the far edge.
+    expect(box).not.toContain('inset-inline-end');
     expect(box).toContain(
-      'inset-inline-end: var(--genai-threads-overlay-edge-gap, var(--ds-size-4))',
+      'margin-inline-end: var(--genai-threads-overlay-edge-gap, var(--ds-size-4))',
     );
     expect(box).toContain('inline-size: fit-content');
     expect(box).toContain('max-inline-size: var(--genai-threads-overlay-max-inline-size, 45ch)');

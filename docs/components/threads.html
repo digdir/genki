@@ -273,7 +273,10 @@
                 <tr>
                   <td><code>--genai-threads-focus-color</code></td>
                   <td><code>--ds-color-focus-outer</code></td>
-                  <td>the focus ring on the whole-title box</td>
+                  <td>
+                    the focus ring on the whole-title box over a row; none in <em>nav</em>, where
+                    the row's own ring shows
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-threads-focus-width</code></td>
@@ -605,6 +608,11 @@
                 Should a cut title's box open toward the inline start when the list stands at the
                 window's inline end? The assistant puts the list at the inline start, so today a
                 list at the other end shows no box.
+              </li>
+              <li>
+                While it is open, the box covers the panel's edge, its resize handle included, and
+                the column beside the list at the hovered row's height. Should it start past the
+                panel's edge, with a short delay to cross the gap?
               </li>
             </ul>
           </div>
