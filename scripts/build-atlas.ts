@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -161,26 +161,62 @@ const contractSchemas = async (id: string, refs: ContractRef[] = []) => {
   return out;
 };
 
+export interface AtlasBuildRun {
+  status: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+}
+
 // The contract schemas resolve only under the `source` condition, so callers such as vite run the build in tsx.
-export const runAtlasBuild = (args: string[], env: Record<string, string> = {}) => {
+// A child process, so the console dev server keeps answering while it runs. ATLAS_DIR comes only from `env`,
+// never from the shell that started the caller, so the console and the checks always build docs/architecture.
+export const runAtlasBuild = (
+  args: string[],
+  env: Record<string, string> = {},
+): Promise<AtlasBuildRun> => {
   // tsx through the node that runs this: `.bin/tsx` is a shell script, which Windows cannot spawn.
   const tsx = join(repoRoot, 'node_modules/tsx/dist/cli.mjs');
-  return spawnSync(
-    process.execPath,
-    [tsx, '--conditions=source', join(repoRoot, 'scripts/build-atlas.ts'), ...args],
-    {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      env: { ...process.env, ...env },
-      maxBuffer: 64 * 1024 * 1024,
-    },
-  );
+  const inherited = { ...process.env };
+  delete inherited.ATLAS_DIR;
+  return new Promise((resolve) => {
+    const child = spawn(
+      process.execPath,
+      [tsx, '--conditions=source', join(repoRoot, 'scripts/build-atlas.ts'), ...args],
+      { cwd: repoRoot, env: { ...inherited, ...env } },
+    );
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    let error: Error | undefined;
+    child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+    child.on('error', (err) => (error = err));
+    child.on('close', (status, signal) =>
+      resolve({
+        status,
+        signal,
+        stdout: Buffer.concat(stdout).toString('utf8'),
+        stderr: Buffer.concat(stderr).toString('utf8'),
+        ...(error ? { error } : {}),
+      }),
+    );
+  });
 };
 
-export const buildAtlasPage = (): string => {
-  const run = runAtlasBuild(['--stdout']);
-  if (run.status !== 0)
-    throw new Error(`the System Atlas did not build:\n${run.stderr || run.stdout}`);
+export const atlasBuildFailure = (run: AtlasBuildRun): string =>
+  [
+    'the System Atlas did not build:',
+    ...(run.error ? [String(run.error)] : []),
+    ...(run.signal ? [`stopped by ${run.signal}`] : []),
+    run.stderr || run.stdout,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+export const buildAtlasPage = async (env: Record<string, string> = {}): Promise<string> => {
+  const run = await runAtlasBuild(['--stdout'], env);
+  if (run.status !== 0 || run.error) throw new Error(atlasBuildFailure(run));
   return run.stdout;
 };
 

@@ -2,9 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { atlasScriptFile, separateAtlasScript } from '../apps/console/src/atlas-page.ts';
 import {
+  atlasBuildFailure,
   buildAtlasPage,
   crossModuleImports,
   importsOf,
@@ -21,8 +22,12 @@ import {
 } from './build-atlas.ts';
 
 const modules = loadModules();
-let page: string | undefined;
-const atlasPage = () => (page ??= buildAtlasPage());
+// Built once for the whole file, so no single test pays for the build within its own timeout.
+let page = '';
+beforeAll(async () => {
+  page = await buildAtlasPage();
+}, 120_000);
+const atlasPage = () => page;
 const byId = new Map(modules.map((m) => [m.id, m]));
 const planes = [
   'consumers',
@@ -123,11 +128,64 @@ describe('built page', () => {
     for (const dir of copies) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('builds the atlas page through the shared helper without a file on disk', () => {
+  it('builds the atlas page through the shared helper', () => {
     const html = atlasPage();
     expect(html).toMatch(/^<!doctype html>/i);
     for (const m of modules) expect(html).toContain(`id: '${m.id}'`);
+  });
+
+  it('builds the atlas page from the module files, never from a built page on disk', async () => {
+    const dir = copyOfArchitecture();
+    const stale = '<!doctype html><p>a page built on another branch</p>';
+    writeFileSync(join(dir, basename(outputPath)), stale);
+    const yaml = join(dir, 'modules/console.yaml');
+    writeFileSync(
+      yaml,
+      readFileSync(yaml, 'utf8').replace('name: Console', 'name: Console on this branch'),
+    );
+    const html = await buildAtlasPage({ ATLAS_DIR: dir });
+    expect(html).toContain('Console on this branch');
+    expect(html).not.toContain('a page built on another branch');
+    expect(readFileSync(join(dir, basename(outputPath)), 'utf8')).toBe(stale);
   }, 60_000);
+
+  it('builds the atlas page without holding up the event loop', async () => {
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 5);
+    try {
+      await buildAtlasPage();
+    } finally {
+      clearInterval(timer);
+    }
+    expect(ticks).toBeGreaterThan(1);
+  }, 60_000);
+
+  it('builds from docs/architecture even when ATLAS_DIR is set in the shell', async () => {
+    const dir = copyOfArchitecture();
+    writeFileSync(join(dir, 'modules/unlisted-module.yaml'), 'id: unlisted-module\n');
+    const before = process.env.ATLAS_DIR;
+    process.env.ATLAS_DIR = dir;
+    try {
+      const check = await runAtlasBuild(['--check']);
+      expect(check.status, check.stderr || check.stdout).toBe(0);
+    } finally {
+      if (before === undefined) delete process.env.ATLAS_DIR;
+      else process.env.ATLAS_DIR = before;
+    }
+  }, 60_000);
+
+  it('says why the atlas did not build when the build process could not run or was killed', () => {
+    const message = atlasBuildFailure({
+      status: null,
+      signal: 'SIGTERM',
+      stdout: '',
+      stderr: '',
+      error: new Error('spawn node ENOENT'),
+    });
+    expect(message).toContain('the System Atlas did not build');
+    expect(message).toContain('spawn node ENOENT');
+    expect(message).toContain('SIGTERM');
+  });
 
   it('moves its inline script to a file in the console build, so it runs under a CSP without inline scripts', () => {
     const html = atlasPage();
@@ -138,17 +196,17 @@ describe('built page', () => {
     expect(html).toContain(page.script);
   }, 60_000);
 
-  it('checks the atlas without writing the built page', () => {
+  it('checks the atlas without writing the built page', async () => {
     const dir = copyOfArchitecture();
-    const check = runAtlasBuild(['--check'], { ATLAS_DIR: dir });
+    const check = await runAtlasBuild(['--check'], { ATLAS_DIR: dir });
     expect(check.status, check.stderr || check.stdout).toBe(0);
     expect(existsSync(join(dir, basename(outputPath)))).toBe(false);
   }, 60_000);
 
-  it('fails the atlas check when a module YAML does not build', () => {
+  it('fails the atlas check when a module YAML does not build', async () => {
     const dir = copyOfArchitecture();
     writeFileSync(join(dir, 'modules/unlisted-module.yaml'), 'id: unlisted-module\n');
-    const check = runAtlasBuild(['--check'], { ATLAS_DIR: dir });
+    const check = await runAtlasBuild(['--check'], { ATLAS_DIR: dir });
     expect(check.status).not.toBe(0);
     expect(check.stderr).toContain('module files not listed in order.yaml: unlisted-module');
   }, 60_000);
