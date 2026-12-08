@@ -115,11 +115,7 @@ const errorKind = (error: unknown) => {
   };
 };
 
-/**
- * Every field a failed knowledge job's log line may hold (issue 1486, ADR 0042): any other is
- * dropped, and so is a value that is not text or a number. No message, URL, source id or document
- * text has a field here.
- */
+/** Every field a failed knowledge job's log line may hold; no message, URL or source id (ADR 0042). */
 export const failureLineFields = [
   'queue',
   'job',
@@ -151,10 +147,7 @@ const measured = (error: { limit?: number; size?: number }) => ({
   ...(error.size !== undefined ? { size: error.size } : {}),
 });
 
-/**
- * A known error's fixed reason code and the safe facts it carries, never its message. An error of
- * no class here logs its name and code only.
- */
+/** A known error's fixed reason code and safe facts, never its message (issue 1486). */
 const reasonOf = (error: unknown): Record<string, unknown> => {
   if (error instanceof HttpStatusError) return { reason: 'http_status', status: error.status };
   if (error instanceof ResponseTooLarge || error instanceof DocumentTooLargeError)
@@ -178,10 +171,7 @@ const queueStep: Record<string, FailureStep> = {
   'knowledge.ingest': 'fetch',
 };
 
-/**
- * What a failed knowledge job's log line says of its error: the step it failed in, the error's
- * name and code, and for a known class its reason and safe facts (issue 1486).
- */
+/** A failed job's step, error name and code, and a known error's reason and facts (issue 1486). */
 export const failureFields = (queue: string, error: unknown): Record<string, unknown> =>
   safeFailureFields({
     step: failedStep(error) ?? queueStep[queue] ?? 'other',
@@ -191,9 +181,8 @@ export const failureFields = (queue: string, error: unknown): Record<string, unk
 
 /**
  * A job queue whose `knowledge.*` handlers log each failed attempt before pg-boss records it on the
- * job (issue 532): the queue, the job id, the attempt, what follows, the step it failed in and the
- * error's name, code and reason (issue 1486), never its message or the job's data, so no source id
- * (ADR 0042). Every `work` goes through it, the night window's too.
+ * job (issue 532): the queue, the job id, the attempt, what follows and the error's name and code,
+ * never its message or the job's data, so no source id (ADR 0042). Every `work` goes through it, the night window's too.
  */
 const loggingFailures = (queue: JobQueue, log: FailureLog): JobQueue =>
   new Proxy(queue, {

@@ -1,27 +1,17 @@
 import type { DocumentConverter } from './converter.js';
 
-/**
- * The step of a knowledge job an error was thrown in, for the failed-job log (issue 1486):
- * `other` when no step marked it.
- */
+/** The step of a knowledge job an error was thrown in, for the failed-job log (issue 1486). */
 export const failureSteps = ['fetch', 'convert', 'chunk', 'embed', 'store', 'other'] as const;
 export type FailureStep = (typeof failureSteps)[number];
 
-/**
- * Kept beside the error, not on it: pg-boss stores a thrown error's own enumerable properties as
- * the job's output, and that output stays as it was.
- */
+/** Beside the error, not on it, so pg-boss stores the same job output. */
 const steps = new WeakMap<object, FailureStep>();
 
 /** The step an error was marked with, or nothing when no step marked it. */
 export const failedStep = (error: unknown): FailureStep | undefined =>
   typeof error === 'object' && error !== null ? steps.get(error) : undefined;
 
-/**
- * Marks an error with the step it was thrown in and answers it, its class unchanged. The innermost
- * step wins: an error a step already marked keeps its mark, so a converter's error inside a fetch
- * names convert.
- */
+/** Marks an error with its step and answers it; the innermost step's mark wins. */
 export const markStep = <E>(error: E, step: FailureStep): E => {
   if (typeof error === 'object' && error !== null && !steps.has(error)) steps.set(error, step);
   return error;
