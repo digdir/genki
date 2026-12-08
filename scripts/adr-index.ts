@@ -2,8 +2,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// The table in docs/adr/README.md, built from each record's heading and Status line,
-// so a record's status has one source and changing it changes one row.
+// Builds the table in docs/adr/README.md from each record's heading and Status line.
 
 export interface Adr {
   name: string;
@@ -20,8 +19,7 @@ export const titleOf = (source: string) => /^# \d{4}\s+(.+?)\s*$/m.exec(source)?
 
 const date = /^, \d{4}-\d{2}-\d{2}/;
 
-// The first clause inside the brackets after the status word: it ends at a `;`,
-// a `: `, a `, <date>` or the closing bracket, outside code spans and links.
+// The bracket's first clause: up to `;`, `: `, `, <date>` or `)`, outside code and links.
 const firstClause = (text: string) => {
   let depth = 0;
   let code = false;
