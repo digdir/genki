@@ -69,6 +69,7 @@ import { evaluateRead, type ReadSignal } from './read-signals.js';
 import {
   backfillCitations,
   citationsFor,
+  resolveReadNumbers,
   settleCitations,
   soundsLikeRefusal,
 } from './citation-backfill.js';
@@ -78,6 +79,7 @@ import {
   chunkIdsToMarkers,
   documentKey,
   dropUnknownMarkers,
+  numberByAppearance,
   numberByPublished,
   parseCitations,
   sentenceIdFilter,
@@ -786,7 +788,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         `\n\n${untrustedDataNote(config.languages)}`,
       search: searchSettings,
       toolSources,
-      synthesize: async (system, user, writesAnswer = false) => {
+      synthesize: async (system, user, writesAnswer = false, maxTokens) => {
         const shown =
           citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
         const written = await synthesisSession.chat(
@@ -797,7 +799,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               { role: 'user', content: user },
             ],
             temperature: settings.synthesisTemperature ?? 0.1,
-            maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
+            maxTokens: Math.max(
+              settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
+              maxTokens ?? 0,
+            ),
           },
           (text) => {
             onStream();
@@ -1483,7 +1488,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       answer !== undefined &&
       parseCitations(answer, workspace.citationIndex).length === 0
     ) {
-      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy);
+      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy, (id) =>
+        workspace.numberExcerpt(id),
+      );
       if (marked) {
         workspace.citationIndex = marked.index;
         workspace.citationQuotes = new Map();
@@ -1492,6 +1499,25 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'chunk-ids' } };
         yield { type: 'kernel.part.delta', data: { text: marked.text } };
         answer = marked.text;
+      }
+    }
+
+    if (
+      citeBy === 'excerpt' &&
+      !clarification &&
+      answer !== undefined &&
+      answer !== workspace.lastGeneratedResponse
+    ) {
+      const own = resolveReadNumbers(answer, workspace);
+      if (own) {
+        if (own.text !== answer) {
+          yield {
+            type: 'kernel.notice',
+            data: { stage: 'answer-discarded', reason: 'renumbered' },
+          };
+          yield { type: 'kernel.part.delta', data: { text: own.text } };
+        }
+        answer = own.text;
       }
     }
 
@@ -1642,6 +1668,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       };
       if (called) {
         const { evidence, rules } = runEvidence(workspace, citeBy, extraSources, toolEvidence);
+        const readIds = workspace.readChunkIds();
         const batches = verdictBatches(segmentAnswer(answer));
         const settled = await Promise.allSettled(
           batches.map(async (lines) => {
@@ -1671,7 +1698,19 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           rules,
           query,
           unchecked,
+          citeBy === 'excerpt'
+            ? (id) => (readIds.has(id) ? workspace.numberExcerpt(id) : undefined)
+            : undefined,
         );
+        if (verification.marked) {
+          workspace.citationIndex = workspace.excerptIndex();
+          workspace.citationQuotes = new Map();
+          workspace.sentenceIds = { located: 0, missed: 0 };
+          workspace.sourceOrder = [...workspace.citationIndex.values()].flatMap((id) => {
+            const chunk = workspace.chunks.get(id);
+            return chunk ? [chunk] : [];
+          });
+        }
         degraded = failed.length > 0 && failed.length === batches.length;
         if (degraded) verification = { ...verification, outcome: 'partial' };
       }
@@ -1720,6 +1759,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           checked: verification.checked,
           removed: verification.removed,
           gaps: verification.gaps,
+          ...(verification.marked ? { marked: verification.marked } : {}),
           ...(degraded ? { degraded } : {}),
         },
       };
@@ -1731,7 +1771,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             type: 'kernel.notice',
             data: {
               stage: 'answer-discarded',
-              reason: verifiedOutcome === 'not-covered' ? 'not-covered' : 'unsupported-claims',
+              reason:
+                verifiedOutcome === 'not-covered'
+                  ? 'not-covered'
+                  : verification.removed || note
+                    ? 'unsupported-claims'
+                    : 'uncited-blocks',
             },
           };
           yield { type: 'kernel.part.delta', data: { text: shown } };
@@ -1818,6 +1863,17 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         }
       } catch (error) {
         if (ctx.signal.aborted) throw error;
+      }
+    }
+    if (!clarification && citeBy === 'excerpt' && answer && workspace.citations.length) {
+      const shown = numberByAppearance(answer, workspace.citations, workspace.citationQuotes);
+      workspace.citations = shown.citations;
+      workspace.citationIndex = shown.index;
+      workspace.citationQuotes = shown.quotes;
+      if (shown.text !== answer) {
+        yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'renumbered' } };
+        yield { type: 'kernel.part.delta', data: { text: shown.text } };
+        answer = shown.text;
       }
     }
     const publishedChunks =
@@ -1918,6 +1974,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           {
             filtersApplied: filtersApplied(workspace.searches),
             insufficient: judgedInsufficient(workspace),
+            excerptsRead: workspace.readChunkIds().size,
             executionMetadata: executionMetadata({
               setup: reactStarted - runStarted,
               react: finalizeStarted - reactStarted,

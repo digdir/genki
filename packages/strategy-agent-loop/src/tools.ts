@@ -60,6 +60,7 @@ export type Synthesize = (
   systemPrompt: string,
   userPrompt: string,
   writesAnswer?: boolean,
+  maxTokens?: number,
 ) => Promise<string | undefined>;
 
 export interface SearchSettings {
@@ -523,10 +524,13 @@ export const formatReadResult = (
   cumulative: number,
   budgetNote?: string,
   skippedNote?: string,
+  numberOf?: (chunkId: string) => number,
 ): string => {
   const blocks = chunks.map(
     (c) =>
-      `--- chunk_id=${c.chunkId} doc_num=${c.document ?? ''} chunk_index=${c.position ?? ''}` +
+      `--- chunk_id=${c.chunkId}` +
+      (numberOf ? ` cite_as=[${numberOf(c.chunkId)}]` : '') +
+      ` doc_num=${c.document ?? ''} chunk_index=${c.position ?? ''}` +
       pageText(c) +
       (c.title ? ` title="${c.title}"` : '') +
       publisherText(c) +
@@ -605,6 +609,14 @@ const ensureEvidencePlan = (env: ToolEnvironment) => {
     workspace.queryIntent ?? inferQueryIntent(env.query, env.history),
   );
 };
+
+export const runNumbers =
+  (env: ToolEnvironment) =>
+  (chunkId: string, place?: string): number =>
+    env.workspace.numberExcerpt(chunkId, place);
+
+const excerptNumbers = (env: ToolEnvironment) =>
+  env.citeBy === 'excerpt' ? (chunkId: string) => env.workspace.numberExcerpt(chunkId) : undefined;
 
 const storeRead = (env: ToolEnvironment, source: ReadSource, chunks: Chunk[]) => {
   ensureEvidencePlan(env);
@@ -939,7 +951,14 @@ const readAround = async (
         : 'Read again with a smaller n to see less.')
     : undefined;
   return {
-    content: formatReadResult(kept, consumed, workspace.readCharsUsed, cutNote),
+    content: formatReadResult(
+      kept,
+      consumed,
+      workspace.readCharsUsed,
+      cutNote,
+      undefined,
+      excerptNumbers(env),
+    ),
     read: { chunks: retrievalHits([stored]), request: { chunkIds: [id] } },
   };
 };
@@ -1065,7 +1084,14 @@ const read = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> =>
     kept,
   );
   return {
-    content: formatReadResult(kept, consumed, workspace.readCharsUsed, budgetNote, skippedNote),
+    content: formatReadResult(
+      kept,
+      consumed,
+      workspace.readCharsUsed,
+      budgetNote,
+      skippedNote,
+      excerptNumbers(env),
+    ),
     read: {
       chunks: retrievalHits(kept),
       request: {
@@ -1180,7 +1206,7 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
     context,
     index: numbered,
     chunks: ordered,
-  } = env.citeBy === 'excerpt' ? numberByExcerpt(docs) : numberByDocument(docs);
+  } = env.citeBy === 'excerpt' ? numberByExcerpt(docs, runNumbers(env)) : numberByDocument(docs);
   let index = numbered;
   let text: string;
   try {
@@ -1204,7 +1230,9 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
     };
   }
   const located =
-    env.citeBy === 'excerpt' ? locateSentences(text, index, ordered) : unlocated(text, index);
+    env.citeBy === 'excerpt'
+      ? locateSentences(text, index, ordered, runNumbers(env))
+      : unlocated(text, index);
   workspace.restream = located.text !== withoutSentenceIds(text);
   text = located.text;
   index = located.index;
