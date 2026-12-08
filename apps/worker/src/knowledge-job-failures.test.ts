@@ -7,7 +7,7 @@ import {
   type QueueDefinition,
   type RunJobs,
 } from '@genai/jobs';
-import { CellarQueryRefused } from '@genai/ingest';
+import { CellarQueryRefused, CellarRecordRefused } from '@genai/ingest';
 import { describe, expect, it, vi } from 'vitest';
 import { KnowledgeJobFailed, openWorkerJobs } from './knowledge-jobs.js';
 
@@ -170,6 +170,19 @@ describe('failed knowledge jobs', () => {
       code: 'SR353',
       detail:
         'cellar:subjects:REG at offset 10000, HTTP 500: Virtuoso 22023 Error SR353: Sorted TOP clause specifies more then 15000 rows to sort. Only 10000 are allowed.',
+    });
+    await w.stop();
+  });
+
+  it("logs a refused CELLAR record's reason", async () => {
+    const w = await workerJobs(() => new CellarRecordRefused('its celex is not a CELEX number'));
+    await w.jobs.knowledge?.send(knowledgeSeedQueue, seedBatch);
+
+    await vi.waitFor(() => expect(w.logged).toHaveLength(1));
+
+    expect(w.logged[0]?.fields).toMatchObject({
+      error: 'CellarRecordRefused',
+      detail: 'its celex is not a CELEX number',
     });
     await w.stop();
   });
