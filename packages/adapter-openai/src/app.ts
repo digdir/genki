@@ -1211,6 +1211,13 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       if (!earlier)
         return fail(c, 'answer_not_found', 'No answer of that task in this conversation.', 404);
       refine = refineInput(earlier, askedRefine.refine);
+      if (refine.chunks.length === 0)
+        return fail(
+          c,
+          'invalid_refine',
+          'That answer has no sources, so there is nothing to rewrite it from.',
+          400,
+        );
     }
     const turnInput = {
       ...values,
