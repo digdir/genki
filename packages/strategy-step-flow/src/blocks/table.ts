@@ -228,7 +228,25 @@ const tableParams = z.strictObject({
     .min(1),
   labelsFrom: z.string().min(1).default('values'),
   context: z.boolean().default(false),
+  yearField: z.string().min(1).optional(),
 });
+
+const yearLabel = /^(?:\p{L}*år|årstall|(?:\p{L}+ )?years?)$/iu;
+
+const isYearColumn = (label: ColumnLabel) =>
+  (typeof label === 'string' ? [label] : [label.nb, label.en]).some((text) =>
+    yearLabel.test(text.trim()),
+  );
+
+const yearsOf = (doc: FlowDocument | undefined, field: string | undefined) => {
+  const raw = field && isRecord(doc?.fields) ? doc.fields[field] : undefined;
+  const years = (Array.isArray(raw) ? raw : [raw])
+    .map((v) => (typeof v === 'string' ? Number(v.trim()) : v))
+    .filter(
+      (v): v is number => Number.isInteger(v) && (v as number) >= 1000 && (v as number) <= 9999,
+    );
+  return [...new Set(years)].sort((a, b) => a - b);
+};
 
 const cellSchema = z.strictObject({ value: z.unknown(), sources: z.array(z.looseObject({})) });
 
@@ -321,6 +339,11 @@ export const tableBlock: Block<z.infer<typeof tableInput>, z.infer<typeof tableP
             cells[column.key] = {
               value: walk(item, tail) ?? null,
               sources: citedAt(citations, tail),
+            };
+          } else if (doc && isYearColumn(column.label) && yearsOf(doc, params.yearField).length) {
+            cells[column.key] = {
+              value: yearsOf(doc, params.yearField).join(', '),
+              sources: [documentSource(doc)],
             };
           } else {
             const path = params.rows ? `${params.rows}.${j}.${column.from}` : column.from;

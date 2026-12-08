@@ -9,6 +9,23 @@ export interface PromptSection {
   text: string;
 }
 
+const workflowSteps: readonly (readonly [string, string])[] = [
+  ['search', 'SEARCH: Use search with diverse queries. Returns metadata only, no content.'],
+  ['read_chunks', 'READ: Use read_chunks to fetch full content of promising results.'],
+  [
+    'rerank_results',
+    'RERANK: Use rerank_results to surface the most relevant chunks in your workspace.',
+  ],
+  ['generate_response', 'GENERATE: Use generate_response to produce an answer.'],
+];
+
+export const workflowText = (offered: readonly string[]): string => {
+  const steps = workflowSteps.filter(([name]) => offered.includes(name));
+  return steps.length
+    ? `Workflow (repeat as needed):\n${steps.map(([, step], i) => `${i + 1}. ${step}`).join('\n')}`
+    : '';
+};
+
 export const searchPromptSections: PromptSection[] = [
   {
     id: 'role',
@@ -20,11 +37,7 @@ export const searchPromptSections: PromptSection[] = [
   },
   {
     id: 'workflow',
-    text: `Workflow (repeat as needed):
-1. SEARCH: Use search with diverse queries. Returns metadata only, no content.
-2. READ: Use read_chunks to fetch full content of promising results.
-3. RERANK: Use rerank_results to surface the most relevant chunks in your workspace.
-4. GENERATE: Use generate_response to produce an answer.`,
+    text: workflowText(['search', 'read_chunks', 'rerank_results', 'generate_response']),
   },
   {
     id: 'gate',
@@ -42,6 +55,11 @@ export const toolsOnlyPromptSections: PromptSection[] = [
     text: 'When you call a tool, you may first say in one short sentence what you are looking for. When you have what you need, answer in your message text without calling a tool.',
   },
 ];
+
+export const searchPromptSectionsFor = (offered: readonly string[]): PromptSection[] =>
+  searchPromptSections.map((s) =>
+    s.id === 'workflow' ? { ...s, text: workflowText(offered) } : s,
+  );
 
 export type PromptSectionEdits = Partial<Record<PromptSectionId, string>>;
 
@@ -65,7 +83,7 @@ export const toolsOnlySystemPrompt = composeSystemPrompt(toolsOnlyPromptSections
 
 const documentPageCite = 'cite that page as plain text, such as "s. 67", never in square brackets.';
 const excerptPageCite =
-  'write that page right after the [N] of the excerpt it comes from, as in "[12] (s. 67)", never alone and never inside the square brackets.';
+  'cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in "[12] (s. 67)", never alone and never inside the square brackets.';
 
 export const agentTools: ToolSpec[] = [
   {
@@ -290,7 +308,7 @@ const norwegianMonths = [
 ];
 
 export const datedSystemPromptTemplate =
-  'You are a helpful assistant. The date this conversation was created at is {date} (Norwegian time).';
+  'Answer the question from the sources you are given. The date this conversation was created at is {date} (Norwegian time).';
 
 export const norwegianDate = (now: Date): string => {
   const parts = Object.fromEntries(

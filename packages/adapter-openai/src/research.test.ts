@@ -162,15 +162,17 @@ describe('/v1 modes for one question', () => {
       expect(JSON.stringify(await (await ask(body)).json())).toContain('research_off');
   });
 
-  it('a mode the service does not offer is refused with mode_off', async () => {
+  it('a well-formed mode id the service does not offer is refused with mode_off, not invalid_mode', async () => {
     const { ask, ran } = setup(byMode);
     const response = await ask({ genai_mode: 'translate' });
     expect(response.status).toBe(400);
-    expect(JSON.stringify(await response.json())).toContain('mode_off');
+    const body = JSON.stringify(await response.json());
+    expect(body).toContain('mode_off');
+    expect(body).not.toContain('invalid_mode');
     expect(ran).toEqual([]);
   });
 
-  it('refuses a genai_mode that is not a mode id', async () => {
+  it('refuses with invalid_mode a genai_mode that is not a well-formed mode id', async () => {
     const { ask, ran } = setup(byMode);
     const response = await ask({ genai_mode: 'Not A Mode' });
     expect(response.status).toBe(400);

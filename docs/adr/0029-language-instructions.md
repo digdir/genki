@@ -1,6 +1,6 @@
 # 0029 Language instructions
 
-Status: accepted, 2026-10-12 (built; a project's goal between the instructions and the house style, ADR 0081, 2026-12-01). Proposed 2026-10-12
+Status: accepted, 2026-10-12 (built; a project's goal between the instructions and the house style, ADR 0081, 2026-12-01; the main language on Oppsett and the texts per language on Avansert, 2026-12-08). Proposed 2026-10-12
 
 ## Decision
 
@@ -21,14 +21,22 @@ Agencies want answers that read well in each language, with their own terms and 
 
 ## Consequences
 
-- The portal's Instruksjoner section gets a tab per language in the old builder: the inherited house style read-only with an override, the service's text, and an option to write a full prompt per language instead of the shared one. The new service page has one language switch over `spec.languages` with the same fields, the house style read-only (an override is set in the configuration), and in the I bruk edition every language's texts one after another. The playground can force an answer language. The console edits the platform texts in multi-line fields.
+- The portal's Instruksjoner section gets a tab per language in the old builder: the inherited house style read-only with an override, the service's text, and an option to write a full prompt per language instead of the shared one. On the new service page, Oppsett holds only the main language: Om tjenesten chooses it (the first of `spec.languages`; the chosen language moves first and the other languages stay) and whether answers follow the language the user writes in (`guardrails.language.mode: same`), and Instruksjoner is written in it. A service without `guardrails.language` answers in the Målform setting's language; the checkbox is then unticked, says so, and unticking it again removes the guard it added. A fixed answer language shows as the chosen language. A remote agent gets the checkbox without the main-language choice. The texts per language, and a full prompt per language, are on Avansert › Instruksjoner, with one language switch over `spec.languages`; Oppsett points there once a language has a text of its own that Oppsett does not show (for a technique service, which shows its main language's text, another language's). Oppsett does not show the house style (the portal calls it Skriveregler); Avansert › Instruksjoner shows it read-only per language, marked when the service overrides it (an override is set in the configuration). In the I bruk edition Avansert › Instruksjoner shows every language's texts one after another. The playground can force an answer language. The console edits the platform texts in multi-line fields.
 - Bokmål and English texts are written and tested now. Nynorsk gets today's one-line instruction until its texts are written; the mechanism is the same for any language, including later ones.
 - The optimiser can propose a change to one language's text at a time: a proposal request names the language, the optimiser sees only that language's failing cases, and the change is written to that language's text in the draft. A language without a text of its own is refused.
 
 ## Verified by
 
-- The new service page edits every language in `spec.languages`, house style read-only: `apps/portal/src/screens/service-v3/setup.test.tsx` "the new service page edits instructions for every language the service has"
-- The I bruk view shows every language's texts, headed, without controls: `apps/portal/src/screens/service-v3/setup.test.tsx` "the I bruk view shows every language’s instructions one after another, headed, with no textbox and no language switch"
+- The main language is chosen under Om tjenesten and moves first in `spec.languages`: `apps/portal/src/screens/service-v3/setup.test.tsx` "choosing a main language moves it first in spec.languages and keeps the other languages"
+- A service without an answer-language guard gets none back after a round trip: `apps/portal/src/screens/service-v3/setup-more.test.tsx` "a service without an answer-language guard keeps none after the checkbox is toggled back"
+- The checkbox does not claim `same` for a service that follows Målform: `apps/portal/src/screens/service-v3/setup-more.test.tsx` "the checkbox does not claim same-language answers for a service that follows Målform"
+- A fixed answer language shows as chosen: `apps/portal/src/screens/service-v3/setup-more.test.tsx` "a fixed answer language other than the main language shows as the chosen language, also in I bruk"
+- Avansert › Instruksjoner shows the writing rules: `apps/portal/src/screens/service-v3/setup-more.test.tsx` "Avansert › Instruksjoner shows the writing rules per language read-only, with the service’s own override marked"
+- Avansert › Instruksjoner edits every language in `spec.languages`: `apps/portal/src/screens/service-v3/setup.test.tsx` "Avansert › Instruksjoner edits the text for every language the service has"
+- Oppsett has no texts per language: `apps/portal/src/screens/service-v3/setup.test.tsx` "Oppsett has no language switch, no text per language and no writing rules in Instruksjoner"
+- Oppsett points to Avansert when a language has a text of its own: `apps/portal/src/screens/service-v3/setup.test.tsx` "Oppsett points to Avansert › Instruksjoner once a language has a text of its own"
+- A technique service points there when another language has a text: `apps/portal/src/screens/service-v3/setup.test.tsx` "a recipe service on Oppsett points to Avansert › Instruksjoner when another language has a text of its own"
+- The I bruk view shows every language's texts, headed, without controls: `apps/portal/src/screens/service-v3/setup.test.tsx` "the I bruk view of Avansert › Instruksjoner shows every language’s texts one after another, headed, with no textbox and no language switch"
 - The old builder shows the inherited house style per language: `apps/portal/src/screens/services/language-tabs.test.tsx` "shows the shared instructions first and the inherited house style read-only per language"
-- The old builder overrides the house style only on request: `apps/portal/src/screens/services/language-tabs.test.tsx` "overrides the house style for the service only after Overstyr"
+- The old builder overrides the house style only on request: `apps/portal/src/screens/services/language-tabs.test.tsx` "overrides the writing rules for the service only after Overstyr"
 - A full prompt per language only on request: `apps/portal/src/screens/services/language-tabs.test.tsx` "writes a full prompt per language only after Skriv en egen instruksjon per språk, seeded from the shared text"

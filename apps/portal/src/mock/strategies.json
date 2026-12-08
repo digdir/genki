@@ -219,6 +219,8 @@
             "search.autoReadTopK",
             "search.displayLimit",
             "search.snippets",
+            "vocabulary",
+            "context",
             "noToolCallRetry",
             "stopRule"
           ],
@@ -482,8 +484,8 @@
       },
       "defaultInstructions": {
         "text": {
-          "nb": "You are a helpful assistant. The date this conversation was created at is {date} (Norwegian time).",
-          "en": "You are a helpful assistant. The date this conversation was created at is {date} (Norwegian time)."
+          "nb": "Answer the question from the sources you are given. The date this conversation was created at is {date} (Norwegian time).",
+          "en": "Answer the question from the sources you are given. The date this conversation was created at is {date} (Norwegian time)."
         },
         "note": {
           "nb": "Ved kjøring blir {date} dagens dato, og plattformen legger til arbeidsinstruksene tjenesten har. Spørsmålet og treffene sendes i en egen melding.",

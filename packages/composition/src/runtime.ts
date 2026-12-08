@@ -138,7 +138,7 @@ import {
   retrievalConfig,
   sourceFacts,
 } from '@genai/retrieval';
-import { agentLoopConfig, createAgentLoop } from '@genai/strategy-agent-loop';
+import { agentLoopConfig, createAgentLoop, type QueryVocabulary } from '@genai/strategy-agent-loop';
 import { createRagSingleShot, ragConfig } from '@genai/strategy-rag';
 import {
   createRemoteAgent,
@@ -409,6 +409,7 @@ export interface RuntimeInput {
   lastImport?: (dataset: string) => Promise<string | undefined>;
   /** The owner organisation's name for the service-facts@1 tool (ADR 0068). */
   organisationName?: ServiceFactsDeps['organisationName'];
+  agentVocabulary?: QueryVocabulary;
   endpointFetch?: (endpoint: string) => typeof fetch | undefined;
   foreignFetch?: (hosts: string[]) => typeof fetch;
   providerObjects?: ProviderObjectStore;
@@ -861,6 +862,7 @@ export const createRuntime = async (input: RuntimeInput) => {
       : undefined;
   const agentLoop = usingRetrievalPorts(
     createAgentLoop({
+      ...(input.agentVocabulary ? { defaultVocabulary: input.agentVocabulary } : {}),
       serviceFacts: serviceFactsLookup({
         definitions: () => late.store,
         models: () => models.describe(),

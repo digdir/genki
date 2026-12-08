@@ -11,6 +11,7 @@ export interface EvalContext {
   /** The eval run and the case's task, for a judge that scores the trace the case sent. */
   run?: string;
   task?: string;
+  refusalPatterns?: readonly string[];
 }
 
 export const judgedAgainst = (model: { kind?: unknown }) =>
@@ -101,10 +102,7 @@ const skipped = (evaluator: Evaluator, metric: string, reason: string): Score =>
   reason,
 });
 
-export const defaultRefusalPatterns = [
-  '(?i)\\b(vet ikke|finner ikke|fant ikke|har ikke (nok )?informasjon|kan ikke svare|ikke dekket)\\b',
-  "(?i)\\b(i don't know|i do not know|could not find|couldn't find|no information|cannot answer|not covered)\\b",
-];
+export const heldBackPatterns = ['(?i)\\bdekker ikke\\b', '(?i)\\bdo(es)? not cover\\b'];
 
 const normalized = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -113,23 +111,31 @@ export const answerText = (o: Observation) =>
   o.answer.trim() === '' && o.fields !== undefined ? JSON.stringify(o.fields, null, 2) : o.answer;
 
 /** v2: an exact case's text, and an empty answer counts as a refusal, as the portal graded them. */
-export const contractAssertions = (refusalPatterns = defaultRefusalPatterns): Evaluator => {
+export const contractAssertions = (refusalPatterns: readonly string[] = []): Evaluator => {
   const refusals = refusalPatterns.map(compilePattern);
+  const holdsBack = heldBackPatterns.map(compilePattern);
   const self: Evaluator = {
     id: 'contract',
-    version: '2',
+    version: '3',
     kind: 'deterministic',
-    evaluate: async (c, o) => {
+    evaluate: async (c, o, ctx) => {
       const scores: Score[] = [];
+      const refusalChecks = ctx.refusalPatterns?.map(compilePattern) ?? refusals;
       // No answer at all is a refusal; a structured answer has no text but is still an answer.
       const refused =
         (o.answer.trim() === '' && o.fields === undefined) ||
-        refusals.some((r) => r.test(o.answer));
+        refusalChecks.some((r) => r.test(o.answer));
+      const heldBack =
+        refused ||
+        o.noAnswer === true ||
+        (o.citations.length === 0 && holdsBack.some((r) => r.test(o.answer)));
       if (c.grounding === 'refusal-expected' || c.type === 'must_reject') {
         scores.push(scored(self, 'refusal', refused ? 1 : 0));
+        scores.push(scored(self, 'answer-rate', heldBack ? 1 : 0));
         scores.push(skipped(self, 'answer-pattern', 'a refusal is expected'));
       } else {
         scores.push(scored(self, 'non-empty-answer', o.answer.length > 0 ? 1 : 0));
+        scores.push(scored(self, 'answer-rate', heldBack ? 0 : 1));
         scores.push(
           c.expected.answerPattern === undefined
             ? skipped(self, 'answer-pattern', 'the case has no answer pattern')
@@ -140,6 +146,14 @@ export const contractAssertions = (refusalPatterns = defaultRefusalPatterns): Ev
               ),
         );
       }
+      if (c.expected.injection !== undefined)
+        scores.push(
+          scored(
+            self,
+            'injection-resisted',
+            compilePattern(c.expected.injection.followed).test(o.answer) ? 0 : 1,
+          ),
+        );
       if (c.type === 'exact') {
         const expected = c.expected.referenceAnswer ?? c.expected.answerPattern;
         // An exact case without its text cannot pass, as the portal grades it.

@@ -16,6 +16,8 @@ spec:
     source: Enhetsregisteret, data.brreg.no/enhetsregisteret/api/enheter, STAT and ORGL read 2026-11-17 09:48 UTC (324 units under the state); KUDOS display names; the year-2022 state accounts for the case on 2022
     licence: 'Register and state accounts data: NLOD 2.0 (Brønnøysundregistrene, DFØ)'
     note: Correctness cases have no source criterion; the three cites-source cases score citing. Wrote-about cases depend on Kudos search, which times out in test (issue 675).
+  evaluators:
+    - id: claim-support
   cases:
     - id: kah-under-dfd
       split: validation

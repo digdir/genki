@@ -19,7 +19,9 @@ export const serviceLock = (entries: ConfigEntryStore) => {
     const lock = held.get(key) ?? { tail: Promise.resolve(), holders: 0 };
     lock.holders += 1;
     held.set(key, lock);
-    const next = lock.tail.then(work, work);
+    const exclusive = entries.exclusive?.bind(entries);
+    const guarded = exclusive ? () => exclusive(`service:${tenant}/${service}`, work) : work;
+    const next = lock.tail.then(guarded, guarded);
     lock.tail = next.catch(() => undefined);
     try {
       return await next;

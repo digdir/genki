@@ -1849,6 +1849,33 @@
         },
         "query": {
           "type": "string"
+        },
+        "about": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "publishedAt": {
+                  "type": "string"
+                }
+              },
+              "required": ["id"],
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["document"],
@@ -1877,6 +1904,15 @@
             "en": "Results fetched"
           },
           "x-widget": "number"
+        },
+        "typeField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for dokumenttype",
+            "en": "Document type field"
+          },
+          "x-widget": "text"
         }
       },
       "additionalProperties": false
@@ -2712,7 +2748,6 @@
           "x-widget": "number"
         },
         "baseKr": {
-          "default": 1.1,
           "type": "number",
           "minimum": 0,
           "maximum": 100,
@@ -2723,7 +2758,6 @@
           "x-widget": "number"
         },
         "krPerDocument": {
-          "default": 0.16,
           "type": "number",
           "minimum": 0,
           "maximum": 10,
@@ -2734,7 +2768,6 @@
           "x-widget": "number"
         },
         "baseSeconds": {
-          "default": 20,
           "type": "integer",
           "minimum": 0,
           "maximum": 3600,
@@ -2745,7 +2778,6 @@
           "x-widget": "number"
         },
         "secondsPerDocument": {
-          "default": 6,
           "type": "integer",
           "minimum": 0,
           "maximum": 600,
@@ -2754,6 +2786,26 @@
             "en": "Time per document in the estimate (seconds)"
           },
           "x-widget": "number"
+        },
+        "secondsPerQuestion": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "x-label": {
+            "nb": "Anslått tid per delspørsmål (sekunder)",
+            "en": "Estimated time per sub-question (seconds)"
+          },
+          "x-widget": "number"
+        },
+        "screening": {
+          "default": false,
+          "type": "boolean",
+          "x-label": {
+            "nb": "Siling i anslaget",
+            "en": "Screening in the estimate"
+          },
+          "x-widget": "toggle"
         },
         "temperature": {
           "default": 0,
@@ -3562,6 +3614,15 @@
             "en": "Pass the excerpts on"
           },
           "x-widget": "toggle"
+        },
+        "yearField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for år",
+            "en": "Year field"
+          },
+          "x-widget": "text"
         }
       },
       "required": ["columns"],

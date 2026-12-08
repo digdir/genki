@@ -396,6 +396,9 @@ describe('publishing the draft in live mode', () => {
     await waitFor(() =>
       expect(screen.queryByText('Sjekker testutgaven mot plattformen …')).toBeNull(),
     );
+    fireEvent.change(within(page).getByLabelText(/^Hva er endret, og hvorfor\?/), {
+      target: { value: 'Fjerner en sikkerhetsregel' },
+    });
     fireEvent.click(within(page).getByRole('button', { name: 'Publiser' }));
     await waitFor(() => expect(posts.some((p) => p.url.endsWith('/definitions'))).toBe(true));
     // The fake platform's completion step adds its own guard, so the draft is read where it was sent.

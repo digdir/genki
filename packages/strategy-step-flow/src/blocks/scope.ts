@@ -6,10 +6,12 @@ import {
   scopePlan,
   type ResearchPlan,
   type ResearchScope,
+  type ScopeFormat,
+  type UnitPrices,
 } from '@genai/contracts';
-import { untrustedData } from '@genai/port-model';
+import { untrustedData, type ModelPort } from '@genai/port-model';
 import { z } from 'zod';
-import type { Block } from '../blocks.js';
+import type { Block, BlockContext } from '../blocks.js';
 import { callModel, withUntrustedNote } from './model.js';
 import { asPlanner, historyText, isRefine, languageOf, planLead } from './plan.js';
 
@@ -25,10 +27,12 @@ const scopeParams = z.strictObject({
   depth: z.enum(['fast', 'thorough']).default('thorough'),
   maxQuestions: z.number().int().min(1).max(maxPlanQuestions).default(5),
   maxDocuments: z.number().int().min(1).max(100).default(15),
-  baseKr: z.number().min(0).max(100).default(1.1),
-  krPerDocument: z.number().min(0).max(10).default(0.16),
-  baseSeconds: z.number().int().min(0).max(3600).default(20),
-  secondsPerDocument: z.number().int().min(0).max(600).default(6),
+  baseKr: z.number().min(0).max(100).optional(),
+  krPerDocument: z.number().min(0).max(10).optional(),
+  baseSeconds: z.number().int().min(0).max(3600).optional(),
+  secondsPerDocument: z.number().int().min(0).max(600).optional(),
+  secondsPerQuestion: z.number().int().min(0).max(600).default(0),
+  screening: z.boolean().default(false),
   temperature: z.number().min(0).max(2).default(0),
   format: z.enum(['auto', ...scopeFormats]).default('auto'),
 });
@@ -86,10 +90,104 @@ export const scopeSystemPrompt = (maxQuestions: number) =>
     'format: answer-table when the answer compares the same attributes across many documents, answer when a few sentences answer it, else report. formatNamed: true only when the question itself asks for a table, a report or a short answer.',
   ].join('\n\n');
 
-const estimateOf = (params: ScopeParams) => ({
-  kr: Math.round((params.baseKr + params.krPerDocument * params.maxDocuments) * 10) / 10,
-  seconds: params.baseSeconds + params.secondsPerDocument * params.maxDocuments,
-});
+interface Tokens {
+  input: number;
+  output: number;
+}
+
+interface FormatCost {
+  primary: { base: Tokens; perDocument: Tokens };
+  verifier: { perDocument: Tokens };
+  seconds: { base: number; perDocument: number };
+}
+
+const none: Tokens = { input: 0, output: 0 };
+
+const formatCosts: Record<ScopeFormat, FormatCost> = {
+  'answer-table': {
+    primary: { base: { input: 2000, output: 1000 }, perDocument: { input: 4700, output: 0 } },
+    verifier: { perDocument: { input: 10700, output: 210 } },
+    seconds: { base: 35, perDocument: 8 },
+  },
+  report: {
+    primary: { base: { input: 3500, output: 6000 }, perDocument: { input: 3700, output: 0 } },
+    verifier: { perDocument: none },
+    seconds: { base: 65, perDocument: 3 },
+  },
+  answer: {
+    primary: { base: { input: 14000, output: 800 }, perDocument: none },
+    verifier: { perDocument: none },
+    seconds: { base: 25, perDocument: 0 },
+  },
+};
+
+const screeningCost = { verifier: { input: 150, output: 60 }, seconds: 4 };
+
+const measuredPrices: Record<'primary' | 'verifier', UnitPrices> = {
+  primary: { 'input-token': 0.00003708, 'output-token': 0.0001854 },
+  verifier: { 'input-token': 0.0000076483, 'output-token': 0.00004589 },
+};
+
+const priceOf = async (ctx: BlockContext, id: string | undefined) => {
+  const model = ctx.config.model;
+  if (!id || !model) return undefined;
+  try {
+    const port = await ctx.invocation.use<ModelPort>('model', {
+      kind: 'model',
+      id,
+      tenant: model.tenant ?? ctx.invocation.tenant,
+    });
+    const prices = port.info().prices;
+    return prices?.['input-token'] !== undefined && prices['output-token'] !== undefined
+      ? prices
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const roleModel = (ctx: BlockContext, role: string) =>
+  (ctx.config.model as { roles?: Record<string, string | undefined> } | undefined)?.roles?.[role] ??
+  ctx.config.model?.primary;
+
+const krOf = (tokens: Tokens, prices: UnitPrices) =>
+  tokens.input * (prices['input-token'] ?? 0) + tokens.output * (prices['output-token'] ?? 0);
+
+const estimateOf = async (
+  ctx: BlockContext,
+  params: ScopeParams,
+  scope: Pick<ResearchScope, 'format' | 'subQuestions'>,
+) => {
+  const cost = formatCosts[scope.format];
+  const documents = params.maxDocuments;
+  const reads = scope.format !== 'answer';
+  const screened = reads && params.screening;
+  const primary = (await priceOf(ctx, ctx.config.model?.primary)) ?? measuredPrices.primary;
+  const verifier =
+    (await priceOf(ctx, roleModel(ctx, 'verifier'))) ??
+    (roleModel(ctx, 'verifier') === ctx.config.model?.primary ? primary : measuredPrices.verifier);
+  const verifierTokens = {
+    input:
+      documents * (cost.verifier.perDocument.input + (screened ? screeningCost.verifier.input : 0)),
+    output:
+      documents *
+      (cost.verifier.perDocument.output + (screened ? screeningCost.verifier.output : 0)),
+  };
+  const primaryTokens = {
+    input: cost.primary.base.input + documents * cost.primary.perDocument.input,
+    output: cost.primary.base.output + documents * cost.primary.perDocument.output,
+  };
+  const kr =
+    params.baseKr !== undefined || params.krPerDocument !== undefined
+      ? (params.baseKr ?? 0) + (params.krPerDocument ?? 0) * documents
+      : krOf(primaryTokens, primary) + krOf(verifierTokens, verifier);
+  const seconds =
+    (params.baseSeconds ?? cost.seconds.base) +
+    (params.secondsPerDocument ?? cost.seconds.perDocument) * documents +
+    (reads ? params.secondsPerQuestion * scope.subQuestions.length : 0) +
+    (screened ? screeningCost.seconds : 0);
+  return { kr: Math.round(kr * 10) / 10, seconds: Math.round(seconds) };
+};
 
 const scopeFromPlan = (plan: ResearchPlan): ResearchScope | undefined => {
   if (plan.research) return plan.research;
@@ -148,7 +246,6 @@ const scopeOfDraft = (
       years: { from: draft?.yearFrom, to: draft?.yearTo },
     },
     format: formatOf(draft, params),
-    estimate: estimateOf(params),
     ...(draft?.ambiguous === true
       ? { ambiguity: { question: draft.question, options: draft.options } }
       : {}),
@@ -179,7 +276,7 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
     if (edited) {
       const scope = scopeFromPlan(edited);
       if (!scope) return running(input.query);
-      const estimated = { ...scope, estimate: estimateOf(params) };
+      const estimated = { ...scope, estimate: await estimateOf(ctx, params, scope) };
       return scope.ambiguity ? card(estimated) : running(input.query, estimated, true);
     }
     const context = historyText(input.history);
@@ -203,8 +300,9 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
       temperature: params.temperature,
       maxTokens: 1200,
     });
-    const scope = scopeOfDraft(draftOf(reply.content), input.query, params);
-    if (!scope) return running(input.query);
+    const drafted = scopeOfDraft(draftOf(reply.content), input.query, params);
+    if (!drafted) return running(input.query);
+    const scope = { ...drafted, estimate: await estimateOf(ctx, params, drafted) };
     if (params.card === 'always' || scope.ambiguity) return card(scope);
     return running(input.query, scope);
   },

@@ -9,7 +9,10 @@ import { clampRail, railMax, railMin, storedRailWidth } from './Rail';
 import type { DraftChange } from '../services/setup-diff';
 import { changeHref, forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
-import { v3Redirect, v3TabOf } from './tabs';
+import { v3Published, v3Redirect, v3ShownTab, v3TabOf } from './tabs';
+import { ServiceV3Provider, type ServiceV3Value } from './context';
+import { ServiceV3Tabs } from './Frame';
+import { whereOf } from './publish-changes';
 
 const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
 
@@ -86,19 +89,73 @@ describe('the v3 service page', () => {
     expect(screen.queryByRole('complementary', { name: 'Prøv og Spør' })).toBeNull();
   });
 
-  it('a never-published service has five tabs without Kvalitet and an honest Oversikt', async () => {
+  it('a never-published service hides Oversikt, Kvalitet and Logg, and opens on Oppsett instead of Oversikt', async () => {
     await openNeverPublished('bare-oversikt', '');
     const tabs = await serviceTabs();
     expect(
       within(tabs)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual(['Oversikt', 'Oppsett', 'Utforming', 'Logg', 'Avansert']);
+    ).toEqual(['Oppsett', 'Utforming', 'Avansert']);
     await waitFor(() =>
-      expect(within(tabs).getByRole('tab', { selected: true }).textContent).toBe('Oversikt'),
+      expect(within(tabs).getByRole('tab', { selected: true }).textContent).toBe('Oppsett'),
     );
-    expect(await screen.findByText(/^Ikke publisert ennå\./)).toBeTruthy();
+    expect(screen.queryByText(/^Ikke publisert ennå\./)).toBeNull();
     expect(screen.queryByRole('region', { name: 'Slik går det' })).toBeNull();
+  });
+
+  it('a published service keeps Oversikt, Kvalitet and Logg when its in-use version fails to load', () => {
+    const service = { isNew: false, inUse: undefined } as unknown as ServiceV3Value;
+    render(
+      <ServiceV3Provider value={service}>
+        <ServiceV3Tabs
+          id="rapportassistenten"
+          name="Rapportassistenten"
+          current={v3ShownTab('overview', v3Published(service))}
+          edition="test"
+        />
+      </ServiceV3Provider>,
+    );
+    const tabs = screen.getByRole('tablist', { name: /^Deler av / });
+    expect(
+      within(tabs)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['Oversikt', 'Oppsett', 'Utforming', 'Kvalitet', 'Logg', 'Avansert']);
+    expect(within(tabs).getByRole('tab', { selected: true }).textContent).toBe('Oversikt');
+  });
+
+  it('counts a service as published once it exists, and a new one never', () => {
+    expect(v3Published({ isNew: false })).toBe(true);
+    expect(v3Published({ isNew: true })).toBe(false);
+  });
+
+  it('on Oppsett of a never-published service the header leads to Utforming instead of Publiser', async () => {
+    await openNeverPublished('til-utforming');
+    await serviceTabs();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    const next = await within(head).findByRole('link', { name: 'Gå til utforming' });
+    expect(next.getAttribute('href')).toBe('#/services/til-utforming/interface');
+    expect(within(head).queryByRole('link', { name: 'Publiser' })).toBeNull();
+  });
+
+  it('a never-published service leads to the publish step with Gå til publisering on every tab but Oppsett', async () => {
+    await openNeverPublished('publiser-fra-utforming', '/interface');
+    await serviceTabs();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    const next = await within(head).findByRole('link', { name: 'Gå til publisering' });
+    expect(next.getAttribute('href')).toBe('#/services/publiser-fra-utforming/setup/publish');
+    expect(within(head).queryByRole('link', { name: 'Publiser' })).toBeNull();
+    expect(within(head).queryByRole('link', { name: 'Gå til utforming' })).toBeNull();
+  });
+
+  it('a published service has Publiser on Oppsett, never Gå til utforming or Gå til publisering', async () => {
+    await renderLive('#/services/rapportassistenten/setup', v3On);
+    await serviceTabs();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    expect(await within(head).findByRole('link', { name: /^Publiser/ })).toBeTruthy();
+    expect(within(head).queryByRole('link', { name: 'Gå til utforming' })).toBeNull();
+    expect(within(head).queryByRole('link', { name: 'Gå til publisering' })).toBeNull();
   });
 
   it('Prøv is always in the header, says whether the rail is open, and one click toggles it', async () => {
@@ -146,6 +203,37 @@ describe('the v3 service page', () => {
     const change = { area: 'guards', topic: 'sourceRule' } as DraftChange;
     expect(changeHref('rapportassistenten', change)).toBe(
       '#/services/rapportassistenten/advanced/config',
+    );
+  });
+
+  it('a purpose change links to the publish step, where Formål is', () => {
+    const change = { area: 'purpose', topic: 'purpose' } as DraftChange;
+    expect(changeHref('rapportassistenten', change)).toBe(
+      '#/services/rapportassistenten/setup/publish',
+    );
+  });
+
+  it('a languages change links to Om tjenesten on Oppsett, where Språk is', () => {
+    const change = { area: 'purpose', topic: 'languages' } as DraftChange;
+    expect(changeHref('rapportassistenten', change)).toBe(
+      '#/services/rapportassistenten/setup/purpose',
+    );
+  });
+
+  it('an answer-language guard change links to Språk on Oppsett', () => {
+    const change = { area: 'guards', topic: 'guard', subject: 'language' } as DraftChange;
+    expect(changeHref('rapportassistenten', change)).toBe(
+      '#/services/rapportassistenten/setup/language',
+    );
+  });
+
+  it('on the publish step a purpose change links to the publish step and an answer-language change to Språk', () => {
+    expect(whereOf({ area: 'purpose', topic: 'purpose' } as DraftChange)).toEqual([
+      'setup',
+      '/publish',
+    ]);
+    expect(whereOf({ area: 'guards', topic: 'guard', subject: 'language' } as DraftChange)).toEqual(
+      ['setup', '/language'],
     );
   });
 

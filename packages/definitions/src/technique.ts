@@ -63,6 +63,7 @@ export interface SlotOption {
     ablate?: AgentLoopStage[];
     stopRule?: 'plan-covered';
     reranker?: 'none';
+    context?: 'ledger';
   };
   step?: { block: string; params?: Record<string, unknown> };
 }
@@ -161,7 +162,8 @@ export const slotInterfaces: Record<SlotInterfaceId, SlotInterface> = {
       {
         ref: 'ledger@1',
         title: { nb: 'Tøm brukte svar', en: 'Clear used results' },
-        honoured: false,
+        honoured: true,
+        agent: { context: 'ledger' },
       },
     ],
   },
@@ -258,6 +260,7 @@ export const agentLoopKeys = [
   'noToolCallRetry',
   'noAnswerText',
   'instructionsInAnswer',
+  'vocabulary',
   'citeBy',
   'sources',
   'strictAnswers',
@@ -266,6 +269,7 @@ export const agentLoopKeys = [
   'verification',
   'abstain',
   'stopRule',
+  'context',
 ] as const;
 
 const typedKeys = [
@@ -280,6 +284,7 @@ const typedKeys = [
   'ablate',
   'verification',
   'stopRule',
+  'context',
 ] as const;
 
 export const agent2Params = z.strictObject({
@@ -326,12 +331,14 @@ export const agentLoopConfigOf = (
   const ablate = new Set<AgentLoopStage>();
   let verification: 'final' | undefined;
   let stopRule: 'plan-covered' | undefined;
+  let context: 'ledger' | undefined;
   for (const [slot, ref] of Object.entries(effective)) {
     const option = slotOption(agentSlots[slot as AgentSlot], ref);
     if (!option?.honoured || !option.agent) throw new Error(`slot ${slot} cannot run ${ref} yet`);
     for (const stage of option.agent.ablate ?? []) ablate.add(stage);
     verification = option.agent.verification ?? verification;
     stopRule = option.agent.stopRule ?? stopRule;
+    context = option.agent.context ?? context;
   }
   const values: Record<string, unknown> = {
     ...params.advanced,
@@ -349,6 +356,7 @@ export const agentLoopConfigOf = (
     ablate: ablate.size > 0 ? agentLoopStages.filter((s) => ablate.has(s)) : undefined,
     verification,
     stopRule,
+    context,
   };
   const known = new Set<string>(agentLoopKeys);
   return Object.fromEntries(

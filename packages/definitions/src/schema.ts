@@ -305,6 +305,7 @@ export const serviceSpec = z.strictObject({
     .strictObject({
       testSets: z.array(z.string()).default([]),
       gates: z.array(z.string()).default([]),
+      fromTechnique: z.boolean().optional(),
     })
     .default({ testSets: [], gates: [] }),
   improve: z
@@ -497,6 +498,7 @@ export const techniqueSpec = z
     presets: z.array(techniquePreset).min(1),
     limits: techniqueLimits.optional(),
     testSets: z.array(z.string().min(1)).default([]),
+    gates: z.array(z.string().min(1)).optional(),
     ownOrganisationOnly: z.literal(true).optional(),
     guarantees: fixedGuarantees,
   })

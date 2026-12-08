@@ -39,6 +39,7 @@ import {
 } from './platform-services.js';
 import { requireRight, rightRefused, type Right } from './rights.js';
 import { actorNameOf, changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
+import { platformRefusalPatterns } from './refusal-patterns.js';
 
 export type SkillStatus = 'draft' | 'published';
 export type SkillShareState = 'none' | 'pending_digdir' | 'shared' | 'rejected';
@@ -783,7 +784,11 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
           },
         ],
       };
-    const evalContext: EvalContext = { servedModels: [model], modelFamily: familyOf };
+    const evalContext: EvalContext = {
+      servedModels: [model],
+      modelFamily: familyOf,
+      refusalPatterns: platformRefusalPatterns,
+    };
     const runtime = toRuntime(skill, `${skill.metadata.id}@utkast-${draft.version}`);
     const startedAt = new Date().toISOString();
     const results: SkillCaseResult[] = [];

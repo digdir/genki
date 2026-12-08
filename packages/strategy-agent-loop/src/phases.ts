@@ -50,6 +50,8 @@ export const agentLoopPhases: StrategyPhase[] = [
       'search.autoReadTopK',
       'search.displayLimit',
       'search.snippets',
+      'vocabulary',
+      'context',
       'noToolCallRetry',
       'stopRule',
     ],

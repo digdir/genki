@@ -89,6 +89,7 @@ import {
   type DefinitionStore,
   type PluginSchemas,
   type ServiceDefinition,
+  type ValidationError,
   type FlowFinder,
   type SkillFinder,
   flowSearchesFiles,
@@ -99,6 +100,7 @@ import {
   takesConversationFiles,
 } from '@genai/definitions';
 import {
+  answerGates,
   claimCoverageMetric,
   contractAssertions,
   evalRunStrategy,
@@ -425,6 +427,7 @@ import {
   ranOnModel,
   startedAfter,
 } from './definition-subject.js';
+import { evaluationOf } from './technique-evaluation.js';
 import { answeringModel } from './service-eval.js';
 import { runJudges } from './eval-judges.js';
 import { sinkLabels } from './sink-labels.js';
@@ -567,6 +570,8 @@ import {
   withCredentialOrigin,
   type Lockdown,
 } from './lockdown.js';
+import { platformRefusalPatterns } from './refusal-patterns.js';
+import { platformVocabulary } from './vocabulary.js';
 
 export const platformModules: PlatformModuleFactory[] = [
   buildingBlocksModule,
@@ -914,6 +919,7 @@ export const defaultGates = new Map<string, Gate>([
     } as Gate,
   ]),
   ...researchGates,
+  ...answerGates,
 ]);
 
 export { definitionSubject } from './definition-subject.js';
@@ -1579,7 +1585,7 @@ export const createPlatform = async (input: PlatformInput) => {
   const evaluators =
     input.evaluators ??
     new Map<string, Evaluator>([
-      ['contract', contractAssertions()],
+      ['contract', contractAssertions(platformRefusalPatterns)],
       ['retrieval', retrievalRecall()],
       [trajectoryId, trajectoryChecks()],
       [researchChecksId, researchChecks()],
@@ -1807,6 +1813,7 @@ export const createPlatform = async (input: PlatformInput) => {
   };
 
   const runtime = await createRuntime({
+    agentVocabulary: platformVocabulary,
     organisationName: async (tenant) =>
       (await directory.list()).find((t) => t.orgNumber === tenant)?.name,
     lastImport: async (dataset) => {
@@ -2134,6 +2141,14 @@ export const createPlatform = async (input: PlatformInput) => {
       (await runtime.sharedRecipe(tenant, id, version));
     return flow?.kind === 'StepFlow' ? flow : undefined;
   };
+  const missingFlows = async (d: Definition): Promise<ValidationError[]> => {
+    if (d.kind !== 'Service') return [];
+    const problems: ValidationError[] = [];
+    for (const { flow, path } of flowUsesOf(d.spec))
+      if (!(await flowIn(d.metadata.tenant, flow)))
+        problems.push({ path, message: `no published step flow ${flow}` });
+    return problems;
+  };
   const unmaskedInput = async (d: Definition): Promise<UnmaskedInputUse[]> => {
     if (d.kind !== 'Service') return [];
     const flowOf = (flowRef: string) => flowIn(d.metadata.tenant, flowRef);
@@ -2254,12 +2269,22 @@ export const createPlatform = async (input: PlatformInput) => {
     }
     const configProblems = await config.publishProblems(d);
     if (configProblems.length > 0) return configProblems;
-    const evaluation = (d.spec as { evaluation?: { testSets?: string[]; gates?: string[] } })
-      .evaluation;
+    const evaluation = await evaluationOf(d.spec, async (flow) => {
+      const at = flow.lastIndexOf('@');
+      const id = flow.slice(0, at);
+      const version = Number(flow.slice(at + 1));
+      if (!Number.isInteger(version)) return undefined;
+      const found =
+        (await store.get('StepFlow', d.metadata.tenant, id, version)) ??
+        (await store.get('StepFlow', platformTenant, id, version));
+      return (
+        found?.definition as { spec?: { technique?: { testSets?: string[]; gates?: string[] } } }
+      )?.spec?.technique;
+    });
     const { registry: gates, gates: listed } = await configurables.gatesFor(
       d.metadata.tenant,
-      evaluation?.gates ?? [],
-      evaluation?.testSets ?? [],
+      evaluation.gates,
+      evaluation.testSets,
     );
     if (listed.length === 0) return undefined;
     const unknown = listed.filter((g) => !gates.has(g));
@@ -2285,7 +2310,7 @@ export const createPlatform = async (input: PlatformInput) => {
         service: d.metadata.id,
         candidate: subject,
         baseline: definitionSubject((current.definition as { spec: unknown }).spec),
-        evaluation: { testSets: evaluation?.testSets ?? [], gates: listed },
+        evaluation: { testSets: evaluation.testSets, gates: listed },
         runs: evalStores.runs,
         registry: gates,
         advisoryJudge: (judge) => judge.startsWith('langfuse:'),
@@ -4042,6 +4067,7 @@ export const createPlatform = async (input: PlatformInput) => {
     catalog: config.catalog,
     descriptors: runtime.descriptors,
     unmaskedInput,
+    missingFlows,
     serviceAddress: (tenant: string, service: string, principal: Principal) =>
       serviceAddress(
         tenant,

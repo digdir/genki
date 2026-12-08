@@ -9,6 +9,7 @@ import { kari, renderLive } from '../../test-utils';
 import { changedLines, headingsOf } from './setup-instructions';
 import { forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
+import { withMainLanguage } from './setup-language';
 import { exampleModels } from '../../mock';
 import { formatKr } from '../../data/playground';
 import { agentAnswerTokens, judgeTokensFor, listCostPerAnswer } from '../../model-cost';
@@ -111,7 +112,7 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
 
   it('orders the landing view as what the service does, its sources, how it works and its model', async () => {
     await openSetup();
-    const order = ['Om tjenesten', 'Instruksjoner', 'Slår opp i', 'Teknikk', 'Modell'];
+    const order = ['Om tjenesten', 'Instruksjoner', 'Kunnskap og verktøy', 'Teknikk', 'Modell'];
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent ?? '');
     expect(titles.filter((title) => order.includes(title))).toEqual(order);
   });
@@ -215,9 +216,23 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     expect(button.closest('.v3-setting-head')).toBeNull();
   });
 
+  it('Oppsett shows Katalog open from the start, with what each collection holds', async () => {
+    await openSetup();
+    const box = (await screen.findByPlaceholderText('Søk i Katalog')).closest(
+      '.v3-setup-catalog',
+    ) as HTMLElement;
+    const sets = await within(box).findByRole('list', { name: 'Dokumentsamlinger' });
+    expect(
+      within(sets).getAllByText(
+        /Veiledere og rundskriv lastet opp|Alle offentlige sider|Rapporter fra statlige/,
+      ),
+    ).not.toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Legg til fra Katalog' })).toBeNull();
+    expect(screen.queryByText('Ingen kunnskap eller verktøy ennå.')).toBeNull();
+  });
+
   it('names a Katalog tool by what it does, groups it apart and moves focus to the next item after «Legg til»', async () => {
     await openSetup();
-    fireEvent.click(await screen.findByRole('button', { name: 'Legg til fra Katalog' }));
     const search = await screen.findByPlaceholderText('Søk i Katalog');
     const box = search.closest('.v3-setup-catalog') as HTMLElement;
     const tools = await within(box).findByRole('list', { name: 'Verktøy' });
@@ -248,7 +263,7 @@ describe('asking about a section of Oppsett', { timeout: 20_000 }, () => {
       { timeout: 15_000 },
     );
     const before = (instructions as HTMLTextAreaElement).value;
-    fireEvent.click(screen.getByRole('button', { name: 'Spør om Slår opp i' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Spør om Kunnskap og verktøy' }));
     const composer = await screen.findByRole('textbox', { name: 'Spørsmål om tjenesten' });
     expect(composer.getAttribute('placeholder')).toBe(
       'Hvilken kunnskap eller hvilke verktøy mangler tjenesten?',
@@ -360,7 +375,7 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
     const how = await section('Teknikk');
     await waitFor(() => expect(wayCardTag(how)).toBe('Anbefalt'));
     expect(markerOf(how)).toBe('');
-    for (const name of ['Instruksjoner', 'Slår opp i', 'Om tjenesten'])
+    for (const name of ['Instruksjoner', 'Kunnskap og verktøy', 'Om tjenesten'])
       expect(markerOf(await section(name))).toBe('');
     expect(screen.queryByText('Endret fra anbefalt')).toBeNull();
   });
@@ -422,13 +437,13 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
 
   it('Endre opens one row at a time', async () => {
     await openSetup();
-    fireEvent.click(await screen.findByRole('button', { name: 'Endre Formål' }));
-    expect(screen.getByRole('button', { name: 'Skjul Formål' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre Brukere' }));
+    expect(screen.getByRole('button', { name: 'Skjul Brukere' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Endre Navn' }));
     expect(screen.getByRole('button', { name: 'Skjul Navn' }).getAttribute('aria-expanded')).toBe(
       'true',
     );
-    expect(screen.queryByRole('button', { name: 'Skjul Formål' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Skjul Brukere' })).toBeNull();
     const main = document.querySelector('.v3-setup') as HTMLElement;
     expect(main.querySelectorAll('[aria-expanded="true"]')).toHaveLength(1);
   });
@@ -697,6 +712,22 @@ describe('Instruksjoner for a recipe service', { timeout: 30_000 }, () => {
     await waitFor(() => expect(savedInstruction(puts)).toEqual({ nb: 'Bruk enkelt språk.' }), {
       timeout: 10_000,
     });
+  });
+  it('a recipe service on Oppsett points to Avansert › Instruksjoner when another language has a text of its own', async () => {
+    await openRecipeService('flere-tekster', {
+      languageInstructions: { nb: 'Svar kort.', en: 'Answer briefly.' },
+    });
+    const found = await section('Instruksjoner');
+    expect(await within(found).findByText(/^Tjenesten har egne tekster per språk\./)).toBeTruthy();
+    expect(
+      within(found).getByRole('link', { name: 'Se Avansert, Instruksjoner' }).getAttribute('href'),
+    ).toBe('#/services/flere-tekster/advanced/instructions');
+  });
+  it('a recipe service with text only in its main language has no pointer to Avansert on Oppsett', async () => {
+    await openRecipeService('bare-hovedspraak', { languageInstructions: { nb: 'Svar kort.' } });
+    const found = await section('Instruksjoner');
+    await within(found).findByRole('textbox', { name: /^Egne instruksjoner/ });
+    expect(within(found).queryByRole('link', { name: 'Se Avansert, Instruksjoner' })).toBeNull();
   });
   it('?oppsett=a keeps the steps line for a recipe service', async () => {
     await openRecipeService('kort-oppsett', { languageInstructions: { nb: 'Svar kort.' } });
@@ -1178,6 +1209,13 @@ const draftPuts = () => {
   return { puts, override };
 };
 
+interface LanguageSpec {
+  languages?: string[];
+}
+const specOf = (put: unknown) =>
+  ((put as { definition?: { spec?: LanguageSpec } } | undefined)?.definition?.spec ??
+    {}) as LanguageSpec;
+
 describe('testutgave and languages on the new service page', { timeout: 30_000 }, () => {
   it('a service without a testutgave can create one from the new service page', async () => {
     const { puts, override } = draftPuts();
@@ -1191,9 +1229,58 @@ describe('testutgave and languages on the new service page', { timeout: 30_000 }
     expect(puts.at(-1)?.definition.spec.strategy.config.instructions).toBe('Svar kort og vennlig.');
   });
 
-  it('the new service page edits instructions for every language the service has', async () => {
+  it('choosing a main language moves it first in spec.languages and keeps the other languages', async () => {
     const { puts, override } = draftPuts();
     await renderLive('#/services/rapportassistenten/setup', v3On, override);
+    const about = await section('Om tjenesten');
+    const language = within(about).getByRole('group', { name: /^Språk/ });
+    expect(
+      (within(language).getByRole('radio', { name: 'Bokmål' }) as HTMLInputElement).checked,
+    ).toBe(true);
+    fireEvent.click(within(language).getByRole('radio', { name: 'English' }));
+    await waitFor(() => expect(specOf(puts.at(-1)).languages).toEqual(['en', 'nb']), {
+      timeout: 10_000,
+    });
+    fireEvent.click(within(language).getByRole('radio', { name: 'Nynorsk' }));
+    await waitFor(() => expect(specOf(puts.at(-1)).languages).toEqual(['nn', 'en', 'nb']), {
+      timeout: 10_000,
+    });
+  });
+
+  it('a main language moves first and the other languages stay', () => {
+    expect(withMainLanguage(['nb', 'nn', 'en'], 'en')).toEqual(['en', 'nb', 'nn']);
+    expect(withMainLanguage(['nb', 'en'], 'nn')).toEqual(['nn', 'nb', 'en']);
+    expect(withMainLanguage(['nb'], 'en')).toEqual(['en', 'nb']);
+    expect(withMainLanguage(['nb', 'en'], 'nb')).toEqual(['nb', 'en']);
+  });
+
+  it('a published service edits Formål on the publish step and saves it to the testutgave', async () => {
+    const { puts, override } = draftPuts();
+    await renderLive('#/services/rapportassistenten/setup/publish', v3On, override);
+    const purpose = await screen.findByRole('textbox', { name: 'Formål' }, { timeout: 15_000 });
+    fireEvent.change(purpose, { target: { value: 'Svarer om evalueringer.' } });
+    await waitFor(
+      () =>
+        expect((puts.at(-1)?.definition.spec as { purpose?: string } | undefined)?.purpose).toBe(
+          'Svarer om evalueringer.',
+        ),
+      { timeout: 10_000 },
+    );
+  });
+
+  it('the I bruk view names the main language under Om tjenesten as text, with no radios', async () => {
+    await renderLive('#/services/rapportassistenten/setup?edition=in-use', v3On);
+    const about = await section('Om tjenesten');
+    expect(within(about).queryByRole('group', { name: /^Språk/ })).toBeNull();
+    const row = within(about)
+      .getByText('Språk', { selector: '.v3-setup-row-label' })
+      .closest('.v3-setup-row') as HTMLElement;
+    expect(row.textContent).toMatch(/Bokmål/);
+  });
+
+  it('Avansert › Instruksjoner edits the text for every language the service has', async () => {
+    const { puts, override } = draftPuts();
+    await renderLive('#/services/rapportassistenten/advanced/instructions', v3On, override);
     const found = await section('Instruksjoner');
     const switcher = within(found).getByRole('group', { name: 'Instruksjoner per språk' });
     expect(
@@ -1221,8 +1308,37 @@ describe('testutgave and languages on the new service page', { timeout: 30_000 }
       { timeout: 10_000 },
     );
   });
-  it('the I bruk view shows every language’s instructions one after another, headed, with no textbox and no language switch', async () => {
-    await renderLive('#/services/rapportassistenten/setup?edition=in-use', v3On);
+
+  it('Oppsett has no language switch, no text per language and no writing rules in Instruksjoner', async () => {
+    await renderLive('#/services/rapportassistenten/setup', v3On);
+    const found = await section('Instruksjoner');
+    expect(within(found).getByRole('textbox', { name: 'Instruksjoner' })).toBeTruthy();
+    expect(within(found).queryByRole('group', { name: 'Instruksjoner per språk' })).toBeNull();
+    expect(
+      within(found).queryByRole('textbox', { name: /^Tekst for tjenesten på dette språket/ }),
+    ).toBeNull();
+    expect(within(found).queryByText('Skriveregler')).toBeNull();
+    expect(within(found).queryByRole('link', { name: 'Se Avansert, Instruksjoner' })).toBeNull();
+  });
+
+  it('Oppsett points to Avansert › Instruksjoner once a language has a text of its own', async () => {
+    await renderLive('#/services/rapportassistenten/advanced/instructions', v3On);
+    const texts = await section('Instruksjoner');
+    fireEvent.change(
+      within(texts).getByRole('textbox', { name: /^Tekst for tjenesten på dette språket/ }),
+      { target: { value: 'Bruk «virksomhet».' } },
+    );
+    window.location.hash = '#/services/rapportassistenten/setup';
+    await section('Om tjenesten');
+    const found = await section('Instruksjoner');
+    expect(await within(found).findByText(/^Tjenesten har egne tekster per språk\./)).toBeTruthy();
+    expect(
+      within(found).getByRole('link', { name: 'Se Avansert, Instruksjoner' }).getAttribute('href'),
+    ).toBe('#/services/rapportassistenten/advanced/instructions');
+  });
+
+  it('the I bruk view of Avansert › Instruksjoner shows every language’s texts one after another, headed, with no textbox and no language switch', async () => {
+    await renderLive('#/services/rapportassistenten/advanced/instructions?edition=in-use', v3On);
     const found = await section('Instruksjoner');
     const languages = found.querySelector('.v3-setup-languages') as HTMLElement;
     expect(
@@ -1237,18 +1353,21 @@ describe('testutgave and languages on the new service page', { timeout: 30_000 }
     expect(within(found).queryAllByRole('radio')).toHaveLength(0);
   });
 
-  it('with a full prompt per language, the shared instruction field shows that it is not used instead of an editable field', async () => {
-    await renderLive('#/services/rapportassistenten/setup', v3On);
-    const found = await section('Instruksjoner');
-    expect(within(found).getByRole('textbox', { name: 'Instruksjoner' })).toBeTruthy();
+  it('with a full prompt per language from Avansert, Oppsett says the shared instructions are not used and points to Avansert', async () => {
+    await renderLive('#/services/rapportassistenten/advanced/instructions', v3On);
+    const texts = await section('Instruksjoner');
     fireEvent.click(
-      within(found).getByRole('button', { name: 'Skriv en egen instruksjon per språk' }),
+      within(texts).getByRole('button', { name: 'Skriv en egen instruksjon per språk' }),
     );
+    window.location.hash = '#/services/rapportassistenten/setup';
+    await section('Om tjenesten');
+    const found = await section('Instruksjoner');
     expect(
       await within(found).findByText(
         'Tjenesten har en hel instruksjon per språk. Denne felles teksten brukes ikke før du velger felles instruksjoner igjen.',
       ),
     ).toBeTruthy();
     expect(within(found).queryByRole('textbox', { name: 'Instruksjoner' })).toBeNull();
+    expect(within(found).getByRole('link', { name: 'Se Avansert, Instruksjoner' })).toBeTruthy();
   });
 });

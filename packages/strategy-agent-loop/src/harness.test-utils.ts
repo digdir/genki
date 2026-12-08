@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import type { Event, Part, Principal } from '@genai/contracts';
+import { serviceDefinition } from '@genai/definitions';
 import { createKernel, type Capability, type PortProvider, type TurnSteering } from '@genai/kernel';
 import type {
   Capability as ModelCapability,
@@ -9,6 +13,7 @@ import type {
 } from '@genai/port-model';
 import { ToolRegistry } from '@genai/port-tools';
 import {
+  agentLoopConfig,
   createAgentLoop,
   evaluatorSystemPrompt,
   exhaustionNudge,
@@ -23,6 +28,23 @@ import {
   type SourceRecord,
   serviceCardText,
 } from './index.js';
+
+export const localKaConfig = () => {
+  const file = join(
+    import.meta.dirname,
+    '..',
+    '..',
+    '..',
+    'apps',
+    'api',
+    'config',
+    'local',
+    'services',
+    'kunnskapsassistenten.yaml',
+  );
+  const definition = serviceDefinition.parse(parseYaml(readFileSync(file, 'utf8')));
+  return agentLoopConfig.parse(definition.spec.strategy.config);
+};
 
 export const kari: Principal = {
   kind: 'employee',

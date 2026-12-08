@@ -35,7 +35,7 @@ import { stepName, useStepBlocks } from './setup-how';
 import { useFlow } from './step-composer';
 import type { Step } from '../../data/stepflows';
 import { ComparedEdition, SetupSection, useOtherEdition } from './setup-parts';
-import { v3Href } from './tabs';
+import { v3Href, v3Published } from './tabs';
 
 export interface OutlineHeading {
   title: string;
@@ -142,28 +142,11 @@ const Meta = ({ text: shown, before: other }: { text: string; before: string | u
   );
 };
 
-const LanguageInstructions = ({
-  fullPrompt,
-  own = false,
-  foot,
-}: {
-  fullPrompt: boolean;
-  own?: boolean;
-  foot?: (language: AnswerLanguage) => ReactNode;
-}) => {
+const usePanel = (own = false, part: 'all' | 'text' = 'text') => {
   const t = useT();
   const { api, tenant, definition, patch, readOnly } = useServiceV3();
-  const languages = languagesOf(definition.spec);
-  const preferred: AnswerLanguage = t.locale === 'en' ? 'en' : 'nb';
-  const [chosen, setChosen] = useState<AnswerLanguage>();
-  const language =
-    chosen && languages.includes(chosen)
-      ? chosen
-      : languages.includes(preferred)
-        ? preferred
-        : (languages[0] ?? preferred);
   const inherited = useInheritedHouseStyle(api, tenant);
-  const panel = (l: AnswerLanguage) => (
+  return (l: AnswerLanguage, fullPrompt = false) => (
     <LanguageInstructionPanel
       key={l}
       definition={definition}
@@ -174,6 +157,7 @@ const LanguageInstructions = ({
       readOnlyAsText
       houseStyleReadOnly
       fullPrompt={fullPrompt}
+      part={part}
       {...(own
         ? {
             textLabel: t('v3Setup.instructionsOwnText'),
@@ -182,6 +166,20 @@ const LanguageInstructions = ({
         : {})}
     />
   );
+};
+
+/** The texts per answer language, on Avansert → Instruksjoner. */
+export const LanguageTexts = () => {
+  const t = useT();
+  const { definition, readOnly } = useServiceV3();
+  const languages = languagesOf(definition.spec);
+  const [chosen, setChosen] = useState<AnswerLanguage>();
+  const language = chosen && languages.includes(chosen) ? chosen : (languages[0] ?? 'nb');
+  const fixed = !!flowOf(definition.spec) || definition.spec.strategy.id === 'remote-agent';
+  const recipe = useRecipeLine(definition.spec);
+  const panel = usePanel(!!recipe, 'all');
+  if (definition.spec.strategy.id === 'remote-agent')
+    return <Paragraph data-size="sm">{t('v3Advanced.instructionsRemote')}</Paragraph>;
   if (readOnly)
     return (
       <div className="v3-setup-languages">
@@ -192,8 +190,7 @@ const LanguageInstructions = ({
                 {t(languageName(l))}
               </Heading>
             ) : null}
-            {panel(l)}
-            {foot?.(l)}
+            {panel(l, !fixed)}
           </div>
         ))}
       </div>
@@ -214,9 +211,36 @@ const LanguageInstructions = ({
           ))}
         </ToggleGroup>
       ) : null}
-      {panel(language)}
-      {foot?.(language)}
+      {panel(language, !fixed)}
     </div>
+  );
+};
+
+/** The service's own text in its main language, where Oppsett has no other instructions to edit. */
+const MainLanguageText = ({ foot }: { foot: (language: AnswerLanguage) => ReactNode }) => {
+  const { definition } = useServiceV3();
+  const language = languagesOf(definition.spec)[0] ?? 'nb';
+  const panel = usePanel(true);
+  return (
+    <div className="v3-setup-languages">
+      {panel(language)}
+      {foot(language)}
+    </div>
+  );
+};
+
+/** Historikk opens Logg, which a service only has once it is published. */
+const useHistoryShown = () => v3Published(useServiceV3());
+
+/** Whether a language has text of its own, kept on Avansert → Instruksjoner. */
+const hasLanguageTexts = (definition: ServiceDefinition) =>
+  Object.values(languageInstructionsOf(definition.spec)).some((text) => !!text?.trim());
+
+/** Whether a language other than the main one has text of its own, which Oppsett does not show. */
+const hasOtherLanguageTexts = (definition: ServiceDefinition) => {
+  const main = languagesOf(definition.spec)[0] ?? 'nb';
+  return Object.entries(languageInstructionsOf(definition.spec)).some(
+    ([language, text]) => language !== main && !!text?.trim(),
   );
 };
 
@@ -270,6 +294,7 @@ const useInstructionSteps = (): InstructionStep[] => {
 
 const OwnInstructions = () => {
   const t = useT();
+  const historyShown = useHistoryShown();
   const { definition, inUse, routeId, edition } = useServiceV3();
   const steps = useInstructionSteps();
   return (
@@ -292,9 +317,7 @@ const OwnInstructions = () => {
           </Details>
         ) : null,
       )}
-      <LanguageInstructions
-        fullPrompt={false}
-        own
+      <MainLanguageText
         foot={(language) => (
           <div className="v3-setup-instr-foot">
             <Meta
@@ -302,9 +325,11 @@ const OwnInstructions = () => {
               before={inUse ? (languageInstructionsOf(inUse.spec)[language] ?? '') : undefined}
             />
             <span className="v3-setup-instr-actions">
-              <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
-                <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
-              </Button>
+              {historyShown ? (
+                <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
+                  <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
+                </Button>
+              ) : null}
             </span>
           </div>
         )}
@@ -321,6 +346,7 @@ export const InstructionsSection = ({
   classic?: boolean;
 }) => {
   const t = useT();
+  const historyShown = useHistoryShown();
   const { definition, readOnly, routeId, edition } = useServiceV3();
   const { text, before, set } = useInstructions();
   const fixed = flowOf(definition.spec) || definition.spec.strategy.id === 'remote-agent';
@@ -383,19 +409,30 @@ export const InstructionsSection = ({
                 {t('v3Setup.openEditor')}
               </Button>
             )}
-            <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
-              <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
-            </Button>
+            {historyShown ? (
+              <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
+                <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
+              </Button>
+            ) : null}
           </span>
         </div>
       )}
-      {byLanguage && !recipe ? <LanguageInstructions fullPrompt={!fixed} /> : null}
+      {byLanguage &&
+      (recipe ? hasOtherLanguageTexts(definition) : perLanguage || hasLanguageTexts(definition)) ? (
+        <Paragraph data-size="sm">
+          {t('v3Setup.languageTextsElsewhere')}{' '}
+          <Link href={v3Href(routeId, 'advanced', edition, '/instructions')}>
+            {t('v3Setup.languageTextsLink')}
+          </Link>
+        </Paragraph>
+      ) : null}
     </SetupSection>
   );
 };
 
 export const BigEditor = ({ onClose }: { onClose: () => void }) => {
   const t = useT();
+  const historyShown = useHistoryShown();
   const { definition, routeId, edition } = useServiceV3();
   const { text, before, set } = useInstructions();
   const [diff, setDiff] = useState(false);
@@ -501,9 +538,11 @@ export const BigEditor = ({ onClose }: { onClose: () => void }) => {
           )}
           <div className="v3-setup-instr-foot">
             <Meta text={text} before={before} />
-            <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
-              <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
-            </Button>
+            {historyShown ? (
+              <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
+                <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>

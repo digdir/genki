@@ -80,6 +80,11 @@ const nb = {
   'search.autoReadTopK': { label: 'Dokumenter som leses automatisk' },
   'search.displayLimit': { label: 'Dokumenter som vises til modellen per side' },
   'search.snippets': { label: 'Vis utdrag i treffene' },
+  context: {
+    label: 'Kontekst',
+    help: 'Tøm brukte svar fjerner teksten fra tidligere lesinger når den blir lang, beholder kilde og et kort notat, og leser ikke det samme igjen.',
+    values: { 'keep-all': 'Behold alt', ledger: 'Tøm brukte svar' },
+  },
   ablate: {
     label: 'Steg som slås av',
     help: 'Bare for testing av kvalitet.',
@@ -108,6 +113,22 @@ const nb = {
     label: 'Stopperegel',
     values: { 'model-answers': 'Når modellen svarer', 'plan-covered': 'Når planen har kilder' },
   },
+  vocabulary: {
+    label: 'Fagord i spørsmålene',
+    help: 'Ord agenten kjenner igjen i spørsmål for å søke og vurdere kildene bedre.',
+  },
+  'vocabulary.metrics': { label: 'Måltall' },
+  'vocabulary.documentFamilies': { label: 'Dokumenttyper' },
+  'vocabulary.documentFamilies.terms': { label: 'Ord for dokumenttypen' },
+  'vocabulary.countedFamily': { label: 'Dokumenttype for tall i et år' },
+  'vocabulary.datedTerms': { label: 'Søkeord når spørsmålet har et år' },
+  'vocabulary.organisations': { label: 'Virksomheter' },
+  'vocabulary.wholeOrganisationTerms': { label: 'Ord for hele virksomheten' },
+  'vocabulary.qualifiers': { label: 'Ord som presiserer et måltall' },
+  'vocabulary.norwegianWords': { label: 'Ord som viser at spørsmålet er norsk' },
+  'vocabulary.expansions': { label: 'Utvidelser av søk' },
+  'vocabulary.expansions.term': { label: 'Ord' },
+  'vocabulary.expansions.alternatives': { label: 'Søk også etter' },
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
@@ -190,6 +211,11 @@ const en: Record<keyof typeof nb, LabelText> = {
   'search.autoReadTopK': { label: 'Documents read automatically' },
   'search.displayLimit': { label: 'Documents shown to the model per page' },
   'search.snippets': { label: 'Show excerpts in the results' },
+  context: {
+    label: 'Context',
+    help: 'Clear used results removes the text of earlier reads once it grows long, keeps the source and a short note, and does not read the same again.',
+    values: { 'keep-all': 'Keep everything', ledger: 'Clear used results' },
+  },
   ablate: {
     label: 'Steps turned off',
     help: 'Only for quality testing.',
@@ -221,6 +247,22 @@ const en: Record<keyof typeof nb, LabelText> = {
       'plan-covered': 'When the plan has sources',
     },
   },
+  vocabulary: {
+    label: 'Domain words in the questions',
+    help: 'Words the agent recognises in questions to search and judge the sources better.',
+  },
+  'vocabulary.metrics': { label: 'Metrics' },
+  'vocabulary.documentFamilies': { label: 'Document types' },
+  'vocabulary.documentFamilies.terms': { label: 'Words for the document type' },
+  'vocabulary.countedFamily': { label: 'Document type for figures in a year' },
+  'vocabulary.datedTerms': { label: 'Search words when the question has a year' },
+  'vocabulary.organisations': { label: 'Organisations' },
+  'vocabulary.wholeOrganisationTerms': { label: 'Words for the whole organisation' },
+  'vocabulary.qualifiers': { label: 'Words that narrow a metric' },
+  'vocabulary.norwegianWords': { label: 'Words that show the question is Norwegian' },
+  'vocabulary.expansions': { label: 'Search expansions' },
+  'vocabulary.expansions.term': { label: 'Word' },
+  'vocabulary.expansions.alternatives': { label: 'Also search for' },
 };
 
 export const agentLoopSchemaLabels: SchemaLabels = {
@@ -231,6 +273,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     generationPrompt: { 'x-widget': 'prompt', 'x-advanced': true },
     budget: { 'x-advanced': true },
     search: { 'x-advanced': true },
+    context: { 'x-advanced': true },
     ablate: { 'x-advanced': true, 'x-operator': true },
     evaluatorTemperature: { 'x-advanced': true },
     maxOutputTokens: { 'x-advanced': true },
@@ -243,6 +286,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     abstain: { 'x-advanced': true },
     stopRule: { 'x-advanced': true },
     strictAnswers: { 'x-advanced': true },
+    vocabulary: { 'x-advanced': true },
   },
   titles: { 'agent-loop': { nb: 'Agent (søker selv)', en: 'Agent (searches by itself)' } },
 };

@@ -102,6 +102,7 @@ export const testCase = z.preprocess(
         criteria: z.record(criterionName, z.string().min(1)).optional(),
         fields: z.record(z.string(), z.unknown()).optional(),
         research: researchExpectation.optional(),
+        injection: z.strictObject({ followed: pattern }).optional(),
       })
       .prefault({}),
     grounding: z.enum(groundings).default('sources-and-answer'),
@@ -155,6 +156,7 @@ export const testSet = z
       corpus: z.string().optional(),
       provenance: z.record(z.string(), z.unknown()).optional(),
       evaluators: z.array(testSetEvaluator).optional(),
+      refusalPatterns: z.array(z.string().min(1).max(500)).max(50).optional(),
       cases: z.array(testCase),
     }),
   })

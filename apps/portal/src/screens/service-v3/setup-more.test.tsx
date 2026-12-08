@@ -50,7 +50,15 @@ const rowOf = (section: HTMLElement, label: string) =>
 const openService = async (
   id: string,
   strategy: string,
-  { uploads, published = false }: { uploads?: Record<string, unknown>; published?: boolean } = {},
+  {
+    uploads,
+    published = false,
+    spec,
+  }: {
+    uploads?: Record<string, unknown>;
+    published?: boolean;
+    spec?: Record<string, unknown>;
+  } = {},
 ) => {
   const base = mockFetch(undefined, undefined, undefined, undefined, v3On);
   const puts: string[] = [];
@@ -72,6 +80,7 @@ const openService = async (
       ...template.spec,
       strategy: { id: strategy, version: 1, config: {} },
       ...(uploads ? { uploads } : {}),
+      ...spec,
     },
   };
   const headers = {
@@ -103,7 +112,7 @@ const lastSpec = (puts: string[]) =>
     .spec;
 
 describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
-  it('shows memory, files, input, result, fallback model and answer language with their current value', async () => {
+  it('shows memory, files, input, result and fallback model with their current value, and leaves the answer language to Om tjenesten', async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On);
     const more = await moreSection();
     for (const label of [
@@ -112,9 +121,9 @@ describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
       'Brukeren sender',
       'Resultat',
       'Reservemodell',
-      'Språk på svaret',
     ])
       expect(rowOf(more, label)).toBeTruthy();
+    expect(within(more).queryByText('Språk på svaret')).toBeNull();
   });
 
   it('a new draft shows each setting with its value and opens it without «Endre»', async () => {
@@ -148,6 +157,33 @@ describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
     const more = await moreSection();
     expect(within(more).getByText(/Ikke mulig: tjenesten svarer fra et annet system/)).toBeTruthy();
     expect(within(more).queryByRole('switch', { name: /Filer i samtalen/ })).toBeNull();
+  });
+
+  it('a remote agent keeps the answer-language checkbox under Om tjenesten without main-language radios, and has no texts per language on Avansert › Instruksjoner', async () => {
+    const puts = await openService('fjern-agent-sprak', 'remote-agent');
+    await moreSection();
+    const about = (await screen.findByRole('heading', { level: 2, name: 'Om tjenesten' })).closest(
+      'section',
+    ) as HTMLElement;
+    expect(within(about).queryByRole('group', { name: /^Språk/ })).toBeNull();
+    expect(within(about).queryAllByRole('radio')).toHaveLength(0);
+    fireEvent.click(
+      within(about).getByRole('checkbox', { name: /^Svar på språket brukeren skriver på/ }),
+    );
+    await waitFor(() =>
+      expect((lastSpec(puts).guardrails as { language?: unknown }).language).toEqual({
+        mode: 'same',
+      }),
+    );
+    window.location.hash = '#/services/fjern-agent-sprak/advanced/instructions';
+    expect(
+      await screen.findByText(
+        'Agenten har sine egne instruksjoner. Tjenesten har ingen tekster per språk.',
+        undefined,
+        { timeout: 15_000 },
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Instruksjoner per språk' })).toBeNull();
   });
 
   it('Oppsett’s «Flere innstillinger» shows both switches beside «Filer i samtalen»', async () => {
@@ -256,5 +292,120 @@ describe('«Lag en kopi»', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lag kopien' }));
     expect(onCopy).not.toHaveBeenCalled();
     expect(screen.getByText('Skriv et navn.')).toBeTruthy();
+  });
+});
+
+const aboutSection = async () =>
+  (
+    await screen.findByRole('heading', { level: 2, name: 'Om tjenesten' }, { timeout: 15_000 })
+  ).closest('section') as HTMLElement;
+
+const followBox = (about: HTMLElement) =>
+  within(about).getByRole('checkbox', {
+    name: /^Svar på språket brukeren skriver på/,
+  }) as HTMLInputElement;
+
+const radioChecked = (about: HTMLElement, name: string) =>
+  (within(about).getByRole('radio', { name }) as HTMLInputElement).checked;
+
+const guardrailsOf = (puts: string[]) =>
+  lastSpec(puts).guardrails as { language?: unknown } | undefined;
+
+const otherGuards = { 'pii-out-of-log': { categories: ['email'] } };
+
+describe('the answer language on Oppsett', { timeout: 30_000 }, () => {
+  it('a service without an answer-language guard keeps none after the checkbox is toggled back', async () => {
+    const puts = await openService('uten-sprakvakt', 'agent-loop', {
+      published: true,
+      spec: { guardrails: otherGuards },
+    });
+    const about = await aboutSection();
+    fireEvent.click(followBox(about));
+    await waitFor(() => expect(guardrailsOf(puts)?.language).toEqual({ mode: 'same' }));
+    fireEvent.click(followBox(about));
+    await waitFor(() => expect(guardrailsOf(puts)).toEqual(otherGuards));
+  });
+
+  it('the checkbox does not claim same-language answers for a service that follows Målform', async () => {
+    const puts = await openService('folger-malform', 'agent-loop', {
+      published: true,
+      spec: { guardrails: otherGuards },
+    });
+    const about = await aboutSection();
+    expect(followBox(about).checked).toBe(false);
+    expect(within(about).getByText('Nå følger svaret innstillingen Målform i svar.')).toBeTruthy();
+    fireEvent.click(within(about).getByRole('radio', { name: 'English' }));
+    await waitFor(() => expect(lastSpec(puts).languages).toEqual(['en', 'nb']));
+    expect(guardrailsOf(puts)).toEqual(otherGuards);
+    window.location.hash = '#/services/folger-malform/setup?edition=in-use';
+    expect(
+      await screen.findByText('Bokmål, svaret følger Målform i svar', undefined, {
+        timeout: 15_000,
+      }),
+    ).toBeTruthy();
+  });
+
+  it('a fixed answer language other than the main language shows as the chosen language, also in I bruk', async () => {
+    await openService('fast-engelsk', 'agent-loop', {
+      published: true,
+      spec: { languages: ['nb'], guardrails: { language: { mode: 'en' } } },
+    });
+    const about = await aboutSection();
+    expect(radioChecked(about, 'English')).toBe(true);
+    expect(radioChecked(about, 'Bokmål')).toBe(false);
+    expect(followBox(about).checked).toBe(false);
+    window.location.hash = '#/services/fast-engelsk/setup?edition=in-use';
+    const row = (
+      await screen.findByText('Språk', { selector: '.v3-setup-row-label' }, { timeout: 15_000 })
+    ).closest('.v3-setup-row') as HTMLElement;
+    expect(row.textContent).toMatch(/English/);
+    expect(row.textContent).not.toMatch(/Bokmål/);
+  });
+
+  it('ticking and unticking the checkbox keeps the rest of the language guard', async () => {
+    const puts = await openService('skriv-ikke-om', 'agent-loop', {
+      published: true,
+      spec: { guardrails: { language: { mode: 'nb', rewrite: false } } },
+    });
+    const about = await aboutSection();
+    fireEvent.click(followBox(about));
+    await waitFor(() =>
+      expect(guardrailsOf(puts)?.language).toEqual({ mode: 'same', rewrite: false }),
+    );
+    fireEvent.click(followBox(about));
+    await waitFor(() =>
+      expect(guardrailsOf(puts)?.language).toEqual({ mode: 'nb', rewrite: false }),
+    );
+  });
+
+  it('choosing a main language while answers keep to one language makes answers keep to the new one', async () => {
+    const puts = await openService('fast-sprak', 'agent-loop', {
+      spec: { guardrails: { language: { mode: 'nb', rewrite: false } } },
+    });
+    const about = await aboutSection();
+    fireEvent.click(within(about).getByRole('radio', { name: 'English' }));
+    await waitFor(() => {
+      expect((lastSpec(puts).languages as string[] | undefined)?.[0]).toBe('en');
+      expect(guardrailsOf(puts)?.language).toEqual({ mode: 'en', rewrite: false });
+    });
+  });
+});
+
+describe('writing rules on Avansert › Instruksjoner', { timeout: 30_000 }, () => {
+  it('Avansert › Instruksjoner shows the writing rules per language read-only, with the service’s own override marked', async () => {
+    await openService('egne-skriveregler', 'single-call', {
+      spec: { settings: { 'answers.languageInstructions.en': 'Use plain English.' } },
+    });
+    await aboutSection();
+    window.location.hash = '#/services/egne-skriveregler/advanced/instructions';
+    const found = (
+      await screen.findByRole('group', { name: 'Instruksjoner per språk' }, { timeout: 15_000 })
+    ).closest('section') as HTMLElement;
+    expect(within(found).getByText('Skriveregler')).toBeTruthy();
+    fireEvent.click(within(found).getByRole('radio', { name: 'English' }));
+    expect(within(found).getByText('Overstyrt for tjenesten')).toBeTruthy();
+    expect(within(found).getByTestId('house-style-en').textContent).toBe('Use plain English.');
+    expect(within(found).queryByRole('button', { name: 'Overstyr' })).toBeNull();
+    expect(within(found).queryByRole('textbox', { name: /Skriveregler/ })).toBeNull();
   });
 });

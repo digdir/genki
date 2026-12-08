@@ -104,7 +104,7 @@ const openV3 = async (fetch: typeof globalThis.fetch) => {
   const auth = await login();
   window.location.hash = '#/services/new';
   render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByRole('button', { name: 'Legg til fra Katalog' }, { timeout: 40_000 });
+  await screen.findByPlaceholderText('Søk i Katalog', undefined, { timeout: 40_000 });
   return auth;
 };
 
@@ -219,19 +219,16 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     const auth = await login();
     window.location.hash = '#/services/new';
     render(<App auth={auth} fetch={fetch} live />);
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Legg til fra Katalog' }, { timeout: 40_000 }),
-    );
-    const box = (await screen.findByPlaceholderText('Søk i Katalog')).closest(
-      '.v3-setup-catalog',
-    ) as HTMLElement;
+    const box = (
+      await screen.findByPlaceholderText('Søk i Katalog', undefined, { timeout: 40_000 })
+    ).closest('.v3-setup-catalog') as HTMLElement;
     const group = await within(box).findByRole('list', { name: 'Plattformverktøy' });
 
     const sourceFacts = within(group).getByRole('button', { name: 'Legg til Fakta om kildene' });
     expect(sourceFacts.getAttribute('aria-disabled')).toBe('true');
     expect(
       document.getElementById(sourceFacts.getAttribute('aria-describedby') ?? '')?.textContent,
-    ).toBe('Legg til en dokumentsamling under Slår opp i først.');
+    ).toBe('Legg til en dokumentsamling under Kunnskap og verktøy først.');
     fireEvent.click(within(group).getByRole('button', { name: 'Legg til Statens organisasjon' }));
     await waitFor(() => expect(drafts.at(-1)?.tools).toEqual(['state-organisation@1']));
     expect(await screen.findByRole('button', { name: 'Fjern Statens organisasjon' })).toBeTruthy();
@@ -279,7 +276,7 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
       'agent-loop',
       'source-facts@1',
       'Fakta om kildene',
-      'Legg til en dokumentsamling under Slår opp i først.',
+      'Legg til en dokumentsamling under Kunnskap og verktøy først.',
     ],
   ])(
     'shows why a chosen platform tool cannot be used on the new service page (%s, %s)',
@@ -313,7 +310,7 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     expect(window.location.hash).toMatch(/\/advanced\/tools$/);
   });
 
-  it('points source facts at Slår opp i in the tool editor on the new service page', async () => {
+  it('points source facts at Kunnskap og verktøy in the tool editor on the new service page', async () => {
     const { fetch } = platform({
       strategy: 'agent-loop',
       tools: ['source-facts@1'],
@@ -328,14 +325,13 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
       await screen.findByRole('button', { name: 'Fjern verktøyet Fakta om kildene' })
     ).closest('.item-row') as HTMLElement;
     expect(
-      within(editorRow).getByText('Legg til en dokumentsamling under Slår opp i først.'),
+      within(editorRow).getByText('Legg til en dokumentsamling under Kunnskap og verktøy først.'),
     ).toBeTruthy();
   });
 
   it("does not offer a platform tool in the new service page's picker on a strategy that cannot use it", async () => {
     const { fetch } = platform({ strategy: 'single-call', flags: { serviceV3: true } });
     await openV3(fetch);
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til fra Katalog' }));
     const box = (await screen.findByPlaceholderText('Søk i Katalog')).closest(
       '.v3-setup-catalog',
     ) as HTMLElement;

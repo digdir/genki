@@ -28,7 +28,9 @@ import {
 import { textOf, toolRef, type ToolPort } from '@genai/port-tools';
 import { z } from 'zod';
 import { runtimeSkills } from '@genai/strategy-single-call';
-import { inferQueryIntent } from './intent.js';
+import { inferQueryIntent, queryVocabulary, type QueryVocabulary } from './intent.js';
+import { ContextLedger, contextPolicies } from './context-ledger.js';
+import { parallelRetrieval } from './parallel-fetches.js';
 import {
   maxPlanNudges,
   planNote,
@@ -45,7 +47,7 @@ import {
   answerInstructionsLead,
   composeSystemPrompt,
   promptSectionIds,
-  searchPromptSections,
+  searchPromptSectionsFor,
   type ActiveFilter,
   answerTurnGaps,
   exhaustionDefaults,
@@ -69,6 +71,7 @@ import { evaluateRead, type ReadSignal } from './read-signals.js';
 import {
   backfillCitations,
   citationsFor,
+  resolveReadNumbers,
   settleCitations,
   soundsLikeRefusal,
 } from './citation-backfill.js';
@@ -78,6 +81,7 @@ import {
   chunkIdsToMarkers,
   documentKey,
   dropUnknownMarkers,
+  numberByAppearance,
   numberByPublished,
   parseCitations,
   sentenceIdFilter,
@@ -176,8 +180,10 @@ export * from './attached.js';
 export * from './lookups.js';
 export * from './citation-backfill.js';
 export * from './citations.js';
+export * from './context-ledger.js';
 export * from './execution.js';
 export * from './intent.js';
+export * from './parallel-fetches.js';
 export * from './phases.js';
 export * from './output-caps.js';
 export * from './plan-coverage.js';
@@ -299,6 +305,7 @@ export const agentLoopConfig = z.strictObject({
   citeBy: z.enum(['document', 'excerpt']).optional(),
   sources: z.enum(['cited', 'read']).optional(),
   strictAnswers: z.boolean().optional(),
+  context: z.enum(contextPolicies).optional(),
   search: z
     .strictObject({
       titleOverlapWeight: z.number().min(0).max(20).optional(),
@@ -312,6 +319,7 @@ export const agentLoopConfig = z.strictObject({
   verification: z.enum(verificationModes).optional(),
   abstain: z.strictObject({ partial: z.enum(partialPolicies).optional() }).optional(),
   stopRule: z.enum(stopRules).optional(),
+  vocabulary: queryVocabulary.optional(),
 });
 
 export type AgentLoopConfig = z.infer<typeof agentLoopConfig>;
@@ -380,6 +388,7 @@ export interface AgentLoopOptions {
   now?: () => Date;
   /** Looks up what service-facts@1 tells that the run itself does not know. */
   serviceFacts?: ServiceFactsLookup;
+  defaultVocabulary?: QueryVocabulary;
 }
 
 const inputSchema = z.looseObject({
@@ -667,6 +676,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const runStarted = Date.now();
     const config = agentLoopRuntimeConfig.parse(raw);
     const settings = config.strategy;
+    const vocabulary = settings.vocabulary ?? options.defaultVocabulary;
     const citeBy = settings.citeBy ?? 'document';
     const strict = settings.strictAnswers === true;
     const ablated = new Set(settings.ablate ?? []);
@@ -681,12 +691,14 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         ? {}
         : { chunksPerRead: settings.budget.chunksPerRead }),
     });
-    workspace.queryIntent = inferQueryIntent(query, history);
+    workspace.queryIntent = inferQueryIntent(query, history, vocabulary);
     workspace.attached = attachedChunks(input);
     const retrievalRequest = readRetrievalRequest(input);
     const activeFilters = activeFiltersOf(retrievalRequest);
     const searchable = await options.retrieval(ctx, config, retrievalRequest);
     const retrieval = searchable ?? withoutDataset;
+    let turnRetrieval = retrieval;
+    const ledger = settings.context === 'ledger' ? new ContextLedger() : undefined;
     const extra = await openExtraTools(ctx, config);
     const session = new ModelSession(ctx, config.model);
     const synthesisSession = sessionFor(ctx, config.model, 'synthesis', session);
@@ -733,7 +745,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       serviceFactsLookup && (config.tools ?? []).some(isServiceFactsRef),
     );
     const toolSpecs = [
-      ...(searchable ? agentToolsFor(citeBy, { around: Boolean(searchable.readParts) }) : []),
+      ...(searchable
+        ? agentToolsFor(citeBy, { around: Boolean(searchable.readParts) }).filter(
+            (t) => t.name !== 'rerank_results' || searchable.reranks,
+          )
+        : []),
       ...(sourceFactsOn ? [sourceFactsTool] : []),
       ...(serviceFactsOn ? [serviceFactsTool] : []),
       ...(skills.length ? [useSkillTool] : []),
@@ -776,7 +792,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         content:
           `${serviceCard}\n\n` +
           composeSystemPrompt(
-            searchable ? searchPromptSections : toolsOnlyPromptSections,
+            searchable
+              ? searchPromptSectionsFor(toolSpecs.map((t) => t.name))
+              : toolsOnlyPromptSections,
             settings.promptSections,
             settings.instructions ? baseInstructions(settings.instructions) : undefined,
           ) +
@@ -807,7 +825,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const lookups: SourceRecord[] = [];
     const toolRun = crypto.randomUUID().slice(0, 8);
     let toolCalled = false;
-    const evaluator: Evaluator = async (system, user) =>
+    const evaluator: Evaluator = async (system, user, schema) =>
       (
         await judged(
           (request) => judgeSession.chat(request),
@@ -816,6 +834,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               { role: 'system', content: system },
               { role: 'user', content: user },
             ],
+            ...(schema ? { jsonSchema: schema } : {}),
             temperature: settings.evaluatorTemperature ?? 0,
           },
           caps.judge,
@@ -832,7 +851,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
 
     const environment = (push: (text: string) => void, onStream: () => void): ToolEnvironment => ({
       workspace,
-      retrieval,
+      retrieval: turnRetrieval,
       query,
       history,
       signal: ctx.signal,
@@ -845,12 +864,14 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : '') +
         `\n\n${untrustedDataNote(config.languages)}`,
       search: searchSettings,
+      ...(vocabulary ? { vocabulary } : {}),
       toolSources,
-      synthesize: async (system, user, writesAnswer = false) => {
+      synthesize: async (system, user, writesAnswer = false, maxTokens) => {
         const shown =
           citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
         const write = (request: ChatRequest, onDelta?: (text: string) => void) =>
           synthesisSession.chat(request, onDelta);
+        const cap = Math.max(caps.writer, maxTokens ?? 0);
         const request: ChatRequest = {
           purpose: 'answer',
           messages: [
@@ -858,7 +879,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             { role: 'user', content: user },
           ],
           temperature: settings.synthesisTemperature ?? 0.1,
-          maxTokens: caps.writer,
+          maxTokens: cap,
         };
         const streamed = (text: string) => {
           onStream();
@@ -869,14 +890,14 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             ? await continuedOnce(write, request, streamed)
             : await write(request, streamed);
         shown.end();
-        if (writesAnswer && written.finishReason === 'length')
-          markCut(written.content, caps.writer);
+        if (writesAnswer && written.finishReason === 'length') markCut(written.content, cap);
         const refused = refusalOf(written);
         refusal ??= refused;
         return refused ? undefined : written.content;
       },
       ...(settings.generationPrompt ? { generationPrompt: settings.generationPrompt } : {}),
       ...(settings.citeBy ? { citeBy: settings.citeBy } : {}),
+      ...(ledger ? { dedupeReads: true } : {}),
     });
 
     let answer: string | undefined;
@@ -935,7 +956,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       if (!pending.length) return;
       const signal = evaluateRead({
         query,
-        intent: workspace.queryIntent ?? inferQueryIntent(query, history),
+        intent: workspace.queryIntent ?? inferQueryIntent(query, history, vocabulary),
         plan: workspace.evidencePlan,
         openClaims: workspace.readEvaluations.length
           ? workspace.openGaps
@@ -1096,6 +1117,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       let generated = false;
       let drafted: string | undefined;
       let streamed = false;
+      if (searchable)
+        turnRetrieval = parallelRetrieval(
+          { workspace, retrieval, ...(ledger ? { dedupeReads: true } : {}) },
+          turn.toolCalls,
+          ctx.signal,
+        );
       for (const call of turn.toolCalls) {
         toolCalled = true;
         const args = parseArguments(call.arguments);
@@ -1121,6 +1148,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         let lookup: SourceRecord | undefined;
         if (!args.ok) content = `Error: ${args.error}`;
         else if (searchable && isBuiltinTool(call.name)) {
+          const readsBefore = workspace.reads.length;
           const outcome: ToolOutcome = yield* withDeltas((push) =>
             runBuiltinTool(
               call.name as BuiltinToolName,
@@ -1131,6 +1159,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             ),
           );
           content = outcome.content;
+          if (call.name === 'read_chunks')
+            ledger?.record(
+              call.id,
+              workspace.reads.slice(readsBefore).flatMap((r) => r.returnedChunkIds),
+              workspace,
+            );
           if (outcome.planned)
             yield { type: 'kernel.notice', data: { kind: 'plan', ...outcome.planned } };
           if (outcome.retrieved)
@@ -1249,6 +1283,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           'result-summary': content.slice(0, 400),
         });
       }
+      turnRetrieval = retrieval;
       yield {
         type: 'kernel.notice',
         data: { event: 'agent/turn-completed', iteration, 'tool-calls': toolCalls },
@@ -1321,12 +1356,14 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       let sufficiency: SufficiencyDecision | undefined = shadow;
       if (!sufficiency && keepable && summary) {
         const judged = await evaluateSufficiency(query, summary, evaluator, ctx.signal, draft);
-        workspace.gateVerdicts.push(judged);
-        const decision = enforceSufficiencyLimit(workspace, {
-          ...(generated ? standsWhenUnsure(judged) : judged),
-          source: 'llm-sufficiency-gate',
-        });
-        if (generated || (decision.status === 'sufficient' && !hasUnread)) sufficiency = decision;
+        if (judged) {
+          workspace.gateVerdicts.push(judged);
+          const decision = enforceSufficiencyLimit(workspace, {
+            ...(generated ? standsWhenUnsure(judged) : judged),
+            source: 'llm-sufficiency-gate',
+          });
+          if (generated || (decision.status === 'sufficient' && !hasUnread)) sufficiency = decision;
+        }
       }
       const draftRead = generated && sufficiency !== undefined && sufficiency !== shadow;
       const grounding =
@@ -1355,13 +1392,16 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         shouldRunResponseValidation(workspace)
       ) {
         const s2 = buildEvidenceSummary(workspace, query);
-        validation = enforceSufficiencyLimit(workspace, {
-          ...standsWhenUnsure(await evaluateSufficiency(query, s2, evaluator, ctx.signal, draft)),
-          source: 'response-validation',
-        });
-        validationHint = responseValidationHint(query, validation, s2);
-        if (validation.status !== 'sufficient') results = withGateHint(results, validationHint);
-        workspace.responseValidations.push({ ...validation, message: validationHint });
+        const judged = await evaluateSufficiency(query, s2, evaluator, ctx.signal, draft);
+        if (judged) {
+          validation = enforceSufficiencyLimit(workspace, {
+            ...standsWhenUnsure(judged),
+            source: 'response-validation',
+          });
+          validationHint = responseValidationHint(query, validation, s2);
+          if (validation.status !== 'sufficient') results = withGateHint(results, validationHint);
+          workspace.responseValidations.push({ ...validation, message: validationHint });
+        }
       }
 
       const active = validation ?? grounding ?? sufficiency;
@@ -1385,6 +1425,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         };
 
       const remaining = budgetNote();
+      const turnStart = messages.length;
       messages = [
         ...messages,
         assistant,
@@ -1394,6 +1435,20 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           content: `${r.content}\n\n${remaining}`,
         })),
       ];
+      const cleared = ledger?.clear(messages, turnStart);
+      if (cleared) {
+        messages = cleared.messages;
+        yield {
+          type: 'kernel.notice',
+          data: {
+            stage: 'context-cleared',
+            iteration,
+            results: cleared.results,
+            'tokens-before': cleared.tokensBefore,
+            'tokens-after': cleared.tokensAfter,
+          },
+        };
+      }
       fallbackMessages = messages;
       const generatedResponse = workspace.lastGeneratedResponse?.trim()
         ? workspace.lastGeneratedResponse
@@ -1561,7 +1616,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       answer !== undefined &&
       parseCitations(answer, workspace.citationIndex).length === 0
     ) {
-      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy);
+      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy, (id) =>
+        workspace.numberExcerpt(id),
+      );
       if (marked) {
         workspace.citationIndex = marked.index;
         workspace.citationQuotes = new Map();
@@ -1570,6 +1627,25 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'chunk-ids' } };
         yield { type: 'kernel.part.delta', data: { text: marked.text } };
         answer = marked.text;
+      }
+    }
+
+    if (
+      citeBy === 'excerpt' &&
+      !clarification &&
+      answer !== undefined &&
+      answer !== workspace.lastGeneratedResponse
+    ) {
+      const own = resolveReadNumbers(answer, workspace);
+      if (own) {
+        if (own.text !== answer) {
+          yield {
+            type: 'kernel.notice',
+            data: { stage: 'answer-discarded', reason: 'renumbered' },
+          };
+          yield { type: 'kernel.part.delta', data: { text: own.text } };
+        }
+        answer = own.text;
       }
     }
 
@@ -1667,8 +1743,15 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         citeBy === 'excerpt' &&
         (workspace.citations.length || (strict && !soundsLikeRefusal(answer)))
       ) {
-        const coverage = strict
-          ? claimCoverage(answer, (n) => workspace.citationIndex.has(n))
+        const toolCited = strict
+          ? citeToolSources(answer, toolSources, workspace.citationIndex, workspace.citations)
+          : undefined;
+        const toolNumbers = new Set(toolCited?.citations.map((c) => c.index));
+        const coverage = toolCited
+          ? claimCoverage(
+              toolCited.text,
+              (n) => workspace.citationIndex.has(n) || toolNumbers.has(n),
+            )
           : undefined;
         yield {
           type: 'kernel.notice',
@@ -1717,6 +1800,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       };
       if (called) {
         const { evidence, rules } = runEvidence(workspace, citeBy, extraSources, toolEvidence);
+        const readIds = workspace.readChunkIds();
         const batches = verdictBatches(segmentAnswer(answer));
         const late = timeUp('verifier');
         const settled = await Promise.allSettled(
@@ -1750,7 +1834,19 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           rules,
           query,
           unchecked,
+          citeBy === 'excerpt'
+            ? (id) => (readIds.has(id) ? workspace.numberExcerpt(id) : undefined)
+            : undefined,
         );
+        if (verification.marked) {
+          workspace.citationIndex = workspace.excerptIndex();
+          workspace.citationQuotes = new Map();
+          workspace.sentenceIds = { located: 0, missed: 0 };
+          workspace.sourceOrder = [...workspace.citationIndex.values()].flatMap((id) => {
+            const chunk = workspace.chunks.get(id);
+            return chunk ? [chunk] : [];
+          });
+        }
         degraded = failed.length > 0 && failed.length === batches.length;
         if (degraded) verification = { ...verification, outcome: 'partial' };
       }
@@ -1799,6 +1895,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           checked: verification.checked,
           removed: verification.removed,
           gaps: verification.gaps,
+          ...(verification.marked ? { marked: verification.marked } : {}),
           ...(degraded ? { degraded } : {}),
         },
       };
@@ -1810,7 +1907,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             type: 'kernel.notice',
             data: {
               stage: 'answer-discarded',
-              reason: verifiedOutcome === 'not-covered' ? 'not-covered' : 'unsupported-claims',
+              reason:
+                verifiedOutcome === 'not-covered'
+                  ? 'not-covered'
+                  : verification.removed || note
+                    ? 'unsupported-claims'
+                    : 'uncited-blocks',
             },
           };
           yield { type: 'kernel.part.delta', data: { text: shown } };
@@ -1903,6 +2005,17 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         }
       } catch (error) {
         if (ctx.signal.aborted) throw error;
+      }
+    }
+    if (!clarification && citeBy === 'excerpt' && answer && workspace.citations.length) {
+      const shown = numberByAppearance(answer, workspace.citations, workspace.citationQuotes);
+      workspace.citations = shown.citations;
+      workspace.citationIndex = shown.index;
+      workspace.citationQuotes = shown.quotes;
+      if (shown.text !== answer) {
+        yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'renumbered' } };
+        yield { type: 'kernel.part.delta', data: { text: shown.text } };
+        answer = shown.text;
       }
     }
     const publishedChunks =
@@ -2003,6 +2116,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           {
             filtersApplied: filtersApplied(workspace.searches),
             insufficient: judgedInsufficient(workspace),
+            excerptsRead: workspace.readChunkIds().size,
             executionMetadata: executionMetadata({
               setup: reactStarted - runStarted,
               react: finalizeStarted - reactStarted,

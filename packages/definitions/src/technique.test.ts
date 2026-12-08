@@ -97,6 +97,13 @@ const withAgentFill = (fill: Record<string, string>) => {
   };
 };
 
+const kaVocabulary = () =>
+  (
+    yamlIn('services').find((s) => s.file === 'kunnskapsassistenten.yaml')?.value as {
+      spec: { strategy: { config: { vocabulary: unknown } } };
+    }
+  ).spec.strategy.config.vocabulary;
+
 describe('techniques', () => {
   it('every existing flow and service still validates and gains no technique fields', () => {
     for (const { file, value } of yamlIn('flows')) {
@@ -140,6 +147,7 @@ describe('techniques', () => {
       maxIterations: 30,
       temperature: 0.3,
       instructionsInAnswer: true,
+      vocabulary: kaVocabulary(),
       citeBy: 'excerpt',
       sources: 'cited',
     });
@@ -158,6 +166,7 @@ describe('techniques', () => {
       synthesisMaxTokens: 12000,
       noAnswerText: 'Kildene i Kudos dekker ikke dette.',
       instructionsInAnswer: true,
+      vocabulary: kaVocabulary(),
       citeBy: 'excerpt',
       sources: 'cited',
       strictAnswers: true,
@@ -183,6 +192,34 @@ describe('techniques', () => {
       expect(config?.continueCutAnswers).toBeUndefined();
       expect((config?.budget as { answerSeconds?: number }).answerSeconds).toBeUndefined();
     }
+  });
+
+  it('ka-agent «Rimelige kontroller» judges and verifies on a free gateway model and stops when the plan has sources', () => {
+    const cheap = compiled(technique('ka-agent'), 'low-cost-checks');
+
+    expect(cheap.models).toEqual({
+      judge: 'ai-gateway/sigma2-qwen3.8-27b',
+      verifier: 'ai-gateway/sigma2-qwen3.8-27b',
+    });
+    expect(cheap.fills.stopRule).toBe('plan-covered@1');
+    expect(cheap.agents.research).toMatchObject({
+      stopRule: 'plan-covered',
+      verification: 'final',
+      budget: { reads: 20, seconds: 150, searches: 30, readChars: 90000 },
+    });
+    expect(compiled(technique('ka-agent'), 'recommended').models).toBeUndefined();
+    expect(compiled(technique('ka-agent'), 'recommended').fills.stopRule).toBe('model-answers@1');
+  });
+
+  it('ka-agent lists its golden sets and the gates a service on it publishes through', () => {
+    expect(techniqueOf(technique('ka-agent'))).toMatchObject({
+      testSets: ['ka-kudos-draft', 'ka-hierarchy'],
+      gates: expect.arrayContaining([
+        'answer-rate-no-decrease',
+        'claims-cited-no-decrease',
+        'claim-support-no-decrease',
+      ]),
+    });
   });
 
   it('a service on ka-agent sets its own instructions and answer length, up to the budget Kunnskapsassistenten runs today', () => {
@@ -235,12 +272,28 @@ describe('techniques', () => {
   });
 
   it('publish refuses a fill that is not honoured yet', () => {
-    expect(errorsOf(withAgentFill({ context: 'ledger@1' }))).toEqual([
-      'ledger@1 for the slot context is not something the runtime can run yet',
+    expect(errorsOf(withAgentFill({ afterTools: 'injection-screen@1' }))).toEqual([
+      'injection-screen@1 for the slot afterTools is not something the runtime can run yet',
     ]);
-    expect(compileTechnique(technique('agent'), undefined, { context: 'ledger@1' })).toMatchObject({
-      ok: false,
-      errors: [{ path: 'fills.context' }],
+    expect(
+      compileTechnique(technique('agent'), undefined, { afterTools: 'injection-screen@1' }),
+    ).toMatchObject({ ok: false, errors: [{ path: 'fills.afterTools' }] });
+  });
+
+  it('ledger@1 runs: the agent clears used results into an evidence ledger', () => {
+    expect(errorsOf(withAgentFill({ context: 'ledger@1' }))).toEqual([]);
+    expect(agentLoopConfigOf({}, { context: 'ledger@1' })).toEqual({ context: 'ledger' });
+  });
+
+  it('ka-agent «Anbefalt, tømmer brukte svar» is «Anbefalt» with the ledger, and «Anbefalt» keeps everything', () => {
+    const ka = technique('ka-agent');
+    const recommended = compiled(ka, 'recommended').agents.research;
+
+    expect(recommended).not.toHaveProperty('context');
+    expect(compiled(ka, 'today').agents.research).not.toHaveProperty('context');
+    expect(compiled(ka, 'recommended-ledger').agents.research).toEqual({
+      ...recommended,
+      context: 'ledger',
     });
   });
 

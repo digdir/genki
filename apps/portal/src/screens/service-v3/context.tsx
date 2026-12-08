@@ -16,6 +16,7 @@ export type RailPane = 'try' | 'ask';
 export interface DatasetOption {
   id: string;
   name: string;
+  description?: string;
   shared: boolean;
   documents: number | null;
   updatedAt: string | null;

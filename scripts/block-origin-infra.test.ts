@@ -53,7 +53,9 @@ const paramValues = (env: Record<string, string> = {}) => {
     .parameters;
 };
 
-describe.skipIf(!hasAz && !process.env.CI)('the block origin in the template', () => {
+const bicepTimeout = { timeout: 60_000 };
+
+describe.skipIf(!hasAz && !process.env.CI)('the block origin in the template', bicepTimeout, () => {
   let built: { resources: Resource[]; variables: Record<string, unknown>; outputs: object };
 
   beforeAll(() => {
