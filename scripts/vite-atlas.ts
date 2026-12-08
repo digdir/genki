@@ -1,9 +1,7 @@
 import type { Plugin } from 'vite';
 import { atlasScriptFile, separateAtlasScript } from '../apps/console/src/atlas-page.ts';
 
-// The page is git-ignored: the console builds it on every dev request, to match the branch, and once per build.
-// The build runs in a child process, so the dev server keeps answering meanwhile; requests that come while
-// it runs share it, and the next request after it ends builds again.
+// Git-ignored page, built per dev request (requests during a build share it) and once per build.
 export const systemAtlas = (build: () => Promise<string>): Plugin => {
   let running: Promise<string> | undefined;
   const current = () =>

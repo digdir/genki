@@ -169,15 +169,14 @@ export interface AtlasBuildRun {
   error?: Error;
 }
 
-// The contract schemas resolve only under the `source` condition, so callers such as vite run the build in tsx.
-// A child process, so the console dev server keeps answering while it runs. ATLAS_DIR comes only from `env`,
-// never from the shell that started the caller, so the console and the checks always build docs/architecture.
+// Async tsx child: the schemas need the `source` condition, and the dev server keeps answering.
 export const runAtlasBuild = (
   args: string[],
   env: Record<string, string> = {},
 ): Promise<AtlasBuildRun> => {
   // tsx through the node that runs this: `.bin/tsx` is a shell script, which Windows cannot spawn.
   const tsx = join(repoRoot, 'node_modules/tsx/dist/cli.mjs');
+  // ATLAS_DIR only from `env`, never from the caller's shell.
   const inherited = { ...process.env };
   delete inherited.ATLAS_DIR;
   return new Promise((resolve) => {
