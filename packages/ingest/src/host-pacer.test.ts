@@ -51,6 +51,15 @@ const refusal = (status: number, retryAfter?: string) =>
   new HttpStatusError(status, `Website answered HTTP ${status}`, retryAfter);
 
 describe('host pacer', () => {
+  it('gives data.stortinget.no its own gap of 650 ms and every other host one second', async () => {
+    const { request, times } = clocked();
+    for (let i = 0; i < 4; i++) await request(`https://data.stortinget.no/eksport/sak?sakid=${i}`);
+    for (let i = 0; i < 4; i++) await request(`https://www.regjeringen.no/${i}`);
+
+    expect(gaps(times['data.stortinget.no'])).toEqual([650, 650, 650]);
+    expect(gaps(times['www.regjeringen.no'])).toEqual([1000, 1000, 1000]);
+  });
+
   it('eight jobs on one host get one request a second between them', async () => {
     const { request, times } = clocked();
     await Promise.all(

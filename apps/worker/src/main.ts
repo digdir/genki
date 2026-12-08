@@ -30,6 +30,8 @@ import {
   scheduleRegisterSync,
   onKnowledgeServer,
   stateRegisterGuard,
+  stortingetCopy,
+  stortingetSyncCron,
   TenantSecretVault,
   traceSinkAccess,
   tracesContent,
@@ -653,6 +655,8 @@ const knowledgeHandlers =
               parquet: parquetSourcesOf(parquetAccess, uploadBlobs),
               converter: converter ?? createLocalConverter(),
               kudos: { downloads: kudosFileDownloads },
+              // stortinget@1's copy; its sync waits in hostRequests too (issue 1322).
+              stortinget: { copy: stortingetCopy(db.stortinget) },
               hosts: hostRequests,
               ...(process.env.INGEST_FOLDER_ROOT
                 ? { folderRoot: process.env.INGEST_FOLDER_ROOT }
@@ -1310,13 +1314,15 @@ const stortinget = db
       configEntries: db.configEntries,
       store: db.stortinget,
       guard: stateRegisterGuard(),
+      // The stortinget source's calls wait here too, so both keep under Stortinget's limit.
+      pacer: hostRequests,
       log,
       ...(stortingetLease ? { lease: stortingetLease } : {}),
     })
   : undefined;
 const stortingetNightly = stortinget
   ? schedule(
-      '10 3 * * *',
+      stortingetSyncCron,
       async () => {
         if (stortingetLease && !(await stortingetLease.tryAcquire())) return;
         await stortinget.nightly();

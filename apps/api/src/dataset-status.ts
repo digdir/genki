@@ -13,6 +13,7 @@ export type DatasetSource =
   | 'parquet'
   | 'episerver'
   | 'cellar'
+  | 'stortinget'
   | 'endpoint'
   | 'none';
 

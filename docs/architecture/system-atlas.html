@@ -3091,6 +3091,7 @@
               'packages/composition/src/state-accounts-store.ts',
               'packages/composition/src/state-accounts-rows.ts',
               'packages/composition/src/state-accounts-tool.ts',
+              'packages/composition/src/stortinget-copy.ts',
               'packages/composition/src/stortinget-store.ts',
               'packages/composition/src/stortinget-sync.ts',
               'packages/composition/src/stortinget-tool.ts',
@@ -7276,6 +7277,7 @@
               'Kudos, website and folder loaders',
               "One host pacer per process for every website and CELLAR request: one request a second per host, a longer robots.txt Crawl-delay up to 60 s, holds on 429 and 503, and a pipeline's own slower pace (hostPacer, issue 1399)",
               'The cellar source: every EU act in force and COM and SWD documents listed by paged SPARQL queries, complete or failed, read as XHTML by article with inline images left out, one request a second through the host pacer (cellarListing, issues 1376 and 1399)',
+              "The stortinget source: every innstilling since 2011-2012 from data.stortinget.no (HTML from 2016-2017, XML before) and every answered written question from stortinget@1's copy, written as HTML with headings by Stortinget's nesting, through the one Stortinget client and host pacer the tool's sync uses too (stortingetListing, issue 1322)",
               'Conversion and chunking: converters return pages, and chunks on the knowledge database name their file, pages and heading path, with ids from document, file, page and position (ADR 0042)',
               'Pages from a DoclingDocument (doclingPages, derivation docling-pages 1), with heading levels from section numbers',
               "Parts from a DoclingDocument (doclingParts, derivation docling-parts 1, or 2 with heading levels from the PDF's outline, section numbers and text sizes, headingLevels, or 3 with those levels and the running headers Docling put in the body made furniture) - every item with its regions and its span of the conversion's text, one row a page (ADR 0055); both derivations share one walk (docling-walk.ts)",
@@ -7302,6 +7304,9 @@
               'packages/ingest/src/kudos.ts',
               'packages/ingest/src/cellar.ts',
               'packages/ingest/src/cellar-xhtml.ts',
+              'packages/ingest/src/stortinget.ts',
+              'packages/ingest/src/stortinget-client.ts',
+              'packages/ingest/src/stortinget-text.ts',
               'packages/ingest/src/website.ts',
               'packages/ingest/src/chunking.ts',
               'packages/ingest/src/pipeline-sources.ts',
@@ -7395,8 +7400,19 @@
                   contains: 'publications.europa.eu/webapi/rdf/sparql',
                 },
               },
+              {
+                to: 'data-stortinget',
+                label:
+                  "Each session's list of innstillinger and their texts, one call per 650 ms shared with the tool's sync",
+                kind: 'http',
+                target: 'http',
+                witness: {
+                  file: 'packages/ingest/src/stortinget-client.ts',
+                  contains: 'https://${stortingetHost}/eksport/',
+                },
+              },
             ],
-            keywords: 'ingest pipeline loaders kudos cellar website chunking',
+            keywords: 'ingest pipeline loaders kudos cellar stortinget website chunking',
             schemas: [
               {
                 name: 'config',
@@ -12553,16 +12569,17 @@
             status: 'External',
             external: true,
             summary:
-              "Stortinget's cases and written questions with the minister's answers, kept for stortinget@1 (ADR 0082).",
+              "Stortinget's cases and written questions with the minister's answers, kept for stortinget@1 (ADR 0082), and its innstillinger, ingested into the Stortinget dataset (issue 1322).",
             description:
-              "Stortinget's open REST API, JSON without a login, 100 calls a minute. The worker reads each session's cases, their votes and its written questions with the answers from 2011-2012, under NLOD 2.0 with credit to Stortinget, into platform tables that stortinget@1 searches (ADR 0082). Hearing submissions are never read.",
+              "Stortinget's open REST API, JSON without a login, 100 calls a minute. The worker reads each session's cases, their votes and its written questions with the answers from 2011-2012, under NLOD 2.0 with credit to Stortinget, into platform tables that stortinget@1 searches (ADR 0082). The stortinget source reads each session's list of innstillinger and their HTML or XML into the dataset digdir/stortinget, through the same client and pacer (issue 1322). Hearing submissions are never read.",
             responsibilities: [],
             files: [],
             input: '',
             output: '',
             replaces: [],
             edges: [],
-            keywords: 'stortinget data.stortinget.no cases written questions external',
+            keywords:
+              'stortinget data.stortinget.no cases written questions innstillinger external',
             schemas: [],
           },
           {

@@ -21,6 +21,7 @@ const datasets = {
   sourceDatabase: 'Database',
   sourceParquet: 'Parquet',
   sourceCellar: 'EU acts from CELLAR',
+  sourceStortinget: "Stortinget's innstillinger and written questions",
   sourceNone: 'No source yet',
   sourceSharedWithYou: '{source}, shared with you',
   statusReady: 'Ready',

@@ -1,3 +1,13 @@
+import {
+  firstStortingetSession,
+  hostPacer,
+  stortingetBase,
+  stortingetClient,
+  stortingetGapMs,
+  stortingetHost,
+  stortingetMaxResponseBytes,
+  type HostPacer,
+} from '@genai/ingest';
 import { appendVersion, platformScope, type ConfigEntryStore } from './config-store.js';
 import type { GuardedRequest } from './exchange-rates.js';
 import { staleAfterNights } from './state-register.js';
@@ -10,18 +20,18 @@ import type {
 
 /** Stortinget's cases and written questions, from data.stortinget.no into the store (ADR 0082). */
 
-export const stortingetHost = 'data.stortinget.no';
-export const stortingetBase = `https://${stortingetHost}/eksport/`;
-export const firstSession = '2011-2012';
+export { stortingetBase, stortingetHost };
+export const firstSession = firstStortingetSession;
 
 /** Stortinget allows 100 calls a minute and answers 429 above it: one call per 650 ms stays under. */
-export const callGapMs = 650;
-/** After a 429, wait a minute before the same call again, this many times. */
-const retryWaitMs = 60_000;
-const retries = 5;
+export const callGapMs = stortingetGapMs;
+/**
+ * When the worker syncs each night, Oslo time: before the platform's daily ingestion slot at 03:00,
+ * so the stortinget pipeline reads the night's copy (issue 1322).
+ */
+export const stortingetSyncCron = '10 2 * * *';
 /** A list with fewer ids than this share of the stored session's is short, and changes nothing. */
 const shortShare = 0.9;
-const maxResponseBytes = 32 * 1024 * 1024;
 
 const syncKind = 'stortinget-sync';
 const syncId = 'sessions';
@@ -47,6 +57,11 @@ export interface StortingetSyncDeps {
   onSession?: (session: string, result: { ok: boolean; error?: string }) => void;
   /** False once this replica has lost the lease: the sync stops before its next call. */
   held?: () => boolean | Promise<boolean>;
+  /**
+   * The pacer the stortinget source waits in too, so both keep under Stortinget's limit together
+   * (issue 1322). Left out, the sync paces itself alone, as in tests.
+   */
+  pacer?: HostPacer;
 }
 
 /** The lease was lost: another replica may start a sync of its own. */
@@ -59,37 +74,36 @@ class LeaseLost extends Error {
 const realSleep = (ms: number) =>
   new Promise<void>((done) => setTimeout(done, ms).unref?.() ?? undefined);
 
-/** Reads JSON from data.stortinget.no at most once per `callGapMs`, waiting after a 429. */
-const stortingetClient = (deps: Pick<StortingetSyncDeps, 'guard' | 'now' | 'sleep' | 'held'>) => {
+/** The shared Stortinget client, through the guard, stopping before a call once the lease is lost. */
+const syncClient = (
+  deps: Pick<StortingetSyncDeps, 'guard' | 'now' | 'sleep' | 'held' | 'pacer'>,
+) => {
   const sleep = deps.sleep ?? realSleep;
-  let last = Number.NEGATIVE_INFINITY;
-  const get = async (path: string, query: Record<string, string>): Promise<unknown> => {
-    const url = `${stortingetBase}${path}?${new URLSearchParams({ ...query, format: 'json' })}`;
-    for (let attempt = 0; ; attempt += 1) {
-      const wait = last + callGapMs - deps.now().getTime();
-      if (wait > 0) await sleep(wait);
-      if (deps.held && !(await deps.held())) throw new LeaseLost();
-      last = deps.now().getTime();
-      const response = await deps.guard.request([{ host: stortingetHost, port: 443 }], url, {
+  const client = stortingetClient({
+    request: async (url) =>
+      deps.guard.request([{ host: stortingetHost, port: 443 }], url, {
         method: 'GET',
-        headers: { accept: 'application/json' },
-        maxResponseBytes,
+        headers: { accept: url.includes('format=json') ? 'application/json' : '*/*' },
+        maxResponseBytes: stortingetMaxResponseBytes,
         timeoutMs: 120_000,
-      });
-      if (response.status === 429 && attempt < retries) {
-        await sleep(retryWaitMs);
-        continue;
-      }
-      if (response.status !== 200)
-        throw new Error(`data.stortinget.no answered HTTP ${response.status} for ${path}`);
-      try {
-        return JSON.parse(response.body) as unknown;
-      } catch {
-        throw new Error(`data.stortinget.no answered ${path} with something that is not JSON`);
-      }
-    }
-  };
-  return { get };
+      }),
+    pacer:
+      deps.pacer ??
+      hostPacer({
+        now: () => deps.now().getTime(),
+        sleep,
+        readRobots: async () => undefined,
+      }),
+    sleep,
+    ...(deps.held
+      ? {
+          before: async () => {
+            if (!(await deps.held?.())) throw new LeaseLost();
+          },
+        }
+      : {}),
+  });
+  return { get: client.json };
 };
 
 type Json = Record<string, unknown>;
@@ -258,7 +272,7 @@ const questionOf = (session: string, listed: Json, detail: unknown): StortingetQ
 const startYear = (session: string) => Number(session.slice(0, 4));
 
 /** The sessions from 2011-2012 to the current one, newest first, as Stortinget lists them. */
-const sessionsToKeep = async (client: ReturnType<typeof stortingetClient>) => {
+const sessionsToKeep = async (client: ReturnType<typeof syncClient>) => {
   const answer = await client.get('sesjoner', {});
   const current =
     isObject(answer) && isObject(answer.innevaerende_sesjon)
@@ -282,7 +296,7 @@ const sessionsToKeep = async (client: ReturnType<typeof stortingetClient>) => {
 /** One session: its lists, the cases and questions that changed, applied in one transaction. */
 const syncSession = async (
   deps: StortingetSyncDeps,
-  client: ReturnType<typeof stortingetClient>,
+  client: ReturnType<typeof syncClient>,
   session: string,
   kept: StoredSession | undefined,
 ) => {
@@ -366,7 +380,7 @@ const saveSync = (configEntries: ConfigEntryStore, sync: StortingetSync, at: Dat
 export const syncStortinget = async (
   deps: StortingetSyncDeps,
 ): Promise<{ ok: true; read: string[]; failed?: string[] } | { ok: false; error: string }> => {
-  const client = stortingetClient(deps);
+  const client = syncClient(deps);
   const read: string[] = [];
   const errors: string[] = [];
   const oldErrors: string[] = [];
