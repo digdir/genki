@@ -55,12 +55,12 @@ export const continuedOnce = async (
     },
     onDelta,
   );
-  return {
-    ...rest,
-    content: first.content + rest.content,
-    toolCalls: [],
-    finishReason: rest.finishReason === 'length' ? 'length' : 'stop',
-  };
+  if (
+    rest.toolCalls.length > 0 ||
+    !(rest.finishReason === 'stop' || rest.finishReason === 'length')
+  )
+    return first;
+  return { ...rest, content: first.content + rest.content };
 };
 
 export const plainWrite = (

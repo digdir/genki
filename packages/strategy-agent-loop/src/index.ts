@@ -713,6 +713,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const caps = outputCapsOf(settings);
     const effort = settings.effort;
     const continueCut = settings.continueCutAnswers === true;
+    const cutAt = new Map<string, number>();
+    const markCut = (text: string, cap: number) => {
+      workspace.cutAnswers.push(text);
+      cutAt.set(text, cap);
+    };
     const language = questionLanguage(
       query,
       Array.isArray(config.languages) ? config.languages[0] : undefined,
@@ -864,7 +869,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             : await write(request, streamed);
         shown.end();
         if (writesAnswer && written.finishReason === 'length')
-          workspace.cutAnswers.push(written.content);
+          markCut(written.content, caps.writer);
         const refused = refusalOf(written);
         refusal ??= refused;
         return refused ? undefined : written.content;
@@ -996,7 +1001,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         ? await continuedOnce((request) => session.chat(request), turnRequest)
         : await session.chat(turnRequest);
       if (turn.finishReason === 'length' && turn.toolCalls.length === 0)
-        workspace.cutAnswers.push(turn.content);
+        markCut(turn.content, turnRequest.maxTokens ?? caps.agent);
       const assistant: ChatMessage = {
         role: 'assistant',
         content: turn.content,
@@ -1510,7 +1515,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               type: 'kernel.notice',
               data: { stage: 'answer-written', iteration: lastIteration },
             };
-          if (fallback.finishReason === 'length') workspace.cutAnswers.push(fallback.content);
+          if (fallback.finishReason === 'length') markCut(fallback.content, caps.writer);
           refusal = refusalOf(fallback);
           if (refusal) {
             yield refusedNotice(refusal, iteration);
@@ -1685,10 +1690,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       }
     }
 
-    const wasCut =
-      !clarification &&
-      answer !== undefined &&
-      workspace.cutAnswers.some((c) => endsAsCut(answer as string, c));
+    const cutFrom =
+      clarification || answer === undefined
+        ? undefined
+        : workspace.cutAnswers.find((c) => endsAsCut(answer as string, c));
+    const wasCut = cutFrom !== undefined;
 
     let verifiedOutcome: VerifierOutcome | undefined;
     if (
@@ -1849,7 +1855,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         type: 'kernel.notice',
         data: {
           stage: 'answer-truncated',
-          maxTokens: caps.writer,
+          maxTokens: (cutFrom === undefined ? undefined : cutAt.get(cutFrom)) ?? caps.writer,
         },
       };
       const note = `\n\n${truncatedNotes[language]}`;

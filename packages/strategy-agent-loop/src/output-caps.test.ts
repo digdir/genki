@@ -10,7 +10,7 @@ import {
   run,
 } from './harness.test-utils.js';
 import { agentLoopConfig, outputCapsOf, type AgentLoopRuntimeConfig } from './index.js';
-import { compactNudge, continueNudge, thinkingReserve } from './output-caps.js';
+import { compactNudge, continuedOnce, continueNudge, thinkingReserve } from './output-caps.js';
 import { truncatedNotes } from './prompts.js';
 
 const store = new Map([['c1', chunk(1, { content: 'Juss er den største hindringen.' })]]);
@@ -144,6 +144,63 @@ describe('output caps per role', () => {
 
     expect(out.text).toBe('Juss er den største hindringen [1]. Mange er usikre.');
     expect(out.meta?.truncated).toBeUndefined();
+  });
+
+  it('a continuation that calls a tool or stops for another reason leaves the answer cut', async () => {
+    const first = cut('Juss er den største hindringen. Mange er');
+    for (const rest of [
+      result('', [call('search', { queries: ['x'] })]),
+      { ...result(' usikre.'), finishReason: 'content_filter' as const },
+    ]) {
+      const replies = [first, rest];
+      const out = await continuedOnce(async () => replies.shift() ?? result(''), {
+        messages: [{ role: 'user', content: 'Hva hindrer deling?' }],
+      });
+
+      expect(out).toBe(first);
+    }
+
+    const turned = await run({
+      retrieval: retrieval({}, store).impl,
+      config: continuing,
+      scripts: {
+        primary: {
+          loop: [
+            ...readAll,
+            () => cut('Juss er den største hindringen. Mange er'),
+            () => result('', [call('search', { queries: ['x'] })]),
+          ],
+        },
+      },
+    });
+
+    expect(turned.meta?.truncated).toBe(true);
+    expect(turned.text?.endsWith(truncatedNotes.nb)).toBe(true);
+  });
+
+  it('a cut answer reports the cap of the call that was cut, thinking included', async () => {
+    const out = await run({
+      retrieval: retrieval({}, store).impl,
+      config: {
+        ...baseConfig,
+        strategy: {
+          ...baseConfig.strategy,
+          maxOutputTokens: { agent: 3000, writer: 5000 },
+          effort: 'high' as const,
+        },
+      },
+      scripts: {
+        primary: {
+          loop: [...readAll, () => cut('Juss er den største hindringen. Mange er')],
+          capabilities: ['tools', 'reasoning'],
+        },
+      },
+    });
+
+    expect(out.notices).toContainEqual({
+      stage: 'answer-truncated',
+      maxTokens: 3000 + thinkingReserve.high,
+    });
   });
 
   it('a cut answer is flagged but not continued unless the service asks for it', async () => {
