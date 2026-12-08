@@ -235,6 +235,17 @@ describe('chunks placed from parts', () => {
     expect(ids).toEqual([['Ansvar\n\nOm a', undefined]]);
   });
 
+  it("a chunk takes its section heading's id only when that id is the heading's own", () => {
+    const long = (n: number) => `Paragraph ${n} ${'tekst '.repeat(30)}`;
+    const ids = elementIds(
+      `<html><body><main><div id="intro"><h2>Ansvar</h2></div><p>${long(1)}</p><p>${long(2)}</p><p>${long(3)}</p></main></body></html>`,
+      250,
+    );
+    expect(ids.length).toBeGreaterThan(1);
+    expect(ids[0]?.[1]).toBe('intro');
+    expect(ids.slice(1).map(([, id]) => id)).toEqual(ids.slice(1).map(() => undefined));
+  });
+
   it('a chunk keeps its id raw, not CSS-escaped', () => {
     expect(
       elementIds(

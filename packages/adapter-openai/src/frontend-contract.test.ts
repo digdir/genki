@@ -552,6 +552,13 @@ describe('/v1 frontend contract: sources', () => {
       expect(body.sources[0]?.excerpts.map((e) => e.url)).toEqual([undefined, undefined]);
     });
 
+    it('an excerpt with an empty id gets no link', async () => {
+      paged({ elementId: '' });
+      const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+      expect(body.sources[0]?.excerpts[0]?.url).toBeUndefined();
+    });
+
     it("a PDF excerpt's link stays #page=N", async () => {
       paged({ page: 12, fileUrl: pdf, elementId: 'art_26' });
       const body = (await (await setup().ask({})).json()) as { sources: Source[] };

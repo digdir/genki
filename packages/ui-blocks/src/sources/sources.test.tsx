@@ -213,6 +213,24 @@ describe('the sources block', () => {
     ).toBeTruthy();
   });
 
+  it('Sources draws «Les avsnittet» only for an http(s) address with an element', () => {
+    const [excerpt] = aiAct.excerpts;
+    if (!excerpt) throw new Error('aiAct has an excerpt');
+    for (const url of [
+      'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+      'https://eur-lex.europa.eu/eli/reg/2024/1689/oj#',
+      'javascript:alert(1)#art_26',
+      'mailto:x@example.org#art_26',
+    ]) {
+      render(
+        <Sources sources={[{ ...aiAct, excerpts: [{ ...excerpt, url }] }]} corpus="EUR-Lex" />,
+      );
+      fireEvent.click(toggleOf(/Artikkel 26/));
+      expect(within(rowOf(/Artikkel 26/)).queryByRole('link'), url).toBeNull();
+      cleanup();
+    }
+  });
+
   it("«Les dokumentet» still opens the document's page", () => {
     render(<Sources sources={[aiAct]} corpus="EUR-Lex" />);
     expect(
