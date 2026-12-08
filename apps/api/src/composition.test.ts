@@ -3546,7 +3546,7 @@ describe('a service without a reranker', () => {
     expect(search?.split('<untrusted_data')[0]).not.toMatch(/rerank|ranking/i);
   });
 
-  it('rerank_results says it kept the search order when the service has no reranker', async () => {
+  it('a service with no reranker is not offered rerank_results, and its prompt does not name it', async () => {
     const { platform, app, model } = await boot();
     expect(
       (await platform.definitions.publish(withoutReranker('ka-uten-omrangering'), 'test', 'test'))
@@ -3554,15 +3554,19 @@ describe('a service without a reranker', () => {
     ).toBe(true);
     model.seen.length = 0;
 
-    const answered = await ask(
-      app,
-      'ka-uten-omrangering__default',
-      'Hva står i tildelingsbrevet? Les og sorter kildene.',
-    );
+    const answered = await ask(app, 'ka-uten-omrangering__default', 'Hva står i tildelingsbrevet?');
 
     expect(answered.result.isError).toBe(false);
-    const rerank = toolTexts(model).find((t) => /^(Reranked|No reranker)/.test(t));
-    expect(rerank).toMatch(/^No reranker: kept the search order of 2 chunks\./);
+    const turns = model.seen.filter((r) => Array.isArray(r.body.tools));
+    expect(turns.length).toBeGreaterThan(0);
+    for (const turn of turns) {
+      const offered = (turn.body.tools as { function: { name: string } }[]).map(
+        (t) => t.function.name,
+      );
+      expect(offered).toContain('search');
+      expect(offered).not.toContain('rerank_results');
+      expect(JSON.stringify(turn.body.messages)).not.toMatch(/RERANK|rerank_results/);
+    }
   });
 
   it('a service that names a reranker no catalog holds is refused at publish', async () => {

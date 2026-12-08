@@ -14,7 +14,7 @@ import {
   stripSourceLists,
   validateCitations,
 } from './citations.js';
-import { inferQueryIntent, plannedQueryBatch } from './intent.js';
+import { inferQueryIntent, plannedQueryBatch, type QueryVocabulary } from './intent.js';
 import {
   ambiguityInstruction,
   citationInstruction,
@@ -89,6 +89,7 @@ export interface ToolEnvironment {
   generationPrompt?: string;
   citeBy?: CiteBy;
   search?: SearchSettings;
+  vocabulary?: QueryVocabulary;
   toolSources?: readonly SourceRecord[];
 }
 
@@ -602,7 +603,7 @@ const ensureEvidencePlan = (env: ToolEnvironment) => {
   const { workspace } = env;
   workspace.evidencePlan ??= buildEvidencePlan(
     env.query,
-    workspace.queryIntent ?? inferQueryIntent(env.query, env.history),
+    workspace.queryIntent ?? inferQueryIntent(env.query, env.history, env.vocabulary),
   );
 };
 
@@ -1080,10 +1081,16 @@ const read = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> =>
 const plan = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> => {
   const args = queryArgs.safeParse(raw);
   if (!args.success) return { content: 'Invalid plan_queries arguments: query is required.' };
-  env.workspace.queryIntent = inferQueryIntent(args.data.query, env.history);
+  env.workspace.queryIntent = inferQueryIntent(args.data.query, env.history, env.vocabulary);
   try {
     const planned = await env.retrieval.plan(args.data.query, env.history, env.signal);
-    const queries = plannedQueryBatch(args.data.query, env.history, planned.queries);
+    const queries = plannedQueryBatch(
+      args.data.query,
+      env.history,
+      planned.queries,
+      [],
+      env.vocabulary,
+    );
     if (queries.length)
       env.workspace.queries = [...new Set([...env.workspace.queries, ...queries])];
     if (planned.userIntent) env.workspace.lastUserIntent = planned.userIntent;

@@ -6190,6 +6190,77 @@
                       additionalProperties: false,
                     },
                     stopRule: { type: 'string', enum: ['model-answers', 'plan-covered'] },
+                    vocabulary: {
+                      type: 'object',
+                      properties: {
+                        metrics: {
+                          maxItems: 50,
+                          type: 'array',
+                          items: { type: 'string', minLength: 1, maxLength: 200 },
+                        },
+                        documentFamilies: {
+                          maxItems: 50,
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              name: { type: 'string', minLength: 1, maxLength: 200 },
+                              terms: {
+                                maxItems: 50,
+                                type: 'array',
+                                items: { type: 'string', minLength: 1, maxLength: 200 },
+                              },
+                            },
+                            required: ['name', 'terms'],
+                            additionalProperties: false,
+                          },
+                        },
+                        countedFamily: { type: 'string', minLength: 1, maxLength: 200 },
+                        datedTerms: {
+                          maxItems: 50,
+                          type: 'array',
+                          items: { type: 'string', minLength: 1, maxLength: 200 },
+                        },
+                        organisations: {
+                          maxItems: 50,
+                          type: 'array',
+                          items: { type: 'string', minLength: 1, maxLength: 200 },
+                        },
+                        wholeOrganisationTerms: {
+                          maxItems: 50,
+                          type: 'array',
+                          items: { type: 'string', minLength: 1, maxLength: 200 },
+                        },
+                        qualifiers: {
+                          maxItems: 50,
+                          type: 'array',
+                          items: { type: 'string', minLength: 1, maxLength: 200 },
+                        },
+                        norwegianWords: {
+                          maxItems: 50,
+                          type: 'array',
+                          items: { type: 'string', minLength: 1, maxLength: 200 },
+                        },
+                        expansions: {
+                          maxItems: 100,
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              term: { type: 'string', minLength: 1, maxLength: 200 },
+                              alternatives: {
+                                maxItems: 50,
+                                type: 'array',
+                                items: { type: 'string', minLength: 1, maxLength: 200 },
+                              },
+                            },
+                            required: ['term', 'alternatives'],
+                            additionalProperties: false,
+                          },
+                        },
+                      },
+                      additionalProperties: false,
+                    },
                   },
                   additionalProperties: false,
                 },
@@ -7533,6 +7604,11 @@
                                 required: ['id'],
                                 additionalProperties: false,
                               },
+                            },
+                            refusalPatterns: {
+                              maxItems: 50,
+                              type: 'array',
+                              items: { type: 'string', minLength: 1, maxLength: 500 },
                             },
                             cases: {
                               type: 'array',

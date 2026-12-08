@@ -157,8 +157,10 @@ export const inProject = (conversation: { project?: string }, wanted: Page['proj
 
 export const defaultTopic = 'Ny tråd';
 
+export const conversationSeedPrompt = 'Answer the questions in this conversation.';
+
 export const seedMessages = (filterValue: unknown): NewMessage[] => [
-  { role: 'system', text: 'You are a helpful assistant.' },
+  { role: 'system', text: conversationSeedPrompt },
   ...(filterValue === undefined || filterValue === null ? [] : [{ text: '', filterValue }]),
 ];
 

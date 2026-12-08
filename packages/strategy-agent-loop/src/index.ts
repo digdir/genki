@@ -28,7 +28,7 @@ import {
 import { textOf, toolRef, type ToolPort } from '@genai/port-tools';
 import { z } from 'zod';
 import { runtimeSkills } from '@genai/strategy-single-call';
-import { inferQueryIntent } from './intent.js';
+import { inferQueryIntent, queryVocabulary, type QueryVocabulary } from './intent.js';
 import {
   maxPlanNudges,
   planNote,
@@ -45,7 +45,7 @@ import {
   answerInstructionsLead,
   composeSystemPrompt,
   promptSectionIds,
-  searchPromptSections,
+  searchPromptSectionsFor,
   type ActiveFilter,
   answerTurnGaps,
   exhaustionDefaults,
@@ -274,6 +274,7 @@ export const agentLoopConfig = z.strictObject({
   verification: z.enum(verificationModes).optional(),
   abstain: z.strictObject({ partial: z.enum(partialPolicies).optional() }).optional(),
   stopRule: z.enum(stopRules).optional(),
+  vocabulary: queryVocabulary.optional(),
 });
 
 export type AgentLoopConfig = z.infer<typeof agentLoopConfig>;
@@ -342,6 +343,7 @@ export interface AgentLoopOptions {
   now?: () => Date;
   /** Looks up what service-facts@1 tells that the run itself does not know. */
   serviceFacts?: ServiceFactsLookup;
+  defaultVocabulary?: QueryVocabulary;
 }
 
 const inputSchema = z.looseObject({
@@ -624,6 +626,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const runStarted = Date.now();
     const config = agentLoopRuntimeConfig.parse(raw);
     const settings = config.strategy;
+    const vocabulary = settings.vocabulary ?? options.defaultVocabulary;
     const citeBy = settings.citeBy ?? 'document';
     const strict = settings.strictAnswers === true;
     const ablated = new Set(settings.ablate ?? []);
@@ -638,7 +641,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         ? {}
         : { chunksPerRead: settings.budget.chunksPerRead }),
     });
-    workspace.queryIntent = inferQueryIntent(query, history);
+    workspace.queryIntent = inferQueryIntent(query, history, vocabulary);
     workspace.attached = attachedChunks(input);
     const retrievalRequest = readRetrievalRequest(input);
     const activeFilters = activeFiltersOf(retrievalRequest);
@@ -675,7 +678,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       serviceFactsLookup && (config.tools ?? []).some(isServiceFactsRef),
     );
     const toolSpecs = [
-      ...(searchable ? agentToolsFor(citeBy, { around: Boolean(searchable.readParts) }) : []),
+      ...(searchable
+        ? agentToolsFor(citeBy, { around: Boolean(searchable.readParts) }).filter(
+            (t) => t.name !== 'rerank_results' || searchable.reranks,
+          )
+        : []),
       ...(sourceFactsOn ? [sourceFactsTool] : []),
       ...(serviceFactsOn ? [serviceFactsTool] : []),
       ...(skills.length ? [useSkillTool] : []),
@@ -718,7 +725,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         content:
           `${serviceCard}\n\n` +
           composeSystemPrompt(
-            searchable ? searchPromptSections : toolsOnlyPromptSections,
+            searchable
+              ? searchPromptSectionsFor(toolSpecs.map((t) => t.name))
+              : toolsOnlyPromptSections,
             settings.promptSections,
             settings.instructions ? baseInstructions(settings.instructions) : undefined,
           ) +
@@ -749,13 +758,14 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const lookups: SourceRecord[] = [];
     const toolRun = crypto.randomUUID().slice(0, 8);
     let toolCalled = false;
-    const evaluator: Evaluator = async (system, user) =>
+    const evaluator: Evaluator = async (system, user, schema) =>
       (
         await judgeSession.chat({
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: user },
           ],
+          ...(schema ? { jsonSchema: schema } : {}),
           temperature: settings.evaluatorTemperature ?? 0,
         })
       ).content;
@@ -783,6 +793,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : '') +
         `\n\n${untrustedDataNote(config.languages)}`,
       search: searchSettings,
+      ...(vocabulary ? { vocabulary } : {}),
       toolSources,
       synthesize: async (system, user, writesAnswer = false) => {
         const shown =
@@ -867,7 +878,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       if (!pending.length) return;
       const signal = evaluateRead({
         query,
-        intent: workspace.queryIntent ?? inferQueryIntent(query, history),
+        intent: workspace.queryIntent ?? inferQueryIntent(query, history, vocabulary),
         plan: workspace.evidencePlan,
         openClaims: workspace.readEvaluations.length
           ? workspace.openGaps
@@ -1246,12 +1257,14 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       let sufficiency: SufficiencyDecision | undefined = shadow;
       if (!sufficiency && keepable && summary) {
         const judged = await evaluateSufficiency(query, summary, evaluator, ctx.signal, draft);
-        workspace.gateVerdicts.push(judged);
-        const decision = enforceSufficiencyLimit(workspace, {
-          ...(generated ? standsWhenUnsure(judged) : judged),
-          source: 'llm-sufficiency-gate',
-        });
-        if (generated || (decision.status === 'sufficient' && !hasUnread)) sufficiency = decision;
+        if (judged) {
+          workspace.gateVerdicts.push(judged);
+          const decision = enforceSufficiencyLimit(workspace, {
+            ...(generated ? standsWhenUnsure(judged) : judged),
+            source: 'llm-sufficiency-gate',
+          });
+          if (generated || (decision.status === 'sufficient' && !hasUnread)) sufficiency = decision;
+        }
       }
       const draftRead = generated && sufficiency !== undefined && sufficiency !== shadow;
       const grounding =
@@ -1280,13 +1293,16 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         shouldRunResponseValidation(workspace)
       ) {
         const s2 = buildEvidenceSummary(workspace, query);
-        validation = enforceSufficiencyLimit(workspace, {
-          ...standsWhenUnsure(await evaluateSufficiency(query, s2, evaluator, ctx.signal, draft)),
-          source: 'response-validation',
-        });
-        validationHint = responseValidationHint(query, validation, s2);
-        if (validation.status !== 'sufficient') results = withGateHint(results, validationHint);
-        workspace.responseValidations.push({ ...validation, message: validationHint });
+        const judged = await evaluateSufficiency(query, s2, evaluator, ctx.signal, draft);
+        if (judged) {
+          validation = enforceSufficiencyLimit(workspace, {
+            ...standsWhenUnsure(judged),
+            source: 'response-validation',
+          });
+          validationHint = responseValidationHint(query, validation, s2);
+          if (validation.status !== 'sufficient') results = withGateHint(results, validationHint);
+          workspace.responseValidations.push({ ...validation, message: validationHint });
+        }
       }
 
       const active = validation ?? grounding ?? sufficiency;

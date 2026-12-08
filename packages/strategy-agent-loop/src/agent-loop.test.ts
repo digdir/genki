@@ -16,6 +16,7 @@ import {
   decision,
   harnessCard,
   kari,
+  localKaConfig,
   models,
   readSignal,
   result,
@@ -142,7 +143,7 @@ describe('agent-loop strategy', () => {
     );
     const synth = out.seen.find((s) => s.kind === 'synth')?.request;
     expect(synth?.messages[0]?.content).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
     );
     expect(synth?.messages[1]?.content).toContain(
       'Question: Hva sier tildelingsbrevet til Digdir for 2025?',
@@ -703,10 +704,10 @@ describe('agent-loop strategy', () => {
     const system = (o: typeof out) =>
       o.seen.find((s) => s.kind === 'synth')?.request.messages[0]?.content;
     expect(system(out)).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${answerInstructionsLead}\n\nIkke fyll ut med egen kunnskap.\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${answerInstructionsLead}\n\nIkke fyll ut med egen kunnskap.\n\n${untrustedDataNotes.nb}`,
     );
     expect(system(plain)).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
     );
   });
 
@@ -762,8 +763,39 @@ describe('agent-loop strategy', () => {
     expect(new Set(out.seen.map((s) => s.model))).toEqual(new Set(['fallback']));
   });
 
+  it('a service without its own vocabulary gets the default one, and a service that sets one, even empty, gets exactly that', async () => {
+    const planned = async (vocabulary?: Record<string, never>) => {
+      const out = await run({
+        loopOptions: {
+          retrieval: () => retrieval().impl,
+          defaultVocabulary: localKaConfig().vocabulary ?? {},
+          now: () => new Date('2026-10-06T10:00:00Z'),
+        },
+        config: vocabulary
+          ? { ...baseConfig, strategy: { ...baseConfig.strategy, vocabulary } }
+          : baseConfig,
+        scripts: {
+          primary: {
+            loop: [
+              () => result('', [call('plan_queries', { query: 'tildelingsbrev' })]),
+              () => result('Ferdig.'),
+            ],
+          },
+        },
+      });
+      return toolMessages(out.loops[1])[0];
+    };
+
+    expect(await planned()).toMatch(/^Generated 4 queries: .*"tildelingsbrev"$/);
+    expect(await planned({})).toMatch(/^Generated 3 queries: /);
+  });
+
   it('plans queries and inspects filters with the formats the model expects', async () => {
     const out = await run({
+      config: {
+        ...baseConfig,
+        strategy: { ...baseConfig.strategy, vocabulary: localKaConfig().vocabulary },
+      },
       scripts: {
         primary: {
           loop: [

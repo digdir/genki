@@ -459,6 +459,7 @@ export const runEval = async (options: RunEvalOptions): Promise<EvalRun> => {
       servedModels: outcome.judgedModels ?? outcome.servedModels,
       modelFamily: options.modelFamily ?? (() => undefined),
       ...(options.signal ? { signal: options.signal } : {}),
+      ...(testSet.spec.refusalPatterns ? { refusalPatterns: testSet.spec.refusalPatterns } : {}),
     };
     const scores: Score[] = [];
     // The latest case sent to the judges, also when cases run side by side.

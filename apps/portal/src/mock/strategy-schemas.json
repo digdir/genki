@@ -815,6 +815,196 @@
           "x-advanced": true,
           "x-widget": "select",
           "x-right": "manage-services"
+        },
+        "vocabulary": {
+          "type": "object",
+          "properties": {
+            "metrics": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Måltall",
+                "en": "Metrics"
+              },
+              "x-widget": "list"
+            },
+            "documentFamilies": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-label": {
+                      "nb": "Navn",
+                      "en": "Name"
+                    },
+                    "x-widget": "text"
+                  },
+                  "terms": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "x-label": {
+                      "nb": "Ord for dokumenttypen",
+                      "en": "Words for the document type"
+                    },
+                    "x-widget": "list"
+                  }
+                },
+                "required": ["name", "terms"],
+                "additionalProperties": false
+              },
+              "x-label": {
+                "nb": "Dokumenttyper",
+                "en": "Document types"
+              },
+              "x-widget": "list"
+            },
+            "countedFamily": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-label": {
+                "nb": "Dokumenttype for tall i et år",
+                "en": "Document type for figures in a year"
+              },
+              "x-widget": "text"
+            },
+            "datedTerms": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Søkeord når spørsmålet har et år",
+                "en": "Search words when the question has a year"
+              },
+              "x-widget": "list"
+            },
+            "organisations": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Virksomheter",
+                "en": "Organisations"
+              },
+              "x-widget": "list"
+            },
+            "wholeOrganisationTerms": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Ord for hele virksomheten",
+                "en": "Words for the whole organisation"
+              },
+              "x-widget": "list"
+            },
+            "qualifiers": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Ord som presiserer et måltall",
+                "en": "Words that narrow a metric"
+              },
+              "x-widget": "list"
+            },
+            "norwegianWords": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Ord som viser at spørsmålet er norsk",
+                "en": "Words that show the question is Norwegian"
+              },
+              "x-widget": "list"
+            },
+            "expansions": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "term": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-label": {
+                      "nb": "Ord",
+                      "en": "Word"
+                    },
+                    "x-widget": "text"
+                  },
+                  "alternatives": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "x-label": {
+                      "nb": "Søk også etter",
+                      "en": "Also search for"
+                    },
+                    "x-widget": "list"
+                  }
+                },
+                "required": ["term", "alternatives"],
+                "additionalProperties": false
+              },
+              "x-label": {
+                "nb": "Utvidelser av søk",
+                "en": "Search expansions"
+              },
+              "x-widget": "list"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Fagord i spørsmålene",
+            "en": "Domain words in the questions"
+          },
+          "x-help": {
+            "nb": "Ord agenten kjenner igjen i spørsmål for å søke og vurdere kildene bedre.",
+            "en": "Words the agent recognises in questions to search and judge the sources better."
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
         }
       },
       "additionalProperties": false,

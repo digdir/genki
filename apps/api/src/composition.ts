@@ -566,6 +566,8 @@ import {
   withCredentialOrigin,
   type Lockdown,
 } from './lockdown.js';
+import { platformRefusalPatterns } from './refusal-patterns.js';
+import { platformVocabulary } from './vocabulary.js';
 
 export const platformModules: PlatformModuleFactory[] = [
   buildingBlocksModule,
@@ -1565,7 +1567,7 @@ export const createPlatform = async (input: PlatformInput) => {
   const evaluators =
     input.evaluators ??
     new Map<string, Evaluator>([
-      ['contract', contractAssertions()],
+      ['contract', contractAssertions(platformRefusalPatterns)],
       ['retrieval', retrievalRecall()],
       [trajectoryId, trajectoryChecks()],
       [researchChecksId, researchChecks()],
@@ -1793,6 +1795,7 @@ export const createPlatform = async (input: PlatformInput) => {
   };
 
   const runtime = await createRuntime({
+    agentVocabulary: platformVocabulary,
     organisationName: async (tenant) =>
       (await directory.list()).find((t) => t.orgNumber === tenant)?.name,
     lastImport: async (dataset) => {

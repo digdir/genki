@@ -155,6 +155,7 @@ export const testSet = z
       corpus: z.string().optional(),
       provenance: z.record(z.string(), z.unknown()).optional(),
       evaluators: z.array(testSetEvaluator).optional(),
+      refusalPatterns: z.array(z.string().min(1).max(500)).max(50).optional(),
       cases: z.array(testCase),
     }),
   })

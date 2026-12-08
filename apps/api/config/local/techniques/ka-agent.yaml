@@ -215,6 +215,28 @@ spec:
             instructionsInAnswer: true
             sources: cited
             strictAnswers: true
+            vocabulary:
+              metrics: [årsverk, ansatte, stillinger, employees, fte]
+              documentFamilies:
+                - { name: årsrapport, terms: [årsrapport, annual report] }
+                - { name: tildelingsbrev, terms: [tildelingsbrev, allocation letter] }
+              countedFamily: årsrapport
+              datedTerms: [årsrapport, annual report]
+              organisations: [digdir, digitaliseringsdirektoratet]
+              wholeOrganisationTerms: [konsern, group, hele virksomheten]
+              qualifiers: [utførte, avtalte, faste, midlertidige]
+              norwegianWords: [årsverk, ansatte, årsmelding, årsrapport]
+              expansions:
+                - {
+                    term: årsverk,
+                    alternatives: [utførte årsverk, antall ansatte, fte, full-time equivalents],
+                  }
+                - { term: ansatte, alternatives: [bemanning, employees, staff] }
+                - { term: årsrapport, alternatives: [årsmelding, annual report] }
+                - { term: årsmelding, alternatives: [årsrapport, annual report] }
+                - { term: rapport, alternatives: [report] }
+                - { term: forskrift, alternatives: [regulation] }
+                - { term: veileder, alternatives: [guidance] }
             search:
               snippets: true
             abstain:
@@ -371,6 +393,28 @@ spec:
           temperature: 0.3
           instructionsInAnswer: true
           sources: cited
+          vocabulary:
+            metrics: [årsverk, ansatte, stillinger, employees, fte]
+            documentFamilies:
+              - { name: årsrapport, terms: [årsrapport, annual report] }
+              - { name: tildelingsbrev, terms: [tildelingsbrev, allocation letter] }
+            countedFamily: årsrapport
+            datedTerms: [årsrapport, annual report]
+            organisations: [digdir, digitaliseringsdirektoratet]
+            wholeOrganisationTerms: [konsern, group, hele virksomheten]
+            qualifiers: [utførte, avtalte, faste, midlertidige]
+            norwegianWords: [årsverk, ansatte, årsmelding, årsrapport]
+            expansions:
+              - {
+                  term: årsverk,
+                  alternatives: [utførte årsverk, antall ansatte, fte, full-time equivalents],
+                }
+              - { term: ansatte, alternatives: [bemanning, employees, staff] }
+              - { term: årsrapport, alternatives: [årsmelding, annual report] }
+              - { term: årsmelding, alternatives: [årsrapport, annual report] }
+              - { term: rapport, alternatives: [report] }
+              - { term: forskrift, alternatives: [regulation] }
+              - { term: veileder, alternatives: [guidance] }
         serviceSettings: true
       fills:
         verifier: cascade-classic@1
