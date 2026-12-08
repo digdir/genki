@@ -203,6 +203,7 @@ export interface StoredSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  concerned_year?: number;
   kind?: 'lookup';
   credit?: SourceCredit;
   /** The person's own file, kept so a reopened conversation still marks it (#1377 Q8). */
@@ -2108,6 +2109,7 @@ const storedSource = (s: OwuiSource): StoredSource => ({
   ...(s.published_at === undefined ? {} : { published_at: s.published_at }),
   ...(s.publisher === undefined ? {} : { publisher: s.publisher }),
   ...(s.document_type === undefined ? {} : { document_type: s.document_type }),
+  ...(s.concerned_year === undefined ? {} : { concerned_year: s.concerned_year }),
   ...lookupOf(s),
   ...(s.own === undefined ? {} : { own: s.own }),
 });

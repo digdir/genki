@@ -11,7 +11,10 @@ import { createLocalConverter } from '@genai/providers-documents';
 import { createAdmin } from './admin.js';
 import {
   answerDocumentOf,
+  answerFileName,
   answerRenderMax,
+  type AnswerReference,
+  referenceText,
   blocksOf,
   referencesOf,
   type AnswerWords,
@@ -106,14 +109,80 @@ describe('an answer as a document', () => {
   it('lists the sources by footnote number with page and year, and never a link that is not http', () => {
     expect(referencesOf(found().message)).toEqual([
       {
-        label: '1',
+        labels: ['1'],
         title: 'Statsbudsjettet 2025',
-        page: 12,
+        pages: [12],
         year: 2025,
         url: 'https://www.regjeringen.no/budsjett',
       },
-      { label: '2', title: 'Kommuneproposisjonen' },
+      { labels: ['2'], title: 'Kommuneproposisjonen', pages: [] },
     ]);
+  });
+
+  it('lists a source document once with all its pages and every marker that cites it', () => {
+    const message = {
+      ...found().message,
+      sources: [
+        {
+          title: 'Årsrapport 2024',
+          document_id: 'd1',
+          excerpts: [
+            { chunk_id: 'a', text: 'x', page: 14 },
+            { chunk_id: 'b', text: 'y', page: 3 },
+            { chunk_id: 'c', text: 'z', page: 3 },
+          ],
+        },
+        { title: 'Annen', document_id: 'd2', excerpts: [{ chunk_id: 'd', text: 'w' }] },
+      ],
+      markers: [
+        { marker: '1', chunk_id: 'a', document: 'd1' },
+        { marker: '2', chunk_id: 'd', document: 'd2' },
+        { marker: '3', chunk_id: 'b', document: 'd1' },
+        { marker: '4', chunk_id: 'c', document: 'd1' },
+      ],
+    };
+    const references = referencesOf(message);
+    expect(references.map((r) => [r.title, r.labels, r.pages])).toEqual([
+      ['Årsrapport 2024', ['1', '3', '4'], [3, 14]],
+      ['Annen', ['2'], []],
+    ]);
+    expect(referenceText(references[0] as AnswerReference, words)).toBe(
+      '[1, 3, 4] Årsrapport 2024, s. 3, s. 14.',
+    );
+  });
+
+  it('shows the year a source is about over the year it was published', () => {
+    const message = {
+      ...found().message,
+      sources: [
+        {
+          title: 'Årsrapport 2024',
+          published_at: '2025-03-01',
+          concerned_year: 2024,
+          excerpts: [{ chunk_id: 'a', text: 'x' }],
+        },
+        { title: 'Uten', published_at: '2025-03-01', excerpts: [{ chunk_id: 'b', text: 'y' }] },
+      ],
+      markers: [
+        { marker: '1', chunk_id: 'a', document: 'd1' },
+        { marker: '2', chunk_id: 'b', document: 'd2' },
+      ],
+    };
+    expect(referencesOf(message).map((r) => r.year)).toEqual([2024, 2025]);
+  });
+
+  it('drops trailing punctuation from the file name before the extension', () => {
+    expect(answerFileName('Svar kort.', 'docx')).toBe('Svar kort.docx');
+    expect(answerFileName('Hva er budsjettet?', 'pdf')).toBe('Hva er budsjettet.pdf');
+    expect(answerFileName('...', 'md')).toBe('svar.md');
+  });
+
+  it('titles an answer with the whole first question, not a thread name cut short', () => {
+    const question = 'Hvordan har tilskuddene til kommunene utviklet seg de siste årene i Norge?';
+    const cut = { ...found('Bare tekst.'), question, topic: `${question.slice(0, 59)}…` };
+    expect(answerDocumentOf(cut, words).title).toBe(question);
+    const named = { ...cut, topic: 'Kommunetilskudd' };
+    expect(answerDocumentOf(named, words).title).toBe('Kommunetilskudd');
   });
 
   it('reads footnotes, lists, links and tables out of the markdown', () => {
