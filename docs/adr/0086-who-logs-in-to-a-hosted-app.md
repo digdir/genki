@@ -1,6 +1,6 @@
 # 0086 Who logs in to a hosted app
 
-Status: accepted, 2026-12-06 (amended 2026-12-05: the owner chooses every offered mode; built against the mock login and local fakes; not yet run against production Ansattporten; no call to genki's own API behind a guest app, and a failed login audit write logged, built 2026-12-05). Proposed 2026-12-04
+Status: accepted, 2026-12-06 (built against the mock login and local fakes; amended 2026-12-05: the owner chooses every offered mode; not yet run against production Ansattporten; no call to genki's own API behind a guest app, and a failed login audit write logged, built 2026-12-05). Proposed 2026-12-04
 
 Left: an app open without login (mode `open`); a guest's own view of what genki keeps about them; letting guests use MCP or REST tools.
 
