@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -6,10 +7,12 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const archDir = join(repoRoot, 'docs/architecture');
+// ATLAS_DIR builds from a copy of docs/architecture, so a test can break module data without touching the tree.
+const archDir = process.env.ATLAS_DIR ?? join(repoRoot, 'docs/architecture');
 const modulesDir = join(archDir, 'modules');
 const templatePath = join(archDir, 'system-atlas.template.html');
 export const outputPath = join(archDir, 'system-atlas.html');
+const prettierConfigFor = join(repoRoot, 'docs/architecture/system-atlas.html');
 const marker = '/*{{ATLAS}}*/ null';
 
 export interface Witness {
@@ -158,6 +161,29 @@ const contractSchemas = async (id: string, refs: ContractRef[] = []) => {
   return out;
 };
 
+// The contract schemas resolve only under the `source` condition, so callers such as vite run the build in tsx.
+export const runAtlasBuild = (args: string[], env: Record<string, string> = {}) => {
+  // tsx through the node that runs this: `.bin/tsx` is a shell script, which Windows cannot spawn.
+  const tsx = join(repoRoot, 'node_modules/tsx/dist/cli.mjs');
+  return spawnSync(
+    process.execPath,
+    [tsx, '--conditions=source', join(repoRoot, 'scripts/build-atlas.ts'), ...args],
+    {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
+};
+
+export const buildAtlasPage = (): string => {
+  const run = runAtlasBuild(['--stdout']);
+  if (run.status !== 0)
+    throw new Error(`the System Atlas did not build:\n${run.stderr || run.stdout}`);
+  return run.stdout;
+};
+
 export const renderAtlas = async (): Promise<string> => {
   const template = readFileSync(templatePath, 'utf8');
   if (!template.includes(marker)) throw new Error(`template has no ${marker} marker`);
@@ -169,19 +195,19 @@ export const renderAtlas = async (): Promise<string> => {
   );
   const data = JSON.stringify({ modules, headlessRag: loadHeadlessRag(), traces: loadTraces() });
   const html = template.replace(marker, () => data.replace(/</g, '\\u003c'));
-  return format(html, { ...(await resolveConfig(outputPath)), filepath: outputPath });
+  return format(html, {
+    ...(await resolveConfig(prettierConfigFor)),
+    filepath: prettierConfigFor,
+  });
 };
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const html = await renderAtlas();
   const target = relative(repoRoot, outputPath);
-  if (process.argv.includes('--check')) {
-    if (readFileSync(outputPath, 'utf8') !== html) {
-      console.error(`${target} is out of date; run npm run atlas:build`);
-      process.exit(1);
-    }
-    console.log(`${target} is up to date`);
-  } else {
+  if (process.argv.includes('--stdout')) process.stdout.write(html);
+  else if (process.argv.includes('--check'))
+    console.log(`System Atlas builds (${Buffer.byteLength(html)} bytes, not written)`);
+  else {
     writeFileSync(outputPath, html);
     console.log(`System Atlas: ${target} (${Buffer.byteLength(html)} bytes)`);
   }

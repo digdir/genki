@@ -1,8 +1,11 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { atlasScriptFile, separateAtlasScript } from '../apps/console/src/atlas-page.ts';
 import {
+  buildAtlasPage,
   crossModuleImports,
   importsOf,
   loadHeadlessRag,
@@ -12,11 +15,14 @@ import {
   outputPath,
   readOrder,
   repoRoot,
+  runAtlasBuild,
   workspacePackages,
   type Module,
 } from './build-atlas.ts';
 
 const modules = loadModules();
+let page: string | undefined;
+const atlasPage = () => (page ??= buildAtlasPage());
 const byId = new Map(modules.map((m) => [m.id, m]));
 const planes = [
   'consumers',
@@ -103,24 +109,62 @@ describe('atlas edges', () => {
 });
 
 describe('built page', () => {
-  it('is up to date with the module data and template', () => {
-    // tsx through the node that runs the test: `.bin/tsx` is a shell script, which Windows cannot spawn.
-    const tsx = join(repoRoot, 'node_modules/tsx/dist/cli.mjs');
-    const check = spawnSync(
-      process.execPath,
-      [tsx, '--conditions=source', 'scripts/build-atlas.ts', '--check'],
-      {
-        cwd: repoRoot,
-        encoding: 'utf8',
-      },
-    );
-    expect(check.status, check.stderr || check.stdout).toBe(0);
+  const copies: string[] = [];
+  const copyOfArchitecture = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'atlas-'));
+    copies.push(dir);
+    cpSync(join(repoRoot, 'docs/architecture'), dir, {
+      recursive: true,
+      filter: (src) => basename(src) !== basename(outputPath),
+    });
+    return dir;
+  };
+  afterAll(() => {
+    for (const dir of copies) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('builds the atlas page through the shared helper without a file on disk', () => {
+    const html = atlasPage();
+    expect(html).toMatch(/^<!doctype html>/i);
+    for (const m of modules) expect(html).toContain(`id: '${m.id}'`);
   }, 60_000);
+
+  it('moves its inline script to a file in the console build, so it runs under a CSP without inline scripts', () => {
+    const html = atlasPage();
+    const page = separateAtlasScript(html);
+    expect(page.html.toLowerCase()).not.toContain('<script>');
+    expect(page.html).toContain(`<script src="/${atlasScriptFile}"></script>`);
+    expect(page.script.length).toBeGreaterThan(1000);
+    expect(html).toContain(page.script);
+  }, 60_000);
+
+  it('checks the atlas without writing the built page', () => {
+    const dir = copyOfArchitecture();
+    const check = runAtlasBuild(['--check'], { ATLAS_DIR: dir });
+    expect(check.status, check.stderr || check.stdout).toBe(0);
+    expect(existsSync(join(dir, basename(outputPath)))).toBe(false);
+  }, 60_000);
+
+  it('fails the atlas check when a module YAML does not build', () => {
+    const dir = copyOfArchitecture();
+    writeFileSync(join(dir, 'modules/unlisted-module.yaml'), 'id: unlisted-module\n');
+    const check = runAtlasBuild(['--check'], { ATLAS_DIR: dir });
+    expect(check.status).not.toBe(0);
+    expect(check.stderr).toContain('module files not listed in order.yaml: unlisted-module');
+  }, 60_000);
+
+  it('keeps the built atlas out of git', () => {
+    const file = 'docs/architecture/system-atlas.html';
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
+    expect(git('check-ignore', '--no-index', file).trim()).toBe(file);
+    expect(git('ls-files', '--', file)).toBe('');
+  });
 
   it('renders every module without script errors', async () => {
     const { JSDOM } = await import('jsdom');
     const errors: string[] = [];
-    const dom = new JSDOM(readFileSync(outputPath, 'utf8'), {
+    const dom = new JSDOM(atlasPage(), {
       runScripts: 'dangerously',
       pretendToBeVisual: true,
       beforeParse: (window: Window) =>
@@ -155,7 +199,7 @@ const openAtlas = async (framed: boolean) => {
   parent.window.postMessage = ((message: Record<string, unknown>, origin: string) =>
     posted.push({ message, origin })) as typeof parent.window.postMessage;
   const errors: string[] = [];
-  const dom = new JSDOM(readFileSync(outputPath, 'utf8'), {
+  const dom = new JSDOM(atlasPage(), {
     url: atlasUrl,
     runScripts: 'dangerously',
     pretendToBeVisual: true,
