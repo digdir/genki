@@ -201,14 +201,14 @@ export const PublishDiff = ({
   );
   const submit = async () => {
     const written = reason.trim();
-    const problem = written ? reasonProblem(written, t, minimumReasonLength) : undefined;
+    const problem = reasonProblem(written, t, minimumReasonLength);
     setError(problem);
     const riskMissing = riskLevel !== undefined && !riskTicked;
     setRiskError(riskMissing ? t('service.required') : undefined);
     if (problem || riskMissing) return;
     setBusy(true);
     try {
-      await onPublish(written || t('edition.defaultReason'), riskLevel !== undefined);
+      await onPublish(written, riskLevel !== undefined);
     } catch {
       setBusy(false);
     }
@@ -364,14 +364,13 @@ export const PublishDiff = ({
             />
           ) : null}
           <Field className="publish-diff-reason">
-            <Label htmlFor="publish-reason">
-              {t('edition.reasonLabel')} <span className="meta">{t('edition.reasonOptional')}</span>
-            </Label>
+            <Label htmlFor="publish-reason">{t('edition.reasonLabel')}</Label>
             <Textarea
               id="publish-reason"
               rows={2}
               value={reason}
               aria-invalid={error ? true : undefined}
+              aria-required
               onChange={(e) => setReason(e.target.value)}
             />
             {error ? <ValidationMessage>{error}</ValidationMessage> : null}

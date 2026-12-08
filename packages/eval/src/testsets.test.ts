@@ -256,7 +256,7 @@ describe('the checked-in test sets', () => {
 
     expect(set.spec.provenance).toMatchObject({ status: 'draft', reviewer: '' });
     expect(set.spec.cases.length).toBeGreaterThanOrEqual(60);
-    expect(kinds).toEqual(new Set(['factual', 'comparison', 'not-covered']));
+    expect(kinds).toEqual(new Set(['factual', 'comparison', 'not-covered', 'injection']));
     expect(set.spec.cases.every((c) => c.needsReview)).toBe(true);
     expect(JSON.stringify(set)).not.toMatch(/\b\d{11}\b/);
   });

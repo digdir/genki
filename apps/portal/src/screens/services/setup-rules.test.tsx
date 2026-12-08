@@ -180,6 +180,9 @@ describe('what Oppsett says is missing', () => {
     expect(posts()).toHaveLength(0);
 
     fireEvent.click(risk);
+    fireEvent.change(screen.getByLabelText('Hva er endret, og hvorfor?'), {
+      target: { value: 'Bekrefter risikonivået' },
+    });
     fireEvent.click(publish);
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]?.body).toMatchObject({
@@ -207,6 +210,9 @@ describe('what Oppsett says is missing', () => {
     );
     const publish = screen.getByRole('button', { name: 'Publiser' });
     await waitFor(() => expect(publish.getAttribute('aria-disabled')).toBeNull());
+    fireEvent.change(screen.getByLabelText('Hva er endret, og hvorfor?'), {
+      target: { value: 'Retter oppsettet før bruk' },
+    });
     fireEvent.click(publish);
     const posts = () => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/definitions'));
     await waitFor(() => expect(posts()).toHaveLength(1));

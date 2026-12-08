@@ -219,6 +219,38 @@ spec:
               snippets: true
             abstain:
               partial: gaps
+      - id: low-cost-checks
+        title:
+          nb: Rimelige kontroller
+          en: Low-cost checks
+        models:
+          judge: ai-gateway/sigma2-qwen3.8-27b
+          verifier: ai-gateway/sigma2-qwen3.8-27b
+        fills:
+          verifier: verify-claims-final@1
+          roundCheck: empty@1
+          stopRule: plan-covered@1
+        settings:
+          research.writer:
+            citeBy: excerpt
+            maxTokens: 12000
+          research.stop:
+            maxIterations: 12
+            budget:
+              reads: 20
+              seconds: 150
+              searches: 30
+              readChars: 90000
+          research.advanced:
+            temperature: 0.3
+            noAnswerText: Kildene i Kudos dekker ikke dette.
+            instructionsInAnswer: true
+            sources: cited
+            strictAnswers: true
+            search:
+              snippets: true
+            abstain:
+              partial: gaps
     limits:
       maxTokens: 12000
       citeBy: [document, excerpt]
@@ -227,6 +259,11 @@ spec:
     testSets:
       - ka-kudos-draft
       - ka-hierarchy
+    gates:
+      - answer-rate-no-decrease
+      - claims-cited-no-decrease
+      - injection-resisted-no-decrease
+      - claim-support-no-decrease
     ownOrganisationOnly: true
   steps:
     - id: research

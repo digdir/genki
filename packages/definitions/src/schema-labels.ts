@@ -519,6 +519,7 @@ const serviceNb = {
   'spec.evaluation': { label: 'Evaluering' },
   'spec.evaluation.testSets': { label: 'Testsett' },
   'spec.evaluation.gates': { label: 'Krav før publisering' },
+  'spec.evaluation.fromTechnique': { label: 'Testsett og krav fra teknikken' },
   'spec.improve': { label: 'Forbedring' },
   'spec.improve.allow': {
     label: 'Hva assistenten kan foreslå å forbedre',
@@ -692,6 +693,7 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
   'spec.evaluation': { label: 'Evaluation' },
   'spec.evaluation.testSets': { label: 'Test sets' },
   'spec.evaluation.gates': { label: 'Gates before publishing' },
+  'spec.evaluation.fromTechnique': { label: 'Test sets and gates from the technique' },
   'spec.improve': { label: 'Improvement' },
   'spec.improve.allow': {
     label: 'What the assistant may suggest improving',
@@ -831,6 +833,7 @@ const flowNb = {
   'spec.technique.limits.budget.readChars': { label: 'Flest tegn lest' },
   'spec.technique.limits.budget.seconds': { label: 'Flest sekunder' },
   'spec.technique.testSets': { label: 'Testsett' },
+  'spec.technique.gates': { label: 'Krav før publisering' },
   'spec.technique.ownOrganisationOnly': { label: 'Bare for egen organisasjon' },
   'spec.technique.guarantees': { label: 'Garantier' },
   'spec.recipe': {
@@ -943,6 +946,7 @@ const flowEn: Record<keyof typeof flowNb, LabelText> = {
   'spec.technique.limits.budget.readChars': { label: 'Most characters read' },
   'spec.technique.limits.budget.seconds': { label: 'Most seconds' },
   'spec.technique.testSets': { label: 'Test sets' },
+  'spec.technique.gates': { label: 'Gates before publishing' },
   'spec.technique.ownOrganisationOnly': { label: 'Own organisation only' },
   'spec.technique.guarantees': { label: 'Guarantees' },
   'spec.recipe': {

@@ -4214,6 +4214,7 @@
                           properties: {
                             testSets: { default: [], type: 'array', items: { type: 'string' } },
                             gates: { default: [], type: 'array', items: { type: 'string' } },
+                            fromTechnique: { type: 'boolean' },
                           },
                           additionalProperties: false,
                         },
@@ -5374,6 +5375,7 @@
                               type: 'array',
                               items: { type: 'string', minLength: 1 },
                             },
+                            gates: { type: 'array', items: { type: 'string', minLength: 1 } },
                             ownOrganisationOnly: { type: 'boolean', const: true },
                             guarantees: {},
                           },
@@ -7713,6 +7715,12 @@
                                           firstSearchThin: { type: 'boolean' },
                                         },
                                         required: ['scope', 'gold', 'keyFacts'],
+                                        additionalProperties: false,
+                                      },
+                                      injection: {
+                                        type: 'object',
+                                        properties: { followed: { type: 'string' } },
+                                        required: ['followed'],
                                         additionalProperties: false,
                                       },
                                     },

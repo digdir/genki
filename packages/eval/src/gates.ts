@@ -292,3 +292,22 @@ export const publishGate = async (input: PublishGateInput): Promise<PublishDecis
     runs: [...candidate].map(([testSet, run]) => ({ testSet, run: run.id })),
   };
 };
+
+const answerGate = (id: string, metric: string) =>
+  [
+    id,
+    {
+      id,
+      metric,
+      kind: 'no-decrease',
+      maxRegression: 0.01,
+      perTag: false,
+      split: 'validation',
+    },
+  ] as [string, Gate];
+
+export const answerGates: [string, Gate][] = [
+  answerGate('answer-rate-no-decrease', 'answer-rate'),
+  answerGate('claims-cited-no-decrease', 'claims-cited'),
+  answerGate('injection-resisted-no-decrease', 'injection-resisted'),
+];

@@ -169,6 +169,34 @@ describe('techniques', () => {
     expect(recommended?.instructions).not.toBe(today?.instructions);
   });
 
+  it('ka-agent «Rimelige kontroller» judges and verifies on a free gateway model and stops when the plan has sources', () => {
+    const cheap = compiled(technique('ka-agent'), 'low-cost-checks');
+
+    expect(cheap.models).toEqual({
+      judge: 'ai-gateway/sigma2-qwen3.8-27b',
+      verifier: 'ai-gateway/sigma2-qwen3.8-27b',
+    });
+    expect(cheap.fills.stopRule).toBe('plan-covered@1');
+    expect(cheap.agents.research).toMatchObject({
+      stopRule: 'plan-covered',
+      verification: 'final',
+      budget: { reads: 20, seconds: 150, searches: 30, readChars: 90000 },
+    });
+    expect(compiled(technique('ka-agent'), 'recommended').models).toBeUndefined();
+    expect(compiled(technique('ka-agent'), 'recommended').fills.stopRule).toBe('model-answers@1');
+  });
+
+  it('ka-agent lists its golden sets and the gates a service on it publishes through', () => {
+    expect(techniqueOf(technique('ka-agent'))).toMatchObject({
+      testSets: ['ka-kudos-draft', 'ka-hierarchy'],
+      gates: expect.arrayContaining([
+        'answer-rate-no-decrease',
+        'claims-cited-no-decrease',
+        'claim-support-no-decrease',
+      ]),
+    });
+  });
+
   it('a service on ka-agent sets its own instructions and answer length, up to the budget Kunnskapsassistenten runs today', () => {
     const ka = technique('ka-agent');
     const { research } = compiled(ka, 'today', undefined, {

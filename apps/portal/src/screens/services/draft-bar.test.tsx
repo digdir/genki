@@ -340,7 +340,7 @@ describe('the publish page', () => {
     ).toBeTruthy();
   });
 
-  it('publishes with a default reason when none is written and returns to Oppsett', async () => {
+  it('refuses a publish without a reason, and publishes once one is written and returns to Oppsett', async () => {
     const calls = await openService('#/services/rapportassistenten/setup', {
       draft: withInstructions('Svar kort.'),
       reply: checksOf({ ready: true, problems: [] }),
@@ -350,6 +350,14 @@ describe('the publish page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Bekreft risikonivå' }));
     const button = screen.getByRole('button', { name: 'Publiser' });
     await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.click(button);
+    expect(await screen.findByText(/Skriv en begrunnelse/)).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'))).toBe(
+      false,
+    );
+    fireEvent.change(screen.getByLabelText('Hva er endret, og hvorfor?'), {
+      target: { value: 'Kortere svar etter ønske fra brukerne' },
+    });
     fireEvent.click(button);
     expect(await screen.findByText('Utgave 8 er publisert.')).toBeTruthy();
     expect(window.location.hash).toBe('#/services/rapportassistenten/setup');
@@ -378,6 +386,9 @@ describe('the address after a publish', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Bekreft risikonivå' }));
     const button = screen.getByRole('button', { name: 'Publiser' });
     await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.change(screen.getByLabelText('Hva er endret, og hvorfor?'), {
+      target: { value: 'Retter oppsettet før bruk' },
+    });
     fireEvent.click(button);
 
     expect(
