@@ -22,6 +22,7 @@ import {
   currentJudgeVersions,
   evalRun,
   evalRunStrategy,
+  answerGates,
   evaluateGates,
   evaluatorOfJudge,
   gate,
@@ -1948,6 +1949,54 @@ describe('publishing gates', () => {
     ].map((g) => [g.id, gate.parse(g)]),
   );
   const evaluation = (gates: string[]) => ({ testSets: ['ka-kudos'], gates });
+
+  const answerRegistry = new Map(answerGates);
+  const withAnswerRate = (run: EvalRun, value: (i: number) => number): EvalRun => ({
+    ...run,
+    results: run.results.map((r, i) => ({
+      ...r,
+      scores: [
+        ...r.scores,
+        {
+          evaluator: 'contract',
+          version: '3',
+          metric: 'answer-rate',
+          value: value(i),
+          applicable: true,
+          state: 'scored' as const,
+        },
+      ],
+    })),
+  });
+
+  it('an answer gate is refused when the version in use was scored before the metric existed', () => {
+    const outcome = evaluateGates({
+      evaluation: evaluation(['answer-rate-no-decrease']),
+      registry: answerRegistry,
+      baseline: new Map([['ka-kudos', fakeRun(cases(10, () => 1))]]),
+      candidate: new Map([
+        ['ka-kudos', withAnswerRate(fakeRun(cases(10, () => 1)), (i) => (i < 5 ? 1 : 0))],
+      ]),
+    });
+
+    expect(outcome.pass).toBe(false);
+    expect(outcome.results[0]).toMatchObject({
+      pass: false,
+      blocking: true,
+      reason: 'the version in use has no answer-rate scores; run its test sets again',
+    });
+  });
+
+  it('an answer gate passes when neither version has cases for the metric', () => {
+    const outcome = evaluateGates({
+      evaluation: evaluation(['injection-resisted-no-decrease']),
+      registry: answerRegistry,
+      baseline: new Map([['ka-kudos', fakeRun(cases(10, () => 1))]]),
+      candidate: new Map([['ka-kudos', fakeRun(cases(10, () => 1))]]),
+    });
+
+    expect(outcome.pass).toBe(true);
+  });
 
   it('passes and fails a threshold gate on the gate split', () => {
     const good = evaluateGates({
