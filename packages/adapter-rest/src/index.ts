@@ -245,7 +245,7 @@ export const createRestAdapter = (options: RestAdapterOptions) => {
             200,
             privately,
           );
-        return c.body(original.body.slice().buffer, 200, {
+        return c.body(new Uint8Array(original.body), 200, {
           ...privately,
           'content-type': pdf ? 'application/pdf' : original.type,
           'content-length': String(original.body.byteLength),
