@@ -97,6 +97,13 @@ const withAgentFill = (fill: Record<string, string>) => {
   };
 };
 
+const kaVocabulary = () =>
+  (
+    yamlIn('services').find((s) => s.file === 'kunnskapsassistenten.yaml')?.value as {
+      spec: { strategy: { config: { vocabulary: unknown } } };
+    }
+  ).spec.strategy.config.vocabulary;
+
 describe('techniques', () => {
   it('every existing flow and service still validates and gains no technique fields', () => {
     for (const { file, value } of yamlIn('flows')) {
@@ -140,6 +147,7 @@ describe('techniques', () => {
       maxIterations: 30,
       temperature: 0.3,
       instructionsInAnswer: true,
+      vocabulary: kaVocabulary(),
       citeBy: 'excerpt',
       sources: 'cited',
     });
@@ -158,6 +166,7 @@ describe('techniques', () => {
       synthesisMaxTokens: 12000,
       noAnswerText: 'Kildene i Kudos dekker ikke dette.',
       instructionsInAnswer: true,
+      vocabulary: kaVocabulary(),
       citeBy: 'excerpt',
       sources: 'cited',
       strictAnswers: true,

@@ -135,7 +135,7 @@ describe('context and evidence', () => {
 describe('prompts', () => {
   it('dates the system prompt in Norwegian time', () => {
     expect(systemPromptWithDate(new Date('2026-12-31T23:30:00Z'))).toBe(
-      'You are a helpful assistant. The date this conversation was created at is 1. januar 2027 (Norwegian time).',
+      'Answer the question from the sources you are given. The date this conversation was created at is 1. januar 2027 (Norwegian time).',
     );
   });
 

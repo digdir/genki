@@ -256,6 +256,7 @@ export const agentLoopKeys = [
   'noToolCallRetry',
   'noAnswerText',
   'instructionsInAnswer',
+  'vocabulary',
   'citeBy',
   'sources',
   'strictAnswers',

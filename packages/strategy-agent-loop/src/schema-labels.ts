@@ -95,6 +95,22 @@ const nb = {
     label: 'Stopperegel',
     values: { 'model-answers': 'Når modellen svarer', 'plan-covered': 'Når planen har kilder' },
   },
+  vocabulary: {
+    label: 'Fagord i spørsmålene',
+    help: 'Ord agenten kjenner igjen i spørsmål for å søke og vurdere kildene bedre.',
+  },
+  'vocabulary.metrics': { label: 'Måltall' },
+  'vocabulary.documentFamilies': { label: 'Dokumenttyper' },
+  'vocabulary.documentFamilies.terms': { label: 'Ord for dokumenttypen' },
+  'vocabulary.countedFamily': { label: 'Dokumenttype for tall i et år' },
+  'vocabulary.datedTerms': { label: 'Søkeord når spørsmålet har et år' },
+  'vocabulary.organisations': { label: 'Virksomheter' },
+  'vocabulary.wholeOrganisationTerms': { label: 'Ord for hele virksomheten' },
+  'vocabulary.qualifiers': { label: 'Ord som presiserer et måltall' },
+  'vocabulary.norwegianWords': { label: 'Ord som viser at spørsmålet er norsk' },
+  'vocabulary.expansions': { label: 'Utvidelser av søk' },
+  'vocabulary.expansions.term': { label: 'Ord' },
+  'vocabulary.expansions.alternatives': { label: 'Søk også etter' },
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
@@ -195,6 +211,22 @@ const en: Record<keyof typeof nb, LabelText> = {
       'plan-covered': 'When the plan has sources',
     },
   },
+  vocabulary: {
+    label: 'Domain words in the questions',
+    help: 'Words the agent recognises in questions to search and judge the sources better.',
+  },
+  'vocabulary.metrics': { label: 'Metrics' },
+  'vocabulary.documentFamilies': { label: 'Document types' },
+  'vocabulary.documentFamilies.terms': { label: 'Words for the document type' },
+  'vocabulary.countedFamily': { label: 'Document type for figures in a year' },
+  'vocabulary.datedTerms': { label: 'Search words when the question has a year' },
+  'vocabulary.organisations': { label: 'Organisations' },
+  'vocabulary.wholeOrganisationTerms': { label: 'Words for the whole organisation' },
+  'vocabulary.qualifiers': { label: 'Words that narrow a metric' },
+  'vocabulary.norwegianWords': { label: 'Words that show the question is Norwegian' },
+  'vocabulary.expansions': { label: 'Search expansions' },
+  'vocabulary.expansions.term': { label: 'Word' },
+  'vocabulary.expansions.alternatives': { label: 'Also search for' },
 };
 
 export const agentLoopSchemaLabels: SchemaLabels = {
@@ -215,6 +247,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     abstain: { 'x-advanced': true },
     stopRule: { 'x-advanced': true },
     strictAnswers: { 'x-advanced': true },
+    vocabulary: { 'x-advanced': true },
   },
   titles: { 'agent-loop': { nb: 'Agent (søker selv)', en: 'Agent (searches by itself)' } },
 };

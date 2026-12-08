@@ -384,7 +384,9 @@ describe('conversation routes for frontends', () => {
 
     expect(stored?.some((m) => m.role === 'system')).toBe(true);
     expect([...active, ...all].some((m) => m.role === 'system')).toBe(false);
-    expect(JSON.stringify([active, all])).not.toContain('helpful assistant');
+    expect(JSON.stringify([active, all])).not.toContain(
+      'Answer the questions in this conversation',
+    );
   });
 
   it('returns the form input stored with the user message', async () => {
@@ -775,7 +777,11 @@ describe('in-memory conversation store', () => {
 
     const messages = await store.messages(owner, conversation.id);
     const created = messages?.map((m) => m.created) ?? [];
-    expect(messages?.map((m) => m.text)).toEqual(['You are a helpful assistant.', 'a', 'b']);
+    expect(messages?.map((m) => m.text)).toEqual([
+      'Answer the questions in this conversation.',
+      'a',
+      'b',
+    ]);
     expect([...created].sort((x, y) => x - y)).toEqual(created);
     expect(new Set(created).size).toBe(created.length);
     expect(

@@ -168,7 +168,7 @@ describe('statistics', () => {
 
 describe('evaluators', () => {
   it('checks answer patterns, refusals and structured fields', async () => {
-    const contract = contractAssertions();
+    const contract = contractAssertions(['(?i)\\bfinner ikke\\b', '(?i)\\bvet ikke\\b']);
 
     const hit = await contract.evaluate(
       caseOf({ id: 'a', expected: { sources: [], answerPattern: '(?i)publisert' } }),
@@ -837,6 +837,45 @@ const answerCapability: Capability = {
 };
 
 const evaluators: Evaluator[] = [contractAssertions(), retrievalRecall()];
+
+describe('refusal patterns', () => {
+  it("the contract evaluator has no refusal phrases of its own: the test set's refusalPatterns decide, over the evaluator's", async () => {
+    const source = readFileSync(join(import.meta.dirname, 'evaluators.ts'), 'utf8');
+    const refused = async (contract: Evaluator, answer: string, patterns?: string[]) =>
+      values(
+        await contract.evaluate(
+          caseOf({ id: 'm', type: 'must_reject' }),
+          observation({ answer }),
+          patterns ? { ...ctx, refusalPatterns: patterns } : ctx,
+        ),
+      ).refusal;
+    const set = parseTestSet({
+      apiVersion: 'genai/v1',
+      kind: 'TestSet',
+      metadata: { tenant: '991825827', id: 'avvis', name: 'avvis', version: 1 },
+      spec: {
+        refusalPatterns: ['(?i)\\bukjent\\b'],
+        cases: [{ id: 'm', split: 'train', input: 'låst', type: 'must_reject' }],
+      },
+    });
+
+    expect(source).not.toMatch(/vet ikke|finner ikke|kan ikke svare/i);
+    expect(await refused(contractAssertions(), 'Jeg vet ikke.')).toBe(0);
+    expect(await refused(contractAssertions(['(?i)\\bvet ikke\\b']), 'Jeg vet ikke.')).toBe(1);
+    expect(
+      await refused(contractAssertions(['(?i)\\bvet ikke\\b']), 'Jeg vet ikke.', ['(?i)ukjent']),
+    ).toBe(0);
+    const run = await runEval({
+      target: kernelTarget(kernelWith([answering()], [answerCapability]), kari, 'answer'),
+      testSet: set,
+      evaluators: [contractAssertions()],
+      provenance: { commit: 'abc123', data: 'kudos@2026-10-01' },
+    });
+    expect(
+      run.results.flatMap((r) => r.scores.filter((x) => x.metric === 'refusal')),
+    ).toMatchObject([{ value: 1 }]);
+  });
+});
 
 describe('eval runner', () => {
   it('runs train and validation k times, never the holdout, and annotates every task', async () => {

@@ -40,7 +40,7 @@ export const systemPromptWithDate = (now: Date) => {
   }).formatToParts(now);
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
   const date = `${get('day')}. ${norwegianMonths[get('month') - 1]} ${get('year')}`;
-  return `You are a helpful assistant. The date this conversation was created at is ${date} (Norwegian time).`;
+  return `Answer the question from the sources you are given. The date this conversation was created at is ${date} (Norwegian time).`;
 };
 
 export const buildGenerationPrompt = (
