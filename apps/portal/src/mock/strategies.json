@@ -216,6 +216,7 @@
             "search.autoReadTopK",
             "search.displayLimit",
             "search.snippets",
+            "context",
             "noToolCallRetry",
             "stopRule"
           ],

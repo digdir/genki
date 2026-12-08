@@ -18,6 +18,7 @@ spec:
       - roundCheck
       - stopRule
       - reranker
+      - context
     presets:
       - id: today
         title:
@@ -31,7 +32,7 @@ spec:
         fills:
           verifier: verify-claims-final@1
           roundCheck: empty@1
-        settings:
+        settings: &recommended
           research.instructions: >
             ## Rolle og oppgave
 
@@ -219,6 +220,15 @@ spec:
               snippets: true
             abstain:
               partial: gaps
+      - id: recommended-ledger
+        title:
+          nb: Anbefalt, tømmer brukte svar
+          en: Recommended, clears used results
+        fills:
+          verifier: verify-claims-final@1
+          roundCheck: empty@1
+          context: ledger@1
+        settings: *recommended
     limits:
       maxTokens: 12000
       citeBy: [document, excerpt]
