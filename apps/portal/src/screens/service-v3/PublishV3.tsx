@@ -268,65 +268,87 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
       >
         <PublishChanges />
 
-        <section aria-labelledby="v3-publish-quality" className="v3-publish-section">
-          <div className="v3-publish-head">
-            <Heading level={2} data-size="xs" id="v3-publish-quality">
-              {t('v3Publish.qualityTitle')}
-            </Heading>
-            <span className="v3-publish-meta" aria-live="polite">
-              {qualityMeta}
-            </span>
-          </div>
-          {at ? <CompareCells comparison={store.comparison} /> : null}
-          {noRunLine ? (
-            <BasisLine text={t(noRunText(changes))} />
-          ) : anyway ? (
-            <BasisLine text={t('v3Publish.publishAnyway')} />
-          ) : null}
-        </section>
-
-        <section aria-labelledby="v3-publish-audience" className="v3-publish-section">
-          <Heading level={2} data-size="xs" id="v3-publish-audience">
-            {t('v3Publish.audienceTitle')}
-          </Heading>
-          <Fieldset aria-labelledby="v3-publish-audience">
-            {audienceIds
-              .filter((id) => offeredAudiences.has(id))
-              .map((id) => (
-                <Radio
-                  key={id}
-                  name="v3-publish-audience"
-                  label={t(audienceKeys[id])}
-                  checked={audience[0] === id}
-                  onChange={() => patch({ audience: [id as 'employees'] })}
-                />
-              ))}
-          </Fieldset>
-        </section>
+        {inUseVersion !== undefined ? (
+          <section aria-labelledby="v3-publish-quality" className="v3-publish-section">
+            <div className="v3-publish-head">
+              <Heading level={2} data-size="xs" id="v3-publish-quality">
+                {t('v3Publish.qualityTitle')}
+              </Heading>
+              <span className="v3-publish-meta" aria-live="polite">
+                {qualityMeta}
+              </span>
+            </div>
+            {at ? <CompareCells comparison={store.comparison} /> : null}
+            {noRunLine ? (
+              <BasisLine text={t(noRunText(changes))} />
+            ) : anyway ? (
+              <BasisLine text={t('v3Publish.publishAnyway')} />
+            ) : null}
+          </section>
+        ) : null}
 
         <section aria-labelledby="v3-publish-risk" className="v3-publish-section">
           <Heading level={2} data-size="xs" id="v3-publish-risk">
             {t('setupList.areaRisk')}
           </Heading>
-          {setup.risk ?? (
-            <>
-              <Fieldset aria-labelledby="v3-publish-risk">
-                {riskClasses.map((rc) => (
+          <div className="stack-sm">
+            <Heading level={3} data-size="2xs" id="v3-publish-risk-level">
+              {t('v3Publish.riskLevelTitle')}
+            </Heading>
+            {setup.risk ?? (
+              <>
+                <Fieldset aria-labelledby="v3-publish-risk-level">
+                  {riskClasses.map((rc) => (
+                    <Radio
+                      key={rc}
+                      name="v3-publish-risk"
+                      label={t(riskText[rc][0])}
+                      description={t(riskText[rc][1])}
+                      checked={riskClass === rc}
+                      onChange={() => patch(withRisk(rc))}
+                    />
+                  ))}
+                </Fieldset>
+                {riskClass && riskConfirmedFor(definition.spec) ? (
+                  <Paragraph data-size="sm">{t('v3Publish.riskConfirmed')}</Paragraph>
+                ) : null}
+              </>
+            )}
+          </div>
+          <div className="stack-sm">
+            <Heading level={3} data-size="2xs" id="v3-publish-audience">
+              {t('v3Publish.audienceTitle')}
+            </Heading>
+            <Fieldset aria-labelledby="v3-publish-audience">
+              {audienceIds
+                .filter((id) => offeredAudiences.has(id))
+                .map((id) => (
                   <Radio
-                    key={rc}
-                    name="v3-publish-risk"
-                    label={t(riskText[rc][0])}
-                    description={t(riskText[rc][1])}
-                    checked={riskClass === rc}
-                    onChange={() => patch(withRisk(rc))}
+                    key={id}
+                    name="v3-publish-audience"
+                    label={t(audienceKeys[id])}
+                    checked={audience[0] === id}
+                    onChange={() => patch({ audience: [id as 'employees'] })}
                   />
                 ))}
-              </Fieldset>
-              {riskClass && riskConfirmedFor(definition.spec) ? (
-                <Paragraph data-size="sm">{t('v3Publish.riskConfirmed')}</Paragraph>
-              ) : null}
-            </>
-          )}
+            </Fieldset>
+          </div>
+          <div className="stack-sm">
+            <Heading level={3} data-size="2xs">
+              {/* ds-ok: a label that is the subsection's heading, as Hvorfor publiserer du? below */}
+              <label htmlFor="v3-publish-purpose">{t('v3Publish.purposeTitle')}</label>
+            </Heading>
+            <Paragraph data-size="sm" className="v3-publish-meta" id="v3-publish-purpose-help">
+              {t('v3Setup.purposeDesc')}
+            </Paragraph>
+            <Textarea
+              id="v3-publish-purpose"
+              aria-describedby="v3-publish-purpose-help"
+              rows={3}
+              value={definition.spec.purpose}
+              onChange={(e) => patch({ purpose: e.target.value })}
+            />
+          </div>
         </section>
 
         {setup.problems}

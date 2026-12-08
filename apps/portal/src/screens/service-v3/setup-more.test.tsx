@@ -103,7 +103,7 @@ const lastSpec = (puts: string[]) =>
     .spec;
 
 describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
-  it('shows memory, files, input, result, fallback model and answer language with their current value', async () => {
+  it('shows memory, files, input, result and fallback model with their current value, and leaves the answer language to Om tjenesten', async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On);
     const more = await moreSection();
     for (const label of [
@@ -112,9 +112,9 @@ describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
       'Brukeren sender',
       'Resultat',
       'Reservemodell',
-      'Språk på svaret',
     ])
       expect(rowOf(more, label)).toBeTruthy();
+    expect(within(more).queryByText('Språk på svaret')).toBeNull();
   });
 
   it('a new draft shows each setting with its value and opens it without «Endre»', async () => {
@@ -148,6 +148,24 @@ describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
     const more = await moreSection();
     expect(within(more).getByText(/Ikke mulig: tjenesten svarer fra et annet system/)).toBeTruthy();
     expect(within(more).queryByRole('switch', { name: /Filer i samtalen/ })).toBeNull();
+  });
+
+  it('a remote agent has no Språk under Om tjenesten and no texts per language on Avansert › Instruksjoner', async () => {
+    await openService('fjern-agent-sprak', 'remote-agent');
+    await moreSection();
+    const about = (await screen.findByRole('heading', { level: 2, name: 'Om tjenesten' })).closest(
+      'section',
+    ) as HTMLElement;
+    expect(within(about).queryByRole('group', { name: /^Språk/ })).toBeNull();
+    window.location.hash = '#/services/fjern-agent-sprak/advanced/instructions';
+    expect(
+      await screen.findByText(
+        'Agenten har sine egne instruksjoner. Tjenesten har ingen tekster per språk.',
+        undefined,
+        { timeout: 15_000 },
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Instruksjoner per språk' })).toBeNull();
   });
 
   it('Oppsett’s «Flere innstillinger» shows both switches beside «Filer i samtalen»', async () => {

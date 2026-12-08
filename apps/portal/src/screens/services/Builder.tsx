@@ -424,6 +424,7 @@ export const Builder = ({
         ? (await api.datasets.list(tenant, signal)).map((d) => ({
             id: d.fullId,
             name: d.name || d.id,
+            ...(d.description ? { description: d.description } : {}),
             shared: (d.owner?.tenant ?? d.scope) !== tenant,
             documents: d.documents,
             updatedAt: d.updatedAt ?? null,
@@ -2860,6 +2861,7 @@ export const Builder = ({
       inUse: showsInUse ? service : (inUseDefinition ?? publishedDefinition),
       inUseFiles: inUseBase?.files ?? liveVersion?.files ?? {},
       inUseVersion: inUseVersion ?? liveVersion?.version,
+      inUseLoading: serverDraft && !isNew && publishedLatest.status === 'loading',
       draftRevision,
       changes: v3ChangeList,
       changeNames: {

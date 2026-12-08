@@ -1,5 +1,5 @@
 import { Button, Heading, Paragraph, Search } from '@digdir/designsystemet-react';
-import { ChevronUpIcon, DatabaseIcon, PlusIcon, WrenchIcon } from '@navikt/aksel-icons';
+import { DatabaseIcon, WrenchIcon } from '@navikt/aksel-icons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import { tools as builtInTools } from '../../data/services';
@@ -15,7 +15,7 @@ import { useT } from '../../i18n';
 import { platformToolBlock } from '../../data/platform-tools';
 import { datasetName, platformToolReason } from '../services/SetupTab';
 import { useServiceV3, type ToolOption } from './context';
-import { SetupRow, SetupSection, useOpenRow } from './setup-parts';
+import { SetupRow, SetupSection } from './setup-parts';
 
 /** An integration's tool is titled by its description; a platform tool has a name of its own. */
 export const toolTitle = (tool: Pick<ToolOption, 'name' | 'description' | 'platform'>) =>
@@ -91,6 +91,9 @@ const Picker = () => {
               <Icon icon={DatabaseIcon} size={18} />
               <span className="v3-setup-catalog-name">
                 <span>{d.name}</span>
+                {d.description ? (
+                  <span className="v3-setup-row-meta v3-setup-catalog-about">{d.description}</span>
+                ) : null}
                 {typeof d.documents === 'number' ? (
                   <span className="v3-setup-row-meta">
                     {t('v3Setup.documents', { count: d.documents })}
@@ -166,7 +169,6 @@ const Group = ({ title, children }: { title: string; children: ReactNode }) => {
 export const SourcesSection = () => {
   const t = useT();
   const { definition, inUse, datasets, tools, patch, readOnly } = useServiceV3();
-  const picker = useOpenRow('catalog');
   const refs = datasetsOf(definition.spec);
   const toolRefs = toolRefsOf(definition.spec);
   const toolOf = (ref: string) => tools?.find((x) => x.ref === ref);
@@ -211,7 +213,7 @@ export const SourcesSection = () => {
       inUseNote={inUseNote}
     >
       <div className="v3-setup-rows">
-        {refs.length + toolRefs.length === 0 ? (
+        {readOnly && refs.length + toolRefs.length === 0 ? (
           <Paragraph data-size="sm" className="v3-setup-meta">
             {t('v3Setup.noSources')}
           </Paragraph>
@@ -270,19 +272,8 @@ export const SourcesSection = () => {
           })}
         </div>
         {readOnly ? null : (
-          <div className="v3-setup-add" data-open={picker.isOpen || undefined}>
-            <button
-              type="button"
-              className="v3-setup-add-button"
-              aria-expanded={picker.isOpen}
-              onClick={picker.toggle}
-            >
-              <span className="v3-setup-tile">
-                <Icon icon={picker.isOpen ? ChevronUpIcon : PlusIcon} size={18} />
-              </span>
-              {picker.isOpen ? t('v3Setup.hide') : t('v3Setup.addFromCatalog')}
-            </button>
-            {picker.isOpen ? <Picker /> : null}
+          <div className="v3-setup-add" data-open>
+            <Picker />
           </div>
         )}
       </div>

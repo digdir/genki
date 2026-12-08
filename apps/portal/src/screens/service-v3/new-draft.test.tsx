@@ -127,15 +127,22 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
     expect(friendlyName('nb', everyName, () => 0)).toBe('Rolig Rev 2');
   });
 
-  it("a new draft's Oppsett is a form without Endre", async () => {
+  it("a new draft's Oppsett is a form without Endre, with Navn and Språk and no Formål", async () => {
     await newDraft();
     const about = document.getElementById('omrade-purpose') as HTMLElement;
     expect(within(about).getByRole('textbox', { name: 'Navn' })).toBeTruthy();
-    expect(within(about).getByRole('textbox', { name: /^Formål/ })).toBeTruthy();
+    expect(within(about).getByRole('group', { name: /^Språk/ })).toBeTruthy();
+    expect(within(about).queryByRole('textbox', { name: /^Formål/ })).toBeNull();
     expect(within(about).queryByText('Brukere')).toBeNull();
     expect(within(about).queryByText('Risiko')).toBeNull();
     expect(screen.queryAllByRole('button', { name: /^Endre/ })).toHaveLength(0);
     expect(await screen.findByRole('button', { name: 'Bytt modell' })).toBeTruthy();
+  });
+
+  it('Oppsett offers no Historikk before the first publish, since there is no Logg to open', async () => {
+    await newDraft();
+    await screen.findByRole('textbox', { name: /^Egne instruksjoner/ });
+    expect(screen.queryByRole('link', { name: 'Historikk' })).toBeNull();
   });
 
   it('Oppsett has no side panel and no Kildekrav section', async () => {
@@ -215,7 +222,31 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
     await screen.findByRole('button', { name: 'Bekreft risikonivå' }, { timeout: 8000 });
     const section = document.getElementById('v3-publish-risk')?.closest('section') as HTMLElement;
     expect(within(section).getAllByText('Begrenset risiko')).toHaveLength(1);
-    expect(within(section).queryAllByRole('radio')).toHaveLength(0);
+    expect(
+      within(section)
+        .queryAllByRole('radio')
+        .filter((radio) => radio.getAttribute('name') !== 'v3-publish-audience'),
+    ).toHaveLength(0);
+  });
+
+  it('the publish step asks for Formål under Risiko og KI-forordningen and saves it as the purpose', async () => {
+    const { saved } = await newDraft();
+    window.location.hash = window.location.hash.replace(/\/setup$/, '/setup/publish');
+    const purpose = await screen.findByRole('textbox', { name: 'Formål' }, { timeout: 8000 });
+    const section = purpose.closest('section') as HTMLElement;
+    expect(
+      within(section).getByRole('heading', { level: 2, name: 'Risiko og KI-forordningen' }),
+    ).toBeTruthy();
+    expect(
+      within(section)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(['Risikonivå', 'Hvem er tjenesten for', 'Formål']);
+    fireEvent.change(purpose, { target: { value: 'Svarer på spørsmål om permisjon.' } });
+    await waitFor(
+      () => expect(saved.at(-1)?.definition.spec.purpose).toBe('Svarer på spørsmål om permisjon.'),
+      { timeout: 5000 },
+    );
   });
 
   it('a prohibited use on the publish step blocks the risk confirmation', async () => {

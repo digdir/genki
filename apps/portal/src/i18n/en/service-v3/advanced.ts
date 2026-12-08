@@ -4,6 +4,10 @@ export const v3Advanced = defineNamespace({
   title: 'Advanced',
   menu: 'Advanced settings',
   itemHow: 'Technique',
+  itemInstructions: 'Instructions',
+  instructionsRemote: 'The agent has its own instructions. The service has no texts per language.',
+  leadInstructions:
+    'Texts for each language the service answers in. Only needed when a language needs something other than the instructions on Setup.',
   itemTools: 'Tools',
   itemVariants: 'Variants',
   itemLimits: 'Limits',
