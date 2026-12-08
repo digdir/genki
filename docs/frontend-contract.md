@@ -445,7 +445,8 @@ A deep research step (`scope@1`) sends a **scope**: the same kind of plan with `
 
 - `ask` is `shorter`, `longer`, `bullets`, `table` or `scope`; `scope` also needs `scope`, a document type from the answer's sources (`document_type`), and keeps only those excerpts.
 - The platform reads the answer and the excerpts it cited from the caller's own conversation, never from the request, and rewrites from them without searching. Every claim is checked against those excerpts again.
-- Without `conversation_id`, or with an unknown `ask`, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
+- Every service with sources can refine: a technique without its own refine step, and an agent-loop or RAG service, rewrites with the platform's refine step.
+- Without `conversation_id`, with an unknown `ask`, or for an answer without sources, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
 - To regenerate a plan or refine turn, send its `genai_plan` or `genai_refine` again. The stored user message keeps them in `input.plan` and `input.refine`.
 
 ### Modes for one question
@@ -465,7 +466,7 @@ A service can end an answer with two or three questions the reader may ask next,
 
 - A stream sends them in a frame of their own, `{ "follow_ups": ["Hva var ventetiden i 2023?", "Hvordan ble den målt?"] }`, after the answer and its sources and before the frame with `finish_reason: "stop"`. An answer that is not streamed carries `follow_ups` at the top level.
 - They come in the language the answer is written in, at most 160 characters each. Show them under the latest answer only, and send the one the reader picks as the next question, as it reads.
-- None come for an answer that found nothing (`no_answer`), a refusal, a clarifying question, a plan turn, an output that is not an answer, or when writing them failed or took more than 8 seconds; the answer is the same either way. They are stored with the answer's message as `followUps`, so a reopened thread shows them under its latest answer.
+- None come for an answer that found nothing (`no_answer`), a refusal, an answer the technique's `citations@1` holds back (no model call is made for it), a clarifying question, a plan turn, an output that is not an answer, or when writing them failed or took more than 8 seconds; the answer is the same either way. They are stored with the answer's message as `followUps`, so a reopened thread shows them under its latest answer.
 - Each costs one small model call in the run, on the service's `followUps` model role or else its primary model, at most 400 output tokens: about 0.01 kr per answer on `gpt-5-mini`. `genai_follow_ups` on a plan turn is ignored.
 
 ### Memory

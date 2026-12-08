@@ -7,6 +7,7 @@ import { isSupportedSelector } from './html-fields.js';
 import { isReservedFieldName } from './html-meta.js';
 import { isPartsStrategy, type ChunkDocumentConfig, type ChunkStrategy } from './chunk-document.js';
 import type { MetadataStyle } from './chunking.js';
+import { convertingStep, IndexFault } from './failure-step.js';
 import { cellarListing, cellarSourceSpec, type CellarAccess } from './cellar.js';
 import type { ListingProgress } from './listing-progress.js';
 import { processHostPacer, webPace, type HostPacer } from './host-pacer.js';
@@ -1123,7 +1124,7 @@ const parquetRecordOf = (record: Record<string, unknown>): ParquetDocumentRecord
     typeof fields !== 'object' ||
     Array.isArray(fields)
   )
-    throw new Error('the record is not a Parquet row');
+    throw new IndexFault('not_parquet_row', 'the record is not a Parquet row');
   return record as unknown as ParquetDocumentRecord;
 };
 
@@ -1139,7 +1140,8 @@ export const knowledgeListingOf = async (
   signal: AbortSignal,
 ): Promise<Listing> => {
   const source = spec.source;
-  const converter = options.converter;
+  // A converter's error names the step convert in the failed-job log, not fetch (issue 1486).
+  const converter = options.converter && convertingStep(options.converter);
   const refused = knowledgeSourceRefusal(source.kind) ?? sourceProblem(spec, options);
   if (refused) throw new Error(refused);
   if (source.kind === 'website') {
@@ -1267,7 +1269,8 @@ export const knowledgeListingOf = async (
       },
       (record) => {
         const path = String(record.path);
-        if (!inside(root, path)) throw new Error('the file lies outside the folder');
+        if (!inside(root, path))
+          throw new IndexFault('outside_folder', 'the file lies outside the folder');
         return firstDocument(folder({ path, lastmod: String(record.lastmod) }), 'the file');
       },
       async (record, sha256) => {
@@ -1336,7 +1339,7 @@ export const knowledgeListingOf = async (
       (record) => {
         const info = record as unknown as BlobInfo;
         if (info.tenant !== scope.tenant || !info.path.startsWith(prefix))
-          throw new Error('the upload lies outside its dataset');
+          throw new IndexFault('outside_dataset', 'the upload lies outside its dataset');
         return firstDocument(
           uploadSource({
             blobs: { list: async () => [info], get: (i) => uploads.get(i) },

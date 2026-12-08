@@ -205,6 +205,19 @@ describe('knowledge listings', () => {
     expect((await all(listing)).map((d) => d.metadata.path)).toEqual(['veileder.md']);
   });
 
+  it('refuses to load an upload outside its dataset, with the reason outside_dataset', async () => {
+    const listing = await knowledgeListingOf(
+      spec({ kind: 'upload' }),
+      { uploads: new InMemoryBlobStore() },
+      scope,
+      signal,
+    );
+    // The load throws before it awaits anything, as an index job's fetch step catches it.
+    await expect(
+      (async () => listing.load({ tenant: 'another', path: 'uploads/other/veileder.md' }))(),
+    ).rejects.toMatchObject({ reason: 'outside_dataset' });
+  });
+
   it('a folder listing hashes each file and loads one document from its record', async () => {
     const root = await mkdtemp(join(tmpdir(), 'listing-'));
     await mkdir(join(root, 'docs'));
@@ -632,6 +645,9 @@ describe('a Parquet listing on the knowledge database', () => {
     await expect(listed.load({ id: 'x', path: 'a.md' })).rejects.toThrow(
       'the record is not a Parquet row',
     );
+    await expect(listed.load({ id: 'x', path: 'a.md' })).rejects.toMatchObject({
+      reason: 'not_parquet_row',
+    });
   });
 
   it('takes a parquet source on the knowledge database, and still refuses database and episerver', () => {

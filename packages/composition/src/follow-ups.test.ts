@@ -67,6 +67,7 @@ const run = async (
     content?: string;
     delayMs?: number;
     timeoutMs?: number;
+    heldBack?: boolean;
   } = {},
 ) => {
   const model = modelAnswering(
@@ -82,7 +83,11 @@ const run = async (
     use: model.use,
   } as unknown as InvocationContext;
   const events: Emitted[] = [];
-  for await (const event of withFollowUps(inner, options.timeoutMs).run(
+  for await (const event of withFollowUps(
+    inner,
+    options.timeoutMs,
+    async () => options.heldBack === true,
+  ).run(
     ctx,
     { data: { query: 'Hva sier årsrapportene om ventetid på telefon?' } },
     options.config ?? config(),
@@ -99,6 +104,14 @@ describe('suggested follow-up questions', () => {
     const { result } = await run(strategy(answer()));
 
     expect(followUpsOf(result)).toEqual(['Hva var ventetiden i 2023?', 'Hvordan ble den målt?']);
+  });
+
+  it('calls no follow-up model when the answer is held back, and passes the answer on unchanged', async () => {
+    const { result, asked, events } = await run(strategy(answer()), { heldBack: true });
+
+    expect(asked).toEqual([]);
+    expect(followUpsOf(result)).toEqual([]);
+    expect(events.some((e) => (e.data as { stage?: unknown }).stage === 'follow-ups')).toBe(false);
   });
 
   it('writes them with the follow-up model role, not the primary model, when the service names one', async () => {

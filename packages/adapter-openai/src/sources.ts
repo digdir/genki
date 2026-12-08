@@ -23,6 +23,7 @@ export interface SourceRecord {
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  concernedYear?: number;
   /** A source from a tool's own data, «Oppslag n» in «Kilder» (#758). */
   kind?: 'lookup';
   credit?: SourceCredit;
@@ -70,6 +71,7 @@ export interface OwuiSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  concerned_year?: number;
   kind?: 'lookup';
   credit?: SourceCredit;
   /** Present only on the person's own file: «conversation» for one sent in this chat, «kept» for a kept one. */
@@ -138,6 +140,7 @@ export const provenanceOf = (record: SourceRecord) => ({
   ...(record.publishedAt ? { published_at: record.publishedAt } : {}),
   ...(record.publisher ? { publisher: record.publisher } : {}),
   ...(record.documentType ? { document_type: record.documentType } : {}),
+  ...(record.concernedYear ? { concerned_year: record.concernedYear } : {}),
 });
 
 export interface CitationBundle {

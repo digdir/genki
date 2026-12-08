@@ -12,9 +12,9 @@ export interface FoundAnswer {
 }
 
 export interface AnswerReference {
-  label?: string;
+  labels: string[];
   title: string;
-  page?: number;
+  pages: number[];
   year?: number;
   url?: string;
 }
@@ -80,17 +80,17 @@ const safeHref = (url: string | undefined) =>
   url && /^(https?:\/\/|mailto:)[^\s<>"'\\]+$/i.test(url) ? url : undefined;
 
 const referenceOf = (
-  label: string | undefined,
+  labels: string[],
   source: NonNullable<Message['sources']>[number],
-  page?: number,
+  pages: number[],
   url?: string,
 ): AnswerReference => {
-  const year = yearOf(source.published_at);
+  const year = source.concerned_year ?? yearOf(source.published_at);
   const href = safeHref(url ?? source.url);
   return {
-    ...(label === undefined ? {} : { label }),
+    labels,
     title: source.title.trim(),
-    ...(page === undefined ? {} : { page }),
+    pages,
     ...(year === undefined ? {} : { year }),
     ...(href ? { url: href } : {}),
   };
@@ -102,22 +102,52 @@ const byLabel = (a: string, b: string) => {
   return Number.isFinite(x) && Number.isFinite(y) ? x - y : a.localeCompare(b);
 };
 
+const sourceKey = (source: NonNullable<Message['sources']>[number]) =>
+  source.document_id ?? source.url ?? source.title.trim();
+
 export const referencesOf = (message: Message): AnswerReference[] => {
   const sources = message.sources ?? [];
-  if (message.markers?.length)
-    return message.markers
-      .toSorted((a, b) => byLabel(a.marker, b.marker))
-      .flatMap((marker) => {
-        const source =
-          sources.find((s) => s.excerpts.some((e) => e.chunk_id === marker.chunk_id)) ??
-          sources.find((s) => s.document_id !== undefined && s.document_id === marker.document);
-        if (!source) return [];
-        const excerpt = source.excerpts.find((e) => e.chunk_id === marker.chunk_id);
-        return [referenceOf(marker.marker, source, excerpt?.page, excerpt?.url)];
-      });
+  if (message.markers?.length) {
+    const grouped = new Map<
+      string,
+      { source: (typeof sources)[number]; labels: string[]; pages: number[]; url?: string }
+    >();
+    for (const marker of message.markers.toSorted((a, b) => byLabel(a.marker, b.marker))) {
+      const source =
+        sources.find((s) => s.excerpts.some((e) => e.chunk_id === marker.chunk_id)) ??
+        sources.find((s) => s.document_id !== undefined && s.document_id === marker.document);
+      if (!source) continue;
+      const excerpt = source.excerpts.find((e) => e.chunk_id === marker.chunk_id);
+      const entry = grouped.get(sourceKey(source)) ?? {
+        source,
+        labels: [],
+        pages: [],
+        ...(excerpt?.url ? { url: excerpt.url } : {}),
+      };
+      if (!entry.labels.includes(marker.marker)) entry.labels.push(marker.marker);
+      if (excerpt?.page !== undefined && !entry.pages.includes(excerpt.page))
+        entry.pages.push(excerpt.page);
+      grouped.set(sourceKey(source), entry);
+    }
+    return [...grouped.values()].map((e) =>
+      referenceOf(
+        e.labels,
+        e.source,
+        e.pages.toSorted((a, b) => a - b),
+        e.url,
+      ),
+    );
+  }
   return sources.map((source) =>
-    referenceOf(source.index === undefined ? undefined : String(source.index), source),
+    referenceOf(source.index === undefined ? [] : [String(source.index)], source, []),
   );
+};
+
+const wholeQuestion = (question: string | undefined) => {
+  const flat = question?.replace(/\s+/g, ' ').trim();
+  if (!flat || flat.length <= answerTitleMax) return flat;
+  const cut = flat.slice(0, answerTitleMax - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), answerTitleMax / 2)).trimEnd()}…`;
 };
 
 export const answerDocumentOf = (
@@ -127,12 +157,13 @@ export const answerDocumentOf = (
 ): AnswerDocument => {
   let body = found.message.text.trim();
   const heading = /^#\s+(.+)(\n|$)/.exec(body);
-  const topic = found.topic.trim() === defaultTopic ? '' : found.topic.trim();
+  const named = found.topic.trim();
+  const topic = named === defaultTopic || named.endsWith('…') ? '' : named;
   const chosen = (
     title?.trim() ||
     heading?.[1]?.trim() ||
     topic ||
-    found.question?.split('\n')[0]?.trim() ||
+    wholeQuestion(found.question) ||
     words.untitled
   ).slice(0, answerTitleMax);
   if (heading && heading[1]?.trim() === chosen) body = body.slice(heading[0].length).trim();
@@ -141,9 +172,9 @@ export const answerDocumentOf = (
 
 export const referenceText = (reference: AnswerReference, words: AnswerWords) =>
   [
-    reference.label === undefined ? '' : `[${reference.label}] `,
+    reference.labels.length === 0 ? '' : `[${reference.labels.join(', ')}] `,
     reference.title,
-    reference.page === undefined ? '' : `, ${words.page(reference.page)}`,
+    reference.pages.length === 0 ? '' : `, ${reference.pages.map((p) => words.page(p)).join(', ')}`,
     reference.year === undefined ? '' : ` (${reference.year})`,
     '.',
   ].join('');
@@ -283,6 +314,6 @@ export const answerFileName = (title: string, extension: string) => {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 120)
-    .trim();
+    .replace(/[\s._-]+$/u, '');
   return `${stem || 'svar'}.${extension}`;
 };

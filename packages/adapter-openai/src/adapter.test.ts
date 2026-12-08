@@ -877,6 +877,8 @@ describe('plan turns and refine', () => {
         },
         cited: async (_request, id, task, agentId) => {
           asked.push(`${id}/${task}/${agentId}`);
+          if (id === 'min-traad' && task === 'uten-kilder')
+            return { text: 'Hei, hva kan jeg hjelpe med?', sources: [] };
           return id === 'min-traad' && task === 'task-1' ? earlier : undefined;
         },
       },
@@ -1044,6 +1046,20 @@ describe('plan turns and refine', () => {
 
     expect(response.status).toBe(404);
     expect((await response.json()).error.code).toBe('answer_not_found');
+    expect(invoked).toEqual([]);
+  });
+
+  it('refine of an answer without sources answers 400 invalid_refine, and runs nothing', async () => {
+    const { post, invoked } = withThread();
+    const response = await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: 'Kortere' }],
+      conversation_id: 'min-traad',
+      genai_refine: { of: 'uten-kilder', ask: 'shorter' },
+    });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe('invalid_refine');
     expect(invoked).toEqual([]);
   });
 

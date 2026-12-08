@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { discoverWithRetry } from './discovery-retry.js';
 import { withFollowUps } from './follow-ups.js';
-import { withGuarantees } from './guarantees.js';
+import { heldBackBy, withGuarantees } from './guarantees.js';
 import {
   unitPricesFor,
   type PriceSpec,
@@ -147,7 +147,12 @@ import {
   remoteAgentConfig,
 } from '@genai/strategy-remote';
 import { singleCall, singleCallConfig } from '@genai/strategy-single-call';
-import { builtinBlocks, createStepFlow, stepFlowConfig } from '@genai/strategy-step-flow';
+import {
+  builtinBlocks,
+  createStepFlow,
+  stepFlowConfig,
+  withRefineTurn,
+} from '@genai/strategy-step-flow';
 import { z as zod, type z } from 'zod';
 import {
   CatalogRegistry,
@@ -917,23 +922,29 @@ export const createRuntime = async (input: RuntimeInput) => {
   const wrap = input.wrapStrategy ?? ((strategy: Strategy) => strategy);
   const preferences = userPreferenceReader(configEntries);
   const liveSessions = input.liveSessions ?? new SessionChannels();
+  const refineTurn = { blocks, flows: stepFlowOf };
+  const guarantees = { flows: stepFlowOf, prices: unitPrices };
+  const heldBack = heldBackBy(guarantees);
   const serviceStrategies: Strategy[] = [
-    singleCall as Strategy,
-    agentLoop as Strategy,
-    usingRetrievalPorts(
-      createRagSingleShot({
-        retrieval: async (ctx, config, request) =>
-          createRagRetrieval(
-            await openRetrievalPorts(
-              ctx,
-              config as RuntimeConfig,
-              request,
-              keptSearch,
-              conversationFiles,
+    withRefineTurn(singleCall as Strategy, refineTurn),
+    withRefineTurn(agentLoop as Strategy, refineTurn),
+    withRefineTurn(
+      usingRetrievalPorts(
+        createRagSingleShot({
+          retrieval: async (ctx, config, request) =>
+            createRagRetrieval(
+              await openRetrievalPorts(
+                ctx,
+                config as RuntimeConfig,
+                request,
+                keptSearch,
+                conversationFiles,
+              ),
             ),
-          ),
-      }),
-    ) as Strategy,
+        }),
+      ) as Strategy,
+      refineTurn,
+    ),
     stepFlow,
     liveSession(liveSessions) as Strategy,
     createRemoteAgent({
@@ -948,7 +959,7 @@ export const createRuntime = async (input: RuntimeInput) => {
           withSourcesSetting(
             settings,
             withGuarantees(
-              guardStrategy(withFollowUps(withSettings(settings, strategy)), {
+              guardStrategy(withFollowUps(withSettings(settings, strategy), undefined, heldBack), {
                 decisions: true,
                 rules: ruleHooks,
                 answerLanguage: async (ctx, request, config, question) =>
@@ -963,7 +974,7 @@ export const createRuntime = async (input: RuntimeInput) => {
                 houseStyle: (ctx, _request, config, language) =>
                   houseStyleFor(settings, ctx, config, language),
               }),
-              { flows: stepFlowOf, prices: unitPrices },
+              guarantees,
             ),
           ),
           { hooks: hookRuntime.forContext, invoke: hookRuntime.invoke },
