@@ -1487,7 +1487,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       const kept = parseCitations(answer, workspace.citationIndex).length
         ? workspace.citationIndex
         : undefined;
-      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy, kept);
+      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy, {
+        cited: kept,
+        ...(citeBy === 'excerpt'
+          ? { unread: (id: string) => workspace.seen.has(id) && !workspace.chunks.has(id) }
+          : {}),
+      });
       if (marked) {
         workspace.citationIndex = marked.index;
         workspace.citationQuotes = new Map();

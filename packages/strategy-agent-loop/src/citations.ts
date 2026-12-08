@@ -415,7 +415,10 @@ export const chunkIdsToMarkers = <C extends { chunkId: string; document?: string
   text: string,
   known: C[],
   citeBy: CiteBy = 'document',
-  cited: CitationIndex = new Map(),
+  {
+    cited = new Map(),
+    unread = () => false,
+  }: { cited?: CitationIndex | undefined; unread?: (id: string) => boolean } = {},
 ): { text: string; index: CitationIndex; chunks: C[] } | undefined => {
   const byId = new Map(known.map((c) => [c.chunkId, c]));
   const keyOf = (c: C) => (citeBy === 'excerpt' ? c.chunkId : documentKey(c));
@@ -430,7 +433,8 @@ export const chunkIdsToMarkers = <C extends { chunkId: string; document?: string
   let mapped = false;
   const plain = dropUnknownMarkers(text, cited);
   const rewritten = plain.replace(bracketed, (whole, square?: string, round?: string) => {
-    const ids = idsIn(square ?? round ?? '');
+    // An unread search hit has no excerpt to number: the read chunks beside it still get theirs.
+    const ids = idsIn(square ?? round ?? '').filter((id) => !unread(id));
     if (ids.length === 0 || !ids.every((id) => byId.has(id))) return whole;
     mapped = true;
     const marks = new Set<number>();

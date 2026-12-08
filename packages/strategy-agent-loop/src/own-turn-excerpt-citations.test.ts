@@ -9,6 +9,7 @@ import {
   result,
   retrieval,
   run,
+  toolMessages,
   type Script,
 } from './harness.test-utils.js';
 import { chunkIdsToMarkers, dropChunkIds } from './citations.js';
@@ -184,7 +185,7 @@ describe('an excerpt answer the agent writes in its own turn', () => {
     expect(deltas(out).at(-1)).toBe(out.text);
   });
 
-  it('lists an excerpt once when the answer cites by chunk id one that a draft numbered but did not cite', async () => {
+  it('lists an excerpt once, in the order the draft read them, when the answer cites by chunk id one that a draft numbered but did not cite', async () => {
     const out = await answerOwnTurn(
       [
         search,
@@ -196,7 +197,7 @@ describe('an excerpt answer the agent writes in its own turn', () => {
       { ...byExcerpt, strategy: { ...byExcerpt.strategy, sources: 'read' as const } },
     );
 
-    expect(out.sources.map((s) => s.chunkId).sort()).toEqual(['c1', 'c2', 'c3']);
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2', 'c3']);
   });
 
   it('removes a chunk id the agent cites from a search hit it never read, so no raw id reaches the reader', async () => {
@@ -209,6 +210,17 @@ describe('an excerpt answer the agent writes in its own turn', () => {
     expect(out.text).toBe(`${shareClaim} [1] (s. 10).\n\n${dataClaim} (s. 11).`);
     expect(out.meta?.citations).toEqual([{ index: 1, chunkId: 'c1', document: 'd1' }]);
     expect(out.notices).toContainEqual({ stage: 'answer-discarded', reason: 'unknown-markers' });
+  });
+
+  it('numbers the read chunk in a bracket that also names a search hit the agent never read', async () => {
+    const out = await answerOwnTurn([
+      search,
+      () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+      () => result(`${shareClaim} [c1, c3] (s. 10).`),
+    ]);
+
+    expect(out.text).toBe(`${shareClaim} [1] (s. 10).`);
+    expect(out.meta?.citations).toEqual([{ index: 1, chunkId: 'c1', document: 'd1' }]);
   });
 
   it('asks for the chunk id in the active-filters line too, as the tools do', async () => {
@@ -244,6 +256,23 @@ describe('an excerpt answer the agent writes in its own turn', () => {
     expect(gateSystemHint('KI', rejected, undefined, 'excerpt')).not.toContain('[N]');
     expect(gateSystemHint('KI', rejected, undefined)).toContain('using their [N] markers');
   });
+
+  it('sends the agent the grounding hint that asks for the chunk id when a draft it asked for cites nothing', async () => {
+    const out = await answerOwnTurn(
+      [
+        search,
+        () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+        () => result('', [call('generate_response', { query: 'KI i staten' })]),
+        () => result(`${shareClaim} [c1] (s. 10).`),
+      ],
+      [`${shareClaim}.`],
+    );
+
+    const hint = toolMessages(out.loops[3]).at(-1) ?? '';
+    expect(hint).toContain('Grounding gate rejected the answer');
+    expect(hint).toContain('by the chunk_id you read each under, as [chunk_id]');
+    expect(hint).not.toContain('[N]');
+  });
 });
 
 describe('turning chunk ids into markers', () => {
@@ -257,16 +286,17 @@ describe('turning chunk ids into markers', () => {
   it('gives a chunk id the number the kept markers already give its excerpt', () => {
     const kept = new Map([[1, 'c1']]);
 
-    expect(chunkIdsToMarkers('Andel [1]. Igjen [c1].', [share], 'excerpt', kept)?.text).toBe(
-      'Andel [1]. Igjen [1].',
-    );
+    expect(
+      chunkIdsToMarkers('Andel [1]. Igjen [c1].', [share], 'excerpt', { cited: kept })?.text,
+    ).toBe('Andel [1]. Igjen [1].');
   });
 
   it("gives a chunk id its document's number among the kept markers when citing documents", () => {
     const kept = new Map([[1, 'c1']]);
 
     expect(
-      chunkIdsToMarkers('Andel [1]. Hinder [c2].', [share, skills], 'document', kept)?.text,
+      chunkIdsToMarkers('Andel [1]. Hinder [c2].', [share, skills], 'document', { cited: kept })
+        ?.text,
     ).toBe('Andel [1]. Hinder [1].');
   });
 
