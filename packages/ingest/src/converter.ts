@@ -122,8 +122,13 @@ export class NoTextLayerError extends Error {
 
 export class DocumentTooLargeError extends Error {
   override readonly name = 'DocumentTooLargeError';
-  constructor(document: string, maxBytes: number) {
+  /** The limit in bytes, and the file's size when it was measured: the failed-job log names both. */
+  readonly limit: number;
+  readonly size?: number;
+  constructor(document: string, maxBytes: number, size?: number) {
     super(`${document} exceeds the conversion size limit of ${maxBytes} bytes`);
+    this.limit = maxBytes;
+    if (size !== undefined) this.size = size;
   }
 }
 

@@ -12,6 +12,7 @@ export * from './document-records.js';
 export * from './documents.js';
 export * from './episerver.js';
 export * from './enrichment.js';
+export * from './failure-step.js';
 export * from './folder.js';
 export * from './html.js';
 export * from './html-parts.js';
