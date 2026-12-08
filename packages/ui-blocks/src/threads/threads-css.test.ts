@@ -104,6 +104,26 @@ describe('the Threads styles', () => {
     expect(title).toContain('overflow: hidden');
   });
 
+  it('size the design’s box beside its row to a line that reads well, inside the window’s edge (kunnskapsassistenten #289)', () => {
+    const box = ruleFor(".uib-threads[data-variant='nav'] .uib-threads-overlay");
+    expect(box).toContain(
+      'inset-inline-end: var(--genai-threads-overlay-edge-gap, var(--ds-size-4))',
+    );
+    expect(box).toContain('inline-size: fit-content');
+    expect(box).toContain('max-inline-size: var(--genai-threads-overlay-max-inline-size, 45ch)');
+  });
+
+  it('leave the row’s own focus ring in sight beside the design’s box, which draws none, and keep the ring on the box over a row', () => {
+    expect(
+      ruleFor(
+        ".uib-threads[data-variant='nav'] .uib-threads-thread:focus-visible > .uib-threads-overlay",
+      ),
+    ).toContain('outline-style: none');
+    expect(ruleFor('.uib-threads-thread:focus-visible > .uib-threads-overlay')).toContain(
+      'outline-style: solid',
+    );
+  });
+
   it('stop a row reached by keyboard below the design’s «Ny tråd», not under it (WCAG 2.4.11)', () => {
     const below = ruleFor(
       ".uib-threads[data-variant='nav'] :is(a, button, input, [tabindex]):not(.uib-threads-new)",

@@ -102,9 +102,14 @@
                 «Ny tråd» across the panel, its words alone, in a row of its own that stays in view
                 while the list scrolls under it, a row reached by keyboard stopping below it. A
                 row's «…» stands over the row's end on hover or focus, and always beside it where
-                nothing can hover. A cut title's box opens down over the row, at its width, and
-                moves up as far as it must to stay inside the box the list scrolls in, so it never
-                covers what is pinned under the list, such as the reader at the panel's foot.
+                nothing can hover. A cut title's box opens beside the row, level with its top,
+                outside the list and over the edge of what stands beside it, so it covers no row and
+                every row can still be clicked. It is at most
+                <code>--genai-threads-overlay-max-inline-size</code> wide, and no wider than the
+                window has room for; from a row near the window's foot it moves up. With less room
+                beside the list than a row is wide, as in the shell's drawer, there is no box, since
+                it could only cover other rows: the title stays cut, and the link is still named by
+                the whole title.
               </li>
             </ul>
             <h2>What it does</h2>
@@ -355,7 +360,7 @@
                 <tr>
                   <td><code>--genai-threads-menu-size</code></td>
                   <td><code>--ds-size-8</code></td>
-                  <td>a row's «…», and the room a cut title's box keeps for it (<em>nav</em>)</td>
+                  <td>a row's «…» (<em>nav</em>)</td>
                 </tr>
                 <tr>
                   <td><code>--genai-threads-meta-color</code></td>
@@ -414,6 +419,14 @@
                   <td><code>--genai-threads-overlay-edge-gap</code></td>
                   <td><code>--ds-size-4</code></td>
                   <td>space the box keeps from the window's edge</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-threads-overlay-max-inline-size</code></td>
+                  <td>45ch</td>
+                  <td>
+                    the widest the box beside a row gets, so its title wraps to a readable line
+                    (<em>nav</em>)
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-threads-overlay-padding-block</code></td>
@@ -565,6 +578,11 @@
                 thread. Whole questions as titles made the hover box tens of lines tall, over the
                 rows the reader was moving to (kunnskapsassistenten #289).
               </li>
+              <li>
+                A box opened down over the rows under it took their clicks: a click where the next
+                row stood opened the hovered thread instead, which made it hard to switch threads
+                (kunnskapsassistenten #289). Beside the list it covers no row.
+              </li>
               <li>No counter for the number of threads.</li>
               <li>
                 Collapsed, the primary sidebar shows only the show button, «Ny tråd» and «Tråder».
@@ -582,6 +600,11 @@
               <li>
                 Should the list sort by the last answer rather than the start? That needs a time of
                 the last change on <code>Conversation</code>.
+              </li>
+              <li>
+                Should a cut title's box open toward the inline start when the list stands at the
+                window's inline end? The assistant puts the list at the inline start, so today a
+                list at the other end shows no box.
               </li>
             </ul>
           </div>
