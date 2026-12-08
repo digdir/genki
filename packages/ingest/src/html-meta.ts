@@ -24,7 +24,7 @@ export const builtInFieldNames: readonly string[] = [
 
 /**
  * The names search reads from a hit's fields besides a document's own: each chunk's metadata and
- * its place (page, file, heading path, file link), and the stored row's own columns. A meta tag may
+ * its place (page, file, heading path, file link, element id), and the stored row's own columns. A meta tag may
  * never set one of these either, or a file could set the link a source opens.
  */
 export const hitFieldNames: readonly string[] = [
@@ -35,6 +35,7 @@ export const hitFieldNames: readonly string[] = [
   'page',
   'pageEnd',
   'headingPath',
+  'element_id',
   'ingested_at',
   'owner_orgnr',
 ];
