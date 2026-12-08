@@ -306,12 +306,9 @@ describe('the reason a knowledge job failed (issue 1486)', () => {
     });
   });
 
-  it('a CELLAR query refusal and a text CELLAR does not have log their reasons', () => {
+  it('a CELLAR query refusal logs the reason cellar_query_refused', () => {
     const refused = new CellarQueryRefused('cellar:subjects:REG', 0, 400, 'Error SP030: bad');
     expect(failureFields(index, refused)).toMatchObject({ reason: 'cellar_query_refused' });
-    // CELLAR's 404 class is not exported, so it is known by its name.
-    const notFound = Object.assign(new Error('x'), { name: 'CellarNotFound' });
-    expect(failureFields(index, notFound)).toMatchObject({ reason: 'cellar_not_found' });
   });
 
   it('an unknown error logs only its name and code, with the step other', () => {

@@ -161,9 +161,6 @@ const reasonOf = (error: unknown): Record<string, unknown> => {
   if (error instanceof CellarQueryRefused) return { reason: 'cellar_query_refused' };
   if (error instanceof CellarUnavailable) return { reason: 'cellar_unavailable' };
   if (error instanceof CellarListingIncomplete) return { reason: 'cellar_listing_incomplete' };
-  // CELLAR's 404 class is not exported, so it is known by its name.
-  if (error instanceof Error && error.name === 'CellarNotFound')
-    return { reason: 'cellar_not_found' };
   if (error instanceof IndexFault) return { reason: error.reason };
   if (error instanceof GenerationBusy) return { reason: 'generation_busy' };
   if (error instanceof StaleRecord) return { reason: 'stale_record' };
