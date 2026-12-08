@@ -77,6 +77,7 @@ import { isLookup, lookupRecord, lookupLabel, uncitedLookups } from './lookups.j
 import {
   chunkIdsToMarkers,
   documentKey,
+  dropChunkIds,
   dropUnknownMarkers,
   numberByPublished,
   parseCitations,
@@ -1260,7 +1261,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : undefined;
       const effective = grounding ?? sufficiency;
       const hint = effective
-        ? gateSystemHint(query, effective, summary ?? buildEvidenceSummary(workspace, query))
+        ? gateSystemHint(
+            query,
+            effective,
+            summary ?? buildEvidenceSummary(workspace, query),
+            citeBy,
+          )
         : undefined;
       if (effective && effective.status !== 'sufficient' && generated && hint !== undefined)
         results = withGateHint(results, hint);
@@ -1477,7 +1483,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     }
 
     if (!clarification && answer !== undefined) {
-      // Chunk ids number after the markers that already lead to an excerpt, as in a draft's (#1459).
+      // Chunk ids number after the markers that already lead to a source, as in a draft's (#1459).
       const kept = parseCitations(answer, workspace.citationIndex).length
         ? workspace.citationIndex
         : undefined;
@@ -1486,7 +1492,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         workspace.citationIndex = marked.index;
         workspace.citationQuotes = new Map();
         workspace.sentenceIds = { located: 0, missed: 0 };
-        workspace.sourceOrder = kept ? [...workspace.sourceOrder, ...marked.chunks] : marked.chunks;
+        workspace.sourceOrder = kept
+          ? sourcesFirst(workspace.sourceOrder, marked.chunks)
+          : marked.chunks;
         yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'chunk-ids' } };
         yield { type: 'kernel.part.delta', data: { text: marked.text } };
         answer = marked.text;
@@ -1567,7 +1575,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         yield { type: 'kernel.part.delta', data: { text: answer } };
       }
       if (citeBy === 'excerpt') {
-        const shown = dropUnknownMarkers(answer, workspace.citationIndex);
+        const shown = dropChunkIds(
+          dropUnknownMarkers(answer, workspace.citationIndex),
+          (id) => workspace.seen.has(id) || workspace.chunks.has(id),
+        );
         if (shown !== answer) {
           yield {
             type: 'kernel.notice',

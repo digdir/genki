@@ -741,8 +741,16 @@ export const formatClarificationHint = (d: SufficiencyDecision) =>
 export const formatFinalizeWithUncertaintyHint = (d: SufficiencyDecision) =>
   `[SYSTEM: Sufficiency gate cannot resolve the remaining gap within budget. ${d.reasoning}${missingSuffix(d)} Finalize with an explicit uncertainty or conflict explanation rather than continuing to search.]`;
 
-export const formatGroundingHint = (d: SufficiencyDecision) =>
-  `[SYSTEM: Grounding gate rejected the answer. ${d.reasoning} Do one of two things: (1) cite the specific retrieved chunks that support each claim, using their [N] markers; or (2) state plainly that the knowledge base does not cover this question. Do NOT answer from prior knowledge or memory — an uncited answer is indistinguishable to the reader from a sourced one.]`;
+const citeChunksBy = {
+  document: 'using their [N] markers',
+  excerpt: 'by the chunk_id you read each under, as [chunk_id]',
+};
+
+export const formatGroundingHint = (
+  d: SufficiencyDecision,
+  citeBy: 'document' | 'excerpt' = 'document',
+) =>
+  `[SYSTEM: Grounding gate rejected the answer. ${d.reasoning} Do one of two things: (1) cite the specific retrieved chunks that support each claim, ${citeChunksBy[citeBy]}; or (2) state plainly that the knowledge base does not cover this question. Do NOT answer from prior knowledge or memory — an uncited answer is indistinguishable to the reader from a sourced one.]`;
 
 export const groundingDecision = (w: Workspace): SufficiencyDecision | undefined => {
   const cv = w.citationValidation;
@@ -773,6 +781,7 @@ export const gateSystemHint = (
   query: string,
   d: SufficiencyDecision,
   s: EvidenceSummary | undefined,
+  citeBy: 'document' | 'excerpt' = 'document',
 ): string => {
   switch (d.suggestedStrategy) {
     case 'read-more':
@@ -780,7 +789,7 @@ export const gateSystemHint = (
     case 'ask-clarification':
       return formatClarificationHint(d);
     case 'grounding':
-      return formatGroundingHint(d);
+      return formatGroundingHint(d, citeBy);
     case 'finalize':
       return d.status === 'sufficient'
         ? formatFinalizeHint(d)

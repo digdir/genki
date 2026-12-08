@@ -397,6 +397,19 @@ export const sourceListFilter = (push: (text: string) => void) => {
 
 const bracketed = /\[([^\]\n]{1,400})\]|\(([^)\n]{1,400})\)/g;
 
+const idsIn = (inside: string) =>
+  inside
+    .split(/[,;]\s*|\s+og\s+|\s+and\s+/)
+    .map((s) => s.trim().replace(/^chunk_id\s*[=:]\s*/i, ''));
+
+const spacedBracket = / ?(?:\[([^\]\n]{1,400})\]|\(([^)\n]{1,400})\))/g;
+
+/** Drops a bracket of chunk ids no marker stands for, such as a search hit that was never read. */
+export const dropChunkIds = (text: string, isChunkId: (id: string) => boolean) =>
+  text.replace(spacedBracket, (whole, square?: string, round?: string) =>
+    idsIn(square ?? round ?? '').every(isChunkId) ? '' : whole,
+  );
+
 /** Numbers chunk ids after the `cited` markers; a number not in `cited` goes, never taking a chunk's. */
 export const chunkIdsToMarkers = <C extends { chunkId: string; document?: string; url?: string }>(
   text: string,
@@ -417,9 +430,7 @@ export const chunkIdsToMarkers = <C extends { chunkId: string; document?: string
   let mapped = false;
   const plain = dropUnknownMarkers(text, cited);
   const rewritten = plain.replace(bracketed, (whole, square?: string, round?: string) => {
-    const ids = (square ?? round ?? '')
-      .split(/[,;]\s*|\s+og\s+|\s+and\s+/)
-      .map((s) => s.trim().replace(/^chunk_id\s*[=:]\s*/i, ''));
+    const ids = idsIn(square ?? round ?? '');
     if (ids.length === 0 || !ids.every((id) => byId.has(id))) return whole;
     mapped = true;
     const marks = new Set<number>();

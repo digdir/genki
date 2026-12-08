@@ -64,7 +64,7 @@ export const defaultSystemPrompt = composeSystemPrompt(searchPromptSections);
 export const toolsOnlySystemPrompt = composeSystemPrompt(toolsOnlyPromptSections);
 
 const documentPageCite = 'cite that page as plain text, such as "s. 67", never in square brackets.';
-// The agent is shown chunk ids, never excerpt numbers, so it cites what the loop can number (#1459).
+// Search and read results show chunk ids, not excerpt numbers, so the agent cites what the loop numbers (#1459).
 const excerptPageCite =
   'write that page right after the chunk_id of the chunk it comes from, in square brackets, as in "[chunk_id] (s. 67)", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt.';
 

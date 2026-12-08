@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normaliseCitationMarkers, sentenceUnits } from '@genai/port-model';
 import {
+  dropChunkIds,
   dropUnknownMarkers,
   resolveSentenceMarkers,
   sentenceIdFilter,
@@ -59,6 +60,14 @@ describe('answer cleanup on adversarial input', () => {
     expect(quickly(() => dropUnknownMarkers(' ['.repeat(50_000), index))).toBeLessThan(1000);
     expect(quickly(() => dropUnknownMarkers(` [${'1'.repeat(100_000)}`, index))).toBeLessThan(1000);
     expect(dropUnknownMarkers('Svar [1] og [7].', index)).toBe('Svar [1] og.');
+  });
+
+  it('removes a bracket of chunk ids no marker stands for in linear time', () => {
+    const isChunkId = (id: string) => id === 'c3';
+    expect(quickly(() => dropChunkIds(' ['.repeat(50_000), isChunkId))).toBeLessThan(1000);
+    expect(quickly(() => dropChunkIds(' ('.repeat(50_000), isChunkId))).toBeLessThan(1000);
+    expect(quickly(() => dropChunkIds(`[${'c, '.repeat(50_000)}`, isChunkId))).toBeLessThan(1000);
+    expect(dropChunkIds('Data [c3] (s. 11).', isChunkId)).toBe('Data (s. 11).');
   });
 
   it('compares a cited answer with its draft in linear time', () => {
