@@ -977,6 +977,7 @@ export class RunMapper {
     if (stage === 'answer-truncated') return this.truncated(e, ts, data);
     if (stage === 'exhausted' || stage === 'recovered-empty') return this.exhausted(e, ts, data);
     if (stage === 'model-refused') return this.refused(e, ts, data);
+    if (stage === 'follow-ups') return this.followUps(e, ts, data);
     if (kind === 'decision') return this.decision(e, ts, data);
     if (kind === 'documents') {
       this.enter('search');
@@ -1676,6 +1677,20 @@ export class RunMapper {
       }),
       true,
     );
+  }
+
+  private followUps(e: Event, ts: number, data: Data) {
+    const questions = num(data.questions) ?? 0;
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.followUpsTitle'),
+      summary:
+        questions > 0 ? t('steps.followUps', { count: questions }) : t('steps.followUpsNone'),
+      at: this.offset(ts),
+      blocks: [],
+      ...this.rawOf(data),
+    });
   }
 
   private guarantee(e: Event, ts: number, data: Data) {

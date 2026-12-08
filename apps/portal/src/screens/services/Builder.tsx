@@ -2861,7 +2861,6 @@ export const Builder = ({
       inUse: showsInUse ? service : (inUseDefinition ?? publishedDefinition),
       inUseFiles: inUseBase?.files ?? liveVersion?.files ?? {},
       inUseVersion: inUseVersion ?? liveVersion?.version,
-      inUseLoading: serverDraft && !isNew && publishedLatest.status === 'loading',
       draftRevision,
       changes: v3ChangeList,
       changeNames: {

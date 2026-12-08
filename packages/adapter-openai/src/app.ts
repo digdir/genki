@@ -203,6 +203,7 @@ export interface StoredSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  concerned_year?: number;
   kind?: 'lookup';
   credit?: SourceCredit;
   /** The person's own file, kept so a reopened conversation still marks it (#1377 Q8). */
@@ -1210,6 +1211,13 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       if (!earlier)
         return fail(c, 'answer_not_found', 'No answer of that task in this conversation.', 404);
       refine = refineInput(earlier, askedRefine.refine);
+      if (refine.chunks.length === 0)
+        return fail(
+          c,
+          'invalid_refine',
+          'That answer has no sources, so there is nothing to rewrite it from.',
+          400,
+        );
     }
     const turnInput = {
       ...values,
@@ -2108,6 +2116,7 @@ const storedSource = (s: OwuiSource): StoredSource => ({
   ...(s.published_at === undefined ? {} : { published_at: s.published_at }),
   ...(s.publisher === undefined ? {} : { publisher: s.publisher }),
   ...(s.document_type === undefined ? {} : { document_type: s.document_type }),
+  ...(s.concerned_year === undefined ? {} : { concerned_year: s.concerned_year }),
   ...lookupOf(s),
   ...(s.own === undefined ? {} : { own: s.own }),
 });

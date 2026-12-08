@@ -96,6 +96,17 @@ describe('meta tags as document fields', () => {
     }
   });
 
+  it("a meta tag can never set a chunk's element id, the anchor a source's excerpt opens", () => {
+    for (const name of ['element_id', 'Element_ID']) {
+      const parsed = pipelineSpec.safeParse({
+        name: 'EU',
+        source: { kind: 'upload', meta: [name] },
+      });
+      expect(parsed.success, name).toBe(false);
+    }
+    expect(htmlMeta('<meta name="element_id" content="x">', ['element_id']).fields).toEqual({});
+  });
+
   it("an HTML file's canonical link becomes its document's url when the source has none", async () => {
     const doc = await uploaded(page(euHead), ['celex']);
     expect(doc.url).toBe(

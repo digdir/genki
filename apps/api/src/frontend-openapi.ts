@@ -205,7 +205,7 @@ const Source = z
           .string()
           .optional()
           .describe(
-            "The excerpt's PDF opened at its page, `…#page=N`: the address the document's own record gives the excerpt's file. Present only for an http or https PDF; the source's `url` stays the document's page.",
+            "Where the excerpt opens. For a PDF excerpt with a `page`: its PDF opened at that page, `…#page=N`, the address the document's own record gives the excerpt's file, present only for an http or https PDF. For an excerpt of a web page with no `page`: the document's http or https page opened at the element the excerpt starts in, `…#<id>`, present only when the index knows that element's id. The source's `url` stays the document's page.",
           ),
         markers: z
           .array(z.string())
@@ -406,7 +406,7 @@ const ChatRequest = z
       .regex(/^[a-z][a-z0-9-]{0,31}$/)
       .optional()
       .describe(
-        "Run this one question in a mode the service's owner listed on the chat block (`modes` in `spec.interface.layout`), such as `research`. The server takes the mode's technique and preset from the service definition only. Refused with `mode_off` when the service offers no mode with that id, and with 429 `mode_limit_reached` once the login has spent the mode's monthly kroner cap (ADR 0091).",
+        "Run this one question in a mode the service's owner listed on the chat block (`modes` in `spec.interface.layout`), such as `research`. The server takes the mode's technique and preset from the service definition only. Refused with `invalid_mode` when it is not a well-formed mode id, with `mode_off` when a well-formed id names no mode the service offers, and with 429 `mode_limit_reached` once the login has spent the mode's monthly kroner cap (ADR 0091).",
       ),
     genai_keep: z
       .array(z.string().min(1).max(200))

@@ -142,7 +142,7 @@ const Meta = ({ text: shown, before: other }: { text: string; before: string | u
   );
 };
 
-const usePanel = (own = false) => {
+const usePanel = (own = false, part: 'all' | 'text' = 'text') => {
   const t = useT();
   const { api, tenant, definition, patch, readOnly } = useServiceV3();
   const inherited = useInheritedHouseStyle(api, tenant);
@@ -157,7 +157,7 @@ const usePanel = (own = false) => {
       readOnlyAsText
       houseStyleReadOnly
       fullPrompt={fullPrompt}
-      part="text"
+      part={part}
       {...(own
         ? {
             textLabel: t('v3Setup.instructionsOwnText'),
@@ -177,7 +177,7 @@ export const LanguageTexts = () => {
   const language = chosen && languages.includes(chosen) ? chosen : (languages[0] ?? 'nb');
   const fixed = !!flowOf(definition.spec) || definition.spec.strategy.id === 'remote-agent';
   const recipe = useRecipeLine(definition.spec);
-  const panel = usePanel(!!recipe);
+  const panel = usePanel(!!recipe, 'all');
   if (definition.spec.strategy.id === 'remote-agent')
     return <Paragraph data-size="sm">{t('v3Advanced.instructionsRemote')}</Paragraph>;
   if (readOnly)

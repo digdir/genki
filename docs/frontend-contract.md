@@ -445,7 +445,8 @@ A deep research step (`scope@1`) sends a **scope**: the same kind of plan with `
 
 - `ask` is `shorter`, `longer`, `bullets`, `table` or `scope`; `scope` also needs `scope`, a document type from the answer's sources (`document_type`), and keeps only those excerpts.
 - The platform reads the answer and the excerpts it cited from the caller's own conversation, never from the request, and rewrites from them without searching. Every claim is checked against those excerpts again.
-- Without `conversation_id`, or with an unknown `ask`, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
+- Every service with sources can refine: a technique without its own refine step, and an agent-loop or RAG service, rewrites with the platform's refine step.
+- Without `conversation_id`, with an unknown `ask`, or for an answer without sources, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
 - To regenerate a plan or refine turn, send its `genai_plan` or `genai_refine` again. The stored user message keeps them in `input.plan` and `input.refine`.
 
 ### Modes for one question
@@ -453,8 +454,8 @@ A deep research step (`scope@1`) sends a **scope**: the same kind of plan with `
 A service's owner can give Chat modes, each a technique the reader turns on for one question: `modes: [{ id, label: { nb, en }, technique, preset, monthlyKr, agentMaySuggest }]` on the chat block in `spec.interface.layout`. Deep research is one mode, `research`; the older `research: { technique, preset, monthlyKr }` on the chat block still works and is read as the mode `research` labelled «Dyp research» / «Deep research». A frontend shows one chip per mode in the composer, labelled in the reader's language, on for the next question only, and sends that question with `"genai_mode": "<id>"`.
 
 - The server runs the technique and preset the definition names for that mode, for that turn only, in the same conversation. Nothing the caller sends chooses them.
-- `"genai_research": true` is an alias for `"genai_mode": "research"`. Sending both with different modes answers `400 invalid_mode`, as does a `genai_mode` that is not a mode id.
-- A mode the service does not offer answers `400 mode_off`. Once the login has spent the mode's `monthlyKr` kroner this calendar month (UTC), it answers `429 mode_limit_reached`; show that the month's allowance for that mode is used up and let the reader ask without it. Through the alias the same refusals keep their old codes, `400 research_off` and `429 research_limit_reached`.
+- `"genai_research": true` is an alias for `"genai_mode": "research"`. Sending both with different modes answers `400 invalid_mode`, as does a `genai_mode` that is not a well-formed mode id (a lowercase letter, then up to 31 lowercase letters, digits or hyphens).
+- A well-formed mode id the service does not offer answers `400 mode_off`. Once the login has spent the mode's `monthlyKr` kroner this calendar month (UTC), it answers `429 mode_limit_reached`; show that the month's allowance for that mode is used up and let the reader ask without it. Through the alias the same refusals keep their old codes, `400 research_off` and `429 research_limit_reached`.
 - Spend is counted from the priced model calls of mode runs, per login, service, mode and month. A run already started finishes even if it goes over. Each mode has its own cap; spending one leaves the others as they were.
 - The same mode is open on MCP (`genai_mode` in the tool's arguments) and A2A (`genai_mode` in the message's `metadata`), with the same cap and refusals.
 - A mode's technique may answer with a plan card first (the `deep-research` technique always does, with a scope). Send the edited plan back with the same `genai_mode` as well as `genai_plan`, or the turn runs the service's own technique instead.
@@ -465,7 +466,7 @@ A service can end an answer with two or three questions the reader may ask next,
 
 - A stream sends them in a frame of their own, `{ "follow_ups": ["Hva var ventetiden i 2023?", "Hvordan ble den målt?"] }`, after the answer and its sources and before the frame with `finish_reason: "stop"`. An answer that is not streamed carries `follow_ups` at the top level.
 - They come in the language the answer is written in, at most 160 characters each. Show them under the latest answer only, and send the one the reader picks as the next question, as it reads.
-- None come for an answer that found nothing (`no_answer`), a refusal, a clarifying question, a plan turn, an output that is not an answer, or when writing them failed or took more than 8 seconds; the answer is the same either way. They are stored with the answer's message as `followUps`, so a reopened thread shows them under its latest answer.
+- None come for an answer that found nothing (`no_answer`), a refusal, an answer the technique's `citations@1` holds back (no model call is made for it), a clarifying question, a plan turn, an output that is not an answer, or when writing them failed or took more than 8 seconds; the answer is the same either way. They are stored with the answer's message as `followUps`, so a reopened thread shows them under its latest answer.
 - Each costs one small model call in the run, on the service's `followUps` model role or else its primary model, at most 400 output tokens: about 0.01 kr per answer on `gpt-5-mini`. `genai_follow_ups` on a plan turn is ignored.
 
 ### Memory

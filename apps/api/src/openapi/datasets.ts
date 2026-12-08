@@ -221,6 +221,7 @@ const DatasetWithStatus = Dataset.extend({
     'parquet',
     'episerver',
     'cellar',
+    'stortinget',
     'endpoint',
     'none',
   ]),

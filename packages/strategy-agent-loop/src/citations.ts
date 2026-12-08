@@ -9,7 +9,8 @@ export type CitationIndex = Map<number, string>;
 
 export type CiteBy = 'document' | 'excerpt';
 
-const markers = /\[(\d+)\]/g;
+// A number in brackets followed by «(» is a Markdown link, not a footnote.
+const markers = /\[(\d+)\](?!\()/g;
 
 export const buildCitationIndex = (chunkIds: string[]): CitationIndex =>
   new Map(chunkIds.map((id, i) => [i + 1, id]));
@@ -302,7 +303,7 @@ export const locateSentences = (
   });
 };
 
-const unknownMarker = / ?\[(\d{1,3})\]/g;
+const unknownMarker = / ?\[(\d{1,3})\](?!\()/g;
 
 export const dropUnknownMarkers = (text: string, index: CitationIndex) =>
   text.replace(unknownMarker, (whole, n: string) => (index.has(Number(n)) ? whole : ''));

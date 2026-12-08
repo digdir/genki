@@ -8,12 +8,7 @@ export type V3Tab = (typeof v3Tabs)[number];
 /** Tabs with nothing to show until the service is published: they come back after the first publish. */
 export const v3TabsAfterPublish: readonly V3Tab[] = ['overview', 'quality', 'log'];
 
-/** Whether a service has been published, counting one whose version in use is still loading as published. */
-export const v3Published = (service: {
-  isNew: boolean;
-  inUse: unknown;
-  inUseLoading?: boolean | undefined;
-}): boolean => !service.isNew && (service.inUse !== undefined || service.inUseLoading === true);
+export const v3Published = (service: { isNew: boolean }): boolean => !service.isNew;
 
 /** The tab a service shows: a never-published one opens on Oppsett instead of the hidden Oversikt. */
 export const v3ShownTab = (tab: V3Tab, published: boolean): V3Tab =>

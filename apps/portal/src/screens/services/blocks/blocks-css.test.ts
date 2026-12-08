@@ -48,6 +48,14 @@ describe('the Grensesnitt tab’s stylesheet', () => {
     );
   });
 
+  it('keeps the box beside a row in the design’s list to as many characters a line as at full size, whatever the zoom', () => {
+    expect(
+      rule(".service-preview-frame .uib-threads[data-variant='nav'] .uib-threads-overlay"),
+    ).toBe(
+      'max-inline-size: calc( var(--genai-threads-overlay-max-inline-size, 45ch) * var(--preview-scale, 1) );',
+    );
+  });
+
   it('puts every suggestion in «Tekster» over its remove button, however wide the label', () => {
     expect(rule('.blocks-texts-suggestion')).toBe('flex-direction: column; align-items: start;');
     expect(rule('.blocks-texts-suggestion > .ds-field')).toBe('flex: none; align-self: stretch;');

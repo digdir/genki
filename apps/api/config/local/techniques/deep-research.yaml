@@ -105,6 +105,8 @@ spec:
       params:
         maxDocuments: '{{settings.maxDocuments}}'
         format: '{{settings.format}}'
+        secondsPerQuestion: 5
+        screening: true
     - id: by-scope
       switchOn: scope.next
       cases:
@@ -286,8 +288,10 @@ spec:
                             input:
                               document: '{{doc.id}}'
                               query: '{{scope.query}}'
+                              about: '{{doc}}'
                             params:
                               topK: 6
+                              typeField: type
                     - id: excerpts
                       name: Samle utdragene
                       block: rerank@1
@@ -383,8 +387,10 @@ spec:
                         input:
                           document: '{{doc.id}}'
                           query: '{{scope.query}}'
+                          about: '{{doc}}'
                         params:
                           topK: 8
+                          typeField: type
                       - id: row
                         name: Hent ut én rad
                         block: extract@1
@@ -429,6 +435,7 @@ spec:
                     labelsEn: '{{settings.columnsEn}}'
                   params:
                     context: true
+                    yearField: concerned_years
                     columns:
                       - {
                           key: document,

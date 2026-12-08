@@ -78,6 +78,8 @@ export const v3Setup = defineNamespace({
   languageFollow: 'Answer in the language the user writes in',
   languageFollowDesc:
     'When someone writes in another language, the service answers in that language.',
+  languageFollowStandard: 'Answers now follow the Written standard in answers setting.',
+  languageValueStandard: '{language}, answers follow Written standard in answers',
   languageValueFollow: '{language}, answers in the language the user writes in',
   languageTextsElsewhere: 'The service has texts of its own per language.',
   languageTextsLink: 'See Advanced, Instructions',

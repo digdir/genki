@@ -6,12 +6,12 @@ icon: source
 color: '#607b88'
 status: External
 external: true
-summary: Stortinget's cases and written questions with the minister's answers, kept for stortinget@1 (ADR 0082).
-description: Stortinget's open REST API, JSON without a login, 100 calls a minute. The worker reads each session's cases, their votes and its written questions with the answers from 2011-2012, under NLOD 2.0 with credit to Stortinget, into platform tables that stortinget@1 searches (ADR 0082). Hearing submissions are never read.
+summary: Stortinget's cases and written questions with the minister's answers, kept for stortinget@1 (ADR 0082), and its innstillinger, ingested into the Stortinget dataset (issue 1322).
+description: Stortinget's open REST API, JSON without a login, 100 calls a minute. The worker reads each session's cases, their votes and its written questions with the answers from 2011-2012, under NLOD 2.0 with credit to Stortinget, into platform tables that stortinget@1 searches (ADR 0082). The stortinget source reads each session's list of innstillinger and their HTML or XML into the dataset digdir/stortinget, through the same client and pacer (issue 1322). Hearing submissions are never read.
 responsibilities: []
 files: []
 input: ''
 output: ''
 replaces: []
 edges: []
-keywords: stortinget data.stortinget.no cases written questions external
+keywords: stortinget data.stortinget.no cases written questions innstillinger external

@@ -60,6 +60,7 @@ files:
   - packages/composition/src/state-accounts-store.ts
   - packages/composition/src/state-accounts-rows.ts
   - packages/composition/src/state-accounts-tool.ts
+  - packages/composition/src/stortinget-copy.ts
   - packages/composition/src/stortinget-store.ts
   - packages/composition/src/stortinget-sync.ts
   - packages/composition/src/stortinget-tool.ts

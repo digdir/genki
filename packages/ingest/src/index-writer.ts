@@ -8,6 +8,7 @@ import {
   type IndexPhrase,
   type IndexWriter,
 } from '@genai/port-knowledge';
+import { IndexFault } from './failure-step.js';
 import type { PhraseRow } from './phrases.js';
 import { ingestDocuments, type DocumentLoopOptions, type IngestResult } from './pipeline.js';
 
@@ -139,7 +140,8 @@ export const embedIndexDocument = async (
     const result = await embedder.embed(inputs);
     batch.forEach((text, i) => {
       const vector = result.vectors[i];
-      if (!vector) throw new Error(`the embedder returned no vector for text ${at + i}`);
+      if (!vector)
+        throw new IndexFault('no_vector', `the embedder returned no vector for text ${at + i}`);
       vectors.set(text, vector);
     });
     at += batch.length;

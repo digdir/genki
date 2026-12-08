@@ -1,6 +1,6 @@
 # 0079 Agentic building blocks and recipes inside a service
 
-Status: accepted, 2026-12-01 (partly built; `agent@2`, `source-check@1` and recipes as techniques built in ADR 0084, 2026-12-04; «Oppskrift» retired for «Teknikk» in ADR 0084, 2026-12-05; superseded in large part by ADR 0084, 2026-12-06)
+Status: superseded in large part by [ADR 0084](0084-techniques-are-step-flows-with-slots-and-presets.md), 2026-12-06 (partly built; `agent@2`, `source-check@1` and recipes as techniques built in ADR 0084, 2026-12-04; «Oppskrift» retired for «Teknikk» in ADR 0084, 2026-12-05). Accepted 2026-12-01
 
 Superseded in large part by [ADR 0084](0084-techniques-are-step-flows-with-slots-and-presets.md). Recipes became techniques, and «Oppskrift», «Fast oppskrift» and «Lagre som oppskrift» are retired. The flag `agentBlocks` was never added: techniques sit behind the operator-only flag `techniques`. Inline steps in a service, the five starting points and the console's recipe library were not built as written below. `source-check@1` is not in every technique, and a technique without it needs no reason: ADR 0084's fixed guarantees check that a cite exists, not that it supports the claim. The operator lock `answers.sourceCheckRequired` was never built. What still holds: the `agent@2` and `source-check@1` blocks, built under ADR 0084.
 

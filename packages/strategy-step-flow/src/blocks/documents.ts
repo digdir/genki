@@ -391,11 +391,26 @@ const readInput = z.looseObject({
     z.looseObject({ id: z.string().min(1) }).transform((d) => d.id),
   ]),
   query: z.string().optional(),
+  about: documentSchema.nullish(),
 });
 const readParams = z.strictObject({
   maxChunks: z.number().int().positive().max(2000).default(200),
   topK: z.number().int().positive().optional(),
+  typeField: z.string().min(1).optional(),
 });
+
+const describedBy =
+  (about: FlowDocument | null | undefined, typeField: string | undefined) =>
+  (chunk: FlowChunk): FlowChunk => {
+    const type = typeField ? valuesOf(about?.fields?.[typeField])[0]?.trim() : undefined;
+    return {
+      ...chunk,
+      ...(chunk.documentType === undefined && type ? { documentType: type } : {}),
+      ...(chunk.publishedAt === undefined && about?.publishedAt
+        ? { publishedAt: about.publishedAt }
+        : {}),
+    };
+  };
 
 const inReadingOrder = (chunks: FlowChunk[]) =>
   chunks
@@ -446,7 +461,7 @@ export const readDocumentBlock: Block<z.infer<typeof readInput>, z.infer<typeof 
         };
       chunks = chunks.slice(0, params.topK);
     }
-    chunks = inReadingOrder(chunks);
+    chunks = inReadingOrder(chunks).map(describedBy(input.about, params.typeField));
     yield { type: 'kernel.notice', data: { kind: 'retrieval', hits: hitsOf(chunks) } };
     return { document: input.document, chunks };
   },

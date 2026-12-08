@@ -1211,7 +1211,6 @@ const draftPuts = () => {
 
 interface LanguageSpec {
   languages?: string[];
-  guardrails?: { language?: { mode?: string } };
 }
 const specOf = (put: unknown) =>
   ((put as { definition?: { spec?: LanguageSpec } } | undefined)?.definition?.spec ??
@@ -1230,7 +1229,7 @@ describe('testutgave and languages on the new service page', { timeout: 30_000 }
     expect(puts.at(-1)?.definition.spec.strategy.config.instructions).toBe('Svar kort og vennlig.');
   });
 
-  it('choosing a main language replaces the old one first in spec.languages and keeps the other languages', async () => {
+  it('choosing a main language moves it first in spec.languages and keeps the other languages', async () => {
     const { puts, override } = draftPuts();
     await renderLive('#/services/rapportassistenten/setup', v3On, override);
     const about = await section('Om tjenesten');
@@ -1243,79 +1242,28 @@ describe('testutgave and languages on the new service page', { timeout: 30_000 }
       timeout: 10_000,
     });
     fireEvent.click(within(language).getByRole('radio', { name: 'Nynorsk' }));
-    await waitFor(() => expect(specOf(puts.at(-1)).languages).toEqual(['nn', 'nb']), {
+    await waitFor(() => expect(specOf(puts.at(-1)).languages).toEqual(['nn', 'en', 'nb']), {
       timeout: 10_000,
     });
   });
 
-  it('choosing another main language and then the first one again returns spec.languages to the start', async () => {
-    const { puts, override } = draftPuts();
-    await renderLive('#/services/rapportassistenten/setup', v3On, override);
-    const language = within(await section('Om tjenesten')).getByRole('group', { name: /^Språk/ });
-    fireEvent.click(within(language).getByRole('radio', { name: 'Nynorsk' }));
-    await waitFor(() => expect(specOf(puts.at(-1)).languages).toEqual(['nn', 'en']), {
-      timeout: 10_000,
-    });
-    fireEvent.click(within(language).getByRole('radio', { name: 'Bokmål' }));
-    await waitFor(() => expect(specOf(puts.at(-1)).languages).toEqual(['nb', 'en']), {
-      timeout: 10_000,
-    });
-  });
-
-  it('a main language swaps places with the old one when listed, and replaces it when not', () => {
-    expect(withMainLanguage(['nb', 'nn', 'en'], 'en')).toEqual(['en', 'nn', 'nb']);
-    expect(withMainLanguage(['nb', 'en'], 'nn')).toEqual(['nn', 'en']);
-    expect(withMainLanguage(['nb'], 'en')).toEqual(['en']);
+  it('a main language moves first and the other languages stay', () => {
+    expect(withMainLanguage(['nb', 'nn', 'en'], 'en')).toEqual(['en', 'nb', 'nn']);
+    expect(withMainLanguage(['nb', 'en'], 'nn')).toEqual(['nn', 'nb', 'en']);
+    expect(withMainLanguage(['nb'], 'en')).toEqual(['en', 'nb']);
     expect(withMainLanguage(['nb', 'en'], 'nb')).toEqual(['nb', 'en']);
-    expect(withMainLanguage(withMainLanguage(['nb', 'nn', 'en'], 'en'), 'nb')).toEqual([
-      'nb',
-      'nn',
-      'en',
-    ]);
   });
 
-  it('«Svar på språket brukeren skriver på» sets the answer language to same, and unchecked to the main language', async () => {
+  it('a published service edits Formål on the publish step and saves it to the testutgave', async () => {
     const { puts, override } = draftPuts();
-    await renderLive('#/services/rapportassistenten/setup', v3On, override);
-    const about = await section('Om tjenesten');
-    const follow = within(about).getByRole('checkbox', {
-      name: /^Svar på språket brukeren skriver på/,
-    }) as HTMLInputElement;
-    if (!follow.checked) {
-      fireEvent.click(follow);
-      await waitFor(() => expect(specOf(puts.at(-1)).guardrails?.language?.mode).toBe('same'), {
-        timeout: 10_000,
-      });
-    }
-    fireEvent.click(follow);
-    await waitFor(() => expect(specOf(puts.at(-1)).guardrails?.language?.mode).toBe('nb'), {
-      timeout: 10_000,
-    });
-    fireEvent.click(follow);
-    await waitFor(() => expect(specOf(puts.at(-1)).guardrails?.language?.mode).toBe('same'), {
-      timeout: 10_000,
-    });
-  });
-
-  it('choosing a main language while answers keep to one language makes answers keep to the new one', async () => {
-    const { puts, override } = draftPuts();
-    await renderLive('#/services/rapportassistenten/setup', v3On, override);
-    const about = await section('Om tjenesten');
-    const follow = within(about).getByRole('checkbox', {
-      name: /^Svar på språket brukeren skriver på/,
-    }) as HTMLInputElement;
-    if (follow.checked) fireEvent.click(follow);
-    fireEvent.click(
-      within(within(about).getByRole('group', { name: /^Språk/ })).getByRole('radio', {
-        name: 'English',
-      }),
-    );
+    await renderLive('#/services/rapportassistenten/setup/publish', v3On, override);
+    const purpose = await screen.findByRole('textbox', { name: 'Formål' }, { timeout: 15_000 });
+    fireEvent.change(purpose, { target: { value: 'Svarer om evalueringer.' } });
     await waitFor(
-      () => {
-        const spec = specOf(puts.at(-1));
-        expect(spec.languages?.[0]).toBe('en');
-        expect(spec.guardrails?.language?.mode).toBe('en');
-      },
+      () =>
+        expect((puts.at(-1)?.definition.spec as { purpose?: string } | undefined)?.purpose).toBe(
+          'Svarer om evalueringer.',
+        ),
       { timeout: 10_000 },
     );
   });

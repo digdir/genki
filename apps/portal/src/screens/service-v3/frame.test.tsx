@@ -12,7 +12,7 @@ import { forgetSetupNotices } from './SetupV3';
 import { v3Published, v3Redirect, v3ShownTab, v3TabOf } from './tabs';
 import { ServiceV3Provider, type ServiceV3Value } from './context';
 import { ServiceV3Tabs } from './Frame';
-import type { ServiceDefinition } from '../../data/service-definition';
+import { whereOf } from './publish-changes';
 
 const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
 
@@ -104,38 +104,30 @@ describe('the v3 service page', () => {
     expect(screen.queryByRole('region', { name: 'Slik går det' })).toBeNull();
   });
 
-  it('a published service keeps Oversikt, Kvalitet and Logg while its version in use is still loading', () => {
-    const tabsFor = (service: Pick<ServiceV3Value, 'isNew' | 'inUse' | 'inUseLoading'>) => (
-      <ServiceV3Provider value={service as ServiceV3Value}>
+  it('a published service keeps Oversikt, Kvalitet and Logg when its in-use version fails to load', () => {
+    const service = { isNew: false, inUse: undefined } as unknown as ServiceV3Value;
+    render(
+      <ServiceV3Provider value={service}>
         <ServiceV3Tabs
           id="rapportassistenten"
           name="Rapportassistenten"
           current={v3ShownTab('overview', v3Published(service))}
           edition="test"
         />
-      </ServiceV3Provider>
+      </ServiceV3Provider>,
     );
-    const view = render(tabsFor({ isNew: false, inUse: undefined, inUseLoading: true }));
-    const shown = () => {
-      const tabs = screen.getByRole('tablist', { name: /^Deler av / });
-      return {
-        names: within(tabs)
-          .getAllByRole('tab')
-          .map((tab) => tab.textContent),
-        selected: within(tabs).getByRole('tab', { selected: true }).textContent,
-      };
-    };
-    const all = ['Oversikt', 'Oppsett', 'Utforming', 'Kvalitet', 'Logg', 'Avansert'];
-    expect(shown()).toEqual({ names: all, selected: 'Oversikt' });
-    view.rerender(tabsFor({ isNew: false, inUse: {} as ServiceDefinition, inUseLoading: false }));
-    expect(shown()).toEqual({ names: all, selected: 'Oversikt' });
+    const tabs = screen.getByRole('tablist', { name: /^Deler av / });
+    expect(
+      within(tabs)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['Oversikt', 'Oppsett', 'Utforming', 'Kvalitet', 'Logg', 'Avansert']);
+    expect(within(tabs).getByRole('tab', { selected: true }).textContent).toBe('Oversikt');
   });
 
-  it('counts a service as published while its version in use loads, and a new one never', () => {
-    expect(v3Published({ isNew: false, inUse: undefined, inUseLoading: true })).toBe(true);
-    expect(v3Published({ isNew: false, inUse: {}, inUseLoading: false })).toBe(true);
-    expect(v3Published({ isNew: false, inUse: undefined, inUseLoading: false })).toBe(false);
-    expect(v3Published({ isNew: true, inUse: undefined, inUseLoading: true })).toBe(false);
+  it('counts a service as published once it exists, and a new one never', () => {
+    expect(v3Published({ isNew: false })).toBe(true);
+    expect(v3Published({ isNew: true })).toBe(false);
   });
 
   it('on Oppsett of a never-published service the header leads to Utforming instead of Publiser', async () => {
@@ -225,6 +217,23 @@ describe('the v3 service page', () => {
     const change = { area: 'purpose', topic: 'languages' } as DraftChange;
     expect(changeHref('rapportassistenten', change)).toBe(
       '#/services/rapportassistenten/setup/purpose',
+    );
+  });
+
+  it('an answer-language guard change links to Språk on Oppsett', () => {
+    const change = { area: 'guards', topic: 'guard', subject: 'language' } as DraftChange;
+    expect(changeHref('rapportassistenten', change)).toBe(
+      '#/services/rapportassistenten/setup/language',
+    );
+  });
+
+  it('on the publish step a purpose change links to the publish step and an answer-language change to Språk', () => {
+    expect(whereOf({ area: 'purpose', topic: 'purpose' } as DraftChange)).toEqual([
+      'setup',
+      '/publish',
+    ]);
+    expect(whereOf({ area: 'guards', topic: 'guard', subject: 'language' } as DraftChange)).toEqual(
+      ['setup', '/language'],
     );
   });
 

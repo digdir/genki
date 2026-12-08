@@ -22,6 +22,7 @@ import { partsUnitChunks } from './parts-unit.js';
 import { ConversionPending, type DocumentFile } from './converter.js';
 import { copiedDocument, type CopiedSource } from './copy-listing.js';
 import { embedIndexDocument, toIndexDocument } from './index-writer.js';
+import { IndexFault, inStep } from './failure-step.js';
 import { prepareDocument, type SourceDocument } from './pipeline.js';
 
 export type {
@@ -201,7 +202,10 @@ export const indexRecord = async (
   const found = await options.records.find(options.record);
   if (!found) return undefined;
   if (found.dataset !== options.dataset)
-    throw new Error(`record ${options.record} is not a record of ${options.dataset}`);
+    throw new IndexFault(
+      'record_not_in_dataset',
+      `record ${options.record} is not a record of ${options.dataset}`,
+    );
   const record = found;
   // Before anything is downloaded or embedded: VACUUM holds the generation, so the job gives way.
   if (!(await options.records.writable(options.generation)))
@@ -256,6 +260,16 @@ const applied = (done: boolean) => {
     );
 };
 
+/** Writes a record's result into the generation, as the step store (issue 1486). */
+const stored = (
+  options: IndexRecordOptions,
+  record: IndexRecord,
+  result: Parameters<DocumentRecords['replace']>[2],
+) =>
+  inStep('store', async () =>
+    applied(await options.records.replace(record, options.generation, result)),
+  );
+
 /** A copied document: its chunks as its engine holds them, embedded with the generation's model. */
 const writeCopied = async (
   options: IndexRecordOptions,
@@ -264,11 +278,12 @@ const writeCopied = async (
 ): Promise<IndexOutcome> => {
   const doc = copiedDocument(record.id, source);
   if (doc.chunks.every((c) => c.text.trim() === '')) {
-    applied(await options.records.replace(record, options.generation, { skip: 'no_text' }));
+    await stored(options, record, { skip: 'no_text' });
     return 'skipped';
   }
-  const written = options.embedder ? await embedIndexDocument(doc, options.embedder) : doc;
-  applied(await options.records.replace(record, options.generation, { document: written }));
+  const embedder = options.embedder;
+  const written = embedder ? await inStep('embed', () => embedIndexDocument(doc, embedder)) : doc;
+  await stored(options, record, { document: written });
   options.onStored?.(written.chunks.length);
   return 'stored';
 };
@@ -280,9 +295,11 @@ const writeRecord = async (
   let record = found;
   let document: SourceDocument;
   try {
-    const listed = await options.listing.load(record.record);
+    // The innermost step names a failure: a converter's error inside the load keeps convert.
+    const listed = await inStep('fetch', () => options.listing.load(record.record));
     if ('copied' in listed) return await writeCopied(options, record, listed.copied);
-    document = listed.prepare ? await listed.prepare() : listed;
+    const prepare = listed.prepare;
+    document = prepare ? await inStep('fetch', () => prepare.call(listed)) : listed;
   } catch (error) {
     if (!(error instanceof PageGone) || options.listing.deletes !== 'crawled') throw error;
     record = await options.records.gone(record, options.run);
@@ -302,22 +319,23 @@ const writeRecord = async (
     return 'checked';
   }
   if (document.skip || document.texts.every((t) => t.trim() === '')) {
-    applied(
-      await options.records.replace(record, options.generation, {
-        skip: document.skip ?? 'no_text',
-      }),
-    );
+    await stored(options, record, { skip: document.skip ?? 'no_text' });
     return 'skipped';
   }
   const strategy = options.chunking.strategy;
-  const parts =
-    strategy.kind === 'parts-unit' || strategy.kind === 'parts-section'
-      ? partsChunksOf(document, strategy, options.chunking)
-      : undefined;
-  const prepared = parts ?? (await prepareDocument(document, options.chunking, 'pipeline'));
+  const { parts, prepared } = await inStep('chunk', async () => {
+    const parts =
+      strategy.kind === 'parts-unit' || strategy.kind === 'parts-section'
+        ? partsChunksOf(document, strategy, options.chunking)
+        : undefined;
+    return {
+      parts,
+      prepared: parts ?? (await prepareDocument(document, options.chunking, 'pipeline')),
+    };
+  });
   // Text that chunks to nothing leaves nothing to find, so it is a skip, not a stored document.
   if (prepared.chunks.length === 0) {
-    applied(await options.records.replace(record, options.generation, { skip: 'no_chunks' }));
+    await stored(options, record, { skip: 'no_chunks' });
     return 'skipped';
   }
   // Each chunk names its file and pages, and takes its id from them (ADR 0042, "Identity and chunks").
@@ -328,15 +346,14 @@ const writeRecord = async (
   // A chunk from parts takes its place from its parts, not from matching its lines (issue 635).
   const doc = parts ? placeMixed(withUrl, named, parts.placed) : placeChunks(withUrl, named);
   // Chunks whose text the generation already holds for the document keep their vectors (issue 749).
-  const written = options.embedder
-    ? await embedIndexDocument(
-        doc,
-        options.embedder,
-        undefined,
-        await options.records.heldVectors(record, options.generation),
-      )
+  const embedder = options.embedder;
+  const held = embedder
+    ? await inStep('store', () => options.records.heldVectors(record, options.generation))
+    : undefined;
+  const written = embedder
+    ? await inStep('embed', () => embedIndexDocument(doc, embedder, undefined, held))
     : doc;
-  applied(await options.records.replace(record, options.generation, { document: written }));
+  await stored(options, record, { document: written });
   options.onStored?.(
     written.chunks.length,
     parts ? (document.files ?? []).flatMap((file) => file.parts?.derivation ?? []) : undefined,
@@ -445,7 +462,8 @@ const partsChunksOf = (
         );
       return;
     }
-    if (!config.fallback) throw new Error('a parts chunking read a file with no stored parts');
+    if (!config.fallback)
+      throw new IndexFault('no_stored_parts', 'a parts chunking read a file with no stored parts');
     if (text.trim() === '') return;
     fellBack += 1;
     for (const chunk of chunkDocument(document.docNum, [text], headings, document.location))

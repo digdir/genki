@@ -284,7 +284,7 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         const stored = upload && (await deps.blobs.get({ tenant, path: upload.path }));
         if (!stored) return problem(c, 404, 'Not found');
         await store.store.touch(tenant, user, [found.id], now().toISOString());
-        return c.body(stored.body.slice().buffer, 200, {
+        return c.body(new Uint8Array(stored.body), 200, {
           'content-type': found.mediaType,
           'content-length': String(stored.body.byteLength),
           'content-disposition': attachment(found.name || 'dokument'),

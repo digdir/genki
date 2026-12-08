@@ -481,12 +481,14 @@ export const sourceRecord = (c: Chunk): SourceRecord => ({
   ...(c.page === undefined ? {} : { page: c.page }),
   ...(c.pageEnd === undefined ? {} : { pageEnd: c.pageEnd }),
   ...(c.fileUrl === undefined ? {} : { fileUrl: c.fileUrl }),
+  ...(c.elementId === undefined ? {} : { elementId: c.elementId }),
   ...(c.document === undefined ? {} : { document: c.document }),
   ...(c.position === undefined ? {} : { position: c.position }),
   ...(c.version === undefined ? {} : { version: c.version }),
   ...(c.publishedAt === undefined ? {} : { publishedAt: c.publishedAt }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
+  ...(c.concernedYear === undefined ? {} : { concernedYear: c.concernedYear }),
   ...(c.own === undefined ? {} : { own: c.own }),
 });
 
@@ -1513,7 +1515,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               () => undefined,
             ),
             settlement.readFirst,
-            settlement.refusal,
+            settlement.fresh,
             answer,
           );
         } catch (error) {
@@ -1527,6 +1529,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           action: settlement.action,
           ...(settlement.action === 'keep' ? { reason: settlement.reason } : {}),
           ...(settlement.action === 'backfill' ? { adopted: settled !== undefined } : {}),
+          ...(settlement.refusal === undefined ? {} : { refusal: settlement.refusal }),
         },
       };
       let resent = false;
@@ -1582,8 +1585,15 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         citeBy === 'excerpt' &&
         (workspace.citations.length || (strict && !soundsLikeRefusal(answer)))
       ) {
-        const coverage = strict
-          ? claimCoverage(answer, (n) => workspace.citationIndex.has(n))
+        const toolCited = strict
+          ? citeToolSources(answer, toolSources, workspace.citationIndex, workspace.citations)
+          : undefined;
+        const toolNumbers = new Set(toolCited?.citations.map((c) => c.index));
+        const coverage = toolCited
+          ? claimCoverage(
+              toolCited.text,
+              (n) => workspace.citationIndex.has(n) || toolNumbers.has(n),
+            )
           : undefined;
         yield {
           type: 'kernel.notice',

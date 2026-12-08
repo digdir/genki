@@ -77,18 +77,20 @@ export const changeHref = (id: string, c: DraftChange) =>
             ? v3Href(id, 'setup', 'test', `/${setupAnchor('purpose')}`)
             : c.topic === 'instructions' || c.topic === 'examples'
               ? v3Href(id, 'setup', 'test', '/instructions')
-              : c.topic === 'sourceRule' || c.area === 'guards'
-                ? v3Href(id, 'advanced', 'test', '/config')
-                : setupSections.has(c.area)
-                  ? v3Href(id, 'setup', 'test', `/${setupAnchor(c.area)}`)
-                  : c.area === 'other'
-                    ? v3Href(id, 'setup')
-                    : v3Href(
-                        id,
-                        'advanced',
-                        'test',
-                        `/${c.area === 'input' || c.area === 'result' ? 'how' : c.area}`,
-                      );
+              : c.topic === 'guard' && c.subject === 'language'
+                ? v3Href(id, 'setup', 'test', '/language')
+                : c.topic === 'sourceRule' || c.area === 'guards'
+                  ? v3Href(id, 'advanced', 'test', '/config')
+                  : setupSections.has(c.area)
+                    ? v3Href(id, 'setup', 'test', `/${setupAnchor(c.area)}`)
+                    : c.area === 'other'
+                      ? v3Href(id, 'setup')
+                      : v3Href(
+                          id,
+                          'advanced',
+                          'test',
+                          `/${c.area === 'input' || c.area === 'result' ? 'how' : c.area}`,
+                        );
 
 const railChoices = new WeakMap<object, Map<string, boolean>>();
 

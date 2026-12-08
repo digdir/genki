@@ -161,7 +161,9 @@ export const SetupV3 = () => {
             />
           ) : null}
           <AboutSection
-            extra={definition.spec.strategy.id !== 'remote-agent' ? <LanguageSetting /> : null}
+            extra={
+              <LanguageSetting mainLanguage={definition.spec.strategy.id !== 'remote-agent'} />
+            }
           />
           <InstructionsSection
             classic={cardLayout}

@@ -77,6 +77,8 @@ export const v3Setup = defineNamespace({
     'Hovedspråket til tjenesten. Tjenesten åpner på det, og instruksjonene skrives på det.',
   languageFollow: 'Svar på språket brukeren skriver på',
   languageFollowDesc: 'Skriver noen på et annet språk, svarer tjenesten på det språket.',
+  languageFollowStandard: 'Nå følger svaret innstillingen Målform i svar.',
+  languageValueStandard: '{language}, svaret følger Målform i svar',
   languageValueFollow: '{language}, svarer på språket brukeren skriver på',
   languageTextsElsewhere: 'Tjenesten har egne tekster per språk.',
   languageTextsLink: 'Se Avansert, Instruksjoner',

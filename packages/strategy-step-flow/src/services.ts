@@ -13,10 +13,13 @@ export interface FlowChunk {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in (issue 1351). */
+  elementId?: string;
   version?: string;
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  concernedYear?: number;
   /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
   own?: 'conversation' | 'kept';
   score?: number;

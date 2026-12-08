@@ -54,20 +54,24 @@ const iconOf = (c: DraftChange): IconComponent =>
               ? ShieldIcon
               : CogIcon;
 
-const whereOf = ({ area, topic }: DraftChange): [V3Tab, string] =>
+export const whereOf = ({ area, topic, subject }: DraftChange): [V3Tab, string] =>
   topic === 'design'
     ? ['interface', '']
-    : topic === 'sourceRule'
-      ? ['advanced', '/config']
-      : area === 'how' || area === 'tools' || area === 'variants' || area === 'limits'
-        ? ['advanced', `/${area}`]
-        : area === 'channels'
-          ? ['advanced', '/channels']
-          : area === 'guards' || area === 'risk'
-            ? ['advanced', '/access']
-            : area === 'quality'
-              ? ['quality', '']
-              : ['setup', ''];
+    : topic === 'purpose'
+      ? ['setup', '/publish']
+      : topic === 'guard' && subject === 'language'
+        ? ['setup', '/language']
+        : topic === 'sourceRule'
+          ? ['advanced', '/config']
+          : area === 'how' || area === 'tools' || area === 'variants' || area === 'limits'
+            ? ['advanced', `/${area}`]
+            : area === 'channels'
+              ? ['advanced', '/channels']
+              : area === 'guards' || area === 'risk'
+                ? ['advanced', '/access']
+                : area === 'quality'
+                  ? ['quality', '']
+                  : ['setup', ''];
 
 const tabLabel: Record<
   V3Tab,

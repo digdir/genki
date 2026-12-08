@@ -207,8 +207,10 @@ export const stageAttribution = (events: Event[], displayLimit: number) => {
   const notices = events
     .filter((e) => e.type === 'kernel.notice' && isRecord(e.data))
     .map((e) => e.data as Record<string, unknown>);
+  const documentRead = (d: Record<string, unknown>) =>
+    d.kind === 'retrieval' && d.queries === undefined;
   const searches = notices
-    .filter((d) => d.kind === 'retrieval')
+    .filter((d) => d.kind === 'retrieval' && !documentRead(d))
     .map((d) => {
       const hits = hitsOf(d.hits);
       return {
@@ -218,8 +220,11 @@ export const stageAttribution = (events: Event[], displayLimit: number) => {
       };
     });
   const reads = notices
-    .filter((d) => d.kind === 'read')
-    .map((d) => ({ chunks: hitsOf(d.chunks), auto: d.auto === true }));
+    .filter((d) => d.kind === 'read' || documentRead(d))
+    .map((d) => ({
+      chunks: hitsOf(d.kind === 'read' ? d.chunks : d.hits),
+      auto: d.auto === true,
+    }));
   const pool = union(searches.map((s) => s.hits));
   const read = union(reads.map((r) => r.chunks));
   const known = new Map(union([read, pool]).map((h) => [h.chunkId, h]));

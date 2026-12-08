@@ -461,6 +461,26 @@ describe('model router', () => {
     expect(metered.map((m) => m.usage.costMicroNok)).toEqual([95_200, 42, undefined]);
   });
 
+  it('a model port tells its list price per token, and an unpriced one tells none', () => {
+    const router = new ModelRouter({
+      catalog,
+      adapters: [
+        recording('proto-a', async () => answer('ok')).adapter,
+        recording('proto-b', async () => answer('ok')).adapter,
+      ],
+      secrets: envSecrets({ KEY_A: 'key-from-env' }),
+      tokenProviders: { entra: async () => 'entra-token' },
+      priceOf: (id) =>
+        id === 'a/small' ? { inputPerThousand: 0.0238, outputPerThousand: 0.0952 } : undefined,
+    });
+
+    expect(open(router, 'a/small').info().prices).toMatchObject({
+      'input-token': 0.0000238,
+      'output-token': 0.0000952,
+    });
+    expect(open(router, 'b/large').info().prices).toBeUndefined();
+  });
+
   it('reports a provider crash as unavailable, a cancelled task as cancelled, and lets a metering refusal through', async () => {
     const crashing = recording('proto-a', async () => {
       throw new TypeError('socket hang up');
