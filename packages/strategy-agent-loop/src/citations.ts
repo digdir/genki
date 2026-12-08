@@ -397,28 +397,38 @@ export const sourceListFilter = (push: (text: string) => void) => {
 
 const bracketed = /\[([^\]\n]{1,400})\]|\(([^)\n]{1,400})\)/g;
 
+/** Numbers chunk ids after the `cited` markers; a number not in `cited` goes, never taking a chunk's. */
 export const chunkIdsToMarkers = <C extends { chunkId: string; document?: string; url?: string }>(
   text: string,
   known: C[],
   citeBy: CiteBy = 'document',
+  cited: CitationIndex = new Map(),
 ): { text: string; index: CitationIndex; chunks: C[] } | undefined => {
   const byId = new Map(known.map((c) => [c.chunkId, c]));
+  const keyOf = (c: C) => (citeBy === 'excerpt' ? c.chunkId : documentKey(c));
   const numbers = new Map<string, number>();
-  const index: CitationIndex = new Map();
+  for (const [n, id] of cited) {
+    const chunk = byId.get(id);
+    numbers.set(chunk ? keyOf(chunk) : id, n);
+  }
+  const index: CitationIndex = new Map(cited);
+  let last = Math.max(0, ...cited.keys());
   const chunks: C[] = [];
-  const rewritten = text.replace(bracketed, (whole, square?: string, round?: string) => {
+  let mapped = false;
+  const plain = dropUnknownMarkers(text, cited);
+  const rewritten = plain.replace(bracketed, (whole, square?: string, round?: string) => {
     const ids = (square ?? round ?? '')
       .split(/[,;]\s*|\s+og\s+|\s+and\s+/)
       .map((s) => s.trim().replace(/^chunk_id\s*[=:]\s*/i, ''));
     if (ids.length === 0 || !ids.every((id) => byId.has(id))) return whole;
+    mapped = true;
     const marks = new Set<number>();
     for (const id of ids) {
       const chunk = byId.get(id) as C;
-      const key = citeBy === 'excerpt' ? chunk.chunkId : documentKey(chunk);
-      let n = numbers.get(key);
+      let n = numbers.get(keyOf(chunk));
       if (n === undefined) {
-        n = numbers.size + 1;
-        numbers.set(key, n);
+        n = last += 1;
+        numbers.set(keyOf(chunk), n);
         index.set(n, chunk.chunkId);
         chunks.push(chunk);
       }
@@ -426,5 +436,5 @@ export const chunkIdsToMarkers = <C extends { chunkId: string; document?: string
     }
     return [...marks].map((n) => `[${n}]`).join('');
   });
-  return index.size > 0 ? { text: rewritten, index, chunks } : undefined;
+  return mapped ? { text: rewritten, index, chunks } : undefined;
 };

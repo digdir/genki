@@ -486,7 +486,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -546,7 +546,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -686,7 +686,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -746,7 +746,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -918,7 +918,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -978,7 +978,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -1598,7 +1598,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -1658,7 +1658,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -1806,7 +1806,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -1866,7 +1866,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2046,7 +2046,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2106,7 +2106,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2783,7 +2783,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2843,7 +2843,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2999,7 +2999,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -3059,7 +3059,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -3247,7 +3247,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -3307,7 +3307,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -5052,7 +5052,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -5112,7 +5112,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -5284,7 +5284,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -5344,7 +5344,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the chunk_id of the chunk it comes from, in square brackets, as in \"[chunk_id] (s. 67)\", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {

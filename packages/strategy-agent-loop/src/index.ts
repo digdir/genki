@@ -723,7 +723,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             settings.instructions ? baseInstructions(settings.instructions) : undefined,
           ) +
           skillCatalog(skills) +
-          (activeFilters.length ? `\n\n${activeFiltersInstruction(activeFilters)}` : '') +
+          (activeFilters.length ? `\n\n${activeFiltersInstruction(activeFilters, citeBy)}` : '') +
           attachedNote(workspace.attached, Boolean(searchable), input) +
           (plan ? `\n\n${planNote(plan)}` : '') +
           `\n\n${untrustedDataNote(config.languages)}`,
@@ -1476,17 +1476,17 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       }
     }
 
-    if (
-      !clarification &&
-      answer !== undefined &&
-      parseCitations(answer, workspace.citationIndex).length === 0
-    ) {
-      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy);
+    if (!clarification && answer !== undefined) {
+      // Chunk ids number after the markers that already lead to an excerpt, as in a draft's (#1459).
+      const kept = parseCitations(answer, workspace.citationIndex).length
+        ? workspace.citationIndex
+        : undefined;
+      const marked = chunkIdsToMarkers(answer, [...workspace.chunks.values()], citeBy, kept);
       if (marked) {
         workspace.citationIndex = marked.index;
         workspace.citationQuotes = new Map();
         workspace.sentenceIds = { located: 0, missed: 0 };
-        workspace.sourceOrder = marked.chunks;
+        workspace.sourceOrder = kept ? [...workspace.sourceOrder, ...marked.chunks] : marked.chunks;
         yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'chunk-ids' } };
         yield { type: 'kernel.part.delta', data: { text: marked.text } };
         answer = marked.text;

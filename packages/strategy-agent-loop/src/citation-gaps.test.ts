@@ -459,7 +459,7 @@ describe('citing every factual block of an excerpt answer', () => {
     },
   );
 
-  it('tells the model to put a page after its [N] with excerpt citations, and keeps the plain page rule for document citations', async () => {
+  it('tells the answer model to put a page after its [N] and the agent after the chunk_id with excerpt citations, and keeps the plain page rule for document citations', async () => {
     expect(excerptCitationInstruction).toContain('[12] (s. 25)');
     expect(excerptCitationInstruction).not.toContain('Write a page as plain text');
     expect(citationInstruction).toContain('Write a page as plain text, such as "s. 67"');
@@ -472,7 +472,8 @@ describe('citing every factual block of an excerpt answer', () => {
       );
     };
     for (const text of await toolText(byExcerpt())) {
-      expect(text).toContain('right after the [N] of the excerpt');
+      expect(text).toContain('as in "[chunk_id] (s. 67)"');
+      expect(text).not.toContain('[12]');
       expect(text).not.toContain('cite that page as plain text');
     }
     for (const text of await toolText(baseConfig))

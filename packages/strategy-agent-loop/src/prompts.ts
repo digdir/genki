@@ -64,8 +64,9 @@ export const defaultSystemPrompt = composeSystemPrompt(searchPromptSections);
 export const toolsOnlySystemPrompt = composeSystemPrompt(toolsOnlyPromptSections);
 
 const documentPageCite = 'cite that page as plain text, such as "s. 67", never in square brackets.';
+// The agent is shown chunk ids, never excerpt numbers, so it cites what the loop can number (#1459).
 const excerptPageCite =
-  'write that page right after the [N] of the excerpt it comes from, as in "[12] (s. 67)", never alone and never inside the square brackets.';
+  'write that page right after the chunk_id of the chunk it comes from, in square brackets, as in "[chunk_id] (s. 67)", never alone and never inside the square brackets: [chunk_id] becomes the footnote of that excerpt.';
 
 export const agentTools: ToolSpec[] = [
   {
@@ -406,7 +407,15 @@ export interface ActiveFilter {
   options: string[];
 }
 
-export const activeFiltersInstruction = (filters: ActiveFilter[]) =>
+const citeSourcesBy = {
+  document: 'Cite sources as [N], never by chunk_id.',
+  excerpt: 'Cite a source by the chunk_id you read it under, as [chunk_id].',
+};
+
+export const activeFiltersInstruction = (
+  filters: ActiveFilter[],
+  citeBy: 'document' | 'excerpt' = 'document',
+) =>
   `Active filters set by the caller: ${filters
     .map(
       (f) =>
@@ -414,7 +423,7 @@ export const activeFiltersInstruction = (filters: ActiveFilter[]) =>
     )
     .join(
       '; ',
-    )}. Every search is already limited to them. Do not search outside them or try to widen or remove them with filter_by. If nothing within them answers the question, say so and finish. Cite sources as [N], never by chunk_id.`;
+    )}. Every search is already limited to them. Do not search outside them or try to widen or remove them with filter_by. If nothing within them answers the question, say so and finish. ${citeSourcesBy[citeBy]}`;
 
 export const citeGapsPrompt = (context: string, answer: string, uncited: string) =>
   `The answer below cites numbered excerpts with [N]. The paragraphs, list items and table rows listed under "Uncited" have no citation yet. In those, put [N] right after each factual statement a numbered excerpt supports, where N is that excerpt's number. Add only [N] markers: no pages, words or other text. Leave headings, transitions and the answer's own caveats without a citation, and leave a statement uncited when no excerpt supports it. Do not change a word, and keep every citation already in the answer where it is. Do not mention the excerpts or this task. Reply with the whole answer only.\n\nExcerpts:\n${context}\n\nAnswer:\n${answer}\n\nUncited:\n${uncited}`;
