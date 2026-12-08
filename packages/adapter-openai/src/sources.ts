@@ -17,6 +17,8 @@ export interface SourceRecord {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in, for a link to `#id` (issue 1351). */
+  elementId?: string;
   document?: string;
   position?: number;
   version?: string | number;
@@ -314,10 +316,17 @@ const markersFor = (marked: Map<string, string[]> | undefined, chunkId: string) 
 const wholePage = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 
-/** The page an excerpt starts on, where it ends when that is another, and its PDF at that page. */
+/** A web page excerpt's link: its document's http(s) page at `#<id>`, encoded (issue 1351). */
+const elementLinkOf = (r: SourceRecord) => {
+  const id = typeof r.elementId === 'string' && r.elementId !== '' ? r.elementId : undefined;
+  const page = openable(publicSourceUrl(r))?.split('#', 1)[0];
+  return id && page ? { url: `${page}#${encodeURIComponent(id)}` } : {};
+};
+
+/** An excerpt's pages and its PDF at its page, else its web page at its element. */
 const pageOf = (r: SourceRecord) => {
   const page = wholePage(r.page);
-  if (page === undefined) return {};
+  if (page === undefined) return elementLinkOf(r);
   const end = wholePage(r.pageEnd);
   const file = openable(r.fileUrl)?.split('#', 1)[0];
   return {

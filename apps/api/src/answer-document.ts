@@ -86,7 +86,7 @@ const referenceOf = (
   url?: string,
 ): AnswerReference => {
   const year = source.concerned_year ?? yearOf(source.published_at);
-  const href = safeHref(url ?? source.url);
+  const href = safeHref(url) ?? safeHref(source.url);
   return {
     labels,
     title: source.title.trim(),

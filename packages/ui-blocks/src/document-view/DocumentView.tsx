@@ -25,6 +25,7 @@ import {
   ExcerptTitle,
   PageLink,
   prefersStill,
+  reachesElement,
   reachesPage,
   sectionOf,
   targetPosition,
@@ -550,7 +551,10 @@ export const DocumentView = ({
                   const text = excerpt.textUnavailable ? '' : excerptMarkdown(excerpt.text);
                   const fetching = !excerpt.textUnavailable && excerpt.textLoading && !text;
                   const pageLink =
-                    excerpt.url && page !== undefined && reachesPage(excerpt.url, page)
+                    excerpt.url &&
+                    (page !== undefined
+                      ? reachesPage(excerpt.url, page)
+                      : reachesElement(excerpt.url))
                       ? excerpt.url
                       : undefined;
                   const here = excerpt.chunkId === marked;
@@ -624,7 +628,7 @@ export const DocumentView = ({
                             {t('sources.excerptUnavailable')}
                           </Paragraph>
                         )}
-                        {pageLink && page !== undefined ? (
+                        {pageLink ? (
                           <PageLink
                             href={pageLink}
                             page={page}

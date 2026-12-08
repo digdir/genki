@@ -430,10 +430,15 @@ export const sourceUrl = (source: PlaygroundSource) => {
   return undefined;
 };
 
-/** The source's PDF at its page, from an http(s) file address only. */
+/** The source's PDF at its page, or its web page at its element (`#<id>`, issue 1351). */
 export const sourcePageLink = (source: PlaygroundSource) => {
+  if (source.page === undefined) {
+    const page = sourceUrl(source)?.split('#', 1)[0];
+    const id = source.elementId;
+    return page && id ? `${page}#${encodeURIComponent(id)}` : undefined;
+  }
   const file = source.fileUrl?.trim();
-  if (source.page === undefined || !file || !/^https?:\/\//i.test(file)) return undefined;
+  if (!file || !/^https?:\/\//i.test(file)) return undefined;
   return `${file.split('#', 1)[0]}#page=${source.page}`;
 };
 

@@ -370,6 +370,38 @@ describe('@genai/client requests', () => {
     ]);
   });
 
+  it('the client keeps an excerpt url that opens its element and has no page', async () => {
+    const page = 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj';
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Se [1].' } }],
+        sources: [
+          {
+            index: 1,
+            title: 'AI-forordningen',
+            excerpts: [
+              { chunk_id: 'c1', text: 'Artikkel 26.', url: `${page}#art_26` },
+              { chunk_id: 'c2', text: 'Uten anker.', url: page },
+              { chunk_id: 'c3', text: 'Skript.', url: 'javascript:alert(1)//#art_26' },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.sources[0]?.excerpts).toEqual([
+      { chunkId: 'c1', text: 'Artikkel 26.', url: `${page}#art_26` },
+      { chunkId: 'c2', text: 'Uten anker.' },
+      { chunkId: 'c3', text: 'Skript.' },
+    ]);
+  });
+
   it('leaves the heading out when the excerpt has none', async () => {
     const { fetchFn } = recording(() =>
       Response.json({

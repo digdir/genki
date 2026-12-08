@@ -118,6 +118,8 @@ export const playgroundUi = {
     detailPages: '{from} to {to}',
     readPage: 'Read page {page}',
     readPageNewTab: 'Read page {page} of {title} (opens in a new tab)',
+    readSection: 'Read the section',
+    readSectionNewTab: 'Read the section in {title} (opens in a new tab)',
     detailRelevance: 'Relevance',
     sourceOf: 'Source {n} of {total}: {title}',
     previousSource: 'Previous source',

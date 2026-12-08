@@ -1448,6 +1448,12 @@ const PlaygroundResult = z
           .string()
           .optional()
           .describe("The chunk's PDF as its document's record names it, for a link to `#page=N`."),
+        elementId: z
+          .string()
+          .optional()
+          .describe(
+            'The id of the element of its web page the chunk starts in, for a link to `url#id`.',
+          ),
         document: z.string().optional(),
         position: z.number().optional(),
         version: z.union([z.string(), z.number()]).optional(),

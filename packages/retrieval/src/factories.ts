@@ -50,6 +50,8 @@ export interface RetrievedSummary {
   pageEnd?: number;
   /** The chunk's PDF as its document's record names it, for a link to `#page=N`. */
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in, for a link to `#id` (issue 1351). */
+  elementId?: string;
   score?: number;
   rerankScore?: number;
   rank?: number;
@@ -226,6 +228,12 @@ const describe = (
     ...optional(
       'fileUrl',
       typeof base.fields.fileUrl === 'string' ? base.fields.fileUrl : undefined,
+    ),
+    ...optional(
+      'elementId',
+      typeof base.fields.element_id === 'string' && base.fields.element_id !== ''
+        ? base.fields.element_id
+        : undefined,
     ),
     ...optional('version', versionOf(base.fields)),
     ...optional('publishedAt', publishedAtOf(base.fields)),

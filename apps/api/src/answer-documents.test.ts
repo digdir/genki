@@ -151,6 +151,29 @@ describe('an answer as a document', () => {
     );
   });
 
+  it("links an excerpt's document when the excerpt's own link is not one an export may carry", () => {
+    const message = {
+      ...found().message,
+      sources: [
+        {
+          title: 'AI-forordningen',
+          url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+          excerpts: [
+            {
+              chunk_id: 'c1',
+              text: 'Idriftsettere skal',
+              url: "https://eur-lex.europa.eu/eli/reg/2024/1689/oj#art_26'a",
+            },
+          ],
+        },
+      ],
+      markers: [{ marker: '1', chunk_id: 'c1', document: 'd1' }],
+    };
+    expect(referencesOf(message).map((r) => r.url)).toEqual([
+      'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+    ]);
+  });
+
   it('shows the year a source is about over the year it was published', () => {
     const message = {
       ...found().message,
