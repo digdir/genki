@@ -22,9 +22,11 @@ import {
 import './advanced.css';
 import { TechniqueAdvanced, useServiceUsesTechnique } from '../techniques/ServiceTechnique';
 import { wayName } from './way-name';
+import { LanguageTexts } from './setup-instructions';
 
 const itemLabels: Record<V3MenuItem, PlainKey> = {
   how: 'v3Advanced.itemHow',
+  instructions: 'v3Advanced.itemInstructions',
   tools: 'v3Advanced.itemTools',
   variants: 'v3Advanced.itemVariants',
   limits: 'v3Advanced.itemLimits',
@@ -36,6 +38,7 @@ const itemLabels: Record<V3MenuItem, PlainKey> = {
 };
 
 const itemLeads: Partial<Record<V3MenuItem, PlainKey>> = {
+  instructions: 'v3Advanced.leadInstructions',
   tools: 'v3Advanced.leadTools',
   variants: 'v3Advanced.leadVariants',
   limits: 'v3Advanced.leadLimits',
@@ -153,6 +156,10 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
           <TechniqueAdvanced />
         ) : current === 'how' ? (
           <HowItem />
+        ) : current === 'instructions' ? (
+          <V3Section title={t(itemLabels[current])} lead={lead ? t(lead) : undefined}>
+            <LanguageTexts />
+          </V3Section>
         ) : current === 'environments' ? (
           <div className="v3-adv-environments">
             <EnvironmentsSection api={api} tenant={tenant} serviceId={id} />

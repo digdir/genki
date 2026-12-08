@@ -424,6 +424,7 @@ export const Builder = ({
         ? (await api.datasets.list(tenant, signal)).map((d) => ({
             id: d.fullId,
             name: d.name || d.id,
+            ...(d.description ? { description: d.description } : {}),
             shared: (d.owner?.tenant ?? d.scope) !== tenant,
             documents: d.documents,
             updatedAt: d.updatedAt ?? null,

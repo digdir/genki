@@ -4,6 +4,10 @@ export const v3Advanced = defineNamespace({
   title: 'Avansert',
   menu: 'Avanserte innstillinger',
   itemHow: 'Teknikk',
+  itemInstructions: 'Instruksjoner',
+  instructionsRemote: 'Agenten har sine egne instruksjoner. Tjenesten har ingen tekster per språk.',
+  leadInstructions:
+    'Tekster for hvert språk tjenesten svarer på. Brukes bare når et språk trenger noe annet enn instruksjonene på Oppsett.',
   itemTools: 'Verktøy',
   itemVariants: 'Varianter',
   itemLimits: 'Begrensninger',

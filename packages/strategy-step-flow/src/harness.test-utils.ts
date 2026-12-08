@@ -4,6 +4,7 @@ import {
   type Input,
   type Part,
   type Principal,
+  type UnitPrices,
   type Usage,
 } from '@genai/contracts';
 import { readFileSync } from 'node:fs';
@@ -42,7 +43,11 @@ export type Reply = Scripted | ((request: ChatRequest) => Scripted | Promise<Scr
 
 export const fakeModels = (
   script: Record<string, Reply[]>,
-  options: { stream?: boolean; capabilities?: ('reasoning' | 'json-schema')[] } = {},
+  options: {
+    stream?: boolean;
+    capabilities?: ('reasoning' | 'json-schema')[];
+    prices?: Record<string, UnitPrices>;
+  } = {},
 ) => {
   const seen: { model: string; request: ChatRequest }[] = [];
   const counters: Record<string, number> = {};
@@ -73,6 +78,7 @@ export const fakeModels = (
           ...(options.stream ? (['stream'] as const) : []),
           ...(options.capabilities ?? ['json-schema']),
         ],
+        ...(options.prices?.[ref.id] ? { prices: options.prices[ref.id] } : {}),
       }),
       chat: (request) => answer(ref.id, request),
       chatStream: async function* (request) {

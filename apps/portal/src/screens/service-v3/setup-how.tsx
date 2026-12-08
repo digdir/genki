@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   Button,
   Field,
@@ -6,7 +7,6 @@ import {
   Radio,
   Select,
   Tag,
-  Textarea,
   Textfield,
 } from '@digdir/designsystemet-react';
 import { LayersIcon, MagnifyingGlassIcon } from '@navikt/aksel-icons';
@@ -504,7 +504,7 @@ const riskKeys: Record<string, [PlainKey, PlainKey]> = {
   high: ['setup.riskHigh', 'setup.riskHighDesc'],
 };
 
-export const AboutSection = () => {
+export const AboutSection = ({ extra }: { extra?: ReactNode }) => {
   const t = useT();
   const { definition, inUse, patch, rename, isNew } = useServiceV3();
   const s = definition.spec;
@@ -526,15 +526,7 @@ export const AboutSection = () => {
             value={definition.metadata.name ?? ''}
             onChange={(e) => rename(e.target.value)}
           />
-          <Field>
-            <Label>{t('v3Setup.purposeRow')}</Label>
-            <Field.Description>{t('v3Setup.purposeDesc')}</Field.Description>
-            <Textarea
-              rows={3}
-              value={s.purpose}
-              onChange={(e) => patch({ purpose: e.target.value })}
-            />
-          </Field>
+          {extra}
         </div>
       </SetupSection>
     );
@@ -551,20 +543,6 @@ export const AboutSection = () => {
               label={t('v3Setup.nameRow')}
               value={definition.metadata.name ?? ''}
               onChange={(e) => rename(e.target.value)}
-            />
-          }
-        />
-        <SetupRow
-          rowKey="purpose"
-          label={t('v3Setup.purposeRow')}
-          value={s.purpose || t('v3Setup.notSet')}
-          inUseValue={inUse ? inUse.spec.purpose || t('v3Setup.notSet') : undefined}
-          editor={
-            <Textarea
-              aria-label={t('v3Setup.purposeRow')}
-              rows={3}
-              value={s.purpose}
-              onChange={(e) => patch({ purpose: e.target.value })}
             />
           }
         />
@@ -613,6 +591,7 @@ export const AboutSection = () => {
           }
         />
       </div>
+      {extra}
     </SetupSection>
   );
 };

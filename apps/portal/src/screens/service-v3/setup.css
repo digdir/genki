@@ -222,34 +222,24 @@ textarea.v3-setup-instr {
   max-inline-size: 200px;
 }
 
-.v3-setup-add {
-  padding-block: 8px;
-}
-
 .v3-setup-add[data-open] {
   background: var(--ds-color-neutral-background-tinted);
   border-radius: var(--ds-border-radius-xl);
   padding: 8px;
 }
 
-.v3-setup-add-button {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-weight: 500;
-  color: var(--ds-color-accent-text-subtle);
-  cursor: pointer;
-}
-
 .v3-setup-catalog {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px 0 4px 48px;
+  padding: 4px;
+}
+
+.v3-setup-catalog-about {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .v3-setup-catalog-list {

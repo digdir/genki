@@ -980,6 +980,7 @@ export class ModelRouter implements PortProvider<ModelPort> {
     };
     const served = { id: model.id, endpoint: model.endpoint, deployment: model.deployment };
     const operations = Object.keys(model.apis);
+    const prices = this.#unitPrices(model.id, kind);
     const info = () => ({
       id: model.id,
       residency: model.residency,
@@ -987,6 +988,7 @@ export class ModelRouter implements PortProvider<ModelPort> {
       operations,
       ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
       ...(model.parameters ? { parameters: model.parameters } : {}),
+      ...(prices ? { prices } : {}),
     });
     const bound = (needed: string): string => {
       const api = model.apis[needed];
