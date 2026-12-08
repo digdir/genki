@@ -160,9 +160,6 @@ const reasonOf = (error: unknown): Record<string, unknown> => {
   if (error instanceof GateError) return { reason: 'gate_refused', code: error.refusal };
   if (error instanceof CellarQueryRefused) return { reason: 'cellar_query_refused' };
   if (error instanceof CellarUnavailable) return { reason: 'cellar_unavailable' };
-  // Known by its name: the cellar change (PR 1487) adds the class.
-  if (error instanceof Error && error.name === 'CellarRecordRefused')
-    return { reason: 'cellar_record_refused' };
   if (error instanceof CellarListingIncomplete) return { reason: 'cellar_listing_incomplete' };
   if (error instanceof IndexFault) return { reason: error.reason };
   if (error instanceof GenerationBusy) return { reason: 'generation_busy' };

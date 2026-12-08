@@ -311,12 +311,6 @@ describe('the reason a knowledge job failed (issue 1486)', () => {
     expect(failureFields(index, refused)).toMatchObject({ reason: 'cellar_query_refused' });
   });
 
-  it('a record CELLAR refuses logs the reason cellar_record_refused', () => {
-    // Its class comes with the cellar change, so the test names the error as it will.
-    const refused = Object.assign(new Error('x'), { name: 'CellarRecordRefused' });
-    expect(failureFields(index, refused)).toMatchObject({ reason: 'cellar_record_refused' });
-  });
-
   it('an unknown error logs only its name and code, with the step other', () => {
     const error = Object.assign(new Error(`could not read ${url}`), { code: 'EWHATEVER' });
     expect(failureFields(index, error)).toEqual({
