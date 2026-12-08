@@ -280,6 +280,23 @@ describe('agent retrieval factory', () => {
     ]);
   });
 
+  it('a retrieved chunk carries the year its document is about, the latest of several, from concerned_years', async () => {
+    const s = stub([], {
+      c1: { concerned_years: [2023, 2024] },
+      c2: { concerned_years: ['2022'] },
+      c3: { concerned_years: [] },
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+
+    expect(read.map((c) => [c.chunkId, c.concernedYear])).toEqual([
+      ['c1', 2024],
+      ['c2', 2022],
+      ['c3', undefined],
+    ]);
+  });
+
   it("a retrieved chunk carries its document's type from document_type, never from a loader's type", async () => {
     const s = stub([], {
       c1: { document_type: 'Tildelingsbrev', type: 'Årsrapport' },

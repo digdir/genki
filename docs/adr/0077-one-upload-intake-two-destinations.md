@@ -198,7 +198,7 @@ How twelve products and public-sector assistants handle uploads, with their sour
 - A step flow takes no media reference from a caller's data: `packages/strategy-step-flow/src/caller-media.test.ts` "a caller's data never carries a media reference into a step flow's input"
 - A stopped save leaves nothing a folder delete misses: `packages/port-blob/src/filesystem.test.ts` "a put stopped between its two writes leaves nothing a folder delete misses"
 - A temporary file goes with the folder: `packages/port-blob/src/filesystem.test.ts` "a folder delete removes a temporary file left by a stopped put"
-- A write landing meanwhile is retried: `packages/port-blob/src/filesystem.test.ts` "a folder delete that meets a file written into it meanwhile tries again and removes it"
+- A write landing meanwhile is retried: `packages/port-blob/src/filesystem.test.ts` "a folder delete that meets files written into it meanwhile tries again instead of failing"
 - Step 3 deletes the folder: `packages/jobs/src/kept-documents.test.ts` "deleting a kept document removes bytes its stopped upload left with no metadata"
 - A question's discard deletes the folder: `apps/api/src/runtime-documents.test.ts` "a question's discard removes its upload folder with a stopped write's bytes"
 - A conversation's delete reaches every known service folder: `apps/api/src/runtime-documents.test.ts` "deleting a conversation removes its folder under every known service folder, also one with no listed file"

@@ -120,6 +120,11 @@ describe('the block registry', () => {
         const { container, unmount } = draw(layout);
         await screen.findByRole('textbox', { name: /^(Spørsmål til KA|Still et spørsmål)$/ });
         await waitFor(() => expect(container.querySelector('[aria-busy="true"]')).toBeNull());
+        await waitFor(() =>
+          expect(
+            container.querySelector('[style*="--genai-document-view-jumps-inset"]:empty'),
+          ).toBeNull(),
+        );
         const ids = new Map<string, string>();
         const html = container.innerHTML.replace(/_r_[0-9a-z]+_/g, (id) => {
           if (!ids.has(id)) ids.set(id, `id-${ids.size}`);

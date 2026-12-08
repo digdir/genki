@@ -632,6 +632,7 @@ export const sourceRecord = (c: FlowChunk) => ({
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
   ...(c.publishedAt === undefined ? {} : { publishedAt: c.publishedAt }),
   ...(c.version === undefined ? {} : { version: c.version }),
+  ...(c.concernedYear === undefined ? {} : { concernedYear: c.concernedYear }),
   ...(c.own === undefined ? {} : { own: c.own }),
 });
 

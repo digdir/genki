@@ -390,6 +390,24 @@ describe('the kept-document routes', () => {
     expect((await b.store.find(digdir, id))?.lastUsed).toBe('2027-01-01T10:00:00.000Z');
   });
 
+  it("sends exactly the original file's bytes and nothing else", async () => {
+    const b = await boot();
+    const { id } = (await (await b.upload('kari')).json()) as { id: string };
+    const get = b.blobs.get.bind(b.blobs);
+    let stored: Uint8Array | undefined;
+    b.blobs.get = async (key) => {
+      const found = await get(key);
+      if (!found) return found;
+      stored = new Uint8Array(found.body);
+      const pool = Buffer.alloc(found.body.byteLength + 200, 'x');
+      pool.set(found.body, 100);
+      return { ...found, body: Buffer.from(pool.buffer, 100, found.body.byteLength) };
+    };
+    const res = await b.call(`/api/kept-documents/${id}/file`, 'kari');
+    expect(res.status).toBe(200);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(stored);
+  });
+
   it('deleting a document leaves the list at once and sends the delete', async () => {
     const b = await boot();
     const { id } = (await (await b.upload('kari')).json()) as { id: string };
