@@ -401,9 +401,29 @@ describe('the stortinget source', () => {
       item('inns-202526-081s-a', 'Innst. 81 S (2025-2026) tillegg'),
       item('inns-202526-x/../y', 'Not an innstilling id'),
     ];
-    const { listed, listing, error } = await listAll({ lists });
+    const copy = fakeCopy();
+    const links = await copy.caseLinks();
+    const { listed, listing, error } = await listAll(
+      { lists },
+      {
+        ...copy,
+        caseLinks: async () => [
+          ...links,
+          {
+            caseId: 109999,
+            committee: 'Finanskomiteen',
+            urls: [
+              'https://www.stortinget.no/no/Saker-og-publikasjoner/Publikasjoner/Innstillinger/Stortinget/2025-2026/inns-202526-081s-a/',
+            ],
+          },
+        ],
+      },
+    );
 
     expect(error).toBeUndefined();
+    expect(byId(listed, 'inns-202526-081s-a').record).toMatchObject({
+      fields: { case_id: '109999', committee: 'Finanskomiteen' },
+    });
     for (const doc of listed.filter((d) => d.record.kind === 'innstilling'))
       await expect(listing.load(doc.record), String(doc.record.id)).resolves.toBeDefined();
     expect(listed.map((d) => d.record.id)).toContain('inns-202526-081s-a');

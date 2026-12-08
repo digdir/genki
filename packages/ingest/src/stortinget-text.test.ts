@@ -142,6 +142,42 @@ describe("Stortinget's texts as HTML with headings", () => {
     }
   });
 
+  it("the lowercase XML's proposed decision stays in its recommendation's section too", () => {
+    const xml = oldXml.replace(
+      '</uttalelse></komtilr>',
+      '</uttalelse><forslag-til-vedtak><tit>vedtak:</tit><vedtak><vedtakstekst><a>Dokumentet vedlegges protokollen.</a></vedtakstekst></vedtak></forslag-til-vedtak></komtilr>',
+    );
+    const file = innstillingXmlHtml(
+      { id: 'inns-201112-012', session: '2011-2012', url: inns81.url },
+      xml,
+    );
+
+    expect(headings(file).map(([, t]) => t)).not.toContain('vedtak:');
+    const chunks = partsSectionChunks(htmlParts(file), { splitMaxLength: 4000 });
+    const recommendation = chunks.filter((c) => c.headingPath.at(-1) === 'Komiteens tilråding');
+    expect(recommendation).toHaveLength(1);
+    expect(recommendation[0]?.text).toContain('vedtak:');
+    expect(recommendation[0]?.text).toContain('vedlegges protokollen');
+  });
+
+  it('inline markup leaves no space before punctuation in headings, list items and table cells', () => {
+    const xml = oldXml
+      .replace('<tit>Sammendrag</tit>', '<tit>Om <uth>saken</uth>.</tit>')
+      .replace('<pkt><a>Første punkt</a></pkt>', '<pkt><a>Første <uth>punkt</uth>.</a></pkt>')
+      .replace(
+        '</kapittel>',
+        '<table><tgroup cols="1"><colspec colnum="1" colname="c1"/><tbody><row><entry><a>Sum <uth>alt</uth>.</a></entry></row></tbody></tgroup></table></kapittel>',
+      );
+    const file = innstillingXmlHtml(
+      { id: 'inns-201112-012', session: '2011-2012', url: inns81.url },
+      xml,
+    );
+
+    expect(file).toContain('<h2>Om saken.</h2>');
+    expect(file).toContain('<li>Første punkt.</li>');
+    expect(file).toContain('<td>Sum alt.</td>');
+  });
+
   it('inline markup leaves no space before the punctuation after it', () => {
     for (const file of [
       innstillingHtml(inns81, fixture('inns-202526-081s.html')),

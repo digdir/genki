@@ -136,7 +136,9 @@ const isInline = (node: Node, dialect: Dialect) =>
 
 /** The committee's proposed decision: its title ("vedtak:") ends the sentence before it. */
 const isDecision = (e: Element, dialect: Dialect) =>
-  dialect === 'html' ? hasClass(e, 'strtngt_vedtaks') : e.tag === 'vedtaks';
+  dialect === 'html'
+    ? hasClass(e, 'strtngt_vedtaks')
+    : e.tag === 'vedtaks' || e.tag === 'forslag-til-vedtak';
 
 const isParagraph = (e: Element, dialect: Dialect) =>
   dialect === 'html' ? e.tag === 'p' : e.tag === 'a';
@@ -145,27 +147,26 @@ const isList = (e: Element, dialect: Dialect) =>
 const isItem = (e: Element, dialect: Dialect) =>
   dialect === 'html' ? e.tag === 'li' : e.tag === 'pkt';
 
-/** An element's text, its paragraphs joined by a space. */
-const textOf = (node: Node): string =>
-  typeof node === 'string'
-    ? node
-    : node.tag === 'br'
-      ? ' '
-      : node.children.map((c) => (typeof c === 'string' ? c : ` ${textOf(c)} `)).join('');
-
-/** Inline markup's text without the spaces block markup gets. */
+/**
+ * The nodes' text: block markup, such as each paragraph of a cell, is set apart by a space, inline
+ * markup is not, so no space comes before the punctuation after it.
+ */
 const inlineText = (nodes: Node[], dialect: Dialect): string =>
   nodes
     .map((n) =>
       typeof n === 'string'
         ? n
-        : isInline(n, dialect)
-          ? n.tag === 'br'
-            ? ' '
-            : inlineText(n.children, dialect)
-          : ` ${textOf(n)} `,
+        : n.tag === 'br'
+          ? ' '
+          : isInline(n, dialect)
+            ? inlineText(n.children, dialect)
+            : ` ${inlineText(n.children, dialect)} `,
     )
     .join('');
+
+/** An element's text, as `inlineText` gives it. */
+const textOf = (node: Node, dialect: Dialect): string =>
+  typeof node === 'string' ? node : inlineText(node.children, dialect);
 
 const escape = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -201,7 +202,7 @@ const span = (value: string | undefined) => {
 };
 
 /** An HTML table's rows, as Stortinget writes them, with their merged cells. */
-const htmlTable = (table: Element): string => {
+const htmlTable = (table: Element, dialect: Dialect): string => {
   const head: Cell[][] = [];
   const body: Cell[][] = [];
   const walk = (e: Element, inHead: boolean) => {
@@ -211,7 +212,7 @@ const htmlTable = (table: Element): string => {
           .filter((c) => c.tag === 'td' || c.tag === 'th')
           .map((c) => ({
             head: inHead || c.tag === 'th',
-            text: flat(textOf(c)),
+            text: flat(textOf(c, dialect)),
             colspan: span(c.attrs.colspan),
             rowspan: span(c.attrs.rowspan),
           }));
@@ -227,7 +228,7 @@ const htmlTable = (table: Element): string => {
  * A CALS table (`tgroup`, `row`, `entry`): `namest` to `nameend`, or a `spanspec` by its name, spans
  * columns, `morerows` rows.
  */
-const calsTable = (table: Element): string => {
+const calsTable = (table: Element, dialect: Dialect): string => {
   const head: Cell[][] = [];
   const body: Cell[][] = [];
   for (const group of elements(table).filter((e) => e.tag === 'tgroup')) {
@@ -254,7 +255,7 @@ const calsTable = (table: Element): string => {
               const to = columns.get(entry.attrs.nameend ?? named?.nameend ?? '');
               return {
                 head: part.tag === 'thead',
-                text: flat(textOf(entry)),
+                text: flat(textOf(entry, dialect)),
                 colspan: from !== undefined && to !== undefined && to > from ? to - from + 1 : 1,
                 rowspan: Number(entry.attrs.morerows ?? 0) + 1,
               };
@@ -279,7 +280,7 @@ const frontOf = (front: Element, dialect: Dialect) => {
           : child.tag;
       if (isSkipped(child, dialect)) continue;
       if (role === 'titgrp' || (dialect === 'html' && child.tag === 'div')) walk(child);
-      else lines.push({ role, text: flat(textOf(child)) });
+      else lines.push({ role, text: flat(textOf(child, dialect)) });
     }
   };
   walk(front);
@@ -326,7 +327,7 @@ const blocksOf = (root: Element, dialect: Dialect) => {
       const title = elements(el).find((c) => isTitle(c, dialect));
       if (isDecision(el, dialect)) walk(el, depth, true);
       else if (title && el.tag !== 'titgrp') {
-        const text = flat(textOf(title));
+        const text = flat(textOf(title, dialect));
         if (text) blocks.push({ kind: 'h', level: Math.min(depth + 2, deepestHeading), text });
         walk(el, text ? depth + 1 : depth);
       } else if (isParagraph(el, dialect)) paragraph(inlineText(el.children, dialect));
@@ -339,7 +340,9 @@ const blocksOf = (root: Element, dialect: Dialect) => {
       } else if (el.tag === 'table')
         blocks.push({
           kind: 'table',
-          html: elements(el).some((c) => c.tag === 'tgroup') ? calsTable(el) : htmlTable(el),
+          html: elements(el).some((c) => c.tag === 'tgroup')
+            ? calsTable(el, dialect)
+            : htmlTable(el, dialect),
         });
       else walk(el, depth);
     }

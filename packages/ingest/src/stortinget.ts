@@ -98,7 +98,7 @@ const startYear = (session: string) => Number(session.slice(0, 4));
 
 /** The session's code in an innstilling's id: 2025-2026 is 202526, as in inns-202526-081s. */
 const codeOf = (session: string) => `${session.slice(0, 4)}${session.slice(7, 9)}`;
-const innstillingId = /\b(inns-(\d{6})-[0-9a-z]+)\/?$/i;
+const innstillingId = /\b(inns-(\d{6})-[0-9a-z-]+)\/?$/i;
 /** An innstilling's own id, as the listing keeps it and its index job reads it. */
 const innstillingIdPattern = /^inns-\d{6}-[0-9a-z-]+$/i;
 
