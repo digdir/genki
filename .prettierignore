@@ -7,6 +7,9 @@ benchmarks/**/results/
 # Docling server answers, recorded from docker/docling and kept byte for byte
 packages/ingest/src/fixtures/docling/
 
+# Stortinget's own HTML and XML of Innst. 81 S (2025-2026), kept byte for byte as data.stortinget.no serves them
+packages/ingest/src/fixtures/stortinget/
+
 # The public /v1 OpenAPI, written by apps/api/src/openapi/public-api.test.ts and kept byte for byte
 docs/api/openapi-v1.json
 
