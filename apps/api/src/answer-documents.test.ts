@@ -19,7 +19,7 @@ import {
 } from './answer-document.js';
 import { answerDocx } from './answer-docx.js';
 import { answerPdf, winAnsiBytes } from './answer-pdf.js';
-import { answerDocumentType } from './answer-documents.js';
+import { answerDocumentType, answerWords } from './answer-documents.js';
 import { createPlatform } from './composition.js';
 import { keptDocumentsModule } from './kept-documents.js';
 
@@ -438,6 +438,20 @@ describe('downloading an answer', () => {
       );
       expect(res.headers.get('content-disposition')?.startsWith('attachment;')).toBe(true);
     }
+  });
+
+  it("sends exactly the PDF's bytes and nothing else", async () => {
+    const b = await boot();
+    const text = 'Kort svar.';
+    const conversation = await b.threadOf('kari', text);
+    const res = await b.call(
+      `/api/conversations/${conversation}/answers/run-1/document?format=pdf`,
+      'kari',
+    );
+    const sent = new Uint8Array(await res.arrayBuffer());
+    const expected = answerPdf(answerDocumentOf(found(text), answerWords()), answerWords());
+    expect(Buffer.from(sent.subarray(0, 5)).toString('latin1')).toBe('%PDF-');
+    expect(Buffer.from(sent).equals(Buffer.from(expected))).toBe(true);
   });
 
   it("another user gets 404 on someone else's answer", async () => {

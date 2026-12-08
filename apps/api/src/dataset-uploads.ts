@@ -262,7 +262,7 @@ export const createDatasetUploadsModule =
               : undefined;
           if (!found)
             return typedProblem(c, originalNotKeptType, 404, t('problems.originalNotKept'));
-          return c.body(found.body.slice().buffer, 200, {
+          return c.body(new Uint8Array(found.body), 200, {
             'content-type': type,
             'content-length': String(found.body.byteLength),
             'content-disposition': attachment(name),

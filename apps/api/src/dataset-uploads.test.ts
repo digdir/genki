@@ -434,6 +434,26 @@ describe('downloading an original file', () => {
     });
   });
 
+  it("sends exactly the file's bytes and nothing else", async () => {
+    const { app, upload, blobs } = await boot();
+    await upload('kari', [new File(['Kort notat.'], 'notat.txt')]);
+    const get = blobs.get.bind(blobs);
+    blobs.get = async (key) => {
+      const found = await get(key);
+      if (!found) return found;
+      const pool = Buffer.alloc(found.body.byteLength + 200, 'x');
+      pool.set(found.body, 100);
+      return { ...found, body: Buffer.from(pool.buffer, 100, found.body.byteLength) };
+    };
+
+    const got = await app.request(`${base}/uploads/notat.txt`, {
+      headers: { authorization: 'Bearer kari' },
+    });
+
+    expect(got.status).toBe(200);
+    expect(await got.text()).toBe('Kort notat.');
+  });
+
   it('names a file with Norwegian letters in a header the browser reads, without breaking the header', async () => {
     const { app, upload } = await boot();
     await upload('kari', [new File(['Hei'], 'Søknad "1".txt')]);
