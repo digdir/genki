@@ -15,7 +15,7 @@ param natGatewayName string
 @description('The static public IP the NAT gateway sends from: the one address a source can allow. Keep it on undo; a deleted one never comes back.')
 param outboundIpName string
 
-// Standard for both: Container Apps does not support the StandardV2 NAT gateway, and a Standard NAT gateway takes only Standard IPs.
+// Standard: Container Apps does not support a StandardV2 NAT gateway, and Standard NAT takes only Standard IPs.
 resource outboundIp 'Microsoft.Network/publicIPAddresses@2024-05-01' = {
   name: outboundIpName
   location: location
