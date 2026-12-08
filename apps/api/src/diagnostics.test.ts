@@ -394,4 +394,26 @@ describe('stage attribution', () => {
 
     expect(attribution.displayed.map((h) => h.chunkId)).toEqual(['d3-c']);
   });
+
+  it('counts the chunks a read-document step read as read, not as found by a search', () => {
+    const notice = (data: Record<string, unknown>) => ({ type: 'kernel.notice', data }) as Event;
+
+    const attribution = stageAttribution(
+      [
+        notice({ kind: 'retrieval', queries: ['x'], hits: [{ id: 'd1-c', document: 'd1' }] }),
+        notice({
+          kind: 'retrieval',
+          hits: [
+            { id: 'd1-a', document: 'd1', position: 0 },
+            { id: 'd1-c', document: 'd1', position: 2 },
+          ],
+        }),
+      ],
+      10,
+    );
+
+    expect(attribution.searches).toHaveLength(1);
+    expect(attribution.pool.map((h) => h.chunkId)).toEqual(['d1-c']);
+    expect(attribution.read.map((h) => h.chunkId)).toEqual(['d1-a', 'd1-c']);
+  });
 });

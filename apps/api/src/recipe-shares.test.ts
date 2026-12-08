@@ -124,6 +124,19 @@ describe('recipes shared across organisations', () => {
     );
   });
 
+  it('validate reports a technique edition that is not published, the way publish does', async () => {
+    const { send } = await boot();
+
+    const validated = await send('/definitions/validate', 'ola', {
+      body: { definition: serviceUsing({}, 'answer-briefly-with-sources@5'), files },
+    });
+
+    expect(validated.status).toBe(422);
+    expect(JSON.stringify(await validated.json())).toContain(
+      'no published step flow answer-briefly-with-sources@5',
+    );
+  });
+
   it('sharing is an audited operator action with a change reason', async () => {
     const { share, admin } = await boot();
 

@@ -88,6 +88,7 @@ import {
   type DefinitionStore,
   type PluginSchemas,
   type ServiceDefinition,
+  type ValidationError,
   type FlowFinder,
   type SkillFinder,
   flowSearchesFiles,
@@ -2120,6 +2121,14 @@ export const createPlatform = async (input: PlatformInput) => {
       (await runtime.sharedRecipe(tenant, id, version));
     return flow?.kind === 'StepFlow' ? flow : undefined;
   };
+  const missingFlows = async (d: Definition): Promise<ValidationError[]> => {
+    if (d.kind !== 'Service') return [];
+    const problems: ValidationError[] = [];
+    for (const { flow, path } of flowUsesOf(d.spec))
+      if (!(await flowIn(d.metadata.tenant, flow)))
+        problems.push({ path, message: `no published step flow ${flow}` });
+    return problems;
+  };
   const unmaskedInput = async (d: Definition): Promise<UnmaskedInputUse[]> => {
     if (d.kind !== 'Service') return [];
     const flowOf = (flowRef: string) => flowIn(d.metadata.tenant, flowRef);
@@ -4027,6 +4036,7 @@ export const createPlatform = async (input: PlatformInput) => {
     catalog: config.catalog,
     descriptors: runtime.descriptors,
     unmaskedInput,
+    missingFlows,
     serviceAddress: (tenant: string, service: string, principal: Principal) =>
       serviceAddress(
         tenant,
