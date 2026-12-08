@@ -64,7 +64,6 @@ describe("Stortinget's texts as HTML with headings", () => {
       [3, 'Tilrådingar'],
       [2, 'Komiteens merknader'],
       [2, 'Komiteens tilråding'],
-      [3, 'vedtak:'],
     ]);
 
     const nested = innstillingHtml(
@@ -126,6 +125,47 @@ describe("Stortinget's texts as HTML with headings", () => {
     expect(html).toContain('<tr><td colspan="2">Rammeområde 7</td><td>I</td></tr>');
     expect(html).toContain('<tr><td rowspan="2">600</td><td>01</td><td>1 000</td></tr>');
     expect(html).toContain('<tr><td>21</td><td>2 000</td></tr>');
+  });
+
+  it('the committee\'s proposed decision stays in its recommendation\'s section, its "vedtak:" as text', () => {
+    for (const file of [
+      innstillingHtml(inns81, fixture('inns-202526-081s.html')),
+      innstillingXmlHtml(inns81, fixture('inns-202526-081s.xml')),
+    ]) {
+      expect(headings(file).map(([, t]) => t)).not.toContain('vedtak:');
+      const chunks = partsSectionChunks(htmlParts(file), { splitMaxLength: 4000 });
+      const recommendation = chunks.filter((c) => c.headingPath.at(-1) === 'Komiteens tilråding');
+      expect(recommendation).toHaveLength(1);
+      expect(recommendation[0]?.text).toContain('til å gjøre følgende');
+      expect(recommendation[0]?.text).toContain('vedtak:');
+      expect(recommendation[0]?.text).toContain('vedlegges protokollen');
+    }
+  });
+
+  it('inline markup leaves no space before the punctuation after it', () => {
+    for (const file of [
+      innstillingHtml(inns81, fixture('inns-202526-081s.html')),
+      innstillingXmlHtml(inns81, fixture('inns-202526-081s.xml')),
+    ]) {
+      expect(file).toContain('Jonas Andersen Sayed, viser til');
+      expect(file).not.toMatch(/\w \./);
+    }
+  });
+
+  it("a CALS table's spanspec merge becomes a colspan too", () => {
+    const xml = oldXml.replace(
+      '</kapittel>',
+      `<table><tgroup cols="3"><colspec colnum="1" colname="c1"/><colspec colnum="2" colname="c2"/><colspec colnum="3" colname="c3"/>
+<spanspec spanname="alle" namest="c1" nameend="c3"/>
+<tbody><row><entry spanname="alle">Sum</entry></row><row><entry>a</entry><entry>b</entry><entry>c</entry></row></tbody></tgroup></table></kapittel>`,
+    );
+
+    const html = innstillingXmlHtml(
+      { id: 'inns-201112-012', session: '2011-2012', url: inns81.url },
+      xml,
+    );
+
+    expect(html).toContain('<tr><td colspan="3">Sum</td></tr>');
   });
 
   const q1779: QuestionText = {

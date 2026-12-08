@@ -195,7 +195,7 @@ const listAll = async (
   });
   const listing = stortingetListing(
     { kind: 'stortinget' },
-    { access: { request, pacer: fakePacer(), sleep: async () => undefined, copy }, signal },
+    { access: { request, pacer: fakePacer(), copy }, signal },
   );
   const listed: ListedDocument[] = [];
   try {
@@ -394,6 +394,22 @@ describe('the stortinget source', () => {
     expect(question.texts[0]).toContain('Om lag 80 prosent av tjenestene er digitale.');
   });
 
+  it('an innstilling the listing keeps is one its index job can read, whatever its id', async () => {
+    const lists = defaultLists('2026-2027');
+    lists['2025-2026'] = [
+      ...(lists['2025-2026'] ?? []),
+      item('inns-202526-081s-a', 'Innst. 81 S (2025-2026) tillegg'),
+      item('inns-202526-x/../y', 'Not an innstilling id'),
+    ];
+    const { listed, listing, error } = await listAll({ lists });
+
+    expect(error).toBeUndefined();
+    for (const doc of listed.filter((d) => d.record.kind === 'innstilling'))
+      await expect(listing.load(doc.record), String(doc.record.id)).resolves.toBeDefined();
+    expect(listed.map((d) => d.record.id)).toContain('inns-202526-081s-a');
+    expect(listed.map((d) => d.record.id)).not.toContain('inns-202526-x/../y');
+  });
+
   it('an innstilling links to its stortinget.no page and a question to its qnid page', async () => {
     const { listed, listing } = await listAll();
     const inns = byId(listed, 'inns-202526-081s');
@@ -412,16 +428,20 @@ describe('the stortinget source', () => {
   });
 
   it('skips an innstilling Stortinget answers with its error document, and a question the copy no longer holds', async () => {
-    const { listed, listing } = await listAll({
-      answer: (u) =>
-        u.includes('publikasjonid=inns-202526-081s')
-          ? {
-              status: 200,
-              body: '<?xml version="1.0"?><feil xmlns="http://data.stortinget.no"><feilkode>0</feilkode></feil>',
-            }
-          : undefined,
-    });
-    expect((await listing.load(byId(listed, 'inns-202526-081s').record)).skip).toBe('unreachable');
+    const feil =
+      '<?xml version="1.0"?><feil xmlns="http://data.stortinget.no"><feilkode>0</feilkode></feil>';
+    for (const status of [404, 200]) {
+      // Stortinget answers an unknown publication with HTTP 404 and its <feil> document.
+      const { listed, listing } = await listAll({
+        answer: (u) =>
+          u.includes('publikasjonid=inns-202526-081s') ? { status, body: feil } : undefined,
+      });
+      expect(
+        (await listing.load(byId(listed, 'inns-202526-081s').record)).skip,
+        `HTTP ${status}`,
+      ).toBe('unreachable');
+    }
+    const { listed } = await listAll();
 
     const gone = stortingetListing(
       { kind: 'stortinget' },

@@ -134,6 +134,10 @@ const isSkipped = (e: Element, dialect: Dialect) =>
 const isInline = (node: Node, dialect: Dialect) =>
   typeof node === 'string' || (dialect === 'html' ? htmlInline : xmlInline).has(node.tag);
 
+/** The committee's proposed decision: its title ("vedtak:") ends the sentence before it. */
+const isDecision = (e: Element, dialect: Dialect) =>
+  dialect === 'html' ? hasClass(e, 'strtngt_vedtaks') : e.tag === 'vedtaks';
+
 const isParagraph = (e: Element, dialect: Dialect) =>
   dialect === 'html' ? e.tag === 'p' : e.tag === 'a';
 const isList = (e: Element, dialect: Dialect) =>
@@ -219,7 +223,10 @@ const htmlTable = (table: Element): string => {
   return tableHtml(head, body);
 };
 
-/** A CALS table (`tgroup`, `row`, `entry`): `namest` to `nameend` spans columns, `morerows` rows. */
+/**
+ * A CALS table (`tgroup`, `row`, `entry`): `namest` to `nameend`, or a `spanspec` by its name, spans
+ * columns, `morerows` rows.
+ */
 const calsTable = (table: Element): string => {
   const head: Cell[][] = [];
   const body: Cell[][] = [];
@@ -230,14 +237,21 @@ const calsTable = (table: Element): string => {
       .forEach((spec, i) => {
         if (spec.attrs.colname) columns.set(spec.attrs.colname, Number(spec.attrs.colnum ?? i + 1));
       });
+    // A `spanspec` names a merge once; an entry takes it by its `spanname`.
+    const spans = new Map(
+      elements(group)
+        .filter((e) => e.tag === 'spanspec' && e.attrs.spanname)
+        .map((e) => [e.attrs.spanname as string, e.attrs] as const),
+    );
     for (const part of elements(group).filter((e) => e.tag === 'thead' || e.tag === 'tbody'))
       for (const row of elements(part).filter((e) => e.tag === 'row'))
         (part.tag === 'thead' ? head : body).push(
           elements(row)
             .filter((e) => e.tag === 'entry')
             .map((entry) => {
-              const from = columns.get(entry.attrs.namest ?? '');
-              const to = columns.get(entry.attrs.nameend ?? '');
+              const named = spans.get(entry.attrs.spanname ?? '');
+              const from = columns.get(entry.attrs.namest ?? named?.namest ?? '');
+              const to = columns.get(entry.attrs.nameend ?? named?.nameend ?? '');
               return {
                 head: part.tag === 'thead',
                 text: flat(textOf(entry)),
@@ -287,7 +301,7 @@ const blocksOf = (root: Element, dialect: Dialect) => {
     // The old XML writes "Til Stortinget" as a paragraph of its own.
     if (t && t !== 'Til Stortinget') blocks.push({ kind: 'p', text: t });
   };
-  const walk = (e: Element, depth: number) => {
+  const walk = (e: Element, depth: number, titlesAsText = false) => {
     let inline: Node[] = [];
     const flush = () => {
       paragraph(inlineText(inline, dialect));
@@ -300,21 +314,26 @@ const blocksOf = (root: Element, dialect: Dialect) => {
       }
       flush();
       const el = child as Element;
-      if (isSkipped(el, dialect) || isTitle(el, dialect)) continue;
+      if (isSkipped(el, dialect)) continue;
+      if (isTitle(el, dialect)) {
+        if (titlesAsText) paragraph(inlineText(el.children, dialect));
+        continue;
+      }
       if (isFront(el, dialect)) {
         front ??= frontOf(el, dialect);
         continue;
       }
       const title = elements(el).find((c) => isTitle(c, dialect));
-      if (title && el.tag !== 'titgrp') {
+      if (isDecision(el, dialect)) walk(el, depth, true);
+      else if (title && el.tag !== 'titgrp') {
         const text = flat(textOf(title));
         if (text) blocks.push({ kind: 'h', level: Math.min(depth + 2, deepestHeading), text });
         walk(el, text ? depth + 1 : depth);
-      } else if (isParagraph(el, dialect)) paragraph(textOf(el));
+      } else if (isParagraph(el, dialect)) paragraph(inlineText(el.children, dialect));
       else if (isList(el, dialect)) {
         const items = elements(el)
           .filter((c) => isItem(c, dialect))
-          .map((c) => flat(textOf(c)))
+          .map((c) => flat(inlineText(c.children, dialect)))
           .filter(Boolean);
         if (items.length > 0) blocks.push({ kind: 'ul', items });
       } else if (el.tag === 'table')

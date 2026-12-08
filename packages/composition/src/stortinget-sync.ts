@@ -94,7 +94,6 @@ const syncClient = (
         sleep,
         readRobots: async () => undefined,
       }),
-    sleep,
     ...(deps.held
       ? {
           before: async () => {

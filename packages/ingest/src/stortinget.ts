@@ -38,6 +38,7 @@ import {
   stortingetLicence,
   type QuestionText,
 } from './stortinget-text.js';
+import { HttpStatusError } from './website.js';
 
 export const stortingetSourceSpec = z.strictObject({
   kind: z.literal('stortinget'),
@@ -82,7 +83,6 @@ export interface StortingetAccess {
   request?: StortingetRequest;
   /** The pacer stortinget@1's sync waits in too; by default the one of this process. */
   pacer?: HostPacer;
-  sleep?: (ms: number) => Promise<void>;
   copy?: StortingetCopy;
 }
 
@@ -99,6 +99,8 @@ const startYear = (session: string) => Number(session.slice(0, 4));
 /** The session's code in an innstilling's id: 2025-2026 is 202526, as in inns-202526-081s. */
 const codeOf = (session: string) => `${session.slice(0, 4)}${session.slice(7, 9)}`;
 const innstillingId = /\b(inns-(\d{6})-[0-9a-z]+)\/?$/i;
+/** An innstilling's own id, as the listing keeps it and its index job reads it. */
+const innstillingIdPattern = /^inns-\d{6}-[0-9a-z-]+$/i;
 
 const osloDay = (ms: number) =>
   new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Oslo' });
@@ -178,17 +180,20 @@ const innstillingerOf = async (client: StortingetClient, session: string): Promi
     throw new StortingetListingIncomplete(
       `the ${session} list of innstillinger has no publikasjoner_liste with ids: its layout changed`,
     );
-  return (list as Json[]).map((x) => {
-    const date = listedDay(x.tilgjengelig_dato);
-    return {
-      id: String(x.id),
-      title: typeof x.tittel === 'string' ? x.tittel : String(x.id),
-      formats: Array.isArray(x.publikasjonformat_liste)
-        ? x.publikasjonformat_liste.map((f) => String(f).toUpperCase())
-        : [],
-      ...(date ? { date } : {}),
-    };
-  });
+  // An id the index job could not read is left out: Stortinget has none such today.
+  return (list as Json[])
+    .filter((x) => innstillingIdPattern.test(String(x.id)))
+    .map((x) => {
+      const date = listedDay(x.tilgjengelig_dato);
+      return {
+        id: String(x.id),
+        title: typeof x.tittel === 'string' ? x.tittel : String(x.id),
+        formats: Array.isArray(x.publikasjonformat_liste)
+          ? x.publikasjonformat_liste.map((f) => String(f).toUpperCase())
+          : [],
+        ...(date ? { date } : {}),
+      };
+    });
 };
 
 const definedFields = (fields: Record<string, string | string[] | null | undefined>) =>
@@ -230,7 +235,6 @@ const clientOf = (access: StortingetAccess, signal: AbortSignal) =>
   stortingetClient({
     request: access.request ?? guardedStortingetRequest(),
     pacer: access.pacer ?? processHostPacer,
-    ...(access.sleep ? { sleep: access.sleep } : {}),
     signal,
   });
 
@@ -329,7 +333,7 @@ const recordOf = (raw: Record<string, unknown>): StortingetRecord => {
   if (
     !(kind === 'innstilling' || kind === 'question') ||
     (kind === 'innstilling'
-      ? typeof id !== 'string' || !/^inns-\d{6}-[0-9a-z]+$/i.test(id)
+      ? typeof id !== 'string' || !innstillingIdPattern.test(id)
       : !Number.isInteger(id)) ||
     typeof session !== 'string' ||
     !sessionPattern.test(session) ||
@@ -412,6 +416,9 @@ export const loadStortingetDocument = async (
         record.format === 'html' ? innstillingHtml(facts, text) : innstillingXmlHtml(facts, text);
     }
   } catch (error) {
+    // Stortinget answers a publication it no longer has with HTTP 404 and its <feil> document.
+    if (error instanceof HttpStatusError && error.status === 404)
+      return document({ skip: 'unreachable' });
     if (error instanceof StortingetTextRefused)
       return document({ skip: /no text for/.test(error.message) ? 'unreachable' : 'no_text' });
     throw error;

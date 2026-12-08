@@ -1098,6 +1098,14 @@
                 (22 no title, 13 real). The filter takes only a template's own form: «Mal for
                 risikovurdering», «Åpent brev» and «Presentasjon 2024» are kept (#1377).
               </li>
+              <li>
+                Stortinget's innstillinger have no heading tags in their HTML or XML: each section
+                is a block with a title. Written as headings by their nesting, h2 to h5, an excerpt
+                from <code>digdir/stortinget</code> is titled by its section, such as «Innst. 81 S
+                (2025–2026) &gt; Komiteens merknader», and its link opens the innstilling's page on
+                www.stortinget.no. The committee's «vedtak:» stays text, not a heading, so the
+                proposed decision is in the same excerpt as the recommendation it ends (#1322).
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -1115,6 +1123,10 @@
                 that page at its top, and its heading path names the article. Opening it at the
                 cited element (<code>#art_26</code>) waits for
                 <a href="https://github.com/digdir/genki/issues/1351">genki#1351</a>.
+              </li>
+              <li>
+                A Stortinget excerpt opens its innstilling's page at the top, not at the cited
+                section. Should it open there too, as the EU acts wait to (#1322)?
               </li>
             </ul>
           </div>

@@ -13,7 +13,10 @@ export const stortingetBase = `https://${stortingetHost}/eksport/`;
 /** The first session both read: stortinget@1's cases and questions and the innstillinger. */
 export const firstStortingetSession = '2011-2012';
 
-/** After a 429, wait a minute before the same call again, this many times. */
+/**
+ * After a 429, the pacer holds data.stortinget.no at least a minute for every caller, and the same
+ * call is tried again, this many times.
+ */
 export const stortingetRetryWaitMs = 60_000;
 export const stortingetRetries = 5;
 /** A budget innstilling's HTML is about 2 MB; a list or text far over that is not Stortinget's. */
@@ -47,15 +50,10 @@ export interface StortingetClientOptions {
   request: StortingetRequest;
   /** The pacer every Stortinget call of this process waits its turn in. */
   pacer: HostPacer;
-  /** How a wait after a 429 sleeps; a fake in tests. */
-  sleep?: (ms: number) => Promise<void>;
   /** Asked after each turn and before its call, such as whether the sync still holds its lease. */
   before?: () => Promise<void>;
   signal?: AbortSignal;
 }
-
-const pause = (ms: number) =>
-  new Promise<void>((done) => setTimeout(done, ms).unref?.() ?? undefined);
 
 export interface StortingetClient {
   /** The body of one export, such as `publikasjon` with `format=html`. */
@@ -64,22 +62,30 @@ export interface StortingetClient {
   json(path: string, query: Record<string, string>): Promise<unknown>;
 }
 
-/** Each call waits its turn in the pacer; a 429 waits a minute, five times, before it fails. */
+/**
+ * Each call waits its turn in the pacer. A 429 holds the host in the pacer for every caller, a minute
+ * at least, and the call is tried again, five times, before it fails.
+ */
 export const stortingetClient = (options: StortingetClientOptions): StortingetClient => {
-  const sleep = options.sleep ?? pause;
   const text = async (path: string, query: Record<string, string>) => {
     const url = `${stortingetBase}${path}?${new URLSearchParams(query)}`;
+    let held = 0;
     for (let attempt = 0; ; attempt += 1) {
       options.signal?.throwIfAborted();
       await options.pacer.take(url, options.signal ? { signal: options.signal } : {});
       await options.before?.();
       const response = await options.request(url, options.signal);
-      if (response.status === 429 && attempt < stortingetRetries) {
-        await sleep(stortingetRetryWaitMs);
-        continue;
+      const refusal = new HttpStatusError(
+        response.status,
+        `data.stortinget.no answered HTTP ${response.status} for ${path}`,
+        response.status === 429 ? String(stortingetRetryWaitMs / 1000) : undefined,
+      );
+      if (response.status === 429) {
+        // Held first, so the other caller waits too, even when this call gives up.
+        held = options.pacer.refused(url, refusal, held);
+        if (attempt < stortingetRetries) continue;
       }
-      if (response.status !== 200)
-        throw new Error(`data.stortinget.no answered HTTP ${response.status} for ${path}`);
+      if (response.status !== 200) throw refusal;
       options.pacer.served(url);
       return response.body;
     }

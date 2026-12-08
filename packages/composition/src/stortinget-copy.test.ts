@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { hostPacer, stortingetListing, type ListedDocument } from '@genai/ingest';
 import { describe, expect, it } from 'vitest';
 import { InMemoryConfigEntryStore } from './config-store.js';
@@ -115,7 +117,6 @@ describe("the stortinget source on stortinget@1's copy", () => {
         access: {
           copy: stortingetCopy(store),
           pacer,
-          sleep: time.sleep,
           request: (url) =>
             sourceGuard.request([{ host: 'data.stortinget.no', port: 443 }], url, {
               method: 'GET',
@@ -149,6 +150,51 @@ describe("the stortinget source on stortinget@1's copy", () => {
     const times = calls.map((c) => c.at).sort((a, b) => a - b);
     const gaps = times.slice(1).map((at, i) => at - (times[i] as number));
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(650);
+  });
+
+  it("links an innstilling to its case and committee from Stortinget's real answer for case 103874", async () => {
+    // data.stortinget.no/eksport/sak?sakid=103874&format=json as served on 8 December 2026.
+    const real = readFileSync(
+      join(import.meta.dirname, 'fixtures', 'stortinget', 'sak-103874.json'),
+      'utf8',
+    );
+    const store = new MemoryStortinget();
+    const time = fakeTime();
+    const { guard } = stortingetGuard(twoSessions(), (url) =>
+      url.includes('/eksport/sak?') && url.includes('sakid=103874')
+        ? { status: 200, body: real }
+        : undefined,
+    );
+    await syncStortinget({
+      configEntries: new InMemoryConfigEntryStore(),
+      store,
+      guard,
+      now: time.now,
+      sleep: time.sleep,
+      missingOnly: true,
+    });
+    const listing = stortingetListing(
+      { kind: 'stortinget' },
+      {
+        access: {
+          copy: stortingetCopy(store),
+          pacer: hostPacer({
+            now: () => time.now().getTime(),
+            sleep: time.sleep,
+            readRobots: async () => undefined,
+          }),
+          request: async (url) => everySession(url) ?? { status: 404, body: '' },
+        },
+        signal: new AbortController().signal,
+      },
+    );
+    const listed: ListedDocument[] = [];
+    for await (const doc of listing.documents()) listed.push(doc);
+
+    const inns81 = listed.find((d) => (d.record as { id?: string }).id === 'inns-202526-081s');
+    expect(inns81?.record).toMatchObject({
+      fields: { case_id: '103874', committee: 'Kontroll- og konstitusjonskomiteen' },
+    });
   });
 
   it("reads the copy's case links, its answered questions and a question's text", async () => {
