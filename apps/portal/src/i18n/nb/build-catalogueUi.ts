@@ -228,10 +228,13 @@ export const catalogueUi = {
     batch: 'Hvor mange dokumenter modellen vurderer i ett kall.',
     card: 'Når steget viser planen før kjøringen.',
     maxDocuments: 'Hvor mange dokumenter anslaget regner med.',
-    baseKr: 'Kostnaden for planlegging og skriving i anslaget.',
-    krPerDocument: 'Kostnaden for å lese og sjekke ett dokument i anslaget.',
+    baseKr:
+      'Erstatter kostnaden for planlegging og skriving, som ellers regnes fra modellens pris.',
+    krPerDocument:
+      'Erstatter kostnaden for å lese og sjekke ett dokument, som ellers regnes fra modellens pris.',
     baseSeconds: 'Tiden for planlegging og skriving i anslaget.',
     secondsPerDocument: 'Tiden for å lese og sjekke ett dokument i anslaget.',
+    screening: 'Tar med siling av dokumentene i anslaget.',
     format: 'Hvilken form svaret får. Formen brukeren ber om, vinner.',
     retrieval: 'Overstyrer søkeinnstillingene for dette steget.',
     reason: 'Hvorfor saken må godkjennes.',

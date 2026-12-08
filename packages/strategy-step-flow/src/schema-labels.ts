@@ -206,6 +206,7 @@ const nb = {
   krPerDocument: { label: 'Kostnad per dokument i anslaget (kr)' },
   baseSeconds: { label: 'Fast tid i anslaget (sekunder)' },
   secondsPerDocument: { label: 'Tid per dokument i anslaget (sekunder)' },
+  screening: { label: 'Siling i anslaget' },
   format: {
     label: 'Svarform',
     values: {
@@ -351,6 +352,7 @@ const en: Record<keyof typeof nb, LabelText> = {
   krPerDocument: { label: 'Cost per document in the estimate (kr)' },
   baseSeconds: { label: 'Fixed time in the estimate (seconds)' },
   secondsPerDocument: { label: 'Time per document in the estimate (seconds)' },
+  screening: { label: 'Screening in the estimate' },
   format: {
     label: 'Answer format',
     values: {

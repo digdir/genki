@@ -344,7 +344,7 @@ describe('agent-loop strategy', () => {
 
     // The read check runs alongside the turn after the read, so its hint comes with that turn.
     expect(toolMessages(out.loops[3])[2]).toContain(
-      '[SYSTEM: The chunks you just read came from doc_num="d1" (title="Rapport 1", total_chunks=4). You have read chunk_index(es) [1] from this doc but chunk_index(es) [0 2 3] are still unread in the SAME doc. The answer is often in an adjacent chunk — before issuing any new search, call read_chunks with these exact args: {"doc_num": "d1", "chunk_range": {"from": 0, "to": 3}}.]',
+      '[SYSTEM: The chunks you just read came from doc_num="d1" (title="Rapport 1", total_chunks=4). You have read chunk_index(es) [1] from this doc but chunk_index(es) [0 2 3] are still unread in the SAME doc. The answer is often in an adjacent chunk, so before issuing any new search, call read_chunks with these exact args: {"doc_num": "d1", "chunk_range": {"from": 1, "to": 3}}.]',
     );
   });
 

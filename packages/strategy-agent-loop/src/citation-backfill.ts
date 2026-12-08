@@ -1,6 +1,7 @@
 import { normaliseCitationMarkers, untrustedData } from '@genai/port-model';
 import {
   detectInsufficientContext,
+  dropClosingSourceList,
   locateSentences,
   unlocated,
   numberByDocument,
@@ -11,7 +12,12 @@ import {
 } from './citations.js';
 import { citeDraftPrompt, isFallbackText } from './prompts.js';
 import { skillsSection } from './skills.js';
-import { insufficientContextResponse, runBuiltinTool, type ToolEnvironment } from './tools.js';
+import {
+  insufficientContextResponse,
+  runBuiltinTool,
+  runNumbers,
+  type ToolEnvironment,
+} from './tools.js';
 import type { Chunk, Workspace } from './workspace.js';
 
 export const backfillReadLimit = 5;
@@ -196,17 +202,37 @@ const markersOff = (text: string) => text.replace(draftMarker, '');
 export const keepsTheDraft = (cited: string, draft: string) =>
   withoutMarkers(cited) === withoutMarkers(draft);
 
+const citeDraftTokens = (draft: string) => Math.min(32_000, Math.ceil(draft.length / 2));
+
+export const resolveReadNumbers = (answer: string, workspace: Workspace) => {
+  const index = workspace.excerptIndex();
+  const text = dropClosingSourceList(answer);
+  const validation = validateCitations(text, index);
+  if (!validation.grounded || !validation.allValid) return undefined;
+  workspace.citationIndex = index;
+  workspace.citationQuotes = new Map();
+  workspace.sentenceIds = { located: 0, missed: 0 };
+  workspace.sourceOrder = [...index.values()].flatMap((id) => {
+    const chunk = workspace.chunks.get(id);
+    return chunk ? [chunk] : [];
+  });
+  return { text };
+};
+
 const citeDraft = async (
   env: ToolEnvironment,
-  draft: string,
+  answer: string,
   candidates: Chunk[],
 ): Promise<string | undefined> => {
   const { workspace } = env;
+  const draft = dropClosingSourceList(answer);
   const {
     context,
     index: numbered,
     chunks,
-  } = env.citeBy === 'excerpt' ? numberByExcerpt(candidates) : numberByDocument(candidates);
+  } = env.citeBy === 'excerpt'
+    ? numberByExcerpt(candidates, runNumbers(env))
+    : numberByDocument(candidates);
   const written = await env.synthesize(
     env.systemPrompt + skillsSection([...workspace.loadedSkills.values()]),
     // The draft's own [n] would keep any number that fits the new excerpts (#1257).
@@ -215,12 +241,16 @@ const citeDraft = async (
       untrustedData('draft-answer', markersOff(draft)),
       env.citeBy === 'excerpt',
     ),
+    false,
+    citeDraftTokens(draft),
   );
   if (written === undefined) return undefined;
-  const cleaned = stripSourceLists(normaliseCitationMarkers(written, (n) => numbered.has(n)));
+  const cleaned = dropClosingSourceList(
+    stripSourceLists(normaliseCitationMarkers(written, (n) => numbered.has(n))),
+  );
   const located =
     env.citeBy === 'excerpt'
-      ? locateSentences(cleaned, numbered, chunks)
+      ? locateSentences(cleaned, numbered, chunks, runNumbers(env))
       : unlocated(cleaned, numbered);
   const { text, index } = located;
   // A caveat in the draft is kept, so its wording says nothing about the citing (#1257).

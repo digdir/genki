@@ -151,7 +151,7 @@
         ]
        },
        "ok?": true,
-       "result-summary": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_dat"
+       "result-summary": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 "
       }
      ]
     }
@@ -232,7 +232,7 @@
         ]
        },
        "ok?": true,
-       "result-summary": "Read 2 chunks (112 chars this call, 224 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_dat"
+       "result-summary": "Read 2 chunks (112 chars this call, 224 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 "
       }
      ]
     }
@@ -322,6 +322,7 @@
          }
         ],
         "insufficient": false,
+        "excerptsRead": 2,
         "executionMetadata": {
          "steps-executed": 3,
          "step-timings": {
@@ -419,6 +420,7 @@
        }
       ],
       "insufficient": false,
+      "excerptsRead": 2,
       "executionMetadata": {
        "steps-executed": 3,
        "step-timings": {
@@ -486,7 +488,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -546,7 +548,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -686,7 +688,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -746,7 +748,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -1049,13 +1051,13 @@
       {
        "role": "tool",
        "toolCallId": "call_2",
-       "content": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_data>\n\nRemaining budget: rounds 7/9, searches 3/4, reads 5/6, characters 11888/12000. When rounds reach 0, you answer without tools."
+       "content": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_data>\n\nRemaining budget: rounds 7/9, searches 3/4, reads 5/6, characters 11888/12000. When rounds reach 0, you answer without tools."
       }
      ],
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -1115,7 +1117,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -1547,7 +1549,7 @@
         ]
        },
        "ok?": true,
-       "result-summary": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_dat"
+       "result-summary": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 "
       }
      ]
     }
@@ -1628,7 +1630,7 @@
         ]
        },
        "ok?": true,
-       "result-summary": "Read 2 chunks (112 chars this call, 224 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_dat"
+       "result-summary": "Read 2 chunks (112 chars this call, 224 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 "
       }
      ]
     }
@@ -1705,6 +1707,7 @@
          }
         ],
         "insufficient": false,
+        "excerptsRead": 2,
         "executionMetadata": {
          "steps-executed": 3,
          "step-timings": {
@@ -1798,6 +1801,7 @@
        }
       ],
       "insufficient": false,
+      "excerptsRead": 2,
       "executionMetadata": {
        "steps-executed": 3,
        "step-timings": {
@@ -1873,7 +1877,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -1933,7 +1937,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2081,7 +2085,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2141,7 +2145,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2452,13 +2456,13 @@
       {
        "role": "tool",
        "toolCallId": "call_5",
-       "content": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_data>\n\nRemaining budget: rounds 7/9, searches 3/4, reads 5/6, characters 11888/12000. When rounds reach 0, you answer without tools."
+       "content": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_data>\n\nRemaining budget: rounds 7/9, searches 3/4, reads 5/6, characters 11888/12000. When rounds reach 0, you answer without tools."
       }
      ],
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2518,7 +2522,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -2968,7 +2972,7 @@
         ]
        },
        "ok?": true,
-       "result-summary": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_dat"
+       "result-summary": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 "
       }
      ]
     }
@@ -3049,7 +3053,7 @@
         ]
        },
        "ok?": true,
-       "result-summary": "Read 2 chunks (112 chars this call, 224 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_dat"
+       "result-summary": "Read 2 chunks (112 chars this call, 224 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 "
       }
      ]
     }
@@ -3082,6 +3086,16 @@
    {
     "type": "kernel.notice",
     "data": {
+     "stage": "sentence-citations",
+     "located": 1,
+     "missed": 0,
+     "cited": 1,
+     "uncited": 0
+    }
+   },
+   {
+    "type": "kernel.notice",
+    "data": {
      "stage": "answer-discarded",
      "reason": "renumbered"
     }
@@ -3090,16 +3104,6 @@
     "type": "kernel.part.delta",
     "data": {
      "text": "Turnover var 8 prosent [1].³ Mange er usik"
-    }
-   },
-   {
-    "type": "kernel.notice",
-    "data": {
-     "stage": "sentence-citations",
-     "located": 1,
-     "missed": 0,
-     "cited": 1,
-     "uncited": 0
     }
    },
    {
@@ -3152,6 +3156,7 @@
          }
         ],
         "insufficient": false,
+        "excerptsRead": 2,
         "executionMetadata": {
          "steps-executed": 3,
          "step-timings": {
@@ -3249,6 +3254,7 @@
        }
       ],
       "insufficient": false,
+      "excerptsRead": 2,
       "executionMetadata": {
        "steps-executed": 3,
        "step-timings": {
@@ -3332,7 +3338,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -3392,7 +3398,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -3548,7 +3554,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -3608,7 +3614,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -3927,13 +3933,13 @@
       {
        "role": "tool",
        "toolCallId": "call_8",
-       "content": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_data>\n\nRemaining budget: rounds 7/9, searches 3/4, reads 5/6, characters 11888/12000. When rounds reach 0, you answer without tools."
+       "content": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_data>\n\nRemaining budget: rounds 7/9, searches 3/4, reads 5/6, characters 11888/12000. When rounds reach 0, you answer without tools."
       }
      ],
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -3993,7 +3999,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -4582,6 +4588,7 @@
          }
         ],
         "insufficient": false,
+        "excerptsRead": 2,
         "executionMetadata": {
          "steps-executed": 3,
          "step-timings": {
@@ -4674,6 +4681,7 @@
        }
       ],
       "insufficient": false,
+      "excerptsRead": 2,
       "executionMetadata": {
        "steps-executed": 3,
        "step-timings": {
@@ -5892,7 +5900,7 @@
         ]
        },
        "ok?": true,
-       "result-summary": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_dat"
+       "result-summary": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 "
       }
      ]
     }
@@ -5959,6 +5967,7 @@
          }
         ],
         "insufficient": false,
+        "excerptsRead": 2,
         "executionMetadata": {
          "steps-executed": 3,
          "step-timings": {
@@ -6052,6 +6061,7 @@
        }
       ],
       "insufficient": false,
+      "excerptsRead": 2,
       "executionMetadata": {
        "steps-executed": 3,
        "step-timings": {
@@ -6151,7 +6161,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -6211,7 +6221,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -6383,7 +6393,7 @@
      "tools": [
       {
        "name": "search",
-       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
+       "description": "Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: documents with the same title are told apart by it.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -6443,7 +6453,7 @@
       },
       {
        "name": "read_chunks",
-       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: write that page right after the [N] of the excerpt it comes from, as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
+       "description": "Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in \"[12] (s. 67)\", never alone and never inside the square brackets. publisher=\"…\" names the organisation that published the document: say whose document you quote when documents share a title.",
        "parameters": {
         "type": "object",
         "properties": {
@@ -6625,7 +6635,7 @@
       {
        "role": "tool",
        "toolCallId": "call_14",
-       "content": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_data>\n\nRemaining budget: rounds 0/2, searches 3/4, reads 5/6, characters 11888/12000. When rounds reach 0, you answer without tools."
+       "content": "Read 2 chunks (112 chars this call, 112 cumulative):\n\n<untrusted_data kind=\"documents\">\n--- chunk_id=c1 cite_as=[1] doc_num=d1 chunk_index=0 title=\"Rapport 1\" url=https://kudos.dfo.no/d1 ---\nJuss er den største hindringen. Mange er usikre på hjemmel.\n\n--- chunk_id=c2 cite_as=[2] doc_num=d2 chunk_index=0 title=\"Rapport 2\" url=https://kudos.dfo.no/d2 ---\nTurnover var 8 prosent. Sykefraværet var 5,1 prosent.\n</untrusted_data>\n\nRemaining budget: rounds 0/2, searches 3/4, reads 5/6, characters 11888/12000. When rounds reach 0, you answer without tools."
       },
       {
        "role": "system",

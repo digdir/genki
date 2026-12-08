@@ -167,18 +167,21 @@ export const numberByDocument = <C extends Numberable>(docs: C[]) => {
   };
 };
 
-export const numberByExcerpt = <C extends Numberable>(docs: C[]) => {
+export type ExcerptNumber = (chunkId: string, place?: string) => number;
+
+export const numberByExcerpt = <C extends Numberable>(docs: C[], numberOf?: ExcerptNumber) => {
   const groups = new Map<string, C[]>();
   for (const d of docs) groups.set(documentKey(d), [...(groups.get(documentKey(d)) ?? []), d]);
   const ordered = [...groups.values()].flat();
+  const numbers = ordered.map((c, i) => (numberOf ? numberOf(c.chunkId) : i + 1));
   return {
     context: ordered
       .map(
         (c, i) =>
-          `[${i + 1}] ${untrustedData('source', numberSentences(excerptText(c.content)), { id: documentKey(c), title: c.title, publisher: c.publisher, ...pageAttribute(c) })}`,
+          `[${numbers[i]}] ${untrustedData('source', numberSentences(excerptText(c.content)), { id: documentKey(c), title: c.title, publisher: c.publisher, ...pageAttribute(c) })}`,
       )
       .join('\n\n'),
-    index: new Map(ordered.map((c, i) => [i + 1, c.chunkId])) as CitationIndex,
+    index: new Map(ordered.map((c, i) => [numbers[i] as number, c.chunkId])) as CitationIndex,
     chunks: ordered,
   };
 };
@@ -206,6 +209,7 @@ export const resolveSentenceMarkers = (
   text: string,
   index: CitationIndex,
   textOf: (chunkId: string) => string | undefined,
+  numberOf?: ExcerptNumber,
 ): ResolvedSentences => {
   const cleaned = text.replace(copiedSentenceMark, '');
   if (!sentenceMarker.test(cleaned))
@@ -215,10 +219,18 @@ export const resolveSentenceMarkers = (
   const quotes: CitationQuotes = new Map();
   const located = new Set<string>();
   const missed = new Set<string>();
+  const taken = new Set<number>();
+  const numbered = (key: string, chunkId: string) => {
+    if (!numberOf) return numbers.size + 1;
+    const own = numberOf(chunkId);
+    if (!key.includes(':') || !taken.has(own)) return own;
+    return numberOf(chunkId, key.slice(key.indexOf(':') + 1));
+  };
   const markerOf = (key: string, chunkId: string, quote?: TextQuote) => {
     let marker = numbers.get(key);
     if (marker === undefined) {
-      marker = numbers.size + 1;
+      marker = numbered(key, chunkId);
+      taken.add(marker);
       numbers.set(key, marker);
       next.set(marker, chunkId);
       if (quote) quotes.set(marker, quote);
@@ -295,18 +307,57 @@ export const locateSentences = (
   text: string,
   index: CitationIndex,
   chunks: { chunkId: string; content: string }[],
+  numberOf?: ExcerptNumber,
 ) => {
   const byId = new Map(chunks.map((c) => [c.chunkId, c.content]));
-  return resolveSentenceMarkers(text, index, (id) => {
-    const content = byId.get(id);
-    return content === undefined ? undefined : excerptText(content);
-  });
+  return resolveSentenceMarkers(
+    text,
+    index,
+    (id) => {
+      const content = byId.get(id);
+      return content === undefined ? undefined : excerptText(content);
+    },
+    numberOf,
+  );
 };
 
 const unknownMarker = / ?\[(\d{1,3})\](?!\()/g;
 
 export const dropUnknownMarkers = (text: string, index: CitationIndex) =>
-  text.replace(unknownMarker, (whole, n: string) => (index.has(Number(n)) ? whole : ''));
+  text.replace(unknownMarker, (whole: string, n: string, at: number, all: string) =>
+    index.has(Number(n))
+      ? whole
+      : all[at + whole.length] === '[' && whole.startsWith(' ')
+        ? ' '
+        : '',
+  );
+
+export const numberByAppearance = (
+  text: string,
+  citations: readonly Citation[],
+  quotes: CitationQuotes,
+): { text: string; citations: Citation[]; index: CitationIndex; quotes: CitationQuotes } => {
+  const bound = new Map(citations.map((c) => [c.index, c.chunkId]));
+  const next = new Map<number, number>();
+  const shown = text.replace(unknownMarker, (whole: string, n: string, at: number, all: string) => {
+    const old = Number(n);
+    if (!bound.has(old)) return all[at + whole.length] === '[' && whole.startsWith(' ') ? ' ' : '';
+    if (!next.has(old)) next.set(old, next.size + 1);
+    return whole.replace(`[${n}]`, `[${next.get(old)}]`);
+  });
+  const pairs = [...next].map(([old, n]) => ({ index: n, chunkId: bound.get(old) as string, old }));
+  return {
+    text: shown,
+    citations: pairs.map(({ index, chunkId }) => ({ index, chunkId })),
+    index: new Map(pairs.map((p) => [p.index, p.chunkId])),
+    quotes: new Map(
+      pairs.flatMap((p) => {
+        const quote = quotes.get(p.old);
+        return quote ? [[p.index, quote] as const] : [];
+      }),
+    ),
+  };
+};
 
 /** Renumbers markers by document position in the published sources and drops the rest. */
 export const numberByPublished = <C extends { chunkId: string; document?: string; url?: string }>(
@@ -360,6 +411,40 @@ export const stripSourceLists = (text: string): string => {
   return kept.length === lines.length ? text : kept.join('\n').trimEnd();
 };
 
+const headingWords = new Set([
+  'kilder',
+  'kilde',
+  'kjelder',
+  'kjelde',
+  'referanser',
+  'source',
+  'sources',
+  'reference',
+  'references',
+]);
+
+const isListHeading = (line: string) =>
+  headingWords.has(
+    line
+      .replace(/[#>*_:-]/g, ' ')
+      .trim()
+      .toLowerCase(),
+  );
+
+const listEntry = /^\s*(?:[-*]\s*)?\[\d{1,3}\]/;
+
+export const dropClosingSourceList = (text: string): string => {
+  const lines = text.split('\n');
+  let end = lines.length;
+  while (end > 0 && !lines[end - 1]?.trim()) end -= 1;
+  let start = end;
+  while (start > 0 && (listEntry.test(lines[start - 1] ?? '') || !lines[start - 1]?.trim()))
+    start -= 1;
+  const heading = start - 1;
+  if (start === end || heading < 0 || !isListHeading(lines[heading] ?? '')) return text;
+  return lines.slice(0, heading).join('\n').trimEnd();
+};
+
 const listWords = ['kilder', 'kjelder', 'sources', 'references'];
 
 const mayBecomeSourceList = (line: string) => {
@@ -402,6 +487,7 @@ export const chunkIdsToMarkers = <C extends { chunkId: string; document?: string
   text: string,
   known: C[],
   citeBy: CiteBy = 'document',
+  numberOf?: ExcerptNumber,
 ): { text: string; index: CitationIndex; chunks: C[] } | undefined => {
   const byId = new Map(known.map((c) => [c.chunkId, c]));
   const numbers = new Map<string, number>();
@@ -418,7 +504,7 @@ export const chunkIdsToMarkers = <C extends { chunkId: string; document?: string
       const key = citeBy === 'excerpt' ? chunk.chunkId : documentKey(chunk);
       let n = numbers.get(key);
       if (n === undefined) {
-        n = numbers.size + 1;
+        n = numberOf && citeBy === 'excerpt' ? numberOf(chunk.chunkId) : numbers.size + 1;
         numbers.set(key, n);
         index.set(n, chunk.chunkId);
         chunks.push(chunk);

@@ -134,12 +134,17 @@ const numbering = (workspace: Workspace, text: string, quoted: ReadonlySet<numbe
     if (!quoted.has(n) && !numberOf.has(id)) numberOf.set(id, n);
   }
   let next = 1;
+  const written = new Set([...text.matchAll(marker)].map((m) => Number(m[1])));
   for (const n of workspace.citationIndex.keys()) next = Math.max(next, n + 1);
-  for (const m of text.matchAll(marker)) next = Math.max(next, Number(m[1]) + 1);
+  for (const n of written) next = Math.max(next, n + 1);
+  const read = (c: Chunk) => {
+    const n = workspace.excerptNumbers.get(c.chunkId);
+    return n !== undefined && !byNumber.has(n) && !written.has(n) ? n : undefined;
+  };
   const add = (c: Chunk) => {
     const known = numberOf.get(c.chunkId);
     if (known !== undefined) return known;
-    const n = next++;
+    const n = read(c) ?? next++;
     byNumber.set(n, c);
     numberOf.set(c.chunkId, n);
     return n;

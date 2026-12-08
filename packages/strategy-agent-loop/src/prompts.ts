@@ -83,7 +83,7 @@ export const toolsOnlySystemPrompt = composeSystemPrompt(toolsOnlyPromptSections
 
 const documentPageCite = 'cite that page as plain text, such as "s. 67", never in square brackets.';
 const excerptPageCite =
-  'write that page right after the [N] of the excerpt it comes from, as in "[12] (s. 67)", never alone and never inside the square brackets.';
+  'cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in "[12] (s. 67)", never alone and never inside the square brackets.';
 
 export const agentTools: ToolSpec[] = [
   {

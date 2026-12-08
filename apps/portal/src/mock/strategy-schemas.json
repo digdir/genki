@@ -634,6 +634,31 @@
           "x-widget": "toggle",
           "x-right": "manage-services"
         },
+        "context": {
+          "type": "string",
+          "enum": ["keep-all", "ledger"],
+          "x-label": {
+            "nb": "Kontekst",
+            "en": "Context"
+          },
+          "x-help": {
+            "nb": "Tøm brukte svar fjerner teksten fra tidligere lesinger når den blir lang, beholder kilde og et kort notat, og leser ikke det samme igjen.",
+            "en": "Clear used results removes the text of earlier reads once it grows long, keeps the source and a short note, and does not read the same again."
+          },
+          "x-enumLabels": {
+            "keep-all": {
+              "nb": "Behold alt",
+              "en": "Keep everything"
+            },
+            "ledger": {
+              "nb": "Tøm brukte svar",
+              "en": "Clear used results"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
         "search": {
           "type": "object",
           "properties": {

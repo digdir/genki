@@ -669,6 +669,12 @@
                 «Detaljer». Oppsett has no Kildekrav section; «Når kildene ikke dekker» is set under
                 Avansert › Teknikk with the strategy's other settings.
               </li>
+              <li>
+                When the agent asks for several searches or reads in one round, they run at once (at
+                most four), and their steps come in the order the agent asked for them. With the
+                context policy «Tøm brukte svar» (<code>ledger@1</code>), a read the agent has
+                already done is not read again, and its step says so.
+              </li>
             </ul>
           </div>
           <div class="wide">

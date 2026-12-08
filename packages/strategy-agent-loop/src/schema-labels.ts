@@ -62,6 +62,11 @@ const nb = {
   'search.autoReadTopK': { label: 'Dokumenter som leses automatisk' },
   'search.displayLimit': { label: 'Dokumenter som vises til modellen per side' },
   'search.snippets': { label: 'Vis utdrag i treffene' },
+  context: {
+    label: 'Kontekst',
+    help: 'Tøm brukte svar fjerner teksten fra tidligere lesinger når den blir lang, beholder kilde og et kort notat, og leser ikke det samme igjen.',
+    values: { 'keep-all': 'Behold alt', ledger: 'Tøm brukte svar' },
+  },
   ablate: {
     label: 'Steg som slås av',
     help: 'Bare for testing av kvalitet.',
@@ -170,6 +175,11 @@ const en: Record<keyof typeof nb, LabelText> = {
   'search.autoReadTopK': { label: 'Documents read automatically' },
   'search.displayLimit': { label: 'Documents shown to the model per page' },
   'search.snippets': { label: 'Show excerpts in the results' },
+  context: {
+    label: 'Context',
+    help: 'Clear used results removes the text of earlier reads once it grows long, keeps the source and a short note, and does not read the same again.',
+    values: { 'keep-all': 'Keep everything', ledger: 'Clear used results' },
+  },
   ablate: {
     label: 'Steps turned off',
     help: 'Only for quality testing.',
@@ -227,6 +237,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     generationPrompt: { 'x-widget': 'prompt', 'x-advanced': true },
     budget: { 'x-advanced': true },
     search: { 'x-advanced': true },
+    context: { 'x-advanced': true },
     ablate: { 'x-advanced': true, 'x-operator': true },
     evaluatorTemperature: { 'x-advanced': true },
     noToolCallRetry: { 'x-advanced': true },

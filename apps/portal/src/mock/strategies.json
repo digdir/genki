@@ -217,6 +217,7 @@
             "search.displayLimit",
             "search.snippets",
             "vocabulary",
+            "context",
             "noToolCallRetry",
             "stopRule"
           ],
