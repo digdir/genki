@@ -272,6 +272,63 @@ describe('where and how a pinned edition stands', () => {
     expect(allowed.status).toBe(201);
   });
 
+  it('takes a text setting for each text of the pinned edition, and an address setting only as https or a path on the site', async () => {
+    const { publish, seed, errorsOf } = await boot();
+    await seed(
+      block(digdir, 'lenkekort', {
+        tier: 'declarative',
+        builtIn: undefined,
+        zones: ['main'],
+        texts: { nb: { more: 'Les mer' }, en: { more: 'Read more' } },
+        props: { type: 'object', properties: { link: { type: 'string', format: 'uri' } } },
+        template: {
+          version: 1,
+          root: { type: 'link', href: { bind: 'props.link' }, text: { t: 'more' } },
+        },
+      }),
+    );
+    const ref = `${digdir}/lenkekort@1`;
+    const placed = (settings: Record<string, unknown>) =>
+      pinning('klarsprak', other, [{ block: 'ref', ref, settings }]);
+    const at = 'spec.interface.layout.zones.main[0].settings';
+
+    expect((await publish('ola', placed({ 'text.more': 'Mer om oss', link: '/om' }))).status).toBe(
+      201,
+    );
+    expect(await errorsOf(await publish('ola', placed({ 'text.title': 'Tittel' })))).toEqual([
+      { path: `${at}.text.title`, message: `${ref} has no text title` },
+    ]);
+    expect(await errorsOf(await publish('ola', placed({ 'text.more': '  ' })))).toEqual([
+      { path: `${at}.text.more`, message: `setting text.more of ${ref} must be a text` },
+    ]);
+    expect((await publish('ola', placed({ 'textmore.x': 'Mer' }))).status).toBe(422);
+    expect(await errorsOf(await publish('ola', placed({ link: 'http://example.com' })))).toEqual([
+      {
+        path: `${at}.link`,
+        message: `setting link of ${ref} must be an https address or a path on the site`,
+      },
+    ]);
+  });
+
+  it('refuses a text setting on a built-in edition, whose host draws no texts from settings', async () => {
+    const { publish, seed, errorsOf } = await boot();
+    await seed(block(digdir, 'ord-chat', { texts: { nb: { 'answer.saidUnnamed': 'Svar' } } }));
+    const placed = pinning('klarsprak', other, [
+      {
+        block: 'chat',
+        ref: `${digdir}/ord-chat@1`,
+        settings: { 'text.answer.saidUnnamed': 'Svaret' },
+      },
+    ]);
+
+    expect(await errorsOf(await publish('ola', placed))).toEqual([
+      {
+        path: 'spec.interface.layout.zones.main[0].settings.text.answer.saidUnnamed',
+        message: `${digdir}/ord-chat@1 has no text answer.saidUnnamed`,
+      },
+    ]);
+  });
+
   it('fills the slots of a declarative edition from the placement, checked like the template', async () => {
     const definition = parse(
       readFileSync(

@@ -1141,7 +1141,7 @@ export const mockFetch = (
     const modelReply = modelRoute(path, method, reason, body);
     if (modelReply) return modelReply;
     if (
-      /^\/operator\/(demos(\/|$)|recordings\/|demo-settings$|demo-drafts$|demo-voices(\/|$)|demo-line-previews\/)/.test(
+      /^\/operator\/(demos(\/|$)|recordings\/|demo-settings$|demo-service-apps$|demo-drafts$|demo-voices(\/|$)|demo-line-previews\/)/.test(
         path,
       )
     ) {

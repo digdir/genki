@@ -1,28 +1,34 @@
 import {
   Button,
   Details,
-  Field,
   Heading,
-  Label,
   Link,
   Paragraph,
   Switch,
   Textarea,
+  ToggleGroup,
 } from '@digdir/designsystemet-react';
-import { useContext, useRef, useState } from 'react';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import type { ServiceDefinition } from '../../data/service-definition';
 import { flowOf } from '../../data/service-form';
 import {
   languageInstructionsOf,
+  languagesOf,
+  perLanguageInstructions,
   sharedInstructionsOf,
-  withLanguageInstruction,
   withSharedInstructions,
+  type AnswerLanguage,
 } from '../../data/service-languages';
 import { defaultInstructionsOf } from '../../data/strategies';
 import { useT, type T } from '../../i18n';
 import { lineDiff } from '../quality/diff';
 import { DiffLines } from '../quality/DiffLines';
 import { defaultInstructions, promptFileOf } from '../services/SetupTab';
+import {
+  LanguageInstructionPanel,
+  languageName,
+  useInheritedHouseStyle,
+} from '../services/LanguageInstructionTabs';
 import { useServiceV3 } from './context';
 import { useRecipeLine } from './recipe-line';
 import { stepName, useStepBlocks } from './setup-how';
@@ -136,15 +142,82 @@ const Meta = ({ text: shown, before: other }: { text: string; before: string | u
   );
 };
 
-const useOwnInstructions = () => {
+const LanguageInstructions = ({
+  fullPrompt,
+  own = false,
+  foot,
+}: {
+  fullPrompt: boolean;
+  own?: boolean;
+  foot?: (language: AnswerLanguage) => ReactNode;
+}) => {
   const t = useT();
-  const { definition, patch, inUse } = useServiceV3();
-  const language = t.locale === 'en' ? 'en' : 'nb';
-  const text = languageInstructionsOf(definition.spec)[language];
-  const before = inUse ? (languageInstructionsOf(inUse.spec)[language] ?? '') : undefined;
-  const set = (next: string) =>
-    patch((cur) => withLanguageInstruction(cur.spec, language, next || undefined));
-  return { text, before, set };
+  const { api, tenant, definition, patch, readOnly } = useServiceV3();
+  const languages = languagesOf(definition.spec);
+  const preferred: AnswerLanguage = t.locale === 'en' ? 'en' : 'nb';
+  const [chosen, setChosen] = useState<AnswerLanguage>();
+  const language =
+    chosen && languages.includes(chosen)
+      ? chosen
+      : languages.includes(preferred)
+        ? preferred
+        : (languages[0] ?? preferred);
+  const inherited = useInheritedHouseStyle(api, tenant);
+  const panel = (l: AnswerLanguage) => (
+    <LanguageInstructionPanel
+      key={l}
+      definition={definition}
+      patch={patch}
+      language={l}
+      inherited={inherited}
+      readOnly={readOnly}
+      readOnlyAsText
+      houseStyleReadOnly
+      fullPrompt={fullPrompt}
+      {...(own
+        ? {
+            textLabel: t('v3Setup.instructionsOwnText'),
+            textHelp: t('v3Setup.instructionsOwnDesc'),
+          }
+        : {})}
+    />
+  );
+  if (readOnly)
+    return (
+      <div className="v3-setup-languages">
+        {languages.map((l) => (
+          <div key={l} className="stack-xs">
+            {languages.length > 1 ? (
+              <Heading level={3} data-size="2xs">
+                {t(languageName(l))}
+              </Heading>
+            ) : null}
+            {panel(l)}
+            {foot?.(l)}
+          </div>
+        ))}
+      </div>
+    );
+  return (
+    <div className="v3-setup-languages">
+      {languages.length > 1 ? (
+        <ToggleGroup
+          data-size="sm"
+          aria-label={t('languageTabs.tabsLabel')}
+          value={language}
+          onChange={(v) => setChosen(v as AnswerLanguage)}
+        >
+          {languages.map((l) => (
+            <ToggleGroup.Item key={l} value={l}>
+              {t(languageName(l))}
+            </ToggleGroup.Item>
+          ))}
+        </ToggleGroup>
+      ) : null}
+      {panel(language)}
+      {foot?.(language)}
+    </div>
+  );
 };
 
 const builtInFor: Record<string, string> = {
@@ -197,10 +270,8 @@ const useInstructionSteps = (): InstructionStep[] => {
 
 const OwnInstructions = () => {
   const t = useT();
-  const { readOnly, routeId, edition } = useServiceV3();
-  const { text, before, set } = useOwnInstructions();
+  const { definition, inUse, routeId, edition } = useServiceV3();
   const steps = useInstructionSteps();
-  const value = text ?? '';
   return (
     <>
       {steps.map((step) =>
@@ -221,30 +292,23 @@ const OwnInstructions = () => {
           </Details>
         ) : null,
       )}
-      {readOnly ? (
-        <div className="v3-setup-instr v3-setup-instr-read" tabIndex={0}>
-          {value}
-        </div>
-      ) : (
-        <Field>
-          <Label>{t('v3Setup.instructionsOwnText')}</Label>
-          <Field.Description>{t('v3Setup.instructionsOwnDesc')}</Field.Description>
-          <Textarea
-            className="v3-setup-instr"
-            rows={6}
-            value={value}
-            onChange={(e) => set(e.target.value)}
-          />
-        </Field>
-      )}
-      <div className="v3-setup-instr-foot">
-        <Meta text={value} before={before} />
-        <span className="v3-setup-instr-actions">
-          <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
-            <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
-          </Button>
-        </span>
-      </div>
+      <LanguageInstructions
+        fullPrompt={false}
+        own
+        foot={(language) => (
+          <div className="v3-setup-instr-foot">
+            <Meta
+              text={languageInstructionsOf(definition.spec)[language] ?? ''}
+              before={inUse ? (languageInstructionsOf(inUse.spec)[language] ?? '') : undefined}
+            />
+            <span className="v3-setup-instr-actions">
+              <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
+                <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
+              </Button>
+            </span>
+          </div>
+        )}
+      />
     </>
   );
 };
@@ -261,6 +325,8 @@ export const InstructionsSection = ({
   const { text, before, set } = useInstructions();
   const fixed = flowOf(definition.spec) || definition.spec.strategy.id === 'remote-agent';
   const recipe = useRecipeLine(definition.spec);
+  const perLanguage = perLanguageInstructions(definition.spec);
+  const byLanguage = definition.spec.strategy.id !== 'remote-agent';
   const note = !fixed
     ? undefined
     : recipe
@@ -288,6 +354,8 @@ export const InstructionsSection = ({
             </>
           ) : null}
         </Paragraph>
+      ) : perLanguage ? (
+        <Paragraph data-size="sm">{t('languageTabs.sharedUnused')}</Paragraph>
       ) : readOnly ? (
         <div className="v3-setup-instr v3-setup-instr-read" tabIndex={0}>
           {text}
@@ -301,7 +369,7 @@ export const InstructionsSection = ({
           onChange={(e) => set(e.target.value)}
         />
       )}
-      {note ? null : (
+      {note || perLanguage ? null : (
         <div className="v3-setup-instr-foot">
           <Meta text={text} before={before} />
           <span className="v3-setup-instr-actions">
@@ -321,6 +389,7 @@ export const InstructionsSection = ({
           </span>
         </div>
       )}
+      {byLanguage && !recipe ? <LanguageInstructions fullPrompt={!fixed} /> : null}
     </SetupSection>
   );
 };

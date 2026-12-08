@@ -84,6 +84,7 @@ import {
   type ProjectsApi,
   type ThreadRow,
   type Turn,
+  type AnswerDocumentFormat,
 } from './api.js';
 import { figureOf, type Figure, type FigureText } from '@genai/contracts/figures';
 import { useT } from './i18n.js';
@@ -705,6 +706,8 @@ export const useAssistant = ({
 
   // ── A project's own documents (#1188), and «Dine dokumenter» (#1171), only where genki keeps them ──
   const documentsApi = projectsOn ? projectsApi?.documents : undefined;
+  const saveAnswerTo = documentsApi?.saveAnswer?.bind(documentsApi);
+  const answerDocument = api.answerDocument?.bind(api);
   // «Dine dokumenter» is one more place in the per-place rows below, under a key no project has.
   const keptPlace = useMemo<ProjectDocumentsApi | undefined>(
     () =>
@@ -1654,7 +1657,11 @@ export const useAssistant = ({
           frames += 1;
           const frame = event.step as StepFrame;
           // The run has started: its files are read (#1316).
-          update((a) => (a.reading ? { ...a, reading: undefined } : a));
+          update((a) =>
+            a.reading || (a.text && !a.checking)
+              ? { ...a, reading: undefined, ...(a.text ? { checking: true } : {}) }
+              : a,
+          );
           // A frame genki sends again under its id, retitled, takes the old one's place (#758).
           const replaces = (f: StepFrame) => frame.id !== undefined && f.id === frame.id;
           change((t) =>
@@ -1692,8 +1699,13 @@ export const useAssistant = ({
             if (figure) update((a) => ({ ...a, figures: [figure] }));
           }
         } else if (event.type === 'text')
-          update((a) => ({ ...a, reading: undefined, text: a.text + event.text }));
-        else if (event.type === 'retract') update((a) => ({ ...a, text: '' }));
+          update((a) => ({
+            ...a,
+            reading: undefined,
+            checking: undefined,
+            text: a.text + event.text,
+          }));
+        else if (event.type === 'retract') update((a) => ({ ...a, checking: undefined, text: '' }));
         else if (event.type === 'searched') update((a) => ({ ...a, searched: event.documents }));
         else if (event.type === 'follow-ups') update((a) => ({ ...a, followUps: event.questions }));
         else if (event.type === 'sources') {
@@ -1707,6 +1719,7 @@ export const useAssistant = ({
                 ...a,
                 figures: undefined,
                 reading: undefined,
+                checking: undefined,
                 text: event.answer.text || a.text,
                 sources: event.answer.sources.map(fromWire),
                 noAnswer: event.answer.noAnswer,
@@ -1822,7 +1835,8 @@ export const useAssistant = ({
                 {
                   kind: 'question' as const,
                   id: `${turn.id}-q`,
-                  text: turn.question,
+                  // A started plan sends its sub-questions, which its card shows; the person pressed «Start».
+                  text: turn.steering?.plan ? t('assembly.planStarted') : turn.question,
                   ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
                 },
               ]
@@ -1843,6 +1857,15 @@ export const useAssistant = ({
                   noAnswer: answer.noAnswer,
                   failure: answer.failure,
                   ...(answer.reading ? { reading: answer.reading } : {}),
+                  ...(answer.status === 'streaming' && turn.steering?.plan?.estimateSeconds
+                    ? {
+                        estimate: {
+                          seconds: turn.steering.plan.estimateSeconds,
+                          since: turn.askedAt,
+                        },
+                      }
+                    : {}),
+                  ...(answer.checking && answer.status === 'streaming' ? { checking: true } : {}),
                   ...scopeOf(),
                   ...(answer.status === 'complete' ? { createdAt: answer.created } : {}),
                 },
@@ -1851,7 +1874,7 @@ export const useAssistant = ({
         ];
       }),
     // `corpusLabel` reads `corpora` and the profile.
-    [namedTurns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach],
+    [namedTurns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach, t],
   );
 
   const firstQuestion = turns.find((t) => t.question)?.question ?? '';
@@ -2295,6 +2318,14 @@ export const useAssistant = ({
           remove: (project: string, id: string) => removeDocument(project, id),
         }
       : undefined,
+    saveAnswer:
+      saveAnswerTo && currentId
+        ? (project: string, runId: string) => saveAnswerTo(project, currentId, runId)
+        : undefined,
+    downloadAnswer:
+      answerDocument && currentId
+        ? (runId: string, format: AnswerDocumentFormat) => answerDocument(currentId, runId, format)
+        : undefined,
     /** «Dine dokumenter» (#1171), only where the service keeps documents. */
     ownDocuments: keptPlace
       ? {

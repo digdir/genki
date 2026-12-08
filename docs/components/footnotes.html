@@ -135,7 +135,13 @@
                 from the sources (<code>origin: extracted</code>, ADR 0087) carries the answer's
                 footnote marks in its cells, each opening its excerpt in «Kilder»; a cell the
                 sources do not support reads «Ikke funnet», and the line under it says «Hentet ut av
-                KI fra kildene. Hver celle viser kilden.»
+                KI fra kildene. Hver celle viser kilden.» A cell's footnote has the number the text
+                gives its excerpt, or with <code>numberEachFootnote</code> the number of the text's
+                first footnote for it; an excerpt the text does not cite gets a number after the
+                text's last. When the footnotes cite excerpts, one number never names two sources.
+                With <code>documentFootnotes</code>, when the footnotes name documents, a cell's
+                footnote has the number the text gives its document, named «Kilde 1: …», and a
+                document only cells cite gets one number after the text's last.
               </li>
               <li>
                 <code>documentFootnotes</code>: until a service cites excerpts, a footnote that
@@ -172,6 +178,11 @@
                 in place of the skeleton, counting up each second, until the run starts (issue
                 1316). The line is for the eye: Conversation's polite region says «Leser
                 rapport.pdf» once, in place of «Henter svar.».
+              </li>
+              <li>
+                <code>checking</code>: the text is written and the service checks it against the
+                sources, which come only after. The line under the text says «Kontrollerer svaret
+                mot kildene …» in place of «Skriver svar …».
               </li>
               <li>
                 <code>onOpenCitation</code>: a footnote was followed, with its index and the item it
@@ -463,6 +474,16 @@
                   <td>note icon size</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-answer-references-copy-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>Kildeliste: the corners of «Kopier kildeliste»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-references-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>Kildeliste: its card's corners</td>
+                </tr>
+                <tr>
                   <td><code>--genai-answer-references-summary-icon-size</code></td>
                   <td><code>1.125rem</code></td>
                   <td>Kildeliste: size of the list icon</td>
@@ -716,6 +737,11 @@
                   <td>body gap</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-figure-border-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the figure card's corners</td>
+                </tr>
+                <tr>
                   <td><code>--genai-figure-button-pull-block</code></td>
                   <td><code>--ds-size-1</code></td>
                   <td>button pull block</td>
@@ -724,6 +750,11 @@
                   <td><code>--genai-figure-button-pull-inline</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>button pull inline</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the buttons on the card and in the large format</td>
                 </tr>
                 <tr>
                   <td><code>--genai-figure-canvas-background</code></td>
@@ -737,7 +768,7 @@
                 </tr>
                 <tr>
                   <td><code>--genai-figure-canvas-border-radius</code></td>
-                  <td><code>--ds-border-radius-lg</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
                   <td>canvas border radius</td>
                 </tr>
                 <tr>
@@ -764,6 +795,11 @@
                   <td><code>--genai-figure-dialog-margin</code></td>
                   <td><code>64px</code></td>
                   <td>dialog margin</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-dialog-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the large format's corners, square where it fills the screen</td>
                 </tr>
                 <tr>
                   <td><code>--genai-figure-dialog-width</code></td>
@@ -837,7 +873,7 @@
                 </tr>
                 <tr>
                   <td><code>--genai-figure-tree-border-radius</code></td>
-                  <td><code>--ds-border-radius-md</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
                   <td>tree border radius</td>
                 </tr>
                 <tr>
@@ -905,6 +941,11 @@
                   <td><code>--ds-size-2</code></td>
                   <td>tree root gap</td>
                 </tr>
+                <tr>
+                  <td><code>--genai-figure-views-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the toggle group between tree, table and chart</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -945,6 +986,17 @@
                 a sentence whose footnote leads to an excerpt that does not state it is taken out,
                 and the answer ends with what is missing. An answer with no supported claim says the
                 sources do not cover the question and has <code>noAnswer</code>, with no sources.
+              </li>
+              <li>
+                A deep research table on 7 December 2026, with <code>numberEachFootnote</code>, gave
+                footnote 14 to SSB in the text and to Statens pensjonskasse in the table: the cells
+                counted on from the number of excerpts the text cites, not from its footnotes.
+              </li>
+              <li>
+                The same clash was there with <code>documentFootnotes</code>: the text numbers
+                documents in the order it first cites them, while a cell took the source's own
+                <code>index</code>, so a text citing the second source first gave footnote 1 to two
+                documents.
               </li>
             </ul>
           </div>

@@ -1,6 +1,6 @@
 # 0028 Custom logic comes from outside
 
-Status: accepted, 2026-10-12 (partly built; own code as blocks behind a contract amended by [ADR 0079](0079-agentic-blocks-and-recipes-inside-a-service.md), and the run toolbox for own engines and external blocks by [ADR 0080](0080-run-toolbox-for-own-engines.md), not built, 2026-12-01). Proposed 2026-10-09
+Status: accepted, 2026-10-12 (partly built; own code as blocks behind a contract amended by [ADR 0079](0079-agentic-blocks-and-recipes-inside-a-service.md), and the run toolbox for own engines and external blocks by [ADR 0080](0080-run-toolbox-for-own-engines.md), not built, 2026-12-01; the retired workspace dropped and sandbox exceptions named, 2026-12-06). Proposed 2026-10-09
 
 Not built yet: external step blocks, `engine@1` (ADR 0079), and `remote-agent/v2` with the run toolbox (ADR 0080).
 
@@ -18,7 +18,7 @@ Built-in strategies and step blocks are code in this repository. They are review
 
 **What the platform keeps.**
 
-- Identity, access and channels. The remote agent sits behind the same exposures as any service: workspace chat, MCP, `/v1`, REST and A2A. Who may call is decided before the turn starts.
+- Identity, access and channels. The remote agent sits behind the same exposures as any service: the hosted assistant, MCP, `/v1`, REST and A2A. Who may call is decided before the turn starts.
 - Guardrails and hooks. Both wrap the remote strategy like the others, so a question with a national identity number is refused before it leaves.
 - Audit and "Hva skjedde". Calls to a tool or a remote agent are events in the kernel stream. Steps the remote agent reports are mapped into the same stream. Argument values are not logged, only their names.
 - Cost caps, timeouts and cancel. Usage the remote agent reports is charged to the task budget, so caps apply (for `remote-agent/v2`, usage is measured instead, ADR 0080, not built). Every call has a time limit, and cancelling the task stops the call.
@@ -31,7 +31,7 @@ Built-in strategies and step blocks are code in this repository. They are review
 
 The principle in 0023 is that nothing a service can do is hard-coded, and that a new plug-in of an existing kind needs no platform work. Strategies and step blocks broke that principle: a team with its own retrieval engine, its own agent framework or one special step had to wait for a platform release. Both routes use contracts and protocols the platform already speaks, so the cost of openness is one strategy and one block, not a new plug-in runtime.
 
-Running foreign code inside the platform process was the alternative. It would need a sandbox, resource limits and a separate review of every plug-in. Calling an endpoint puts the code under the team's own operation and keeps the platform's guarantees on the boundary, where they can be tested.
+Running foreign code inside the platform process was the alternative. It would need a sandbox, resource limits and a separate review of every plug-in. Calling an endpoint puts the code under the team's own operation and keeps the platform's guarantees on the boundary, where they can be tested. Two later exceptions are named in their own records: an operator's descriptor modules run as sandboxed WebAssembly in the API (ADR 0049), and code blocks run in a sandboxed frame in the browser (ADR 0069).
 
 ## Consequences
 
@@ -41,3 +41,12 @@ Running foreign code inside the platform process was the alternative. It would n
 - The remote strategy ignores the service model. The definition still names one, because the schema needs it, and the model's residency does not constrain a remote service.
 - Remote agents are not part of contract tests at registration (own engines get the contract suite, ADR 0080, not built). A service with one is evaluated like any other, through its test sets and gates.
 - A flow that uses the `tool` block gets a publish-time check of the block parameters only. Publishing a service checks that every tool step in its flows uses a tool the service lists, and the grant is checked again when the flow runs.
+
+## Verified by
+
+- A tool step needs a granted tool: `packages/strategy-step-flow/src/tool-block.test.ts` "refuses a tool the service has not been granted"
+- Literal tool arguments are checked at publish: `packages/strategy-step-flow/src/tool-block.test.ts` "checks the arguments of a literal tool step when the flow is published"
+- A remote agent over A2A: `packages/strategy-remote/src/remote.test.ts` "talks to an A2A agent and reads its answer and sources"
+- Cost cap stops a remote agent: `packages/strategy-remote/src/remote.test.ts` "stops a service whose agent reports more usage than the cost cap allows"
+- Egress rules refuse plain HTTP and private addresses: `packages/strategy-remote/src/remote.test.ts` "refuses plain HTTP and private addresses with the default egress rules"
+- Another tenant secret is refused: `packages/strategy-remote/src/remote.test.ts` "refuses a secret that belongs to another tenant before any request leaves"

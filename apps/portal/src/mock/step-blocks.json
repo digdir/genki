@@ -484,7 +484,28 @@
     },
     "params": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "sources": {
+          "default": "read",
+          "type": "string",
+          "enum": ["read", "cited"],
+          "x-label": {
+            "nb": "Kildene under svaret",
+            "en": "Sources under the answer"
+          },
+          "x-enumLabels": {
+            "read": {
+              "nb": "Alt som ble lest",
+              "en": "Everything read"
+            },
+            "cited": {
+              "nb": "Bare det svaret viser til",
+              "en": "Only what the answer cites"
+            }
+          },
+          "x-widget": "select"
+        }
+      },
       "additionalProperties": false
     },
     "output": {
@@ -958,6 +979,9 @@
               "type": "object",
               "properties": {
                 "brief": {
+                  "type": ["string", "null"]
+                },
+                "term": {
                   "type": ["string", "null"]
                 },
                 "subQuestions": {
@@ -2278,6 +2302,9 @@
               "type": "object",
               "properties": {
                 "brief": {
+                  "type": ["string", "null"]
+                },
+                "term": {
                   "type": ["string", "null"]
                 },
                 "subQuestions": {

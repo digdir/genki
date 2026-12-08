@@ -52,7 +52,7 @@ export interface EvidenceEntry {
   step: string;
   read: string[];
   cited: string[];
-  claims?: { checked: number; supported: number };
+  claims?: { checked: number; supported: number; total?: number };
 }
 
 export type AgentPhase = 'plan' | 'search' | 'assess' | 'answer';
@@ -965,6 +965,8 @@ export class RunMapper {
     if (kind === 'technique') return this.techniqueStep(e, ts, data);
     if (kind === 'step') return this.flowStep(e, ts, data);
     if (kind === 'row') return this.rowChecked(e, ts, data);
+    if (kind === 'coverage') return this.coverage(e, ts, data);
+    if (kind === 'screened') return this.screened(e, ts, data);
     if (stage === 'read-signal') return this.readSignal(e, ts, prev, data);
     if (stage === 'gate') return this.gate(e, ts, prev, data);
     if (stage === 'citations') return this.citations(e, ts, prev, data);
@@ -1038,6 +1040,58 @@ export class RunMapper {
       summary: [str(data.document), place].filter(Boolean).join(' · '),
       at: this.offset(ts),
       blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
+  private coverage(e: Event, ts: number, data: Data) {
+    const coverage = (Array.isArray(data.coverage) ? data.coverage : []).map(record);
+    const rows = coverage.flatMap((c): [string, string][] => {
+      const question = str(c.question);
+      if (!question) return [];
+      const documents = counted('steps.documents', num(c.documents) ?? 0);
+      const status =
+        c.status === 'covered'
+          ? t('steps.coverageCovered', { documents })
+          : c.status === 'thin'
+            ? t('steps.coverageThin', { documents })
+            : t('steps.coverageMissing');
+      return [[question, status]];
+    });
+    const count = (status: string) => coverage.filter((c) => c.status === status).length;
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t((num(data.round) ?? 1) > 1 ? 'steps.coverageAgainTitle' : 'steps.coverageTitle'),
+      summary: t('steps.coverageSummary', {
+        covered: count('covered'),
+        thin: count('thin'),
+        missing: count('missing'),
+      }),
+      at: this.offset(ts),
+      ...(count('missing') > 0 ? { warning: true as const } : {}),
+      blocks: rows.length ? [{ kind: 'kv', rows }] : [],
+      ...this.rawOf(data),
+    });
+  }
+
+  private screened(e: Event, ts: number, data: Data) {
+    const dropped = (Array.isArray(data.dropped) ? data.dropped : [])
+      .map(record)
+      .flatMap((d): [string, string][] => {
+        const title = str(d.title) ?? str(d.id);
+        return title ? [[title, str(d.reason) ?? '']] : [];
+      });
+    const count = num(data.count) ?? 0;
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.screenedTitle'),
+      summary: t('steps.screenedSummary', { kept: num(data.kept) ?? count, count }),
+      at: this.offset(ts),
+      blocks: dropped.length
+        ? [{ kind: 'list', label: t('steps.screenedDropped'), items: dropped }]
+        : [],
       ...this.rawOf(data),
     });
   }
@@ -1587,27 +1641,36 @@ export class RunMapper {
     const claims = record(data.claims);
     const checked = num(claims.checked);
     const supported = num(claims.supported);
+    const total = num(claims.total);
     const entry: EvidenceEntry = {
       step: String(data.step ?? ''),
       read: strings(data.read),
       cited: strings(data.cited),
       ...(checked === undefined || supported === undefined
         ? {}
-        : { claims: { checked, supported } }),
+        : { claims: { checked, supported, ...(total === undefined ? {} : { total }) } }),
     };
     this.evidence.push(entry);
     this.add(
       this.completed(e, ts, prev, {
         type: 'guard',
         title: t('runs.evidenceTitle', { step: entry.step }),
-        summary: entry.claims
-          ? t('runs.evidenceClaims', {
+        summary: entry.claims?.total
+          ? t('runs.evidenceClaimsPartly', {
               read: entry.read.length,
               cited: entry.cited.length,
               supported: entry.claims.supported,
               checked: entry.claims.checked,
+              total: entry.claims.total,
             })
-          : t('runs.evidenceSummary', { read: entry.read.length, cited: entry.cited.length }),
+          : entry.claims
+            ? t('runs.evidenceClaims', {
+                read: entry.read.length,
+                cited: entry.cited.length,
+                supported: entry.claims.supported,
+                checked: entry.claims.checked,
+              })
+            : t('runs.evidenceSummary', { read: entry.read.length, cited: entry.cited.length }),
         blocks: [],
         ...this.rawOf(data),
       }),
@@ -1704,12 +1767,15 @@ export class RunMapper {
     );
     const claims = num(data.claims) ?? 0;
     const removed = num(data.removed) ?? 0;
+    const checked = num(data.checked) ?? claims;
     const summary =
       data.degraded === true
         ? t('steps.verifierUnchecked')
-        : data.called === false
-          ? t('steps.verifierNoCall', { outcome })
-          : outcome;
+        : checked < claims
+          ? t('steps.verifierPartlyChecked', { checked, claims })
+          : data.called === false
+            ? t('steps.verifierNoCall', { outcome })
+            : outcome;
     this.add(
       this.completed(e, ts, prev, {
         type: 'guard',
@@ -1722,6 +1788,9 @@ export class RunMapper {
                   kind: 'kv' as const,
                   rows: [
                     [t('steps.verifierClaims'), String(claims)],
+                    ...(checked < claims
+                      ? [[t('steps.verifierChecked'), String(checked)] as [string, string]]
+                      : []),
                     [t('steps.verifierRemoved'), String(removed)],
                   ] as [string, string][],
                 },

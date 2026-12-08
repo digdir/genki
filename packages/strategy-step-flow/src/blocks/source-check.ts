@@ -1,10 +1,12 @@
 import {
   capEvidence,
+  mergeVerdicts,
   parseCitations,
   parseVerdict,
   partialPolicies,
   segmentAnswer,
   stripPageMarkers,
+  verdictBatches,
   verifiedAnswer,
   verifierRequest,
 } from '@genai/strategy-agent-loop';
@@ -59,16 +61,25 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
       })),
     );
     const lines = segmentAnswer(input.text);
-    const reply = yield* callModel(
-      asVerifier(ctx),
-      verifierRequest(input.query ?? input.text, lines, evidence, params.temperature),
+    const verdicts = [];
+    for (const batch of verdictBatches(lines)) {
+      const reply = yield* callModel(
+        asVerifier(ctx),
+        verifierRequest(input.query ?? input.text, batch, evidence, params.temperature),
+      );
+      verdicts.push({ lines: batch, verdict: parseVerdict(reply.content, evidence) });
+    }
+    const verdict = mergeVerdicts(verdicts);
+    const checked = verifiedAnswer(
+      input.text,
+      verdict,
+      {
+        evidence: new Set(evidence.map((e) => e.id)),
+        keyOf: (id) => id,
+        markerKeys: (text) => parseCitations(text, index).map((c) => c.chunkId),
+      },
+      input.query ?? '',
     );
-    const verdict = parseVerdict(reply.content);
-    const checked = verifiedAnswer(input.text, verdict, {
-      evidence: new Set(evidence.map((e) => e.id)),
-      keyOf: (id) => id,
-      markerKeys: (text) => parseCitations(text, index).map((c) => c.chunkId),
-    });
     const outcome =
       checked.outcome === 'partial' && params.abstain === 'not-covered'
         ? 'not-covered'

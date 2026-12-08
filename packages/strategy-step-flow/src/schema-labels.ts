@@ -192,6 +192,10 @@ const nb = {
   maxQuestions: { label: 'Flest delspørsmål i planen' },
   secondsPerQuestion: { label: 'Anslått tid per delspørsmål (sekunder)' },
   floor: { label: 'Laveste relevans for å beholde et dokument' },
+  sources: {
+    label: 'Kildene under svaret',
+    values: { read: 'Alt som ble lest', cited: 'Bare det svaret viser til' },
+  },
   batch: { label: 'Dokumenter vurdert per modellkall' },
   card: {
     label: 'Planen vises',
@@ -333,6 +337,10 @@ const en: Record<keyof typeof nb, LabelText> = {
   maxQuestions: { label: 'Most sub-questions in the plan' },
   secondsPerQuestion: { label: 'Estimated time per sub-question (seconds)' },
   floor: { label: 'Lowest relevance to keep a document' },
+  sources: {
+    label: 'Sources under the answer',
+    values: { read: 'Everything read', cited: 'Only what the answer cites' },
+  },
   batch: { label: 'Documents judged per model call' },
   card: {
     label: 'Show the plan',

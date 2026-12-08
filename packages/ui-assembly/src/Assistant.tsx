@@ -64,6 +64,7 @@ import {
   type SourceDocument,
   type SourceSelection,
   type SourceTarget,
+  type SourcesAnswerStatus,
 } from '@genai/ui-blocks';
 import {
   ChristmasLights,
@@ -88,7 +89,8 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { aboutYouProps } from './about-you.js';
+import { aboutYouProps, privacyMemoryProps } from './about-you.js';
+import type { AnswerData } from './api.js';
 import { AfterAnswer } from './after-answer.js';
 import { phrase, useT, type AssemblyTranslator } from './i18n.js';
 import { PlanTurn } from './plan-turn.js';
@@ -228,7 +230,24 @@ const SearchedFiles = ({ a, turn }: { a: AssistantState; turn: ConversationAnswe
   );
 };
 
+const saveFile = (blob: Blob, name: string) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 // No time at the end of the row: the answer's time said little and crowded the actions.
+const sourcesStatus = (answer: AnswerData | undefined): SourcesAnswerStatus => {
+  if (!answer) return 'unasked';
+  if (answer.plan) return 'plan';
+  if (answer.status === 'streaming' && answer.checking && !answer.sources?.length)
+    return 'checking';
+  return answer.status;
+};
+
 const AnswerRow = ({
   a,
   turn,
@@ -251,8 +270,38 @@ const AnswerRow = ({
   };
   const copying = a.option('chat', 'copy');
   const feedback = a.option('chat', 'feedback') && !!a.onFeedback;
+  const stored = a.turns.find((one) => one.id === turn.id)?.answer;
+  const runId =
+    turn.status === 'complete' && !turn.noAnswer && !turn.plan ? stored?.runId : undefined;
+  const { saveAnswer, downloadAnswer } = a;
+  const thread = a.threadRows?.find((row) => row.id === a.currentId);
+  const projects = [...(a.projectList ?? [])].sort(
+    (x, y) => Number(y.id === thread?.projectId) - Number(x.id === thread?.projectId),
+  );
   return (
     <AnswerActions
+      {...(runId && saveAnswer
+        ? {
+            saveProjects: projects,
+            onSaveToProject: (project: string) => {
+              const name = projects.find((p) => p.id === project)?.name ?? '';
+              saveAnswer(project, runId).then(
+                () => setCopied({ kind: 'saved', project: name }),
+                () => setCopied({ kind: 'saveFailed' }),
+              );
+            },
+          }
+        : {})}
+      {...(runId && downloadAnswer
+        ? {
+            onDownload: (format: 'docx' | 'pdf') => {
+              downloadAnswer(runId, format).then(
+                ({ blob, name }) => saveFile(blob, name),
+                () => setCopied({ kind: 'saveFailed' }),
+              );
+            },
+          }
+        : {})}
       {...(copying
         ? {
             // The words as drawn, without footnotes or the reference list.
@@ -705,16 +754,21 @@ const AssistantLayout = ({
             : {})}
           onRegenerate={(turn, question) => {
             const own = a.turns.find((t) => t.id === turn.id || `${t.id}-q` === question?.id);
-            const asked = question?.text ?? own?.question;
+            // The turn's own text: a started plan's message on screen is not what it sent.
+            const asked = own?.question || question?.text;
             if (asked) a.send(asked, { replaces: own?.id ?? turn.id, ...own?.steering });
           }}
           onAtEndChange={setAtEnd}
           actions={(turn, parts) => (
             <>
               <PlanTurn a={a} turn={turn} />
-              <SearchedFiles a={a} turn={turn} />
-              <AnswerRow a={a} turn={turn} search={parts.search} />
-              <AfterAnswer a={a} turn={turn} />
+              {turn.plan ? null : (
+                <>
+                  <SearchedFiles a={a} turn={turn} />
+                  <AnswerRow a={a} turn={turn} search={parts.search} />
+                  <AfterAnswer a={a} turn={turn} />
+                </>
+              )}
               {refs.main.length > 0 ? (
                 <div className="uia-answer-blocks">
                   {refs.main.map((ref, i) =>
@@ -1301,9 +1355,9 @@ const AssistantLayout = ({
       color="neutral"
       {...(titled ? {} : { title: false })}
       sources={a.activeAnswer?.sources}
-      answerStatus={a.activeAnswer ? a.activeAnswer.status : 'unasked'}
+      answerStatus={sourcesStatus(a.activeAnswer)}
       citations={a.citations}
-      loading={a.activeAnswer?.status === 'streaming' && !a.activeAnswer.sources}
+      loading={sourcesStatus(a.activeAnswer) === 'streaming' && !a.activeAnswer?.sources}
       corpus={a.corpus?.label}
       assistantName={name}
       target={a.sourceTarget}
@@ -1537,7 +1591,6 @@ const AssistantLayout = ({
           {...aboutYouProps(a)}
           name={a.profile?.signedInAs}
           organisation={a.profile?.organisation}
-          settingsNote={settingsNote}
         />
       ) : settingsView === 'beta' ? (
         <SettingsBeta
@@ -1548,7 +1601,9 @@ const AssistantLayout = ({
           settingsNote={settingsNote}
         />
       ) : settingsView === 'privacy' ? (
-        <SettingsPrivacy settingsNote={settingsNote} />
+        <SettingsPrivacy
+          {...privacyMemoryProps(a, () => startTransition(() => setSettingsView('about-you')))}
+        />
       ) : (
         <SettingsGeneral {...general} settingsNote={settingsNote} />
       );

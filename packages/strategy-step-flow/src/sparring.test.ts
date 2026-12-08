@@ -82,12 +82,11 @@ const segmentIds = (request: ChatRequest) =>
 
 const supportsFirstOnly = (request: ChatRequest) =>
   JSON.stringify({
-    segments: segmentIds(request).map((id) => ({
-      id,
-      claim: true,
-      supported: id === 1,
-      excerpts: id === 1 ? ['c1'] : [],
-    })),
+    supported: segmentIds(request)
+      .filter((id) => id === 1)
+      .map((id) => ({ id, sources: ['c1'] })),
+    unsupported: segmentIds(request).filter((id) => id !== 1),
+    notClaims: [],
     gaps: [],
   });
 

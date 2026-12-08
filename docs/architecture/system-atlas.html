@@ -2402,6 +2402,10 @@
               'apps/api/src/projects.ts',
               'apps/api/src/task-export.ts',
               'apps/api/src/kept-documents.ts',
+              'apps/api/src/answer-document.ts',
+              'apps/api/src/answer-documents.ts',
+              'apps/api/src/answer-docx.ts',
+              'apps/api/src/answer-pdf.ts',
               'apps/api/src/kept-turns.ts',
               'apps/api/src/operation-governance.ts',
               'apps/api/src/operation-descriptors.ts',
@@ -4326,7 +4330,8 @@
                                             type: 'object',
                                             propertyNames: {
                                               type: 'string',
-                                              pattern: '^[a-zA-Z][a-zA-Z0-9-]{0,63}$',
+                                              pattern:
+                                                '^(?:[a-zA-Z][a-zA-Z0-9-]{0,63}|text\\.[a-zA-Z][a-zA-Z0-9.-]{0,63})$',
                                             },
                                             additionalProperties: {
                                               anyOf: [
@@ -4438,7 +4443,8 @@
                                             type: 'object',
                                             propertyNames: {
                                               type: 'string',
-                                              pattern: '^[a-zA-Z][a-zA-Z0-9-]{0,63}$',
+                                              pattern:
+                                                '^(?:[a-zA-Z][a-zA-Z0-9-]{0,63}|text\\.[a-zA-Z][a-zA-Z0-9.-]{0,63})$',
                                             },
                                             additionalProperties: {
                                               anyOf: [
@@ -4550,7 +4556,8 @@
                                             type: 'object',
                                             propertyNames: {
                                               type: 'string',
-                                              pattern: '^[a-zA-Z][a-zA-Z0-9-]{0,63}$',
+                                              pattern:
+                                                '^(?:[a-zA-Z][a-zA-Z0-9-]{0,63}|text\\.[a-zA-Z][a-zA-Z0-9.-]{0,63})$',
                                             },
                                             additionalProperties: {
                                               anyOf: [
@@ -7690,6 +7697,20 @@
                                               additionalProperties: false,
                                             },
                                           },
+                                          subQuestions: {
+                                            maxItems: 6,
+                                            type: 'array',
+                                            items: {
+                                              type: 'object',
+                                              properties: {
+                                                question: { type: 'string', minLength: 1 },
+                                                pattern: { type: 'string' },
+                                              },
+                                              required: ['question', 'pattern'],
+                                              additionalProperties: false,
+                                            },
+                                          },
+                                          firstSearchThin: { type: 'boolean' },
                                         },
                                         required: ['scope', 'gold', 'keyFacts'],
                                         additionalProperties: false,

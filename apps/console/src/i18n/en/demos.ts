@@ -187,6 +187,8 @@ export const demos = {
   settingsTenant: 'Test organisation',
   settingsTenantHelp:
     'The org. no. of the demo organisation in genki. Empty means the smoke test organisation.',
+  settingsTenantLength: 'An org. no. has 9 digits, this has {count}.',
+  settingsTenantDigitsOnly: 'An org. no. has only digits.',
   settingsLogin: 'Login for recording',
   settingsLoginHelp: 'Who the recorder signs in as. The key lives in the key vault, never here.',
   settingsRetention: 'Kept for (days)',

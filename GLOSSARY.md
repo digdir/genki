@@ -149,7 +149,7 @@ One building block of a service's technique, such as search, the agent or the so
 _Avoid_: byggekloss and building block in text people read, node; `kind: Block` is a design element
 
 **Agent**:
-The `agent@2` step, a model that picks its own tools in a loop, while `agentBlocks` is on; otherwise the `agent-loop` technique (ADR 0031). A service or a variant is never called an agent.
+The `agent@2` step in a technique, a model that picks its own tools in a loop (ADR 0084), or the built-in `agent-loop` technique, shown as «Agent (søker selv)» (ADR 0031). A service or a variant is never called an agent.
 _Avoid_: calling a service or a variant an agent
 
 **Source check**:

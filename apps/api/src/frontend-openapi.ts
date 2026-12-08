@@ -891,6 +891,40 @@ export const frontendRoutes: RouteConfig[] = [
     },
   }),
   createRoute({
+    method: 'get',
+    path: '/api/conversations/{id}/answers/{task}/document',
+    summary: 'Download one answer of a conversation as Word, PDF or Markdown, with its sources',
+    description:
+      "The answer is the finished one the run `task` gave in the caller's own conversation. The title is `title` when given, else the answer's first heading, else the thread's name or the question. Footnotes stay as written, and the sources follow as a list with page and year. Every error is a problem of type `urn:genai:problem:answer-document`, and its `code` says which.",
+    request: {
+      params: z.object({ id: z.string(), task: z.string() }),
+      query: z.object({
+        format: z.enum(['docx', 'pdf', 'md']).optional().describe('`docx` when left out.'),
+        title: z.string().max(200).optional(),
+      }),
+    },
+    responses: {
+      200: {
+        description: 'The file, as an attachment',
+        content: Object.fromEntries(
+          [
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/pdf',
+            'text/markdown',
+          ].map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),
+        ),
+      },
+      400: frontendProblem(
+        'invalid_format: not docx, pdf or md; or invalid_request: a title over 200 characters',
+      ),
+      401: frontendProblem('Invalid or missing credentials'),
+      404: frontendProblem(
+        "answer_not_found: no finished answer of that run in your own conversation; another user's answers the same",
+      ),
+      413: frontendProblem('answer_too_long: an answer over 200 000 characters is made only as md'),
+    },
+  }),
+  createRoute({
     method: 'put',
     path: '/api/conversations/{id}/project',
     summary: "Move a conversation into one of the caller's projects, or out of it with null",

@@ -1,8 +1,8 @@
 # 0053 Building blocks for assistants
 
-Status: proposed, 2026-11-02 (partly built: the package and Approach, used in the workspace; the package's rules and their lint, 2026-11-10; the components from #403 to #413, 2026-11-11; a playground, the Frontend tab of the portal's Prøveområdet, 2026-11-23; the workspace retired, the hosted assistant (ADR 0061) draws a published service with them through `@genai/ui-assembly`, 2026-11-26)
+Status: accepted, 2026-12-06 (partly built: the package and Approach, used in the workspace; the package's rules and their lint, 2026-11-10; the components from #403 to #413, 2026-11-11; a playground, the Frontend tab of the portal's Prøveområdet, 2026-11-23; the workspace retired, the hosted assistant (ADR 0061) draws a published service with them through `@genai/ui-assembly`, 2026-11-26; the builder preview's try mode draws the assembly, 2026-12-06). Proposed 2026-11-02
 
-Not built yet: notes, and the builder's preview drawing the real components. Projects are built ([#1188](https://github.com/digdir/genki/issues/1188)): the Prosjekter block in `packages/ui-blocks/src/projects`, whose «Egne dokumenter» the hosted assistant shows only where the service's interface says `projectDocuments`, that is where `uploads.projectDocuments` is on (left out, it follows `uploads.kept`) and the technique searches. A service owner turns them on with «Dokumenter i prosjekter», and a person's «Dine dokumenter» with «Brukernes egne dokumenter», both under «Valg for Samtale» in Utforming and in Oppsett's «Flere innstillinger» ([#1374](https://github.com/digdir/genki/issues/1374)).
+Not built yet: notes, and the real components in the builder preview's setup mode, which still draws a sketch; its try mode draws the real assembly (`apps/portal/src/screens/services/blocks/TryView.tsx`). Projects are built ([#1188](https://github.com/digdir/genki/issues/1188)): the Prosjekter block in `packages/ui-blocks/src/projects`, whose «Egne dokumenter» the hosted assistant shows only where the service's interface says `projectDocuments`, that is where `uploads.projectDocuments` is on (left out, it follows `uploads.kept`) and the technique searches. A service owner turns them on with «Dokumenter i prosjekter», and a person's «Dine dokumenter» with «Brukernes egne dokumenter», both under «Valg for Samtale» in Utforming and in Oppsett's «Flere innstillinger» ([#1374](https://github.com/digdir/genki/issues/1374)).
 
 Decided in their own records: how an answer's footnotes cite excerpts (ADR 0052); and the layout format and the package that fetches, `@genai/ui-assembly` (ADR 0054).
 
@@ -28,16 +28,24 @@ The components an assistant is made from (chat, threads, approach, sources, filt
 
 ## Why
 
-The builder proposed in #210 draws the components as sketches with example content, and the workspace draws its own chat. The two would drift, and the preview would show a service owner something their users never see. A shared package makes the preview true by construction.
+The builder proposed in #210 drew the components as sketches with example content, and the workspace, retired since, drew its own chat. The two would drift, and the preview would show a service owner something their users never see. A shared package makes the preview true by construction.
 
-The component library was first planned in kunnskapsassistenten (digdir/kunnskapsassistenten#167). Building it here puts it next to the API it depends on, the workspace that runs services and the builder that composes them, so a change to the stream, a component and the builder can land in one PR. Kunnskapsassistenten can use the package once it is published.
+The component library was first planned in kunnskapsassistenten (digdir/kunnskapsassistenten#167). Building it here puts it next to the API it depends on, the apps that run services and the builder that composes them, so a change to the stream, a component and the builder can land in one PR. Kunnskapsassistenten can use the package once it is published.
 
 The styling rules are Designsystemet's own: its components sit in cascade layers and read their values through variables. A host brands a block the way it brands everything else, with a theme for all of them and a variable for one detail. Variables are read where they are used, not set on the block's root, because a value set on the root is resolved there and an inner `data-color` would no longer change it.
 
 ## Consequences
 
-- `@genai/ui-assembly`, and through it the hosted assistant, depends on `@genai/ui-blocks`, and the portal will once the builder's preview draws the components. Of this repository's packages it depends on `@genai/i18n`, and on `@genai/contracts` for the list of built-in block ids (ADR 0067), both without dependencies of their own, so it stays usable outside this repository; its icons come from `@navikt/aksel-icons`.
+- `@genai/ui-assembly`, and through it the hosted assistant, depends on `@genai/ui-blocks`, and so does the portal, whose preview draws the assembly in its try mode. Of this repository's packages it depends on `@genai/i18n`, and on `@genai/contracts` for the list of built-in block ids (ADR 0067), both without dependencies of their own, so it stays usable outside this repository; its icons come from `@navikt/aksel-icons`.
 - The lint reads a new block's sheet as soon as it is in a folder, and runs in `npm test`. A new block brings its own test that reads its props against its page, as `approach/docs.test.ts` does.
 - The variables and props are public once the package is published: renaming one then breaks a host. Until then they may still change.
 - What a component needs from the platform shows up as gaps. Approach is the first: the stream sends tool calls and agent iterations, but not what the assistant understood, how many documents it read or what it did not find. Those need the step frames in `docs/frontend-contract.md` to carry more, which is a separate change.
 - The layout templates proposed for the builder in #210 and the kits in kunnskapsassistenten describe the same thing, a layout and a set of components. They should become one description in the service definition: the layout format of ADR 0054.
+
+## Verified by
+
+- The lint reads every block's sheet: `packages/ui-blocks/src/styles.test.ts` "the lint"
+- No literal colour in a block sheet: `packages/ui-blocks/src/styles.test.ts` "hold no literal colour, only Designsystemet tokens"
+- Variables are named after their block: `packages/ui-blocks/src/styles.test.ts` "name every variable after the block whose folder holds the sheet"
+- Only stylesheets are side effects: `packages/ui-blocks/src/package.test.ts` "declares only its stylesheets as side effects, so a host bundles only the blocks it imports"
+- A block's page names every prop: `packages/ui-blocks/src/approach/docs.test.ts` "names every prop the block takes"

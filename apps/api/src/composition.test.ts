@@ -414,16 +414,17 @@ const deepResearchFixture = () => {
           m[1] as string,
         ]),
       );
-      const segments = [...prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)].map((m) => ({
+      const supported = [...prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)].map((m) => ({
         id: Number(m[1]),
-        claim: true,
-        supported: true,
-        excerpts: [...(m[2] ?? '').matchAll(/\[(\d+)\]/g)].flatMap((x) => {
+        sources: [...(m[2] ?? '').matchAll(/\[(\d+)\]/g)].flatMap((x) => {
           const id = ids.get(Number(x[1]));
           return id ? [id] : [];
         }),
       }));
-      return { status: 200, json: completion(JSON.stringify({ segments, gaps: [] })) };
+      return {
+        status: 200,
+        json: completion(JSON.stringify({ supported, unsupported: [], notClaims: [], gaps: [] })),
+      };
     }
     if (typeof prompt === 'string' && prompt.includes('(figur 1)'))
       return {

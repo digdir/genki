@@ -2,6 +2,7 @@ import type { BuiltInLookManifest } from '../block-looks.js';
 
 export const filterLook = {
   variables: {
+    '--genai-corpus-field-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-corpus-font-family': { type: 'fixed', default: 'var(--ds-font-family)' },
     '--genai-corpus-line-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-corpus-line-column-gap': { type: 'size', default: 'size.2' },
@@ -53,6 +54,10 @@ export const filterLook = {
     '--genai-documents-scope-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-documents-scope-search-height': { type: 'size', default: 'size.10' },
     '--genai-documents-scope-small-font-size': { type: 'fontSize', default: 'font-size.2' },
+    '--genai-documents-scope-summary-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.background-tinted',
+    },
     '--genai-documents-scope-summary-padding-block': { type: 'size', default: 'size.2' },
     '--genai-documents-scope-summary-padding-inline': { type: 'size', default: 'size.3' },
     '--genai-documents-scope-summary-radius': { type: 'radius', default: 'radius.xl' },
@@ -77,6 +82,10 @@ export const filterLook = {
     '--genai-documents-scope-type-padding-inline': { type: 'size', default: 'size.2' },
     '--genai-documents-scope-type-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-documents-zone-icon-size': { type: 'size', default: 'size.6' },
+    '--genai-documents-zone-off-background': {
+      type: 'surfaceColor',
+      default: 'color.surface-tinted',
+    },
     '--genai-filter-actions-gap': { type: 'size', default: 'size.1' },
     '--genai-filter-basis-column-gap': { type: 'size', default: 'size.6' },
     '--genai-filter-basis-font-size': { type: 'fontSize', default: 'font-size.2' },
@@ -93,6 +102,7 @@ export const filterLook = {
     '--genai-filter-basis-line-height': { type: 'lineHeight', default: 'line-height.md' },
     '--genai-filter-basis-row-gap': { type: 'size', default: 'size.2' },
     '--genai-filter-basis-values-gap': { type: 'size', default: 'size.2' },
+    '--genai-filter-button-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-filter-changed-gap': { type: 'size', default: 'size.2' },
     '--genai-filter-checkbox-font-size': { type: 'fontSize', default: 'font-size.2' },
     '--genai-filter-checkbox-padding-block': { type: 'size', default: 'size.2' },
@@ -117,6 +127,7 @@ export const filterLook = {
     '--genai-filter-count-font-size': { type: 'fontSize', default: 'font-size.1' },
     '--genai-filter-empty-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-filter-empty-gap': { type: 'size', default: 'size.2' },
+    '--genai-filter-field-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-filter-font-family': { type: 'fixed', default: 'var(--ds-font-family)' },
     '--genai-filter-gap': { type: 'fixed', default: '3.6dvh' },
     '--genai-filter-gap-ceiling': { type: 'size', default: 'size.8' },
@@ -126,10 +137,12 @@ export const filterLook = {
     '--genai-filter-limit-gap': { type: 'size', default: 'size.2' },
     '--genai-filter-list-margin': { type: 'size', default: 'size.8' },
     '--genai-filter-list-width': { type: 'fixed', default: '26rem' },
+    '--genai-filter-menu-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-filter-next-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-filter-next-font-size': { type: 'fontSize', default: 'font-size.2' },
     '--genai-filter-next-gap': { type: 'size', default: 'size.2' },
     '--genai-filter-next-line-height': { type: 'lineHeight', default: 'line-height.md' },
+    '--genai-filter-notice-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-filter-padding-block-end': { type: 'size', default: 'size.6' },
     '--genai-filter-panel-gap': { type: 'size', default: 'size.3' },
     '--genai-filter-panel-padding-block-end': { type: 'fixed', default: '0' },

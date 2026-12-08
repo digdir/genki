@@ -25,7 +25,9 @@ Filmens utseende:
   - `screen`: appen i en ramme. `title` (80) og valgfritt `question` (80), et spørsmål som vises stort før skjermen.
   - `board`: en tavle. `title` (80) og `columns`, 1 til 3 kolonner med `title` (60), `mark` (`done`, `now` eller `next`) og `items` (1 til 8).
   - `close`: avslutningen. `address` (60), valgfritt `question` (80) og `action` (40).
-- Et punkt i `items` kan være `{"text": "<tekst>", "cue": "<ord>"}`. Da vises punktet når fortelleren sier ordet. Stikkordet må være et ord fra replikken i samme steg.
+- Et punkt i `items` kan være `{"text": "<tekst>", "cue": "<ord>"}`. Da vises punktet når fortelleren sier ordet. Skriv replikken først, og velg så stikkordet fra den:
+  - `cue` er ett ord som står i `say` i samme steg, skrevet akkurat slik det står der, med samme bøyning. Ikke et ord fra punktets `text`, fra et annet steg eller fra tittelen.
+  - Sier ikke replikken ordet, så skriv om replikken eller utelat `cue`. Et stikkord replikken ikke sier, avviser hele utkastet.
 - `focus` peker på det steget viser fram: `["role", "<rolle>", "<navn>"]`, `["text", "<tekst>"]` eller `["label", "<etikett>"]`. Bruk det bare når du vet hva knappen, lenken eller overskriften heter.
 - `intro` og `outro` er kort før og etter filmen med `title` (80) og valgfritt `subtitle` (120).
 - `music` er `pulse` for en rolig musikkseng, eller `none` uten musikk.

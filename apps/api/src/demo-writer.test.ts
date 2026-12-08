@@ -186,7 +186,7 @@ describe('the demo writer', () => {
     ]);
   });
 
-  it('refuses output outside the step schema whole, and applies none of it', async () => {
+  it('refuses output outside the step schema whole, also after one correction, and applies none of it', async () => {
     const outside = [
       'Her er stegene: først tjenestene.',
       JSON.stringify({ ...drafted, signedIn: false }),
@@ -209,7 +209,7 @@ describe('the demo writer', () => {
         steps: [{ say: 'Se.', scene: { template: 'screen', title: 'Les på https://x.no' } }],
       }),
     ];
-    const { draft, stored } = await booted(outside);
+    const { draft, stored, seen } = await booted(outside.flatMap((reply) => [reply, reply]));
     const before = await stored();
 
     for (let i = 0; i < outside.length; i += 1) {
@@ -219,7 +219,82 @@ describe('the demo writer', () => {
       expect(body.type).toBe('urn:genai:problem:demo-draft-invalid');
       expect(body.spec).toBeUndefined();
     }
+    expect(seen).toHaveLength(outside.length * 2);
     expect(await stored()).toBe(before);
+  });
+
+  it('sends a draft that breaks the rules back once with its errors, and takes the corrected one, counting both', async () => {
+    const unspoken = JSON.parse(filmReply) as {
+      steps: { scene: { items: { text: string; cue: string }[] } }[];
+    };
+    (unspoken.steps[0] as { scene: { items: { text: string; cue: string }[] } }).scene.items[2] = {
+      text: 'Drift',
+      cue: 'avtaler',
+    };
+    const { draft, seen, admin } = await booted([JSON.stringify(unspoken), filmReply]);
+
+    const response = await draft({ description: 'En film om å lage en tjeneste fra en mal.' });
+    const body = await readJson<{ spec: { steps: unknown[] }; usage: { tokens: number } }>(
+      response,
+    );
+
+    expect(response.status).toBe(200);
+    expect(body.spec.steps).toHaveLength(5);
+    expect(body.usage).toMatchObject({ tokens: 100, budgetLeftToday: 99_900 });
+    expect(seen).toHaveLength(2);
+    const repair = seen[1]?.messages ?? [];
+    expect(repair.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+    expect(JSON.parse(repair[2]?.content ?? '')).toEqual(unspoken);
+    expect(repair[3]?.content).toContain(
+      'steg 1, scene.items.2.cue: a cue word is a word the step says, and "avtaler" is not',
+    );
+    const [record] = (await admin.audit(digdir)).filter((a) => a.action === 'platform.demo.draft');
+    const events = await admin.events(record?.task ?? '');
+    expect(events.find((e) => e.type === 'x.platform.change')?.data).toMatchObject({
+      outcome: 'drafted',
+      tokens: 100,
+      rounds: 2,
+    });
+  });
+
+  it('refuses a draft whose correction breaks the rules too, with the errors of the correction', async () => {
+    const { draft, seen } = await booted([
+      JSON.stringify({ ...drafted, steps: [{ say: 'Hemmelig side.', page: '/#/admin/keys' }] }),
+      JSON.stringify({ ...drafted, steps: [{ say: 'Beholdt.', keep: 4 }] }),
+    ]);
+
+    const response = await draft({ description: 'Vis tjenestene.' });
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({
+      type: 'urn:genai:problem:demo-draft-invalid',
+      errors: [{ path: 'steps.0.keep', message: 'not a step of the stored demo' }],
+    });
+    expect(seen).toHaveLength(2);
+  });
+
+  it('refuses a broken draft without a correction when it used the last tokens of the day', async () => {
+    const { draft, send, seen } = await booted(
+      [JSON.stringify({ ...drafted, steps: [{ say: 'Beholdt.', keep: 4 }] })],
+      { tokens: [30, 20] },
+    );
+    await send('/operator/demo-settings', 'operator', {
+      method: 'PUT',
+      body: {
+        voice: 'nb-NO-PernilleNeural',
+        viewport: [1920, 1080],
+        tenant: null,
+        login: 'recorder',
+        retentionDays: 90,
+        writerDailyTokens: 50,
+      },
+      reason: 'en liten grense for testen',
+    });
+
+    const response = await draft({ description: 'Vis tjenestene.' });
+
+    expect(response.status).toBe(502);
+    expect(seen).toHaveLength(1);
   });
 
   it('writes the film look from a recorded reply: intro, outro, music, scenes, focus and cue words', async () => {
@@ -311,7 +386,10 @@ describe('the demo writer', () => {
     expect(checked).toEqual({
       ok: false,
       errors: [
-        { path: 'steps.0.scene.items.2.cue', message: 'a cue word is a word the step says' },
+        {
+          path: 'steps.0.scene.items.2.cue',
+          message: 'a cue word is a word the step says, and "avtaler" is not',
+        },
       ],
     });
   });

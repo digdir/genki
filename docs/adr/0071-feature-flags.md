@@ -1,6 +1,6 @@
 # 0071 Feature flags
 
-Status: proposed, 2026-11-25 (built; overrides with an expiry, 2026-11-26)
+Status: accepted, 2026-12-06 (built; overrides with an expiry, 2026-11-26). Proposed 2026-11-25
 
 Left: a flag per service, percentage rollouts and flags in the worker.
 
@@ -62,3 +62,15 @@ genki goes from a test platform to one environment that agencies depend on (issu
 - Removing a flag means removing its entry, its uses and its texts. Its rows stay and are ignored.
 - The removeBy check does not run as a test, because a test that depends on today's date would fail every pull request on the day a flag expires. CI warns instead, and the weekly Flag expiry workflow fails until the flag is removed or its date moved.
 - The first flag is `blockStudio` (owner the lab, removeBy 2027-02-28). Code blocks, their share reviews and the console's review screen are behind it (ADR 0069), and so are the portal's «Utforming» menu item and page and «Fra Utforming» in a service's «Utforming» tab.
+
+## Verified by
+
+- Every flag is off by default: `packages/composition/src/flags.test.ts` "is off by default"
+- A person's choice beats the tenant's: `packages/composition/src/flags.test.ts` "lets a person override beat the tenant override"
+- A tenant's choice beats GENAI_FLAGS: `packages/composition/src/flags.test.ts` "lets a tenant choice beat GENAI_FLAGS"
+- An expired override stops applying: `packages/composition/src/flags.test.ts` "stops applying an override once it expires, and keeps the row"
+- A flag that is off answers 404: `apps/api/src/feature-flags.test.ts` "answers 404 like an unknown route while the flag is off for the caller"
+- Only an operator switches flags for others: `apps/api/src/feature-flags.test.ts` "refuses the operator flag routes to anyone who is not an operator"
+- GENAI_FLAGS is refused outside dev mode: `apps/api/src/boot-guard.test.ts` "refuses GENAI_FLAGS outside dev mode, so no flag is on for everyone in a shared environment"
+- An operator's content read needs a daily reason: `apps/api/src/operator-access.test.ts` "refuses an operator's content read until a reason is given for that organisation today"
+- Every tenant route is content or metadata: `apps/api/src/content-reason.test.ts` "classifies every tenant route as content or metadata, and nothing as both"

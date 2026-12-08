@@ -15,6 +15,7 @@ import { useT } from './i18n.js';
 import { answerVisibleText } from './search.js';
 import { ThreadLoading } from './ThreadLoading.js';
 import type {
+  AnswerEstimate,
   ConversationActionParts,
   ConversationAnswer,
   ConversationClarification,
@@ -145,6 +146,27 @@ export interface ConversationProps {
   now?: Date | undefined;
   className?: string | undefined;
 }
+
+const overdueAt = ({ seconds, since }: AnswerEstimate, margin: number) =>
+  since + seconds * 1000 + Math.max(margin, seconds * 500);
+
+const EstimateLine = ({ estimate }: { estimate: AnswerEstimate }) => {
+  const t = useT();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  const waited = Math.max(0, Math.floor((now - estimate.since) / 1000));
+  const minutes = Math.max(1, Math.round(estimate.seconds / 60));
+  return (
+    <Paragraph data-size="sm" variant="long" className="uib-conversation-slow">
+      {waited < 60
+        ? t('conversation.waitedSeconds', { seconds: waited, minutes })
+        : t('conversation.waitedMinutes', { elapsed: Math.floor(waited / 60), minutes })}
+    </Paragraph>
+  );
+};
 
 const classes = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
 
@@ -386,19 +408,26 @@ export const Conversation = ({
   useEffect(() => {
     if (!waiting) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
+    const estimate = waiting.estimate;
     if (slowAfter !== false)
       timers.push(
-        setTimeout(() => {
-          setSlowFor(waiting);
-          if (slowSaid.current.has(waiting.id)) return;
-          slowSaid.current.add(waiting.id);
-          setAnnouncement(t('conversation.slow'));
-        }, slowAfter),
+        setTimeout(
+          () => {
+            setSlowFor(waiting);
+            if (slowSaid.current.has(waiting.id)) return;
+            slowSaid.current.add(waiting.id);
+            setAnnouncement(t(estimate ? 'conversation.slowerThanEstimate' : 'conversation.slow'));
+          },
+          estimate ? Math.max(0, overdueAt(estimate, slowAfter) - Date.now()) : slowAfter,
+        ),
       );
     timers.push(setTimeout(() => stalled.current?.(waiting), stalledAfter));
     return () => timers.forEach(clearTimeout);
   }, [waiting, slowAfter, stalledAfter]);
-  const slow = waiting !== undefined && slowFor === waiting;
+  const slow =
+    waiting !== undefined &&
+    (slowFor === waiting || (waiting.estimate !== undefined && slowFor?.id === waiting.id));
+  const onEstimate = !slow && slowAfter !== false ? waiting?.estimate : undefined;
 
   // The thread is read through a region that is already in the page: one that arrives with its
   // words was inserted, not changed, and says nothing. The timer makes the words a change.
@@ -692,6 +721,7 @@ export const Conversation = ({
           onRegenerate={onRegenerate && (() => regenerate(turn, question))}
           failure={turn.failure}
           reading={turn.reading}
+          checking={turn.checking}
           actions={rowFor(turn)}
           assistantName={assistantName}
           headingLevel={headingLevel}
@@ -753,8 +783,10 @@ export const Conversation = ({
       {/* A line and not an alert: nothing has gone wrong yet, and «Avbryt» is still the way out. */}
       {slow ? (
         <Paragraph data-size="sm" variant="long" className="uib-conversation-slow">
-          {t('conversation.slow')}
+          {t(waiting?.estimate ? 'conversation.slowerThanEstimate' : 'conversation.slow')}
         </Paragraph>
+      ) : onEstimate ? (
+        <EstimateLine estimate={onEstimate} />
       ) : null}
       <p aria-live="polite" className="ds-sr-only">
         {reading && noticeSaid ? t('conversation.loading') : announcement}

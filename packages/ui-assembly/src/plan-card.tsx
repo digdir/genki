@@ -4,6 +4,12 @@ import type { AssistantState } from './useAssistant.js';
 
 const lastAnswerId = (a: AssistantState) => a.conversation.findLast((t) => t.kind === 'answer')?.id;
 
+/** The plan the turn after this one started, as edited: after a reload the card shows what ran. */
+const startedPlan = (a: AssistantState, id: string) => {
+  const at = a.turns.findIndex((t) => t.id === id);
+  return at < 0 ? undefined : a.turns[at + 1]?.steering?.plan;
+};
+
 const PlanTurnCard = ({
   a,
   turn,
@@ -23,7 +29,7 @@ const PlanTurnCard = ({
         ...(mode ? { mode } : {}),
       });
     }}
-    plan={plan}
+    plan={startedPlan(a, turn.id) ?? plan}
   />
 );
 

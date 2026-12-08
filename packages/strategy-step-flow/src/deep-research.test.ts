@@ -108,15 +108,20 @@ const scripted =
         ],
       });
     if (request.jsonSchema?.name === 'answer_verdict') {
-      const segments = [...prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)].map((m) => {
-        const ok = judge(m[2] ?? '');
-        const ids = [...prompt.matchAll(/id="([^"]+)"/g)].map((x) => x[1] as string);
-        const own = ok
-          ? ids.filter((id) => (m[2] ?? '').includes('Mer') === id.endsWith('goal'))
-          : [];
-        return { id: Number(m[1]), claim: true, supported: ok, excerpts: own };
+      const segments = [...prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)];
+      const sources = [...prompt.matchAll(/kind="source" id="([^"]+)"[^>]*>\n([^\n]*)/g)];
+      const own = (segment: string) =>
+        sources
+          .filter((x) => segment.includes('Mer') === (x[2] ?? '').startsWith('Målet'))
+          .map((x) => x[1] as string);
+      return JSON.stringify({
+        supported: segments
+          .filter((m) => judge(m[2] ?? ''))
+          .map((m) => ({ id: Number(m[1]), sources: own(m[2] ?? '') })),
+        unsupported: segments.filter((m) => !judge(m[2] ?? '')).map((m) => Number(m[1])),
+        notClaims: [],
+        gaps: [],
       });
-      return JSON.stringify({ segments, gaps: [] });
     }
     return 'Rapportene peker mot mer deling [1] (figur 1).';
   };
@@ -565,8 +570,8 @@ describe('deep-research', () => {
       type: ['Evaluering'],
       concerned_years: ['2022', '2023', '2024'],
     });
-    expect(retrieval.queries.map((q) => q[0])).toEqual([
-      evaluationsQuestion,
+    expect(retrieval.queries.slice(0, 3).map((q) => q[0])).toEqual([
+      'Hva sier evalueringene om digital veiledning? Vis funn og anbefalinger per evaluering.',
       'Hvilke tiltak er evaluert?',
       'Hvilke anbefalinger gis?',
     ]);

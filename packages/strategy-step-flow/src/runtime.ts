@@ -30,6 +30,7 @@ import {
   type StepFlowDefinition,
 } from '@genai/definitions';
 import {
+  isMediaRef,
   mediaAttachments,
   mediaIdOf,
   mediaPart,
@@ -43,7 +44,7 @@ import {
   withSteering,
 } from '@genai/kernel';
 import { languageInstructionsConfig, untrustedData } from '@genai/port-model';
-import { uncoveredNote, uncoveredQuestions } from '@genai/strategy-agent-loop';
+import { covers, uncoveredNote, uncoveredQuestions } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import { isPause, type BlockRegistry, type FlowRuntimeConfig } from './blocks.js';
 import { StepFailure } from './blocks/model.js';
@@ -282,11 +283,26 @@ const fileRefs = (input: Input): MediaRef[] =>
     ];
   });
 
+/** A caller's data without media references, which only the platform makes (ADR 0077), and nothing past 32 levels. */
+const withoutMediaRefs = (value: unknown, depth = 0): unknown => {
+  if (typeof value !== 'object' || value === null) return value;
+  if (depth > 32) return undefined;
+  if (Array.isArray(value))
+    return value.filter((v) => !isMediaRef(v)).map((v) => withoutMediaRefs(v, depth + 1));
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, v]) => !isMediaRef(v))
+      .map(([k, v]) => [k, withoutMediaRefs(v, depth + 1)]),
+  );
+};
+
 const inputScope = (input: Input): Record<string, unknown> => {
-  const data =
+  const given =
     typeof input.data === 'object' && input.data !== null && !Array.isArray(input.data)
-      ? (input.data as Record<string, unknown>)
+      ? (withoutMediaRefs(input.data) as Record<string, unknown>)
       : {};
+  // input.files comes only from the run's own file parts, never from the caller's data.
+  const data = Object.fromEntries(Object.entries(given).filter(([key]) => key !== 'files'));
   const text = (input.parts ?? [])
     .flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []))
     .join('\n')
@@ -385,6 +401,21 @@ const supportedSources = (value: unknown): unknown[] =>
   (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]).filter(
     (s) => !(isRecord(s) && s.supported === false) && sourceText(s).trim() !== '',
   );
+
+export type Coverage = 'covered' | 'thin' | 'missing';
+
+export const maxCoverageQuestionLength = 300;
+
+export const coverageOf = (questions: readonly string[], sources: readonly unknown[]) =>
+  questions.map((question) => {
+    const documents = new Set(
+      sources
+        .filter((s) => covers(question, sourceText(s)))
+        .map((s) => (isRecord(s) && typeof s.document === 'string' ? s.document : sourceKey(s))),
+    ).size;
+    const status: Coverage = documents === 0 ? 'missing' : documents === 1 ? 'thin' : 'covered';
+    return { question: question.slice(0, maxCoverageQuestionLength), status, documents };
+  });
 
 const questionsOf = (value: unknown): string[] =>
   Array.isArray(value)
@@ -652,7 +683,12 @@ class Runner {
             step: step.id,
             input: frame.input,
             ...(resuming
-              ? { resumed: { response: this.resumed?.data, parts: this.resumed?.parts ?? [] } }
+              ? {
+                  resumed: {
+                    response: withoutMediaRefs(this.resumed?.data),
+                    parts: this.resumed?.parts ?? [],
+                  },
+                }
               : {}),
           },
           input,
@@ -723,7 +759,7 @@ class Runner {
     const repeat = step.repeat as NonNullable<FlowStep['repeat']>;
     const max = Math.min(repeat.max, this.bounds.rounds ?? repeat.max);
     if (isCoveredUntil(repeat.until))
-      return yield* this.runUntilCovered(repeat.steps, repeat.until, max, frame, key);
+      return yield* this.runUntilCovered(step, repeat.until, max, frame, key);
     const until = repeat.until;
     const iterations: unknown[] = [];
     let met = false;
@@ -743,7 +779,7 @@ class Runner {
   }
 
   private async *runUntilCovered(
-    steps: FlowStep[],
+    step: FlowStep,
     until: CoveredUntil,
     max: number,
     frame: Frame,
@@ -756,6 +792,18 @@ class Runner {
         if (!sources.has(sourceKey(source))) sources.set(sourceKey(source), source);
     };
     const missingNow = () => uncoveredQuestions(questions, [...sources.values()].map(sourceText));
+    const steps = (step.repeat as NonNullable<FlowStep['repeat']>).steps;
+    const covered = (round: number): Emitted => ({
+      type: 'kernel.notice',
+      data: {
+        kind: 'coverage',
+        step: step.id,
+        ...(step.name ? { name: step.name } : {}),
+        path: key,
+        round,
+        coverage: coverageOf(questions, [...sources.values()]),
+      },
+    });
     gather(this.scope(frame));
     const iterations: unknown[] = [];
     let missing = missingNow();
@@ -781,7 +829,9 @@ class Runner {
       last = done.round;
       gather(this.scope(inner));
       missing = missingNow();
+      yield covered(i + 1);
     }
+    if (iterations.length === 0 && questions.length > 0) yield covered(0);
     return {
       status: 'done',
       output: {
@@ -791,6 +841,7 @@ class Runner {
         rounds: iterations.length,
         missing,
         sources: [...sources.values()],
+        coverage: coverageOf(questions, [...sources.values()]),
         stopped,
       },
       ...(missing.length > 0 ? { gaps: missing } : {}),

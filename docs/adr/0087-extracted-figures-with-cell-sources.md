@@ -1,6 +1,6 @@
 # 0087 Extracted figures show the source of every cell
 
-Status: proposed, 2026-12-04 (built: the `deep-research` technique, `cell-check@1`, `research-figure@1`, `citations@1` over extracted figures, the figure's cell footnotes and «Ikke funnet», and the `cell-support` evaluator; amended 2026-12-05: documents chosen by what the question names, and a cheaper model for rows and checks; amended 2026-12-05: a kroner cap per preset; amended 2026-12-06: it starts with `scope@1`; amended 2026-12-06: the scope's or the question's types, years and agencies as hard dataset filters, not run against a live model yet)
+Status: accepted, 2026-12-06 (built: the `deep-research` technique, `cell-check@1`, `research-figure@1`, `citations@1` over extracted figures, the figure's cell footnotes and «Ikke funnet», and the `cell-support` evaluator; amended 2026-12-05: documents chosen by what the question names, and a cheaper model for rows and checks; amended 2026-12-05: a kroner cap per preset; amended 2026-12-06: it starts with `scope@1`; amended 2026-12-06: the scope's or the question's types, years and agencies as hard dataset filters, not run against a live model yet). Proposed 2026-12-04
 
 Left: a slot for the cell check's verifier, the plan's columns from a plan turn (ADR 0089), the year of a document from its metadata in a cell (the cell check needs an excerpt that says it) and a no-decrease publishing gate on `cell-support`, all for the integration lane, and figures in A2A, MCP and REST, as ADR 0085 leaves them.
 
@@ -35,3 +35,10 @@ A question such as «Lag en tabell over hva årsrapportene 2023 for Skatteetaten
 - A service that binds a preset must be granted gpt-5.4-mini (primary, fallback or a role), or publishing refuses the preset.
 - `table@1` takes `labels` for columns known only at run time, each a string or a `{ nb, en }` map, with `labelsEn` for English names of string labels; a column `label` in its params may be a map too and `context: true` to give the checked excerpts as `chunks` and `contextDocs`; `documents@1` takes `chunks` to list the documents of ranked hits, and `detections`, `query` and `typeField` to list them by what the question names. Flows that use none of these are unchanged.
 - The figure's numbering of a cell's mark follows the answer's footnotes where the excerpt has one, and continues after the highest otherwise.
+
+## Verified by
+
+- An extracted figure reads back with cell sources: `packages/contracts/src/figures.test.ts` "reads an extracted figure with its cell sources back as it was written"
+- Deep research answers /v1 with cell cites: `apps/api/src/composition.test.ts` "a deep-research run answers /v1 with an extracted figure whose cells cite the sources it returns"
+- Every preset has a kroner cap: `packages/strategy-step-flow/src/deep-research.test.ts` "gives every shipped preset a kroner cap"
+- Cell support scores supported cells: `packages/eval/src/cell-support.test.ts` "scores the share of filled cells their own excerpts support"
