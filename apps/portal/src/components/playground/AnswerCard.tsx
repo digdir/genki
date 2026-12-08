@@ -245,9 +245,15 @@ const SourceDetail = ({
             href={pageLink}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={t('playground.readPageNewTab', { page: source.page ?? 0, title })}
+            aria-label={
+              source.page === undefined
+                ? t('playground.readSectionNewTab', { title })
+                : t('playground.readPageNewTab', { page: source.page, title })
+            }
           >
-            {t('playground.readPage', { page: source.page ?? 0 })}
+            {source.page === undefined
+              ? t('playground.readSection')
+              : t('playground.readPage', { page: source.page })}
           </Link>
         </p>
       ) : null}

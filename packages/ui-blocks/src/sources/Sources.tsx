@@ -145,6 +145,12 @@ const classes = (...names: (string | false | undefined)[]) => names.filter(Boole
 /** A «Les side N» link is drawn only where the address opens that page. */
 export const reachesPage = (url: string, page: number) => url.endsWith(`#page=${page}`);
 
+/**
+ * A «Les avsnittet» link is drawn only for an excerpt with no page whose http or https address
+ * opens an element of its page, `#<id>` (issue 1351).
+ */
+export const reachesElement = (url: string) => /^https?:\/\/[^#]*#./i.test(url);
+
 /** «side 12», or «side 12–13» for an excerpt that runs on to a later page. */
 export const usePageText = () => {
   const t = useT();
@@ -390,7 +396,10 @@ export const useExcerptName = () => {
           : t('sources.excerptNameUnnumbered');
 };
 
-/** «Les side N på Kudos», named in one piece: a hidden box would add a space before a comma. */
+/**
+ * «Les side N på Kudos», or «Les avsnittet» for an excerpt of a web page with no page, named in one
+ * piece: a hidden box would add a space before a comma.
+ */
 export const PageLink = ({
   href,
   page,
@@ -400,7 +409,8 @@ export const PageLink = ({
   className,
 }: {
   href: string;
-  page: number;
+  /** Undefined for a link to the element of a web page the excerpt starts in. */
+  page: number | undefined;
   /** The excerpt, as `useExcerptName` calls it. */
   name: string;
   /** The document's title. */
@@ -409,7 +419,14 @@ export const PageLink = ({
   className: string;
 }) => {
   const t = useT();
-  const read = corpus ? t('sources.readPageOn', { page, corpus }) : t('sources.readPage', { page });
+  const read =
+    page === undefined
+      ? corpus
+        ? t('sources.readSectionOn', { corpus })
+        : t('sources.readSection')
+      : corpus
+        ? t('sources.readPageOn', { page, corpus })
+        : t('sources.readPage', { page });
   return (
     <Link
       href={href}
@@ -897,7 +914,8 @@ const SourceItem = ({
             const page = excerpt?.page;
             const fetching = !excerpt?.textUnavailable && excerpt?.textLoading && !text;
             const pageLink =
-              excerpt?.url && page !== undefined && reachesPage(excerpt.url, page)
+              excerpt?.url &&
+              (page !== undefined ? reachesPage(excerpt.url, page) : reachesElement(excerpt.url))
                 ? excerpt.url
                 : undefined;
             const quoteId = `${rowId}-${i}`;
@@ -1005,7 +1023,7 @@ const SourceItem = ({
                       }
                     />
                   )}
-                  {isOpen && pageLink && page !== undefined ? (
+                  {isOpen && pageLink ? (
                     <PageLink
                       href={pageLink}
                       page={page}

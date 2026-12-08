@@ -12,6 +12,8 @@ export interface SourceRecord {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in (issue 1351). */
+  elementId?: string;
   document?: string;
   position?: number;
   version?: string;

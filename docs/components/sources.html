@@ -135,6 +135,11 @@
                 shows the document and the section, and no page (<a
                   href="https://github.com/digdir/genki/issues/1277"
                   >genki#1277</a
+                >). An excerpt of a web page whose index knows the element it starts in, such as
+                Article 26 of an EU act (<code>#art_26</code>), gets «Les avsnittet», which opens
+                the page at that element; «Les dokumentet» still opens the page at its top (<a
+                  href="https://github.com/digdir/genki/issues/1351"
+                  >genki#1351</a
                 >). A card of the person's own file, one sent in the chat or a kept one, has a
                 document icon before its name (the source's <code>own</code> field). A file sent in
                 the chat is named by its PDF's own title when that is a real one, else by its file
@@ -1111,10 +1116,10 @@
                 «, s. 2», now stands after the name with a space and no comma.
               </li>
               <li>
-                A source with a link, such as an EU act whose listing gives its EUR-Lex page, opens
-                that page at its top, and its heading path names the article. Opening it at the
-                cited element (<code>#art_26</code>) waits for
-                <a href="https://github.com/digdir/genki/issues/1351">genki#1351</a>.
+                «Les avsnittet» lands on the element only where the live page has the id the indexed
+                file had. EUR-Lex's act pages do, but on a first visit its bot check reloads the
+                page at its top. Should a page whose ids differ get a text fragment with the quote
+                instead (#1351)?
               </li>
             </ul>
           </div>

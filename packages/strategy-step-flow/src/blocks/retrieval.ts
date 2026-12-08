@@ -626,6 +626,7 @@ export const sourceRecord = (c: FlowChunk) => ({
   ...(c.page === undefined ? {} : { page: c.page }),
   ...(c.pageEnd === undefined ? {} : { pageEnd: c.pageEnd }),
   ...(c.fileUrl === undefined ? {} : { fileUrl: c.fileUrl }),
+  ...(c.elementId === undefined ? {} : { elementId: c.elementId }),
   ...(c.document === undefined ? {} : { document: c.document }),
   ...(c.position === undefined ? {} : { position: c.position }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
