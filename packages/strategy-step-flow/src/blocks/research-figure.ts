@@ -51,7 +51,9 @@ export const figureFromTable = (
         ...new Set((cell?.sources ?? []).flatMap((s) => (s.chunkId ? [s.chunkId] : []))),
       ].slice(0, maxCellCites);
       const value = cellOf(cell?.value);
-      if (key !== first && ids.length === 0) {
+      const fromRecord =
+        !!cell?.sources.length && cell.sources.every((s) => !s.chunkId && s.document);
+      if (key !== first && ids.length === 0 && !fromRecord) {
         out[key] = null;
         continue;
       }

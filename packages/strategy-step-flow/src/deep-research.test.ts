@@ -644,6 +644,73 @@ describe('deep-research', () => {
     expect(modelOf(undefined)).toEqual(['primary']);
   });
 
+  it('carries the document type and publish date of each document on its sources, as a normal answer does', async () => {
+    const documents = docs(2).map((d) => ({
+      ...d,
+      publishedAt: '2023-05-02',
+      fields: { type: ['Evaluering'], concerned_years: [2022] },
+    }));
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: started,
+        models,
+        retrieval: retrievalOver(documents),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    const sources = (out.result as Part[]).flatMap((p) =>
+      p.mime === 'application/vnd.genai.sources+json' && p.body.kind === 'json'
+        ? ((p.body.json as { sources: Record<string, unknown>[] }).sources ?? [])
+        : [],
+    );
+    expect(sources.length).toBeGreaterThan(0);
+    for (const source of sources)
+      expect(source).toMatchObject({ documentType: 'Evaluering', publishedAt: '2023-05-02' });
+  });
+
+  it('fills a year column from the years the document concerns, not from a year in its text', async () => {
+    const documents = docs(1).map((d) => ({
+      ...d,
+      fields: { type: ['Evaluering'], concerned_years: [2023, 2022] },
+    }));
+    const yearly = (request: ChatRequest) =>
+      request.jsonSchema?.name === 'columns'
+        ? JSON.stringify({
+            columns: [
+              { nb: 'Mål', en: 'Goal' },
+              { nb: 'År', en: 'Year' },
+            ],
+          })
+        : request.jsonSchema?.name === 'row'
+          ? JSON.stringify({
+              values: [
+                { value: 'Mer deling', sources: [1] },
+                { value: '2026', sources: [2] },
+              ],
+            })
+          : scripted(() => true)(request);
+    const models = fakeModels({ primary: [yearly], cheap: [yearly] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: started,
+        models,
+        retrieval: retrievalOver(documents),
+      },
+      ask('Mål per år?'),
+    );
+
+    const [figure] = figuresOf(out.result as Part[]);
+    expect(figure?.table.rows[0]).toMatchObject({ c2: '2022, 2023' });
+  });
+
   it('gives every shipped preset a cheaper verifier model than the service model', () => {
     for (const preset of shipped.spec.technique?.presets ?? [])
       expect(preset.models).toEqual({ verifier: 'foundry-openai/gpt-5.4-mini' });
@@ -666,7 +733,7 @@ describe('deep-research scope', () => {
         term: 'digital veiledning',
         exclude: ['veiledning av lærere'],
         filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
-        estimate: { kr: 4.3, seconds: 140 },
+        estimate: { kr: 5.7, seconds: 204 },
       }),
     );
     expect(retrieval.calls.some((c) => c.method === 'retrieve')).toBe(false);
@@ -687,7 +754,7 @@ describe('deep-research scope', () => {
       ask('Hva sier evalueringer om digital veiledning?'),
     );
 
-    expect(planFrom(out.result as Part[])?.research?.estimate).toEqual({ kr: 9.1, seconds: 320 });
+    expect(planFrom(out.result as Part[])?.research?.estimate).toEqual({ kr: 13.7, seconds: 444 });
   });
 
   it('runs the research on the scope the user sends back, without asking the model for a scope again', async () => {

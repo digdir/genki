@@ -1,4 +1,4 @@
-import type { ProviderFailure, Usage } from '@genai/contracts';
+import type { ProviderFailure, UnitPrices, Usage } from '@genai/contracts';
 import { encodeBase64, isMediaInput, type InlineMedia, type MediaInput } from '@genai/kernel';
 import type { ParameterRules, TunableParameter } from './parameters.js';
 
@@ -84,6 +84,7 @@ export interface ModelInfo {
   operations?: Operation[];
   contextWindow?: number;
   parameters?: ParameterRules;
+  prices?: UnitPrices;
 }
 
 export interface ModelPort {
