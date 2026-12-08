@@ -213,8 +213,11 @@ const guardedAnswer = (parts: Part[], bound: Bound): { parts: Part[]; notices: E
   if (valid.length === 0 && !marked) {
     const language = detectLanguage(text).language === 'en' ? 'en' : 'nb';
     const smallTalk = answer.meta?.smallTalk === true;
+    const read = Number(record(sources.body.json).excerptsRead) > 0;
     return {
-      parts: [textPart(platformMessages[language][smallTalk ? 'smallTalk' : 'sources'])],
+      parts: [
+        textPart(platformMessages[language][smallTalk ? 'smallTalk' : read ? 'untied' : 'sources']),
+      ],
       notices: [
         guaranteeNotice('citations@1', {
           status: 'refused',

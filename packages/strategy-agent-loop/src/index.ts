@@ -69,6 +69,7 @@ import { evaluateRead, type ReadSignal } from './read-signals.js';
 import {
   backfillCitations,
   citationsFor,
+  resolveReadNumbers,
   settleCitations,
   soundsLikeRefusal,
 } from './citation-backfill.js';
@@ -784,7 +785,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         `\n\n${untrustedDataNote(config.languages)}`,
       search: searchSettings,
       toolSources,
-      synthesize: async (system, user, writesAnswer = false) => {
+      synthesize: async (system, user, writesAnswer = false, maxTokens) => {
         const shown =
           citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
         const written = await synthesisSession.chat(
@@ -795,7 +796,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               { role: 'user', content: user },
             ],
             temperature: settings.synthesisTemperature ?? 0.1,
-            maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
+            maxTokens: Math.max(
+              settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
+              maxTokens ?? 0,
+            ),
           },
           (text) => {
             onStream();
@@ -1494,6 +1498,26 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     }
 
     if (
+      citeBy === 'excerpt' &&
+      !clarification &&
+      answer !== undefined &&
+      answer !== workspace.lastGeneratedResponse &&
+      parseCitations(answer, workspace.citationIndex).length === 0
+    ) {
+      const own = resolveReadNumbers(answer, workspace);
+      if (own) {
+        if (own.text !== answer) {
+          yield {
+            type: 'kernel.notice',
+            data: { stage: 'answer-discarded', reason: 'renumbered' },
+          };
+          yield { type: 'kernel.part.delta', data: { text: own.text } };
+        }
+        answer = own.text;
+      }
+    }
+
+    if (
       !clarification &&
       answer !== undefined &&
       !(refusal && answer === modelRefusals[language])
@@ -1632,6 +1656,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       };
       if (called) {
         const { evidence, rules } = runEvidence(workspace, citeBy, extraSources, toolEvidence);
+        const readIds = workspace.readChunkIds();
         const batches = verdictBatches(segmentAnswer(answer));
         const settled = await Promise.allSettled(
           batches.map(async (lines) => {
@@ -1661,7 +1686,19 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           rules,
           query,
           unchecked,
+          citeBy === 'excerpt'
+            ? (id) => (readIds.has(id) ? workspace.numberExcerpt(id) : undefined)
+            : undefined,
         );
+        if (verification.marked) {
+          workspace.citationIndex = workspace.excerptIndex();
+          workspace.citationQuotes = new Map();
+          workspace.sentenceIds = { located: 0, missed: 0 };
+          workspace.sourceOrder = [...workspace.citationIndex.values()].flatMap((id) => {
+            const chunk = workspace.chunks.get(id);
+            return chunk ? [chunk] : [];
+          });
+        }
         degraded = failed.length > 0 && failed.length === batches.length;
         if (degraded) verification = { ...verification, outcome: 'partial' };
       }
@@ -1710,6 +1747,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           checked: verification.checked,
           removed: verification.removed,
           gaps: verification.gaps,
+          ...(verification.marked ? { marked: verification.marked } : {}),
           ...(degraded ? { degraded } : {}),
         },
       };
@@ -1721,7 +1759,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             type: 'kernel.notice',
             data: {
               stage: 'answer-discarded',
-              reason: verifiedOutcome === 'not-covered' ? 'not-covered' : 'unsupported-claims',
+              reason:
+                verifiedOutcome === 'not-covered'
+                  ? 'not-covered'
+                  : verification.removed || note
+                    ? 'unsupported-claims'
+                    : 'uncited-blocks',
             },
           };
           yield { type: 'kernel.part.delta', data: { text: shown } };
@@ -1908,6 +1951,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           {
             filtersApplied: filtersApplied(workspace.searches),
             insufficient: judgedInsufficient(workspace),
+            excerptsRead: workspace.readChunkIds().size,
             executionMetadata: executionMetadata({
               setup: reactStarted - runStarted,
               react: finalizeStarted - reactStarted,

@@ -1,6 +1,7 @@
 import { normaliseCitationMarkers, untrustedData } from '@genai/port-model';
 import {
   detectInsufficientContext,
+  dropClosingSourceList,
   locateSentences,
   unlocated,
   numberByDocument,
@@ -180,12 +181,30 @@ const withoutMarkers = (text: string) =>
 export const keepsTheDraft = (cited: string, draft: string) =>
   withoutMarkers(cited) === withoutMarkers(draft);
 
+const citeDraftTokens = (draft: string) => Math.min(32_000, Math.ceil(draft.length / 2));
+
+export const resolveReadNumbers = (answer: string, workspace: Workspace) => {
+  const index = workspace.excerptIndex();
+  const text = dropClosingSourceList(answer);
+  const validation = validateCitations(text, index);
+  if (!validation.grounded || !validation.allValid) return undefined;
+  workspace.citationIndex = index;
+  workspace.citationQuotes = new Map();
+  workspace.sentenceIds = { located: 0, missed: 0 };
+  workspace.sourceOrder = [...index.values()].flatMap((id) => {
+    const chunk = workspace.chunks.get(id);
+    return chunk ? [chunk] : [];
+  });
+  return { text };
+};
+
 const citeDraft = async (
   env: ToolEnvironment,
-  draft: string,
+  answer: string,
   candidates: Chunk[],
 ): Promise<string | undefined> => {
   const { workspace } = env;
+  const draft = dropClosingSourceList(answer);
   const {
     context,
     index: numbered,
@@ -194,9 +213,13 @@ const citeDraft = async (
   const written = await env.synthesize(
     env.systemPrompt + skillsSection([...workspace.loadedSkills.values()]),
     citeDraftPrompt(context, untrustedData('draft-answer', draft), env.citeBy === 'excerpt'),
+    false,
+    citeDraftTokens(draft),
   );
   if (written === undefined) return undefined;
-  const cleaned = stripSourceLists(normaliseCitationMarkers(written, (n) => numbered.has(n)));
+  const cleaned = dropClosingSourceList(
+    stripSourceLists(normaliseCitationMarkers(written, (n) => numbered.has(n))),
+  );
   const located =
     env.citeBy === 'excerpt'
       ? locateSentences(cleaned, numbered, chunks)

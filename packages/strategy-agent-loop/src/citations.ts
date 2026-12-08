@@ -359,6 +359,22 @@ export const stripSourceLists = (text: string): string => {
   return kept.length === lines.length ? text : kept.join('\n').trimEnd();
 };
 
+const listHeading =
+  /^[\s#>*_-]*(kilder|kilde|kjelder|kjelde|referanser|sources?|references?)\s*:?[\s*_:]*$/i;
+const listEntry = /^\s*(?:[-*]\s*)?\[\d{1,3}\]/;
+
+export const dropClosingSourceList = (text: string): string => {
+  const lines = text.split('\n');
+  let end = lines.length;
+  while (end > 0 && !lines[end - 1]?.trim()) end -= 1;
+  let start = end;
+  while (start > 0 && (listEntry.test(lines[start - 1] ?? '') || !lines[start - 1]?.trim()))
+    start -= 1;
+  const heading = start - 1;
+  if (start === end || heading < 0 || !listHeading.test(lines[heading] ?? '')) return text;
+  return lines.slice(0, heading).join('\n').trimEnd();
+};
+
 const listWords = ['kilder', 'kjelder', 'sources', 'references'];
 
 const mayBecomeSourceList = (line: string) => {

@@ -472,7 +472,9 @@ describe('citing every factual block of an excerpt answer', () => {
       );
     };
     for (const text of await toolText(byExcerpt())) {
-      expect(text).toContain('right after the [N] of the excerpt');
+      expect(text).toContain(
+        'by the cite_as=[N] in its header, and write that page right after that [N]',
+      );
       expect(text).not.toContain('cite that page as plain text');
     }
     for (const text of await toolText(baseConfig))

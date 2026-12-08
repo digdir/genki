@@ -349,7 +349,48 @@ export interface Verification {
   claims: number;
   checked: number;
   removed: number;
+  marked?: number;
 }
+
+const closingPage = /(\s?\((?:s|side|sidene)\.? ?[^()\n]{1,40}\))?([.!?:;]{0,3})(\s{0,4})$/u;
+
+const withMarkers = (text: string, marks: number[]) => {
+  const tag = marks.map((n) => `[${n}]`).join('');
+  if (text.trim().startsWith('|')) return text.replace(/\s{0,4}\|\s{0,4}$/, ` ${tag} |`);
+  return text.replace(
+    closingPage,
+    (_whole, page: string | undefined, end: string, space: string) =>
+      ` ${tag}${page ?? ''}${end}${space}`,
+  );
+};
+
+export const markSupported = (
+  lines: AnswerLine[],
+  verdict: Verdict,
+  markerOf: (excerpt: string) => number | undefined,
+): { lines: AnswerLine[]; marked: number } => {
+  const byId = new Map(verdict.segments.map((s) => [s.id, s]));
+  let marked = 0;
+  const out = lines.map((line) => ({
+    ...line,
+    segments: line.segments.map((segment) => {
+      const judged = byId.get(segment.id);
+      if (!segment.claimable || !judged?.supported) return segment;
+      const marks = [
+        ...new Set(
+          judged.excerpts.flatMap((id) => {
+            const n = markerOf(id);
+            return n === undefined ? [] : [n];
+          }),
+        ),
+      ].sort((a, b) => a - b);
+      if (!marks.length) return segment;
+      marked += 1;
+      return { ...segment, text: withMarkers(segment.text, marks) };
+    }),
+  }));
+  return { lines: out, marked };
+};
 
 const wordsOf = (text: string) => text.toLowerCase().match(/\p{L}{3,}|\d+/gu) ?? [];
 
@@ -391,6 +432,7 @@ export const verifiedAnswer = (
   rules: SupportRules,
   question = '',
   unchecked: ReadonlySet<number> = new Set(),
+  markerOf?: (excerpt: string) => number | undefined,
 ): Verification => {
   const lines = segmentAnswer(answer);
   const { unsupported, claims, uncheckedClaims } = unsupportedSegments(
@@ -416,8 +458,19 @@ export const verifiedAnswer = (
       : removed > 0 || gaps.length > 0 || uncheckedClaims > 0
         ? 'partial'
         : 'answer';
-  const text = removed ? joinAnswer(lines, (s) => !unsupported.has(s.id)) : answer;
-  return { outcome, text, gaps, claims: claims + uncheckedClaims, checked: claims, removed };
+  const cited = markerOf && rules.markerKeys(answer).length === 0;
+  const marking = cited ? markSupported(lines, verdict, markerOf) : { lines, marked: 0 };
+  const text =
+    removed || marking.marked ? joinAnswer(marking.lines, (s) => !unsupported.has(s.id)) : answer;
+  return {
+    outcome,
+    text,
+    gaps,
+    claims: claims + uncheckedClaims,
+    checked: claims,
+    removed,
+    ...(marking.marked ? { marked: marking.marked } : {}),
+  };
 };
 
 export const gapNote = (lead: string, gaps: string[], removed: string | undefined) =>

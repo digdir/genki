@@ -784,6 +784,29 @@ describe('guarantees on the final answer', () => {
     expect(out.notices[0]?.data).toMatchObject({ status: 'refused', reason: 'uncited' });
   });
 
+  it('an answer held back after the agent read sources says it could not tie the answer to them, not that it found none', () => {
+    const read: Part = {
+      mime: SOURCES_MIME,
+      body: { kind: 'json', json: { sources: [], excerptsRead: 7 } },
+    };
+    const out = guardedResult([textPart('Fristen er 1. mars.'), read], bound);
+
+    expect(out.parts).toEqual([
+      textPart(
+        'Jeg fant kilder, men klarte ikke å knytte svaret til dem, så jeg holder det tilbake. Spør gjerne igjen.',
+      ),
+    ]);
+    expect(out.notices[0]?.data).toMatchObject({ status: 'refused', reason: 'uncited' });
+  });
+
+  it('an answer held back when nothing was read still says no sources support an answer', () => {
+    const out = guardedResult([textPart('Fristen er 1. mars.'), sources([])], bound);
+
+    expect(out.parts).toEqual([
+      textPart('Jeg fant ikke kilder som støtter et svar, så jeg svarer ikke på dette.'),
+    ]);
+  });
+
   it('an answer with no sources part is judged as one with no sources, not let through', () => {
     const out = guardedResult([textPart('Fristen er 1. mars.')], bound);
 
