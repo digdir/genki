@@ -132,9 +132,12 @@ const within = <T>(work: Promise<T>, ms: number) => {
   ]).finally(() => clearTimeout(timer));
 };
 
+export type HeldBack = (ctx: InvocationContext, config: unknown, parts: Part[]) => Promise<boolean>;
+
 export const withFollowUps = <C>(
   inner: Strategy<C>,
   timeoutMs: number = followUpBudget.timeoutMs,
+  heldBack?: HeldBack,
 ): Strategy<C> => {
   if (!inner.requires.ports.includes('model')) return inner;
   const suggest = async (
@@ -186,7 +189,12 @@ export const withFollowUps = <C>(
       (config as FollowUpConfig).followUps === true &&
       ((config as FollowUpConfig).output?.kind ?? 'answer') === 'answer';
     for await (const event of events) {
-      if (wanted && event.type === 'kernel.result' && Array.isArray(event.data)) {
+      if (
+        wanted &&
+        event.type === 'kernel.result' &&
+        Array.isArray(event.data) &&
+        !(await heldBack?.(ctx, config, event.data as Part[]))
+      ) {
         const at = Date.now();
         const out = await suggest(ctx, input, config as FollowUpConfig, event.data as Part[]);
         if (out.notice)

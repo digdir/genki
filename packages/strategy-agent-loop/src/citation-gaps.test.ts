@@ -416,7 +416,12 @@ describe('citing every factual block of an excerpt answer', () => {
         },
       });
 
-      expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+      expect(out.notices).toContainEqual({
+        stage: 'citations',
+        action: 'backfill',
+        adopted: true,
+        refusal: false,
+      });
       expect(out.text).toBe(both);
       expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2']);
     });

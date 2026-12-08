@@ -750,9 +750,9 @@ const withOverrides = (
   return next;
 };
 
-const refineBlockRef = 'refine@1';
+export const refineBlockRef = 'refine@1';
 
-const withRefineOverrides = (
+export const withRefineOverrides = (
   params: Record<string, unknown>,
   overrides: BindingOverrides,
 ): Record<string, unknown> => ({

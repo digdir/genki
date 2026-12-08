@@ -41,6 +41,7 @@ export interface ChunkSummary {
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  concernedYear?: number;
   hitCount?: number;
   searchTypes?: string[];
   matchedQuestions?: string[];

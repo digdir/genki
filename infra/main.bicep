@@ -378,6 +378,7 @@ var infra = deployInfrastructure
 var platformBackupStorageName = take('${namePrefix}${environmentName}bak${suffix}', 24)
 var platformBackupContainer = 'platform'
 var platformDatabase = 'genai'
+var outboundIpName = '${baseName}-outbound-ip'
 
 // Read only behind `infra ?`, as is every infrastructure module's output (infra/README.md, "Deploys that skip the infrastructure").
 resource existingRegistry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
@@ -391,6 +392,9 @@ resource existingStorage 'Microsoft.Storage/storageAccounts@2023-05-01' existing
 }
 resource existingPostgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' existing = {
   name: postgresServerName
+}
+resource existingOutboundIp 'Microsoft.Network/publicIPAddresses@2024-05-01' existing = {
+  name: outboundIpName
 }
 
 resource appIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
@@ -436,6 +440,8 @@ module network 'modules/network.bicep' = if (infra) {
     postgresSubnetPrefix: postgresSubnetPrefix
     endpointsSubnetPrefix: endpointsSubnetPrefix
     postgresServerName: postgresServerName
+    natGatewayName: '${baseName}-nat'
+    outboundIpName: outboundIpName
   }
 }
 
@@ -1037,6 +1043,8 @@ output doclingAppName string = apps.outputs.doclingName
 output registryName string = registryName
 output registryLoginServer string = infra ? registry!.outputs.loginServer : existingRegistry.properties.loginServer
 output keyVaultName string = vaultName
+@description('The one address every outbound call from the environment leaves from (infra/README.md, "One outbound address").')
+output outboundIp string = infra ? network!.outputs.outboundIp : existingOutboundIp.properties.ipAddress
 output postgresHost string = infra && deployDatabases ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
 output appIdentityClientId string = appIdentity.properties.clientId
 output appIdentityName string = appIdentity.name

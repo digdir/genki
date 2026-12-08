@@ -119,7 +119,9 @@ describe('an answer the agent writes itself', () => {
       [() => 'Digdir hadde 394 ansatte i 2024 [1:1] (s. 9). Turnover var 8 prosent [2:1] (s. 4).'],
     );
 
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual(
+      expect.objectContaining({ stage: 'citations', action: 'backfill', adopted: true }),
+    );
     expect(out.text).toBe(
       'Digdir hadde 394 ansatte i 2024 [1] (s. 9). Turnover var 8 prosent [2] (s. 4).',
     );

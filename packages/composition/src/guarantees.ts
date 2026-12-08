@@ -398,6 +398,19 @@ async function* enforced(
   }
 }
 
+export const heldBackBy =
+  (options: GuaranteeOptions) =>
+  async (ctx: InvocationContext, config: unknown, parts: Part[]): Promise<boolean> => {
+    try {
+      const bound = await boundTechnique(options, ctx, config);
+      return bound
+        ? guardedResult(parts, bound).notices.some((n) => record(n.data).status === 'refused')
+        : false;
+    } catch {
+      return true;
+    }
+  };
+
 /** Enforces the fixed guarantees on a run bound to a technique; any other run passes through untouched. */
 export const withGuarantees = <C>(
   strategy: Strategy<C>,

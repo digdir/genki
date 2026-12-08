@@ -9,7 +9,8 @@ export type CitationIndex = Map<number, string>;
 
 export type CiteBy = 'document' | 'excerpt';
 
-const markers = /\[(\d+)\]/g;
+// A number in brackets followed by «(» is a Markdown link, not a footnote.
+const markers = /\[(\d+)\](?!\()/g;
 
 export const buildCitationIndex = (chunkIds: string[]): CitationIndex =>
   new Map(chunkIds.map((id, i) => [i + 1, id]));
@@ -302,7 +303,7 @@ export const locateSentences = (
   });
 };
 
-const unknownMarker = / ?\[(\d{1,3})\]/g;
+const unknownMarker = / ?\[(\d{1,3})\](?!\()/g;
 
 export const dropUnknownMarkers = (text: string, index: CitationIndex) =>
   text.replace(unknownMarker, (whole, n: string) => (index.has(Number(n)) ? whole : ''));
@@ -359,8 +360,26 @@ export const stripSourceLists = (text: string): string => {
   return kept.length === lines.length ? text : kept.join('\n').trimEnd();
 };
 
-const listHeading =
-  /^[\s#>*_-]*(kilder|kilde|kjelder|kjelde|referanser|sources?|references?)\s*:?[\s*_:]*$/i;
+const headingWords = new Set([
+  'kilder',
+  'kilde',
+  'kjelder',
+  'kjelde',
+  'referanser',
+  'source',
+  'sources',
+  'reference',
+  'references',
+]);
+
+const isListHeading = (line: string) =>
+  headingWords.has(
+    line
+      .replace(/[#>*_:-]/g, ' ')
+      .trim()
+      .toLowerCase(),
+  );
+
 const listEntry = /^\s*(?:[-*]\s*)?\[\d{1,3}\]/;
 
 export const dropClosingSourceList = (text: string): string => {
@@ -371,7 +390,7 @@ export const dropClosingSourceList = (text: string): string => {
   while (start > 0 && (listEntry.test(lines[start - 1] ?? '') || !lines[start - 1]?.trim()))
     start -= 1;
   const heading = start - 1;
-  if (start === end || heading < 0 || !listHeading.test(lines[heading] ?? '')) return text;
+  if (start === end || heading < 0 || !isListHeading(lines[heading] ?? '')) return text;
   return lines.slice(0, heading).join('\n').trimEnd();
 };
 

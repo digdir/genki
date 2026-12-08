@@ -19,9 +19,11 @@ import {
   flowSettingsWithDefaults,
   isCoveredUntil,
   isTechnique,
+  refineBlockRef,
   subflowOverrides,
   takesBindingKeys,
   techniqueBindingShape,
+  withRefineOverrides,
   type BindingOverrides,
   type CompiledTechnique,
   type CoveredUntil,
@@ -967,7 +969,71 @@ class Runner {
   }
 }
 
-export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
+const routesRefine = (steps: readonly FlowStep[]): boolean =>
+  steps.some(
+    (step) =>
+      step.block === refineBlockRef ||
+      routesRefine([
+        ...(step.repeat?.steps ?? []),
+        ...(step.forEach?.steps ?? []),
+        ...(step.cases ?? []).flatMap((c) => c.steps),
+        ...(step.else ?? []),
+      ]),
+  );
+
+export const refineSteps = (overrides: BindingOverrides = {}): FlowStep[] => [
+  {
+    id: 'rewrite',
+    block: refineBlockRef,
+    input: { query: '{{input.query}}', refine: '{{input.refine}}' },
+    params: withRefineOverrides({}, overrides),
+  },
+  {
+    id: 'checked',
+    switchOn: 'rewrite.chunks.length',
+    cases: [
+      {
+        when: 0,
+        steps: [{ id: 'uncovered', block: 'answer@1', input: { text: '{{rewrite.fallback}}' } }],
+      },
+    ],
+    else: [
+      {
+        id: 'check',
+        block: 'source-check@1',
+        input: {
+          text: '{{rewrite.text}}',
+          chunks: '{{rewrite.chunks}}',
+          query: '{{input.query}}',
+        },
+      },
+      {
+        id: 'refined',
+        block: 'answer@1',
+        input: {
+          text: '{{check.text ?? rewrite.fallback}}',
+          chunks: '{{rewrite.chunks}}',
+          citations: '{{check.citations}}',
+        },
+      },
+    ],
+  },
+];
+
+const refineFlowRef = 'refine@1';
+
+const refineFlow: StepFlowDefinition = {
+  apiVersion: 'genai/v1',
+  kind: 'StepFlow',
+  metadata: { tenant: '000000000', id: 'refine' },
+  spec: {
+    purpose: 'Rewrite the previous answer from the excerpts it cited, without a new search',
+    input: {},
+    steps: refineSteps(),
+  },
+};
+
+const runnerOf = (options: StepFlowOptions) => {
   const services: FlowServices = {
     now: options.now ?? (() => new Date()),
     ...(options.retrieval ? { retrieval: options.retrieval } : {}),
@@ -981,19 +1047,24 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
     raw: unknown,
     progress: Progress,
     resumed: Input | undefined,
+    fixed?: StepFlowDefinition,
   ): AsyncGenerator<Emitted> {
     const config = stepFlowRuntimeConfig.parse(raw) as FlowRuntimeConfig & {
       strategy: StepFlowConfig;
     };
     const strategy = config.strategy;
-    const found = await options.flows(strategy.flow, config.model?.tenant ?? ctx.tenant);
+    const found = fixed ?? (await options.flows(strategy.flow, config.model?.tenant ?? ctx.tenant));
     if (!found) throw new Error(`no step flow ${strategy.flow}`);
     if (!isTechnique(found) && takesBindingKeys(strategy))
       throw new Error(`${strategy.flow} is not a technique, so it takes no technique binding`);
     const technique = isTechnique(found)
       ? resolveTechnique(found, strategy.preset, strategy.fills, bindingOverridesOf(strategy))
       : undefined;
-    const flow = technique ? { ...found, spec: { ...found.spec, steps: technique.steps } } : found;
+    const own = technique ? technique.steps : found.spec.steps;
+    const refining =
+      technique !== undefined && ctx.steering?.refine !== undefined && !routesRefine(own);
+    const steps = refining ? refineSteps(bindingOverridesOf(strategy)) : own;
+    const flow = { ...found, spec: { ...found.spec, steps } };
     const presetSettings = Object.fromEntries(
       Object.entries(technique?.preset.settings ?? {}).filter(([key]) => !key.includes('.')),
     );
@@ -1026,7 +1097,8 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
     if (technique && progress.executed === 0 && Object.keys(progress.done).length === 0) {
       yield techniqueRan(found, strategy.flow, technique.preset.id);
       const names = stepNames(found.spec.steps);
-      for (const step of technique.skipped) yield presetSkipped(step, names.get(step));
+      if (!refining)
+        for (const step of technique.skipped) yield presetSkipped(step, names.get(step));
     }
     try {
       const last = yield* runner.runFlow(flow, frame, '');
@@ -1054,6 +1126,11 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
     }
   }
 
+  return execute;
+};
+
+export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
+  const execute = runnerOf(options);
   return {
     id: 'step-flow',
     version: '1',
@@ -1068,5 +1145,27 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
       const progress = progressSchema.parse(checkpoint) as unknown as Progress;
       return execute(ctx, progress.input, raw, progress, response);
     },
+  };
+};
+
+export const withRefineTurn = <C>(inner: Strategy<C>, options: StepFlowOptions): Strategy<C> => {
+  const execute = runnerOf(options);
+  const refine = (ctx: InvocationContext, input: Input, config: C) =>
+    execute(
+      ctx,
+      input,
+      { ...(config as Record<string, unknown>), strategy: { flow: refineFlowRef } },
+      { version: 1, input, done: {}, executed: 0 },
+      undefined,
+      refineFlow,
+    );
+  return {
+    ...inner,
+    requires: {
+      ...inner.requires,
+      features: [...new Set([...inner.requires.features, 'checkpoint' as const])],
+    },
+    run: (ctx, input, config) =>
+      ctx.steering?.refine ? refine(ctx, input, config) : inner.run(ctx, input, config),
   };
 };

@@ -44,7 +44,7 @@ import {
 } from '@genai/strategy-agent-loop';
 import { guardStrategy } from '@genai/guardrails';
 import { builtinBlocks, createStepFlow, planLead } from '@genai/strategy-step-flow';
-import { costMeter, guardedResult, withGuarantees } from './guarantees.js';
+import { costMeter, guardedResult, heldBackBy, withGuarantees } from './guarantees.js';
 
 const tenant = '991825827';
 const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant };
@@ -722,6 +722,26 @@ describe('guarantees on the final answer', () => {
       textPart('Jeg fant ikke kilder som støtter et svar, så jeg svarer ikke på dette.'),
     ]);
     expect(out.notices[0]?.data).toMatchObject({ guarantee: 'citations@1', status: 'refused' });
+  });
+
+  it('an answer the citations guarantee would refuse counts as held back, a cited one does not', async () => {
+    const heldBack = heldBackBy({ flows: () => technique });
+    const ctx = { tenant } as unknown as InvocationContext;
+    const config = { strategy: { flow: 'answers@1' } };
+
+    expect(await heldBack(ctx, config, [textPart('Fristen er 1. mars.'), sources(['c1'])])).toBe(
+      true,
+    );
+    expect(
+      await heldBack(ctx, config, [
+        {
+          ...textPart('Fristen er 1. mars [1].'),
+          meta: { citations: [{ index: 1, chunkId: 'c1' }] },
+        },
+        sources(['c1']),
+      ]),
+    ).toBe(false);
+    expect(await heldBack(ctx, {}, [textPart('Fristen er 1. mars.')])).toBe(false);
   });
 
   it('a citation to a source the answer does not carry is removed', () => {

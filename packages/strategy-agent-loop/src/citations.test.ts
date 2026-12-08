@@ -72,6 +72,16 @@ describe('a closing source list', () => {
     );
   });
 
+  it('drops a closing source list in linear time even on a heading followed by many tabs', () => {
+    const started = performance.now();
+    dropClosingSourceList(`Svar [1].\nkilde${'\t'.repeat(100_000)}x\n[1] Rapport`);
+    dropClosingSourceList(`Svar [1].\nkilde${'\t:'.repeat(50_000)}\n[1] Rapport`);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(dropClosingSourceList(`Svar [1].\n**Kilde:**${'\t'.repeat(1_000)}\n[1] Rapport`)).toBe(
+      'Svar [1].',
+    );
+  });
+
   it('reads a long answer in linear time', () => {
     const started = performance.now();
     dropClosingSourceList(`${'[1] x\n'.repeat(50_000)}Svar.`);

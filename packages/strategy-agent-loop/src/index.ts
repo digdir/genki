@@ -488,6 +488,7 @@ export const sourceRecord = (c: Chunk): SourceRecord => ({
   ...(c.publishedAt === undefined ? {} : { publishedAt: c.publishedAt }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
+  ...(c.concernedYear === undefined ? {} : { concernedYear: c.concernedYear }),
   ...(c.own === undefined ? {} : { own: c.own }),
 });
 
@@ -1537,7 +1538,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               () => undefined,
             ),
             settlement.readFirst,
-            settlement.refusal,
+            settlement.fresh,
             answer,
           );
         } catch (error) {
@@ -1551,6 +1552,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           action: settlement.action,
           ...(settlement.action === 'keep' ? { reason: settlement.reason } : {}),
           ...(settlement.action === 'backfill' ? { adopted: settled !== undefined } : {}),
+          ...(settlement.refusal === undefined ? {} : { refusal: settlement.refusal }),
         },
       };
       let resent = false;
