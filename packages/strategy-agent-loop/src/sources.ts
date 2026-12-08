@@ -18,6 +18,7 @@ export interface SourceRecord {
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  concernedYear?: number;
   tool?: string;
   /** A tool source from a tool's own data, «Oppslag» in «Kilder» (#758). */
   kind?: 'lookup';
