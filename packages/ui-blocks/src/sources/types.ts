@@ -8,7 +8,7 @@ export interface SourceExcerpt {
   page?: number | undefined;
   /** The page the excerpt ends on, when it runs on past `page`: «side 12–13». */
   pageEnd?: number | undefined;
-  /** A «Les side N» link is drawn only when this opens that page, `#page=N`. */
+  /** «Les side N» is drawn when this opens that page, «Les avsnittet» when it opens `#<id>`. */
   url?: string | undefined;
   textUnavailable?: boolean | undefined;
   textLoading?: boolean | undefined;

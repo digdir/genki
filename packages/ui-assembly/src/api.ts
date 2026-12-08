@@ -394,7 +394,7 @@ interface WireSource {
     page_end?: number;
     /** As the blocks name it, for a host that hands its own sources through. */
     pageEnd?: number;
-    /** Its PDF opened at `page`, `…#page=N`. */
+    /** Its PDF opened at `page`, `…#page=N`, or with no page its web page at `…#<id>`. */
     url?: string;
     /** The markers that cite this excerpt, from a service that cites excerpts. */
     markers?: string[];
