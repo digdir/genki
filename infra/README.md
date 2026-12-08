@@ -6,22 +6,41 @@ Bicep for genki's one Azure environment: `env/test.bicepparam` in the resource g
 
 ## What gets created
 
-| Resource                                    | Notes                                                                                                                                                                              |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Virtual network                             | `apps` subnet (/23, delegated to Container Apps), `postgres` subnet (delegated to Postgres Flexible Server)                                                                        |
-| Container Apps environment                  | The six container apps below, the shared `data` volume, managed certificates                                                                                                       |
-| Container registry (Basic)                  | No admin user; the apps pull with their identity (AcrPull), the deploy identity pushes (AcrPush)                                                                                   |
-| Key Vault                                   | RBAC only, purge protection; the apps read secrets with Key Vault Secrets User                                                                                                     |
-| Postgres Flexible Server 17                 | Private networking only, Entra ID auth only (no passwords), database `genai`                                                                                                       |
-| Storage account with the file share `data`  | Mounted at `/data` in the API and worker: uploads and other blobs (`BLOB_DIR=/data/blobs`)                                                                                         |
-| Blob container `conversions`                | In the same account: converters' native output (ADR 0042), blob versioning, earlier versions deleted 30 days after they were written, the knowledge worker writes                  |
-| Log Analytics and Application Insights      | The environment's managed OpenTelemetry agent sends traces and logs to Application Insights                                                                                        |
-| Alerts (`alertsEnabled`)                    | Action group `<name>-alerts`, an availability test on the API's `/health`, the alert rules and the budgets, see the [runbook](../docs/runbook.md#alerts)                           |
-| Backups (`backupsEnabled`)                  | A Recovery Services vault for the share `data`, the nightly database copy's job, identity and storage account, see [Backups](#backups)                                             |
-| Assistant host (`assistantHostEnabled`, on) | `<name>-assistant` in its own environment `<name>-hosted-env`, identity `<name>-assistant-id` with AcrPull only, Key Vault `<name>-hostkv` for the host alone (ADR 0061, ADR 0062) |
-| DNS zone (optional, `createDnsZone`)        | `genki.digdir.cloud` with a CNAME and a validation TXT record per host name; `genki-test.digdir.cloud` is the previous zone ([Moving to a new zone](#moving-to-a-new-zone))        |
+| Resource                                    | Notes                                                                                                                                                                                                                        |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Virtual network                             | `apps` subnet (/23, delegated to Container Apps), `postgres` subnet (delegated to Postgres Flexible Server)                                                                                                                  |
+| NAT gateway and outbound IP                 | `<baseName>-nat` (Standard) on the `apps` subnet and `<baseName>-outbound-ip` (Standard, static IPv4): every outbound call from the environment leaves from that one address ([One outbound address](#one-outbound-address)) |
+| Container Apps environment                  | The six container apps below, the shared `data` volume, managed certificates                                                                                                                                                 |
+| Container registry (Basic)                  | No admin user; the apps pull with their identity (AcrPull), the deploy identity pushes (AcrPush)                                                                                                                             |
+| Key Vault                                   | RBAC only, purge protection; the apps read secrets with Key Vault Secrets User                                                                                                                                               |
+| Postgres Flexible Server 17                 | Private networking only, Entra ID auth only (no passwords), database `genai`                                                                                                                                                 |
+| Storage account with the file share `data`  | Mounted at `/data` in the API and worker: uploads and other blobs (`BLOB_DIR=/data/blobs`)                                                                                                                                   |
+| Blob container `conversions`                | In the same account: converters' native output (ADR 0042), blob versioning, earlier versions deleted 30 days after they were written, the knowledge worker writes                                                            |
+| Log Analytics and Application Insights      | The environment's managed OpenTelemetry agent sends traces and logs to Application Insights                                                                                                                                  |
+| Alerts (`alertsEnabled`)                    | Action group `<name>-alerts`, an availability test on the API's `/health`, the alert rules and the budgets, see the [runbook](../docs/runbook.md#alerts)                                                                     |
+| Backups (`backupsEnabled`)                  | A Recovery Services vault for the share `data`, the nightly database copy's job, identity and storage account, see [Backups](#backups)                                                                                       |
+| Assistant host (`assistantHostEnabled`, on) | `<name>-assistant` in its own environment `<name>-hosted-env`, identity `<name>-assistant-id` with AcrPull only, Key Vault `<name>-hostkv` for the host alone (ADR 0061, ADR 0062)                                           |
+| DNS zone (optional, `createDnsZone`)        | `genki.digdir.cloud` with a CNAME and a validation TXT record per host name; `genki-test.digdir.cloud` is the previous zone ([Moving to a new zone](#moving-to-a-new-zone))                                                  |
 
 From `KNOWLEDGE_SERVER_STAGE=server` on, also the environment's knowledge server in a network of its own, the knowledge identities and the principals job: see [Knowledge server](#knowledge-server).
+
+## One outbound address
+
+Every outbound call from the Container Apps environment (the API, worker, Docling, the jobs) leaves from one static public IP, through a Standard NAT gateway on the `apps` subnet ([`modules/network.bicep`](modules/network.bicep), issue https://github.com/digdir/genki/issues/1485). A source that blocks Azure's shared pool, such as `kudos.dfo.no` or regjeringen.no's Cloudflare, can then be asked to allow that address. The deploy prints it as the `outboundIp` output, on infra deploys and on deploys that skip the infrastructure:
+
+```sh
+az deployment group show -g rg-genki-test-weu -n <deployment> --query properties.outputs.outboundIp.value -o tsv
+```
+
+- **What does not pass it.** Postgres (its delegated subnet and the peered knowledge network) and Docling's internal ingress stay inside the network. Inbound traffic still comes in on the environment's own `staticIp`. The hosted assistant's environment (`<baseName>-hosted-env`) has no network of ours and still leaves from Azure's shared pool.
+- **SKU.** Standard for both: Container Apps does not support the StandardV2 NAT gateway, and a Standard NAT gateway takes only Standard IPs. The TCP idle timeout stays at Azure's 4 minutes.
+- **Cost.** About 36.50 USD a month (the NAT gateway 0.045 USD an hour, the IP 0.005 USD an hour, westeurope retail prices on 2026-12-08), plus 0.045 USD per GB that passes the gateway. How many GB genki sends is not measured.
+- **The deploy.** Only the `apps` subnet changes; the environment resource does not. Whether Azure touches the running environment when its subnet gets a NAT gateway, and what happens to connections open at the switch, is not in Azure's documentation: run `infra.yml` with `what-if` first, and expect the NAT gateway and IP created, the virtual network modified on `subnets[apps].natGateway`, nothing deleted (ignore the peering noise, as in [Checked on test](#checked-on-test)).
+- **Undo.** Revert the change and run an infra deploy, so the subnet leaves through Azure's pool again (deploys are incremental, so the NAT gateway and IP stay). Then delete the NAT gateway by hand and keep the IP, for about 3.65 USD a month: a deleted static IP never comes back, and the sources that allowed it name it.
+
+```sh
+az network nat gateway delete -g rg-genki-test-weu -n genai-test-nat
+```
 
 ## The containers
 
@@ -37,7 +56,7 @@ One `Dockerfile`, three targets:
 
 The API and the worker are sized apart. The API has 0.5 vCPU and 1 GiB a replica (`cpu`, `memory` in `infra/main.bicep`). The worker has 2 vCPU and 4 GiB (`workerCpu`, `workerMemory`), and Node's heap gets three quarters of that memory through `NODE_OPTIONS=--max-old-space-size` (3072 MB), since an ingestion run holds its whole listing in memory and a Kudos listing ran out of 1 GiB. `workerMemory` is in whole Gi. A change to the worker by hand in the portal lasts until the next deploy.
 
-The worker paces its KUDOS file downloads (issue 931): at most 2 at once (`kudosDownloadsAtOnce` in `packages/ingest/src/kudos-downloads.ts`), on connections kept open to `kudos.dfo.no`. A download whose DNS answer says try again, that cannot connect, gets no answer, or gets 429 or 503 holds back every KUDOS download in the worker for a wait from 5 s doubling to 2 min with jitter, and is tried again without using one of its convert job's tries; after 30 minutes of waits in all the try fails as before. Each wait is logged as `a KUDOS download waits` with `host`, `cause` and `waitMs`, never the file's URL. The worker has no fixed outbound address: in test it leaves from Azure's shared pool (321 `outboundIpAddresses`, no NAT gateway), and two of those took turns in one probe. On 2026-11-21, with no run going, 7 of 8 new connections opened to `kudos.dfo.no` at once went unanswered for 10 s while a kept one answered; whether KUDOS or the outbound path dropped them is not measured (results on https://github.com/digdir/genki/issues/931).
+The worker paces its KUDOS file downloads (issue 931): at most 2 at once (`kudosDownloadsAtOnce` in `packages/ingest/src/kudos-downloads.ts`), on connections kept open to `kudos.dfo.no`. A download whose DNS answer says try again, that cannot connect, gets no answer, or gets 429 or 503 holds back every KUDOS download in the worker for a wait from 5 s doubling to 2 min with jitter, and is tried again without using one of its convert job's tries; after 30 minutes of waits in all the try fails as before. Each wait is logged as `a KUDOS download waits` with `host`, `cause` and `waitMs`, never the file's URL. Until the NAT gateway, the worker left from Azure's shared pool for the environment, and two of its addresses took turns in one probe; it now leaves from the [one outbound address](#one-outbound-address). On 2026-11-21, with no run going, 7 of 8 new connections opened to `kudos.dfo.no` at once went unanswered for 10 s while a kept one answered; whether KUDOS or the outbound path dropped them is not measured (results on https://github.com/digdir/genki/issues/931).
 
 The Docling server has its own image, from `docker/docling/Dockerfile`.
 
@@ -470,7 +489,7 @@ The recorder in genki's own environment ([ADR 0059](../docs/adr/0059-demos-are-r
 - AcrPull for that identity on genki's registry, and Key Vault Secrets User on each secret `demoRecorderSettings` names (`elevenLabsKeySecret`, `signInKeySecret`), not on the vault. A named secret must exist before the deploy
 - `GENAI_DEMO_RECORDER_PRINCIPAL_ID`, `_AUDIENCE`, `_TENANT_ID` and `GENAI_DEMO_RECORDER_JOB` on the API: it accepts the recorder identity's Entra token on `/recorder/*` and, with `GENAI_DEMO_RECORDER=job` (`DEMO_RECORDER_MODE=job`), starts the job when a recording is queued
 
-`demoRecorderSettings` also takes `speechEndpoint` and `audioEndpoint` (`DEMO_SPEECH_ENDPOINT`, `DEMO_AUDIO_ENDPOINT`); the recorder identity needs Cognitive Services User on those resources, granted by hand. The API's right to start the job is a custom role with only `Microsoft.App/jobs/start/action`, on that one job, which the deploy identity may not create: an owner applies `infra/demo-recorder-access.bicep` once, as in [docs/runbook.md](../docs/runbook.md#demo-recorder-job). The job leaves through the environment's default outbound path, like the apps: it reaches genki's API, portal and console, `altinncdn.no` for fonts, Key Vault, the speech and AI endpoints and `api.elevenlabs.io`.
+`demoRecorderSettings` also takes `speechEndpoint` and `audioEndpoint` (`DEMO_SPEECH_ENDPOINT`, `DEMO_AUDIO_ENDPOINT`); the recorder identity needs Cognitive Services User on those resources, granted by hand. The API's right to start the job is a custom role with only `Microsoft.App/jobs/start/action`, on that one job, which the deploy identity may not create: an owner applies `infra/demo-recorder-access.bicep` once, as in [docs/runbook.md](../docs/runbook.md#demo-recorder-job). The job leaves from the environment's [one outbound address](#one-outbound-address), like the apps: it reaches genki's API, portal and console, `altinncdn.no` for fonts, Key Vault, the speech and AI endpoints and `api.elevenlabs.io`.
 
 ## Login registrations
 
