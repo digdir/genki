@@ -7,6 +7,7 @@ import {
   type ModelDiscoverySettings,
   createRuntime,
   defaultPlatformTenant,
+  blobMediaReader,
   defaultServiceLimits,
   InMemoryConfigEntryStore,
   strategyModelNeeds,
@@ -129,6 +130,7 @@ import {
   InMemoryTraceDeliveries,
   keptLoginOf,
   retentionFor,
+  runDocumentFolder,
   klarsprakChecklist,
   nynorskReference,
   type TraceDeliveryStore,
@@ -439,6 +441,8 @@ import { isCandidate, modelDisplayNames, modelsForTenant } from './model-access.
 import { qualityModule } from './quality.js';
 import { batchRunsModule } from './batch-run-routes.js';
 import { projectsModule } from './project-routes.js';
+import { answerIn } from './answer-document.js';
+import { answerDocumentRoutes } from './answer-documents.js';
 import { resultReviewsModule } from './result-reviews.js';
 import { createTenantRunApprovalModule } from './tenant-run-approval.js';
 import { tenantRunCancelModule } from './tenant-run-cancel.js';
@@ -2761,7 +2765,16 @@ export const createPlatform = async (input: PlatformInput) => {
     await threadErasure?.erase(owner.tenant, id);
     // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
     if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
-    if (blobStore) await deleteConversationDocuments(blobStore, owner.tenant, id);
+    if (blobStore) {
+      // Known service folders too, shared and pinned: one may hold only unlisted leftovers (#1323).
+      const known = new Set(
+        [
+          ...(await compiled.get().catch(() => [])).map((c) => c.capability.descriptor.id),
+          ...registry.all().map((c) => c.descriptor.id),
+        ].map(runDocumentFolder),
+      );
+      await deleteConversationDocuments(blobStore, owner.tenant, id, known);
+    }
   };
   const guestErasure = {
     conversations,
@@ -2777,6 +2790,15 @@ export const createPlatform = async (input: PlatformInput) => {
     principal.tenant !== undefined &&
     (await userProjects.get({ tenant: principal.tenant, user: userKey(principal) }, project)) !==
       undefined;
+  const answerOf = async (principal: Principal, conversation: string, task: string) =>
+    principal.tenant === undefined
+      ? undefined
+      : answerIn(
+          conversations,
+          { tenant: principal.tenant, user: userKey(principal) },
+          conversation,
+          task,
+        );
   /** A project's own documents are kept documents with the project (#1188): counted and deleted here. */
   const projectDocuments: UserProjectDocuments | undefined = input.kept
     ? (() => {
@@ -3104,6 +3126,7 @@ export const createPlatform = async (input: PlatformInput) => {
     uploads,
     ...(input.kept ? { kept: input.kept } : {}),
     ownProject,
+    answerOf,
     prices,
     quota,
     serviceSpend,
@@ -3680,10 +3703,7 @@ export const createPlatform = async (input: PlatformInput) => {
         ),
         ...(blobStore ? { documents: uploads } : {}),
         media: {
-          get: async (tenant, path) => {
-            const found = await blobStore.get({ tenant, path });
-            return found && { body: found.body, contentType: found.info.contentType };
-          },
+          get: (tenant, path, sha256) => blobMediaReader(blobStore)({ tenant, path, sha256 }),
         },
         filterIssues: async (principal, entry, filters) =>
           askFilterIssues(knowledge, principal, entry, filters),
@@ -3940,6 +3960,13 @@ export const createPlatform = async (input: PlatformInput) => {
             reason: event.thread ? `thread:${event.thread}` : '',
           });
         },
+      }),
+    );
+    app.route(
+      '/',
+      answerDocumentRoutes({
+        conversations,
+        auth: { authenticate: (request) => callerOf(request) },
       }),
     );
     app.route(

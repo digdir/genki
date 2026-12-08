@@ -21,6 +21,8 @@ export const catalogErrors = {
     'a dataset on the knowledge database is filled by one pipeline until co-owners are built; it has {pipelines}',
   knowledgeChunking:
     "chunking changes through a new generation, which is not built yet; the dataset's generation keeps the chunking it was filled with",
+  partsChunkingOffKnowledge:
+    'a parts chunking needs a dataset on the knowledge database, where conversion parts are stored',
   knowledgeSourceKind:
     'a source of kind {kind} cannot fill a dataset on the knowledge database yet',
   knowledgeBusy: 'the knowledge server is busy, try again',
@@ -132,6 +134,8 @@ export const catalogErrors = {
   blockRefSettingNumber: 'setting {key} of {ref} must be a number',
   blockRefSettingMin: 'setting {key} of {ref} must be at least {minimum}',
   blockRefSettingMax: 'setting {key} of {ref} must be at most {maximum}',
+  blockRefNoText: '{ref} has no text {key}',
+  blockRefSettingAddress: 'setting {key} of {ref} must be an https address or a path on the site',
   hostedServiceOwnBlock:
     "the service's interface has a host's own block ({block}), which genki's assistant host does not draw",
   riskConfirm:
@@ -781,6 +785,7 @@ export const demoErrors = {
   demoStillTrue: 'still is true or left out',
   demoUnknownScreen: 'not a known screen of the demo app',
   demoCueUnsaid: 'a cue word is a word the step says',
+  demoCueUnsaidNamed: 'a cue word is a word the step says, and {cue} is not',
   demoClaimSource: 'a claim needs a source',
   directorNotAScene: 'not a scene of the demo',
   directorNotSetUp: 'the demo director is not set up',

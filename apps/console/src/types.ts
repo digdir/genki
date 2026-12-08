@@ -442,7 +442,13 @@ export type MatrixColumnStatus = 'in_use' | 'new' | 'allowed' | 'review';
 export interface QualityMatrix {
   columns: { name: string; status: MatrixColumnStatus }[];
   baseline: number[];
-  rows: { testSet: string; kind: string; scores: (number | null)[]; advisoryJudge?: string }[];
+  rows: {
+    testSet: string;
+    kind: string;
+    scores: (number | null)[];
+    cases?: ({ passed: number; total: number } | null)[];
+    advisoryJudge?: string;
+  }[];
 }
 
 export interface MatrixRun {
@@ -794,6 +800,14 @@ export interface IngestionBackend {
   name: string;
   available: boolean;
   reason?: string;
+}
+
+/** What the pipelines list says of a dataset's chunking (issue 1276). */
+export interface PipelineChunking {
+  default: { kind: string } & Record<string, unknown>;
+  /** kinds: the strategy kinds that chunk from conversion parts. */
+  parts: { available: boolean; reason?: string; kinds?: string[] };
+  locked: Record<string, string>;
 }
 
 export interface JsonSchema {

@@ -31,7 +31,7 @@ import {
   runtimeDocumentStore,
 } from './runtime-documents.js';
 import { callerFrom, createPlatform } from './composition.js';
-import { digdir, files, klarsprak } from './testkit.js';
+import { digdir, files, klarsprak, other } from './testkit.js';
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
@@ -61,6 +61,7 @@ const boot = async (
     worker?: (job: UploadConvertJob) => UploadReading;
     /** The conversion parts the worker keeps beside the upload when Docling read it. */
     parts?: ConversionUnit[];
+    blobs?: InMemoryBlobStore;
   } = {},
 ) => {
   const model = await fakeHttp(() => ({
@@ -87,7 +88,7 @@ const boot = async (
   keys.add(key('flyt', 'flyt'));
   const authenticator = createAuthenticator({ apiKeys: keys });
   const settings = new SettingsRegistry(platformSettings);
-  const blobs = new InMemoryBlobStore();
+  const blobs = options.blobs ?? new InMemoryBlobStore();
   const store = new MemoryKeptDocuments();
   const reads: KeptJob[] = [];
   const deletes: KeptJob[] = [];
@@ -462,6 +463,62 @@ describe('files for a conversation, searched when too big', () => {
     expect(deleted.status).toBeLessThan(300);
     expect(deletes).toEqual([{ tenant: digdir, document: row?.id }]);
     expect((await store.find(digdir, row?.id ?? ''))?.status).toBe('deleting');
+  });
+
+  it('deleting a conversation removes its folder under the service folders it cannot list, shared and pinned ones too', async () => {
+    // A stopped write left bytes with no metadata, so a listing of run-documents shows nothing.
+    const blobs = new (class extends InMemoryBlobStore {
+      hidden = false;
+      override async list(tenant: string, prefix: string) {
+        return this.hidden && prefix.startsWith('run-documents/') ? [] : super.list(tenant, prefix);
+      }
+    })();
+    const { send, platform } = await boot({ blobs });
+    const shared = klarsprak({ tenant: other, id: 'delt' });
+    const published = await platform.definitions.publish(
+      {
+        ...shared,
+        spec: {
+          ...shared.spec,
+          availableTo: '*',
+          model: { primary: 'fake/small', residency: 'norway' },
+        },
+      } as never,
+      'test',
+      'test',
+      files,
+    );
+    expect(published.ok).toBe(true);
+    const own = platform.registry
+      .all()
+      .find((c) => c.descriptor.id === `${digdir}/assistent/default`);
+    const pinnedId = `${digdir}/assistent/default@1`;
+    if (own)
+      platform.registry.replace(
+        (c) => c.descriptor.id === pinnedId,
+        [{ ...own, descriptor: { ...own.descriptor, id: pinnedId } }],
+      );
+    const first = await send('/v1/chat/completions', 'assistent', ask('assistent', []));
+    const { conversation_id } = (await first.json()) as { conversation_id: string };
+    const leftovers = [
+      `${other}.delt.default`,
+      `${digdir}.assistent.default.1`,
+      `${digdir}.assistent.default`,
+    ].map((folder) => `run-documents/${folder}/conversations/c-${conversation_id}/u1/brev.pdf`);
+    for (const path of leftovers)
+      await blobs.put({ tenant: digdir, path }, new TextEncoder().encode('bytes'), pdfType);
+    blobs.hidden = true;
+
+    const deleted = await send(
+      `/api/conversations/${conversation_id}`,
+      'assistent',
+      undefined,
+      'DELETE',
+    );
+
+    expect(deleted.status).toBeLessThan(300);
+    blobs.hidden = false;
+    expect((await blobs.list(digdir, 'run-documents/')).map((b) => b.path)).toEqual([]);
   });
 
   it('a question that is not asked takes back the searched files it added', async () => {

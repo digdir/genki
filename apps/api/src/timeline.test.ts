@@ -530,6 +530,25 @@ describe('run timeline for techniques', () => {
     ]);
   });
 
+  it('an evidence step says how many claims a cut check covered, never 0 of 0', () => {
+    const timeline = toTimeline(
+      task,
+      [
+        notice(1, {
+          stage: 'evidence',
+          step: 'research',
+          read: ['c1'],
+          cited: ['c1'],
+          claims: { checked: 0, supported: 0, total: 34 },
+        }),
+      ],
+      at,
+    );
+    expect(timeline.steps.map((s) => s.summary)).toEqual([
+      'Leste 1, siterte 1, 0 av 34 påstander kontrollert, 0 har støtte',
+    ]);
+  });
+
   it('a run without evidence notices has no ledger', () => {
     expect(toTimeline(task, [], at)).not.toHaveProperty('evidence');
   });

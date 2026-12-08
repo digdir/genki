@@ -54,6 +54,7 @@ const plugins: PluginSchemas = {
     'plan@1',
     'refine@1',
     'scope@1',
+    'screen@1',
   ]),
   models: new Map(),
 };

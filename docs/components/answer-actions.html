@@ -145,6 +145,13 @@
                 <code>'failed'</code>. The form scrolls into sight once when the person opens it.
               </li>
               <li>
+                <code>saveProjects</code>, <code>onSaveToProject(projectId)</code> and
+                <code>onDownload(format)</code>: «Lagre» with «Lagre i prosjekt» (one choice per
+                project, left out without projects) and «Last ned» Word or PDF. The receipt
+                <code>{ kind: 'saved', project }</code> says where it went, and
+                <code>{ kind: 'saveFailed' }</code> that it did not.
+              </li>
+              <li>
                 <code>actions</code>: the app's own buttons after «Kopier». <code>end</code>: what
                 sits at the far end of the row.
               </li>
@@ -197,6 +204,11 @@
                   <td><code>--genai-answer-actions-comment-background</code></td>
                   <td><code>--ds-color-neutral-background-default</code></td>
                   <td>the comment field's ground</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-comment-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the comment field</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-counter-color</code></td>
@@ -252,6 +264,16 @@
                   <td><code>--genai-answer-actions-button-radius</code></td>
                   <td><code>--ds-border-radius-xl</code></td>
                   <td>the corners of the buttons under the answer</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-menu-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of «Kopier»'s menu</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-reason-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the reasons, chips with a checkbox</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-refine-gap</code></td>
@@ -379,6 +401,15 @@
               <li>
                 The follow-up chips are Designsystemet's <code>Chip.Button</code> in a labelled
                 list, «Forslag til oppfølgingsspørsmål»; each wraps a long question.
+              </li>
+              <li>
+                «Lagre» is a second <code>Dropdown</code> after «Kopier». The hosted assistant saves
+                a finished answer through
+                <code>POST /api/projects/{project}/documents/answers</code>, which builds a Markdown
+                document with title, text, footnotes and sources from the stored answer on the
+                server, and downloads Word or PDF from
+                <code>GET /api/conversations/{id}/answers/{task}/document</code>, made on the server
+                without a new library.
               </li>
               <li>
                 The block never calls the platform; tests check that it copies and sends nothing.

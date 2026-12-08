@@ -1773,3 +1773,43 @@ describe('a source from a tool with its own data on the wire (#758)', () => {
     expect(document).not.toHaveProperty('kind');
   });
 });
+
+describe("a new thread's title (kunnskapsassistenten #289)", () => {
+  const titleSent = async (question: string) => {
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith('/api/conversations') && init?.method === 'POST')
+        return json({ conversation: { id: 't1' } });
+      return stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]');
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    for await (const _ of sent.ask({
+      question,
+      model: 'ka__default',
+      steps: false,
+      signal: new AbortController().signal,
+    }))
+      void _;
+    const [, init] = own.mock.calls.find(([url]) => String(url).endsWith('/api/conversations')) as [
+      string,
+      RequestInit,
+    ];
+    return (JSON.parse(init.body as string) as { title: string }).title;
+  };
+
+  it('names a thread by its question’s first line, cut at 60 characters with «…», as genki does', async () => {
+    const question = `  Lag en prompt til deg selv ut fra dette:   Vi har fått en bestilling fra departementet om å kartlegge KI-bruk
+Delprompt 1: finn eksempler fra staten.
+Delprompt 2: finn eksempler fra kommunene.`;
+
+    const title = await titleSent(question);
+
+    expect(title).toBe('Lag en prompt til deg selv ut fra dette: Vi har fått en bes…');
+    expect([...title]).toHaveLength(60);
+  });
+
+  it('keeps a short question whole, its spaces as one', async () => {
+    expect(await titleSent('  Hva   tjente kvinner i Helsedirektoratet 2023? ')).toBe(
+      'Hva tjente kvinner i Helsedirektoratet 2023?',
+    );
+  });
+});

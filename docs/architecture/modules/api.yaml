@@ -51,6 +51,10 @@ files:
   - apps/api/src/projects.ts
   - apps/api/src/task-export.ts
   - apps/api/src/kept-documents.ts
+  - apps/api/src/answer-document.ts
+  - apps/api/src/answer-documents.ts
+  - apps/api/src/answer-docx.ts
+  - apps/api/src/answer-pdf.ts
   - apps/api/src/kept-turns.ts
   - apps/api/src/operation-governance.ts
   - apps/api/src/operation-descriptors.ts

@@ -56,6 +56,13 @@ export const config = defineNamespace({
   show: 'Vis ',
   writeKeyNotice: 'Krever egen skrivenøkkel og en beslutning',
   ingestion: 'Innlesing',
+  chunkingStandard: 'Standard: {label}',
+  chunkingStandardHelp:
+    'Dokumentsamlingens standard, valgt av plattformen når oppsettet lagres. {help}',
+  chunkingPartsUnavailable: 'Oppdeling fra konverteringen kan ikke brukes her: {reason}',
+  chunkingLocked: 'Oppdelingen kan ikke endres: {reason}',
+  chunkingNeedsJson: 'Rett innholdet til gyldig JSON for å velge oppdeling.',
+  chunkingLoadFailed: 'Kunne ikke hente oppdelingene. Oppdelingen kan settes i innholdet.',
   ingestionReasonLabel: 'Begrunnelse for innlesingen',
   ingestionDefaultReason: 'Innlesing fra konsollet',
   run: 'Kjør',

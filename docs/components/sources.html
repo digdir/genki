@@ -145,7 +145,7 @@
                 its cleaned file name from the reader's own list. Every own file, a kept one too, is
                 «Ditt dokument» under its name, says it has no link, and turns the disclaimer to the
                 one that names the person's own documents; two kept documents with the same title
-                are still told apart by their id where the host does not name them (<a
+                are still told apart by their order where the host does not name them (<a
                   href="https://github.com/digdir/genki/issues/1377"
                   >genki#1377</a
                 >).
@@ -208,10 +208,12 @@
               <li>
                 <code>answerStatus</code> and <code>sourcesNotStored</code>: an empty panel says
                 why. Nothing asked yet, stopped before the sources came, failed, waiting on a
-                question back, or sources the store did not keep. <code>streaming</code> shows the
-                loading state. <code>loading</code> shows it too, before anything is known.
-                <code>assistantName</code> names who asked back, «KI-assistenten» without it. Under
-                a host's <code>ChristmasShown</code>, «Ingen kilder ennå» has a small tree over it.
+                question back, a plan not started yet (<code>plan</code>), the answer being checked
+                against the sources (<code>checking</code>), or sources the store did not keep.
+                <code>streaming</code> shows the loading state. <code>loading</code> shows it too,
+                before anything is known. <code>assistantName</code> names who asked back,
+                «KI-assistenten» without it. Under a host's <code>ChristmasShown</code>, «Ingen
+                kilder ennå» has a small tree over it.
               </li>
               <li>
                 <code>variant</code>: <code>panel</code> (the default), <code>compact</code>, or
@@ -245,7 +247,11 @@
                 search steps through the hits in the order drawn. An answer that cites none of them,
                 which genki sends up to 10 read documents for, has all of them folded and no list
                 over them. An agent-loop service with <code>strictAnswers</code> sends none. Nothing
-                is folded without <code>citations</code>, or while the answer streams.
+                is folded without <code>citations</code>, or while the answer streams. A step flow's
+                <code>answer@1</code> with <code>sources: cited</code>, which the
+                <code>deep-research</code> technique uses for its report and short answer, sends
+                only the excerpts the answer cites, so there is nothing for «Andre kilder som ble
+                lest».
               </li>
               <li>
                 <code>corpus</code> names the collection in the disclaimer and the links, «Les
@@ -304,8 +310,10 @@
               </li>
             </ul>
             <p>
-              Styles: <code>--genai-screened-gap</code> between the rows and
-              <code>--genai-screened-reason-color</code> for the reason.
+              Styles: <code>--genai-screened-gap</code> between the rows,
+              <code>--genai-screened-reason-color</code> for the reason and
+              <code>--genai-screened-button-radius</code> (<code>--ds-border-radius-xl</code>) for
+              the corner of «Ta med».
             </p>
             <h2>Related</h2>
             <ul>
@@ -426,6 +434,14 @@
                   <td><code>--genai-sources-empty-gap</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>empty state gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    The excerpts: the corners of «Alle utdrag», the steps and «Åpne i
+                    dokumentvisning»
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-excerpt-active-background</code></td>
@@ -651,7 +667,7 @@
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-card-radius</code></td>
-                  <td><code>--ds-border-radius-lg</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
                   <td>The excerpts: an excerpt’s card’s corners</td>
                 </tr>
                 <tr>
@@ -853,7 +869,7 @@
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-text-border-radius</code></td>
-                  <td><code>--ds-border-radius-md</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
                   <td>The excerpts: that box’s corners</td>
                 </tr>
                 <tr>

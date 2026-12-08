@@ -1,6 +1,6 @@
 # 0023 Extension model
 
-Status: accepted, 2026-10-12 (partly built; file stores and step blocks are core, operator-registered embedders not built, 2026-11-03). Proposed 2026-10-07
+Status: accepted, 2026-10-12 (partly built; file stores and step blocks are core, operator-registered embedders not built, 2026-11-03; Typesense gone and sandbox exceptions named, 2026-12-06). Proposed 2026-10-07
 
 Built: manifests with declared hosts and secrets, the registry, contract suites, the operator API, a contract run at operator registration that refuses the plug-in when a check fails, operator-registered model, reranker, search endpoint, tool source, agent and evaluator plug-ins feeding the live routers, catalogs and the remote-agent strategy through the change feed, per-tenant adoption of operator plug-ins before a service may use them, tenant registration of MCP, OpenAPI and A2A blocks with a contract test, webhook and built-in hooks with points before and after search and on feedback, Digdir promoting a tenant tool connection to the shared catalog, and manifest permissions enforced at registration, at publish and by the egress guard on every plug-in call.
 
@@ -47,6 +47,15 @@ New models, protocols and ways of building AI services arrive faster than any ro
 ## Consequences
 
 - Vendor names never appear outside `packages/providers-*`. A boundaries rule in `npm run check` enforces it.
-- Search is the first kind brought fully in line: a vendor-neutral writer port, declared capabilities, a shared contract suite, and Postgres with pgvector as the built-in engine beside Typesense.
-- Plug-in manifests, the hook kind, A2A and a plug-in catalog in the portal (Katalog) are built. There is no sandbox runtime for code in the platform, by decision: hooks and generated plug-ins run as isolated external endpoints under manifest permissions.
+- Search is the first kind brought fully in line: a vendor-neutral writer port, declared capabilities, a shared contract suite, and Postgres with pgvector as the built-in engine. Typesense was a second engine until it was removed on 2026-11-26 (ADR 0025).
+- Plug-in manifests, the hook kind, A2A and a plug-in catalog in the portal (Katalog) are built. There is no sandbox runtime for code in the platform, by decision: hooks and generated plug-ins run as isolated external endpoints under manifest permissions. Two named exceptions: an operator's descriptor modules run as sandboxed WebAssembly in the API (ADR 0049), and code blocks run in a sandboxed frame in the browser, served from a block origin (ADR 0069).
 - The catalog, skills and playground screens follow the October 2026 design round.
+- `deleteFolder` joined the blob port's contract blob@1, with a contract check, rather than a blob@2, since every implementer of the port is in this repository (#1323).
+
+## Verified by
+
+- Kinds that need code are refused: `apps/api/src/plugins.test.ts` "refuses kinds that need code with 422, bad manifests with 400 and built-in ids with 409"
+- A contract run passes only when nothing failed: `packages/plugins/src/plugins.test.ts` "report each check, and pass only when nothing failed"
+- Tenants see whether the contract passed: `apps/api/src/plugins.test.ts` "shows tenants the manifests and whether the contract passed, without the details"
+- Plug-ins are refused for the wrong contract: `packages/plugins/src/plugins.test.ts` "refuses duplicate ids, a suite for another contract, and runs without a target"
+- The limited store passes deleteFolder through: `packages/port-blob/src/blob.test.ts` "the limited store passes deleteFolder through"

@@ -12,12 +12,15 @@ const segmentsOf = (request: ChatRequest) =>
 /** Supports a segment only when the sources it was given state its key words. */
 const honestJudge = (request: ChatRequest) => {
   const sources = String(request.messages[1]?.content).split('Sources:')[1] ?? '';
+  const backed = ({ text }: { text: string }) => {
+    const words = text.match(/\p{L}{6,}/gu) ?? [];
+    return words.length > 0 && words.every((w) => sources.includes(w));
+  };
+  const segments = segmentsOf(request);
   return JSON.stringify({
-    segments: segmentsOf(request).map(({ id, text }) => {
-      const words = text.match(/\p{L}{6,}/gu) ?? [];
-      const supported = words.length > 0 && words.every((w) => sources.includes(w));
-      return { id, claim: true, supported, excerpts: supported ? ['c3'] : [] };
-    }),
+    supported: segments.filter(backed).map(({ id }) => ({ id, sources: ['c3'] })),
+    unsupported: segments.filter((s) => !backed(s)).map(({ id }) => id),
+    notClaims: [],
     gaps: [],
   });
 };

@@ -670,6 +670,47 @@ describe("a project's own documents in the hosted assistant", () => {
       target: { files },
     });
 
+  it('saves an answer in a project and downloads it as Word, through genki, by its thread and run', async () => {
+    const given = withDocuments();
+    given.documents.saveAnswer = vi.fn(async () => ({
+      ...notat,
+      id: 's1',
+      status: 'reading' as const,
+    }));
+    const answerDocument = vi.fn(async () => ({ blob: new Blob(['x']), name: 'Svar.docx' }));
+    given.api.answerDocument = answerDocument;
+    given.api.loadThread = vi.fn(async () => ({
+      title: 'En gammel tråd',
+      turns: [
+        {
+          id: 'o1',
+          question: 'Hva var gammelt?',
+          askedAt: now,
+          answer: {
+            text: 'Det gamle svaret.',
+            status: 'complete' as const,
+            created: now,
+            runId: 'run-1',
+          },
+        },
+      ],
+    }));
+    const createObjectURL = vi.fn(() => 'blob:svar');
+    Object.assign(URL, { createObjectURL, revokeObjectURL: () => {} });
+    draw(given);
+    fireEvent.click(await within(threadList()).findByRole('link', { name: 'En gammel tråd' }));
+    expect(await within(mainArea()).findByText('Det gamle svaret.')).toBeTruthy();
+    const actions = mainArea().querySelector<HTMLElement>('.uib-answer-actions') as HTMLElement;
+    fireEvent.click(within(actions).getByRole('button', { name: utredning.name, hidden: true }));
+    await waitFor(() =>
+      expect(given.documents.saveAnswer).toHaveBeenCalledWith('p1', 't-old', 'run-1'),
+    );
+    expect(await screen.findByText(`Svaret er lagret i ${utredning.name}.`)).toBeTruthy();
+    fireEvent.click(within(actions).getByRole('button', { name: 'Word', hidden: true }));
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalled());
+    expect(answerDocument).toHaveBeenCalledWith('t-old', 'run-1', 'docx');
+  });
+
   it('a service without uploads.kept neither shows nor searches project documents', async () => {
     draw();
     await openProject();

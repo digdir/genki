@@ -96,7 +96,8 @@
               <li><code>plan</code>: the contract's <code>plan</code>, a ResearchPlan.</li>
               <li>
                 <code>onStart</code>: the plan as edited, without empty sub-questions. The app sends
-                it as <code>genai_plan</code> in a new turn of the same thread.
+                it as <code>genai_plan</code> in a new turn of the same thread, which the hosted
+                assistant shows as «Start planen» from the person.
               </li>
               <li><code>disabled</code>: read only, with no «Start».</li>
               <li><code>headingLevel</code>: the title's level; 3 unless given.</li>
@@ -133,6 +134,29 @@
                   <td><code>--genai-plan-gap</code></td>
                   <td><code>--ds-size-3</code></td>
                   <td>space between the card's parts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-border-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the card’s corner</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    the corners of «Endre», «Start», «Legg til spørsmål» and a sub-question’s remove
+                    button
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-field-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the card's fields</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-toggle-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the toggle group for the answer’s form</td>
                 </tr>
                 <tr>
                   <td><code>--genai-plan-font-family</code></td>
@@ -203,6 +227,11 @@
                 A card answered to a question asked in a mode, such as «Dyp research», starts in the
                 same mode: the app sends <code>genai_mode</code> with the plan, though the chip has
                 turned itself off.
+              </li>
+              <li>
+                The hosted assistant shows the turn «Start» begins as the person's message «Start
+                planen», since the sub-questions it sends are on the card. Once started, the card
+                shows the plan from that turn, so a reload shows the edits that ran.
               </li>
             </ul>
           </div>

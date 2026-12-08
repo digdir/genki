@@ -1,4 +1,5 @@
 import type { ClientStore } from '@genai/identity';
+import type { FoundAnswer } from './answer-document.js';
 import type { KeptDocumentsService } from './kept-documents.js';
 import type { BlockDraftStore } from '@genai/block-ops';
 import type {
@@ -95,6 +96,11 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   kept?: KeptDocumentsService;
   /** Whether the caller owns this project of theirs (#1172): its documents are reached only then. */
   ownProject?: (principal: Principal, project: string) => Promise<boolean>;
+  answerOf?: (
+    principal: Principal,
+    conversation: string,
+    task: string,
+  ) => Promise<FoundAnswer | undefined>;
   prices: Record<string, ModelPrice>;
   quota?(
     tenant: string,

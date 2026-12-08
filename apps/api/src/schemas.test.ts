@@ -13,6 +13,7 @@ import {
   stepFlowDefinition,
 } from '@genai/definitions';
 import { guardrailSchemas } from '@genai/guardrails';
+import { chunkStrategySpec, pipelineSpec } from '@genai/ingest';
 import { isPlatformRight } from '@genai/identity';
 import { knowledgeCatalog } from '@genai/port-knowledge';
 import { modelCatalog } from '@genai/port-model';
@@ -137,6 +138,39 @@ describe('configuration schemas (ADR 0030)', () => {
       expect(String(strategy.description), name).toContain('parts-section');
       expect(chunking.required ?? [], name).not.toContain('strategy');
     }
+  });
+
+  it('/schemas serves ChunkStrategy with every kind the pipeline schema accepts, labelled in bokmål and English', async () => {
+    const { schemas, listing } = await served();
+    expect(listing.data.map((e) => e.kind)).toContain('ChunkStrategy');
+    const schema = schemas.get('ChunkStrategy@v1') as Json;
+    expect(schema['x-right']).toBe('manage-datasets');
+    const variants = schema.oneOf as Json[];
+    const kindOf = (v: Json) => ((v.properties as Record<string, Json>).kind as Json).const;
+    const example = (kind: string) =>
+      kind === 'fixed-width' ? { kind, width: 800, overlap: 100 } : { kind, splitMaxLength: 4000 };
+    const accepted = (kind: string) =>
+      pipelineSpec.safeParse({
+        name: 'x',
+        source: { kind: 'upload' },
+        chunking: { strategy: example(kind) },
+      }).success;
+    const kinds = variants.map(kindOf) as string[];
+    expect(kinds).toEqual(['header-based', 'fixed-width', 'page', 'parts-unit', 'parts-section']);
+    expect(kinds.every(accepted)).toBe(true);
+    expect(accepted('not-a-kind')).toBe(false);
+    for (const variant of variants) {
+      for (const key of ['x-label', 'x-help'] as const) {
+        const text = variant[key] as Record<string, string>;
+        expect(text.nb?.trim(), `${String(kindOf(variant))} ${key}`).toBeTruthy();
+        expect(text.en?.trim(), `${String(kindOf(variant))} ${key}`).toBeTruthy();
+        expect(text.nb).not.toBe(text.en);
+      }
+    }
+    expect((variants[2] as Json)['x-label']).toEqual({ nb: 'Side for side', en: 'Page by page' });
+    for (const kind of kinds)
+      expect(agrees(chunkStrategySpec, schema, example(kind), kind)).toBe(true);
+    expect(agrees(chunkStrategySpec, schema, { kind: 'page', width: 3 }, 'page width')).toBe(false);
   });
 
   it('every API route with a fixed path appears in /openapi.json', async () => {

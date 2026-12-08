@@ -115,6 +115,42 @@ const projectDocumentRoutes: RouteConfig[] = [
     },
   }),
   createRoute({
+    method: 'post',
+    path: '/api/projects/{project}/documents/answers',
+    summary: 'Save one of your answers in one of your projects as a document («Lagre i prosjekt»)',
+    description:
+      "Both the project and the conversation must be your own, found from your verified login. The finished answer of the run `task` is stored as a Markdown document with its title, text, footnotes and sources, and read in as any project document. The title is `title` when given, else the answer's first heading, else the thread's name or the question.",
+    request: {
+      params: projectParam,
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              conversation: z.string().max(200),
+              task: z.string().max(200),
+              title: z.string().max(200).optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      202: json(KeptDocument, 'Stored, and being read'),
+      400: problem('`invalid_request`: no conversation or task'),
+      401: problem('Invalid or missing credentials'),
+      403: problem(
+        `${keptLoginsOnlyType}: not your own login; or \`model_use_refused\` in lockdown`,
+      ),
+      404: problem(
+        "`project_not_found`, or `answer_not_found`: no finished answer of that run in your own conversation; another user's answers the same",
+      ),
+      413: problem(
+        '`request_too_large`: a request body over 16 KiB; or `document_too_large`: a document over 10 MiB',
+      ),
+      503: unavailable,
+    },
+  }),
+  createRoute({
     method: 'get',
     path: '/api/projects/{project}/documents/{id}',
     summary: 'Read one document of one of your projects',

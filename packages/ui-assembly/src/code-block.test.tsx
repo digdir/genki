@@ -397,6 +397,21 @@ describe('a code block in the host', () => {
     expect(message.props).toEqual({ count: 3, tone: 'tinted' });
   });
 
+  it('sends a placement’s text settings in place of the block’s texts, never as props', () => {
+    render(
+      <CodeBlock
+        payload={payload({ texts: { nb: { title: 'Figur', note: 'Merk' } } })}
+        data={data}
+        state="filled"
+        settings={{ 'text.title': 'Vår figur' }}
+      />,
+    );
+    const port = connect();
+    const [[message]] = rendered(port) as unknown as [[{ props: unknown; texts: unknown }]];
+    expect(message.texts).toEqual({ title: 'Vår figur', note: 'Merk' });
+    expect(message.props).toEqual({});
+  });
+
   it('names the publisher under a block from another organisation only', () => {
     const { rerender } = render(
       <CodeBlock payload={payload()} data={data} state="filled" host="991825827" />,

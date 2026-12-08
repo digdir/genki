@@ -88,11 +88,13 @@ import {
 } from './citations.js';
 import {
   gapNote,
+  mergeVerdicts,
   parseVerdict,
   partialPolicies,
   runEvidence,
   segmentAnswer,
   verificationModes,
+  verdictBatches,
   verifiedAnswer,
   verifierRequest,
   type Evidence,
@@ -1511,7 +1513,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               () => undefined,
             ),
             settlement.readFirst,
-            settlement.refusal,
+            settlement.fresh,
             answer,
           );
         } catch (error) {
@@ -1525,6 +1527,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           action: settlement.action,
           ...(settlement.action === 'keep' ? { reason: settlement.reason } : {}),
           ...(settlement.action === 'backfill' ? { adopted: settled !== undefined } : {}),
+          ...(settlement.refusal === undefined ? {} : { refusal: settlement.refusal }),
         },
       };
       let resent = false;
@@ -1625,39 +1628,70 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         text: answer,
         gaps: [],
         claims: 0,
+        checked: 0,
         removed: 0,
       };
       if (called) {
         const { evidence, rules } = runEvidence(workspace, citeBy, extraSources, toolEvidence);
-        try {
-          const verdict = await verifierSession.chat(
-            verifierRequest(
-              query,
-              segmentAnswer(answer),
-              evidence,
-              settings.evaluatorTemperature ?? 0,
-            ),
-          );
-          verification = verifiedAnswer(answer, parseVerdict(verdict.content), rules);
-        } catch (error) {
-          if (ctx.signal.aborted) throw error;
-          degraded = true;
-          verification = { outcome: 'partial', text: answer, gaps: [], claims: 0, removed: 0 };
-        }
+        const batches = verdictBatches(segmentAnswer(answer));
+        const settled = await Promise.allSettled(
+          batches.map(async (lines) => {
+            const reply = await verifierSession.chat(
+              verifierRequest(query, lines, evidence, settings.evaluatorTemperature ?? 0),
+            );
+            return parseVerdict(reply.content, evidence);
+          }),
+        );
+        const failed = settled.flatMap((s) => (s.status === 'rejected' ? [s.reason] : []));
+        if (failed.length && ctx.signal.aborted) throw failed[0];
+        const unchecked = new Set(
+          batches.flatMap((lines, i) =>
+            settled[i]?.status === 'rejected'
+              ? lines.flatMap((l) => l.segments.map((s) => s.id))
+              : [],
+          ),
+        );
+        verification = verifiedAnswer(
+          answer,
+          mergeVerdicts(
+            batches.flatMap((lines, i) => {
+              const s = settled[i];
+              return s?.status === 'fulfilled' ? [{ lines, verdict: s.value }] : [];
+            }),
+          ),
+          rules,
+          query,
+          unchecked,
+        );
+        degraded = failed.length > 0 && failed.length === batches.length;
+        if (degraded) verification = { ...verification, outcome: 'partial' };
       }
       verifiedOutcome =
         verification.outcome === 'partial' && settings.abstain?.partial === 'not-covered'
           ? 'not-covered'
           : verification.outcome;
+      const partlyChecked = !degraded && verification.checked < verification.claims;
       const note = degraded
         ? t('verifier.unchecked')
-        : gapNote(
-            t('verifier.partialLead'),
-            verification.gaps,
-            verification.removed
-              ? t('verifier.removedClaims', { count: verification.removed })
-              : undefined,
-          );
+        : [
+            gapNote(
+              t('verifier.partialLead'),
+              verification.gaps,
+              verification.removed
+                ? t('verifier.removedClaims', { count: verification.removed })
+                : undefined,
+            ),
+            ...(partlyChecked
+              ? [
+                  t('verifier.partlyChecked', {
+                    checked: verification.checked,
+                    claims: verification.claims,
+                  }),
+                ]
+              : []),
+          ]
+            .filter(Boolean)
+            .join('\n\n');
       const shown =
         verifiedOutcome === 'not-covered'
           ? called
@@ -1674,6 +1708,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           verdict: verification.outcome,
           called,
           claims: verification.claims,
+          checked: verification.checked,
           removed: verification.removed,
           gaps: verification.gaps,
           ...(degraded ? { degraded } : {}),

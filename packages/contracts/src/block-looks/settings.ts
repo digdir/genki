@@ -11,6 +11,7 @@ export const settingsLook = {
     '--genai-settings-box-margin-block-start': { type: 'size', default: 'size.4' },
     '--genai-settings-box-padding': { type: 'size', default: 'size.4' },
     '--genai-settings-box-radius': { type: 'radius', default: 'radius.xl' },
+    '--genai-settings-button-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-settings-count-font-size': { type: 'fontSize', default: 'font-size.body-sm' },
     '--genai-settings-count-gap': { type: 'size', default: 'size.3' },
     '--genai-settings-count-strong-font-weight': {
@@ -22,6 +23,7 @@ export const settingsLook = {
       default: 'color.neutral.border-subtle',
     },
     '--genai-settings-experiments-gap': { type: 'size', default: 'size.4' },
+    '--genai-settings-field-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-settings-font-family': { type: 'fixed', default: 'var(--ds-font-family)' },
     '--genai-settings-gap': { type: 'size', default: 'size.8' },
     '--genai-settings-link-current-font-weight': {
@@ -57,6 +59,10 @@ export const settingsLook = {
       default: 'color.neutral.text-default',
     },
     '--genai-settings-menu-page-font-size': { type: 'fontSize', default: 'font-size.body-sm' },
+    '--genai-settings-menu-page-hover-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.background-tinted',
+    },
     '--genai-settings-menu-page-inline-size': { type: 'fixed', default: '100%' },
     '--genai-settings-menu-page-line-height': {
       type: 'lineHeight',
@@ -129,6 +135,7 @@ export const settingsLook = {
     '--genai-settings-inline-gap': { type: 'size', default: 'size.2' },
     '--genai-settings-subjects-gap': { type: 'size', default: 'size.2' },
     '--genai-settings-switch-gap': { type: 'size', default: 'size.5' },
+    '--genai-settings-toggle-radius': { type: 'radius', default: 'radius.xl' },
   },
   texts: {
     'settings.title': [],
@@ -209,6 +216,9 @@ export const settingsLook = {
     'settings.rememberDescription': [],
     'settings.memories': [],
     'settings.memoriesDescription': [],
+    'settings.memoriesNone': [],
+    'settings.memoriesKept': ['days'],
+    'settings.memoryShow': [],
     'settings.memoryFrom': ['thread'],
     'settings.editMemory': [],
     'settings.forgetMemory': [],

@@ -18,6 +18,7 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'DELETE /api/kept-documents/:id': 'personal',
   // A project's own documents (#1188).
   'POST /api/projects/:project/documents': 'personal',
+  'POST /api/projects/:project/documents/answers': 'personal',
   'DELETE /api/projects/:project/documents/:id': 'personal',
   'PUT /api/conversations/:id': 'personal',
   'DELETE /api/conversations/:id': 'personal',

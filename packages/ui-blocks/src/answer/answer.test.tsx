@@ -531,7 +531,7 @@ describe('«Kilder brukt i svaret»', () => {
     expect(link.querySelector('.ds-sr-only')).toBeNull();
   });
 
-  it('tells two documents with one title apart', () => {
+  it('tells two documents with one title apart by their order, never by their ids', () => {
     render(
       <Answer
         text="A [1]. B [2]."
@@ -543,8 +543,8 @@ describe('«Kilder brukt i svaret»', () => {
       />,
     );
     expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      `${nkom.title}, dokument 90777`,
-      `${nkom.title}, dokument 88640`,
+      `${nkom.title}, dokument 1`,
+      `${nkom.title}, dokument 2`,
     ]);
   });
 
@@ -575,6 +575,12 @@ describe('the answer’s states', () => {
     draw({ status: 'streaming', sources: undefined, markers: undefined });
     expect(screen.getByText('Skriver svar …').getAttribute('aria-hidden')).toBe('true');
     expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('says it checks the answer against the sources, not that it writes, once the text is done', () => {
+    draw({ status: 'streaming', sources: undefined, markers: undefined, checking: true });
+    expect(screen.getByText('Kontrollerer svaret mot kildene …')).toBeTruthy();
+    expect(screen.queryByText('Skriver svar …')).toBeNull();
   });
 
   it('says a stopped answer’s sources never came, at each footnote and under the text', () => {

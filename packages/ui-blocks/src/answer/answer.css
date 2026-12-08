@@ -260,7 +260,14 @@
   }
 
   .uib-answer-references-card {
+    --dsc-card-border-radius: var(--genai-answer-references-radius, var(--ds-border-radius-xl));
     margin-block: var(--genai-answer-references-spacing, var(--ds-size-8));
+  }
+  .uib-answer-references-copy {
+    --dsc-button-border-radius: var(
+      --genai-answer-references-copy-radius,
+      var(--ds-border-radius-xl)
+    );
   }
   /* As dev-kildeliste: font-size-3 is 14 px under data-size="sm". */
   .uib-answer-references > summary {

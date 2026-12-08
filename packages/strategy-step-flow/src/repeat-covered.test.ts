@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Block } from './blocks.js';
 import { builtinBlocks } from './builtins.js';
 import { flowFrom, run, steps, tenant, textOf } from './harness.test-utils.js';
-import { withGaps } from './runtime.js';
+import { coverageOf, withGaps } from './runtime.js';
 import { checkFlow } from './validate.js';
 
 const questions = [
@@ -184,6 +184,20 @@ describe('a repeat until the sub-questions are covered', () => {
     );
 
     expect(named).toHaveLength(1);
+  });
+
+  it('calls a sub-question thin with one document behind it and covered with two or more', () => {
+    const one = { chunkId: 'a', document: 'd1', content: answers[questions[0] as string] };
+    const two = [
+      { chunkId: 'b', document: 'd1', content: answers[questions[1] as string] },
+      { chunkId: 'c', document: 'd2', content: answers[questions[1] as string] },
+    ];
+
+    expect(coverageOf(questions, [one, ...two]).map((c) => c.status)).toEqual([
+      'thin',
+      'covered',
+      'missing',
+    ]);
   });
 
   it('lets the steps inside it read the missing sub-questions', () => {

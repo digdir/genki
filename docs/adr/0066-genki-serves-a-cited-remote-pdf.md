@@ -1,12 +1,12 @@
 # 0066 genki serves a cited remote PDF from allowed origins
 
-Status: proposed, 2026-11-20 (built; `https://kudos.dfo.no` allowed in the test and prod parameter files, a file its record lists as over 50 MiB served as none, and a source address never framed by `createGenkiApi`, 2026-11-25)
+Status: accepted, 2026-12-06 (built; `https://kudos.dfo.no` allowed in the parameter files, a file its record lists as over 50 MiB served as none, and a source address never framed by `createGenkiApi`, 2026-11-25; one parameter file, 2026-12-06). Proposed 2026-11-20
 
 Left: a PDF view for a host that calls genki with a bearer token, which cannot frame a route that needs its header, and a list of origins per dataset instead of one per environment ([#1008](https://github.com/digdir/genki/issues/1008)).
 
 ## Context
 
-ADR 0065 opened `GET /api/datasets/{id}/documents/{doc}/file` for a cited document and kept one rule for a remote source: genki answers `302` to the source's own address and never fetches it. A source that forbids framing (`X-Frame-Options: SAMEORIGIN`, no CORS), as Kudos does, then cannot be shown in Dokumentvisning, so Kunnskapsassistenten has read those PDFs through its own server. A hosted assistant has no server of its own, so that reading belongs in genki or nowhere.
+[ADR 0065](0065-assistant-layout-in-the-definition.md) opened `GET /api/datasets/{id}/documents/{doc}/file` for a cited document and kept one rule for a remote source: genki answers `302` to the source's own address and never fetches it. A source that forbids framing (`X-Frame-Options: SAMEORIGIN`, no CORS), as Kudos does, then cannot be shown in Dokumentvisning, so Kunnskapsassistenten has read those PDFs through its own server. A hosted assistant has no server of its own, so that reading belongs in genki or nowhere.
 
 ## Decision
 
@@ -29,6 +29,16 @@ Turned down: reading any `http(s)` address in the record (an SSRF path for whoev
 
 ## Consequences
 
-- An operator sets `GENAI_DOCUMENT_FILE_ORIGINS` for each source whose PDFs should show, in `appEnv` in each environment's parameter file (`infra/env/*.bicepparam`), never by hand on the container app. Test and prod list `https://kudos.dfo.no`; [infra/README.md](../../infra/README.md#settings-and-secrets) says how to add a site.
+- An operator sets `GENAI_DOCUMENT_FILE_ORIGINS` for each source whose PDFs should show, in `appEnv` in the environment's parameter file (`infra/env/test.bicepparam`, the one environment), never by hand on the container app. It lists `https://kudos.dfo.no`; [infra/README.md](../../infra/README.md#settings-and-secrets) says how to add a site.
 - The API now makes outbound requests to those origins on a reader's click. They are bounded by size and time, but they are not cached: a PDF opened twice is read twice.
 - Tests: `packages/adapter-rest/src/rest.test.ts` ("a remote PDF genki serves"), `apps/api/src/hardening.test.ts`, `packages/ui-assembly/src/api.test.ts` ("a cited document’s file through genki"), `packages/ui-assembly/src/assistant.test.tsx` ("through genki’s file route").
+
+## Verified by
+
+- Only full https origins count: `packages/adapter-rest/src/rest.test.ts` "takes only https origins written out in full, a trailing slash allowed, as allowed origins"
+- A file over 50 MiB is not served: `packages/adapter-rest/src/rest.test.ts` "says there is no file to show when the record lists the remote PDF as larger than 50 MiB"
+- Dataset access is checked before any remote read: `packages/adapter-rest/src/rest.test.ts` "keeps the access rules of the dataset before it reads anything remote"
+- A redirect, a non-PDF or an oversized body is unavailable: `packages/adapter-rest/src/rest.test.ts` "answers document_unavailable for a source that redirects, sends no PDF or a file too large"
+- A slow source times out: `packages/adapter-rest/src/rest.test.ts` "answers document_unavailable when the source does not answer in time"
+- The JSON form reads nothing from the source: `packages/adapter-rest/src/rest.test.ts` "says it serves the PDF itself as JSON when asked, without reading the source"
+- Hardening replaces unknown route policies: `apps/api/src/hardening.test.ts` "replaces a route’s own policy that is not one of the known locked ones, even one that starts locked"

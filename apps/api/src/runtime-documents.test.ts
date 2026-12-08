@@ -8,7 +8,7 @@ import {
 } from '@genai/identity';
 import type { Event } from '@genai/contracts';
 import { envSecrets, InMemoryEventLog, InMemoryTaskStore } from '@genai/kernel';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileSystemBlobStore, InMemoryBlobStore, type BlobStore } from '@genai/port-blob';
@@ -933,6 +933,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
       head: (key) => blobs.head(key),
       list: (tenant, prefix) => blobs.list(tenant, prefix),
       delete: (key) => blobs.delete(key),
+      deleteFolder: (tenant, folder) => blobs.deleteFolder(tenant, folder),
       get: async () => {
         throw new Error('blob store is down');
       },
@@ -988,6 +989,65 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     await stored.discard();
 
     expect(await blobs.list(digdir)).toEqual(before);
+  });
+
+  it("a question's discard removes its upload folder with a stopped write's bytes", async () => {
+    const root = await mkdtemp(join(tmpdir(), 'discard-'));
+    try {
+      const blobs = new FileSystemBlobStore(root);
+      const store = runtimeDocumentStore(blobs, {
+        convert: async (job) => {
+          // The reading's bytes land, and the worker stops before their metadata.
+          const folder = join(root, job.tenant, 'data', ...uploadFolder(job).split('/'));
+          await mkdir(join(folder, 'reading'), { recursive: true });
+          await writeFile(join(folder, 'reading', 'parts.json'), '[]');
+        },
+      });
+
+      const stored = await store.store(
+        { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
+        [{ name: 'a.pdf', mediaType: pdfType, body: pdfBytes() }],
+        'playground',
+      );
+      await Promise.race([stored.parts, new Promise((resolve) => setTimeout(resolve, 50))]);
+      await stored.discard();
+
+      const left = await readdir(join(root, digdir), { recursive: true, withFileTypes: true });
+      expect(left.filter((e) => e.isFile()).map((e) => e.name)).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('deleting a conversation removes its folder under every known service folder, also one with no listed file', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'conversation-delete-'));
+    try {
+      const blobs = new FileSystemBlobStore(root);
+      const known = `${runDocumentsFolder}/${digdir}.klarsprak.default`;
+      // A stopped write left bytes with no metadata, so a listing shows nothing in this folder.
+      const bytes = join(root, digdir, 'data', ...known.split('/'), 'conversations', 'c-k1', 'u1');
+      await mkdir(bytes, { recursive: true });
+      await writeFile(join(bytes, 'brev.pdf'), 'bytes');
+      await writeFile(join(bytes, 'brev.pdf.1.2.tmp'), 'bytes');
+      const listed = `${runDocumentsFolder}/${digdir}.annen.default/conversations/c-k1/u2/a.txt`;
+      await blobs.put(
+        { tenant: digdir, path: listed },
+        new TextEncoder().encode('a'),
+        'text/plain',
+      );
+      const other = `${runDocumentsFolder}/${digdir}.annen.default/conversations/c-k2/u3/b.txt`;
+      await blobs.put({ tenant: digdir, path: other }, new TextEncoder().encode('b'), 'text/plain');
+
+      expect(await deleteConversationDocuments(blobs, digdir, 'k1', [known])).toBe(1);
+
+      const left = await readdir(join(root, digdir), { recursive: true, withFileTypes: true });
+      expect(left.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name))).toEqual([
+        expect.stringContaining('c-k2'),
+        expect.stringContaining('c-k2'),
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('PDF and Word are offered only where a worker can read them', async () => {

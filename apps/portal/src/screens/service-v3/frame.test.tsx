@@ -423,7 +423,7 @@ describe('v3 addresses', () => {
     expect(v3Redirect('ka', 'test', undefined)).toBe('/services/ka/setup');
     expect(v3Redirect('ka', 'settings', undefined)).toBe('/services/ka/advanced/limits');
     expect(v3Redirect('ka', 'batch', undefined)).toBe('/services/ka/quality');
-    expect(v3Redirect('ka', 'environments', undefined)).toBe('/services/ka/log/changes');
+    expect(v3Redirect('ka', 'environments', undefined)).toBe('/services/ka/advanced/environments');
     expect(v3Redirect('new', 'overview', undefined)).toBeUndefined();
   });
 

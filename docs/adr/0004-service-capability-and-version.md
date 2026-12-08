@@ -1,6 +1,6 @@
 # 0004 Service, capability and version
 
-Status: accepted, 2026-10-12 (built; the data version for datasets on the knowledge database, 2026-11-03; sharing changed only by operators, 2026-11-11; service environments partly built, 2026-11-11; internal services built, 2026-11-12; hidden in the portal from operators too, 2026-11-19; environments in the portal, 2026-11-13; archived services read only, 2026-11-18; hostnames per environment proposed in ADR 0064, 2026-11-19; one design element into one environment built, 2026-11-29). Proposed 2026-10-06
+Status: accepted, 2026-10-12 (built; the data version for datasets on the knowledge database, 2026-11-03; sharing changed only by operators, 2026-11-11; service environments partly built, 2026-11-11; internal services built, 2026-11-12; hidden in the portal from operators too, 2026-11-19; environments in the portal, 2026-11-13; on the new service page under Avansert, 2026-12-06; archived services read only, 2026-11-18; hostnames per environment proposed in ADR 0064, 2026-11-19; one design element into one environment built, 2026-11-29). Proposed 2026-10-06
 
 ## Decision
 
@@ -49,7 +49,7 @@ The plan had services, agents, modes and capabilities with no defined mapping, a
 - The parity harness calls each side by its own names: headless-rag by its agent names, the platform by `<service>__<variant>`. Since the headless-rag aliases were removed on 2026-10-09, the harness's MCP and REST scenarios use that per-side mapping (ADR 0017, parity harness names).
 - Rolling back a service without environments means publishing an earlier version as a new one, so history stays linear. With environments, rolling back moves a pointer and publishes nothing.
 - Environments are pointers on a service rather than a configuration layer of their own, or a copy of the service under another name, because keys, frontends, test sets and history stay with one service and the difference between test and prod is always one version number.
-- The portal adds, removes, promotes and rolls back environments under the service's versions, filters the run log and usage by environment, and binds new service keys and clients to environments. Triggers (schedule, documents arriving, queue messages) and the batch companion capability in the worker still run the latest published version, not `prod`'s. `GET /v1/models` and agent cards describe the latest version.
+- The portal removes, promotes and rolls back environments under «Utgaver i bruk», in the old builder and under Avansert on the new service page (an old environments address lands there). It adds none: the testutgave is the service's draft, which the first change in the Testutgave edition starts, on either page. The portal filters the run log and usage by environment, and binds new service keys and clients to environments. Triggers (schedule, documents arriving, queue messages) and the batch companion capability in the worker still run the latest published version, not `prod`'s. `GET /v1/models` and agent cards describe the latest version.
 
 ## Internal services
 
@@ -73,3 +73,10 @@ What this does not hide, honestly:
 - Playground runs carry no service id, so a playground run of an internal service is still listed in the playground log and its timeline opens, with the question, the answer and the model, but without the service named.
 - Another client that leaves out `genki-surface: portal` gets the operator's view; the portal's own client always sends it. A write from the portal by an operator can name an internal service, for example in the 409 that says what still uses a secret.
 - Checks made for a caller who does not see internal services, such as whether a dataset or block is in use, do not count them: an operator keeps an internal service working. Jobs that run outside a request, including the worker, see every service.
+
+## Verified by
+
+- Promote and roll back on the new service page: `apps/portal/src/screens/service-v3/advanced.test.tsx` "an owner can promote and roll back from the new service page"
+- The old environments address lands under Avansert: `apps/portal/src/screens/service-v3/advanced.test.tsx` "sends the old Miljøer address to Avansert › Utgaver i bruk"
+- The first change starts the testutgave on the new service page: `apps/portal/src/screens/service-v3/setup.test.tsx` "a service without a testutgave can create one from the new service page"
+- The portal adds no environment: `apps/portal/src/screens/service/environments.test.tsx` "offers no second testutgave: a service with only the edition in use says changes wait in the testutgave, and adds no environment"

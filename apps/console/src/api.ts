@@ -77,6 +77,7 @@ import type {
   ConfigVersion,
   DefinitionVersion,
   IngestionBackend,
+  PipelineChunking,
   PipelineRun,
   TenantDefinition,
   TenantDefinitionHistory,
@@ -1238,6 +1239,7 @@ export const createApiClient = ({
         kinds?: string[];
         tenantKinds?: string[];
         backend?: IngestionBackend;
+        chunking?: PipelineChunking;
       }>('GET', path, {
         signal,
       }),
