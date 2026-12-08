@@ -609,10 +609,7 @@ export class IngestionService {
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
-  /**
-   * A dataset's default strategy, parts use and locked pipelines, for the pipeline form (issue 1276).
-   * A deleted pipeline is locked too: a save under its id keeps the chunking it was saved with.
-   */
+  /** A dataset's default strategy, parts kinds and locked pipelines, deleted ones too (issue 1276). */
   async chunking(scope: string, dataset: string) {
     const onKnowledge = this.options.jobs?.runsAsJobs(dataset) ?? false;
     const refused = partsChunkingRefusal(
