@@ -476,4 +476,31 @@
     flex: 0 0 auto;
     align-self: center;
   }
+
+  /* Fields, lists, buttons and notices in the corner «Ny tråd» has; chips stay round. */
+  .uib-filter-field .ds-button,
+  .uib-filter-error .ds-button {
+    --dsc-button-border-radius: var(--genai-filter-button-radius, var(--ds-border-radius-xl));
+  }
+  .uib-filter-field .ds-input {
+    --dsc-input-border-radius: var(--genai-filter-field-radius, var(--ds-border-radius-xl));
+  }
+  .uib-filter-field .ds-suggestion {
+    --dsc-suggestion-list-border-radius: var(
+      --genai-filter-menu-radius,
+      var(--ds-border-radius-xl)
+    );
+    --dsc-suggestion-option-border-radius: var(
+      --genai-filter-menu-radius,
+      var(--ds-border-radius-xl)
+    );
+    --dsc-suggestion-clear-border-radius: var(
+      --genai-filter-button-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  .uib-filter-error .ds-alert,
+  .uib-filter-changed {
+    --dsc-alert-border-radius: var(--genai-filter-notice-radius, var(--ds-border-radius-xl));
+  }
 }

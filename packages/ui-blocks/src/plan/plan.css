@@ -3,9 +3,20 @@
 
 @layer genai.components {
   .uib-plan {
+    --dsc-card-border-radius: var(--genai-plan-border-radius, var(--ds-border-radius-xl));
     display: grid;
     gap: var(--genai-plan-gap, var(--ds-size-3));
     font-family: var(--genai-plan-font-family, var(--ds-font-family)), sans-serif;
+  }
+  /* Its buttons, fields and toggle groups in the corner «Ny tråd» has; the scope chips stay round. */
+  .uib-plan .ds-button {
+    --dsc-button-border-radius: var(--genai-plan-button-radius, var(--ds-border-radius-xl));
+  }
+  .uib-plan .ds-input {
+    --dsc-input-border-radius: var(--genai-plan-field-radius, var(--ds-border-radius-xl));
+  }
+  .uib-plan .ds-toggle-group {
+    --dsc-togglegroup-border-radius: var(--genai-plan-toggle-radius, var(--ds-border-radius-xl));
   }
   .uib-plan-title {
     margin: 0;
