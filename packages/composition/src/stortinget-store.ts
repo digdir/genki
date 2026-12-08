@@ -134,7 +134,17 @@ export interface StortingetStore {
   question(
     by: { id: number } | { session: string; number: number },
   ): Promise<StortingetQuestion | undefined>;
+  /** Every stored case's committee and publication links, for the stortinget source (issue 1322). */
+  caseLinks(): Promise<CaseLinks[]>;
+  /** Every answered question without its texts, for the stortinget source (issue 1322). */
+  answeredQuestions(): Promise<AnsweredQuestion[]>;
 }
+
+export type CaseLinks = Pick<StortingetCase, 'id' | 'session' | 'committee' | 'publications'>;
+export type AnsweredQuestion = Pick<
+  StortingetQuestion,
+  'id' | 'number' | 'session' | 'title' | 'to' | 'dated'
+> & { answered: string };
 
 /** Lower case, and letters only, for the memory store's matching. */
 const fold = (text: string) => text.toLowerCase().normalize('NFC');
@@ -279,6 +289,33 @@ export class MemoryStortinget implements StortingetStore {
     return [...this.caseRows.values()]
       .filter((c) => c.id === id)
       .sort((a, b) => b.session.localeCompare(a.session))[0];
+  }
+
+  async caseLinks(): Promise<CaseLinks[]> {
+    return [...this.caseRows.values()].map((c) => ({
+      id: c.id,
+      session: c.session,
+      committee: c.committee,
+      publications: c.publications,
+    }));
+  }
+
+  async answeredQuestions(): Promise<AnsweredQuestion[]> {
+    return [...this.questionRows.values()].flatMap((q) =>
+      q.answered
+        ? [
+            {
+              id: q.id,
+              number: q.number,
+              session: q.session,
+              title: q.title,
+              to: q.to,
+              dated: q.dated,
+              answered: q.answered,
+            },
+          ]
+        : [],
+    );
   }
 
   async question(by: { id: number } | { session: string; number: number }) {

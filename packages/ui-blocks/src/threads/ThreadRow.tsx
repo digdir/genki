@@ -30,10 +30,24 @@ export interface ThreadRowProps {
 /** Where the hover box is drawn, in viewport coordinates. */
 interface Anchor {
   top: number;
-  left: number;
-  /** The row's width, which a wrapping row's box keeps, so it opens downward over the row. */
-  width: number;
+  /** From the window's inline-start edge to the box's, so it mirrors in a right-to-left page. */
+  start: number;
 }
+
+/** The width a fixed box's insets are measured in. */
+const viewportWidth = () => document.documentElement.clientWidth || window.innerWidth;
+
+/** A box's top, and its edges along the line, each measured from the window's inline-start edge. */
+const edgesOf = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  if (getComputedStyle(element).direction !== 'rtl')
+    return { top: box.top, start: box.left, end: box.right, size: box.width };
+  const width = viewportWidth();
+  return { top: box.top, start: width - box.right, end: width - box.left, size: box.width };
+};
+
+/** The row's whole line, its «…» included, which the pointer crosses on its way to the box. */
+const lineOf = (row: HTMLElement) => row.closest<HTMLElement>('.uib-threads-row') ?? row;
 
 /** One thread: a link named by its title alone, with a box showing what its lines cut off. */
 export const ThreadRow = ({
@@ -88,19 +102,43 @@ export const ThreadRow = ({
     const row = rowRef.current;
     // Only when something is hidden: a box repeating a title already seen whole gives nothing.
     if (!row || !clipped) return;
-    const box = row.getBoundingClientRect();
-    setAnchor({ top: box.top, left: box.left, width: box.width });
-  }, [clipped]);
+    if (!wrap) {
+      const edges = edgesOf(row);
+      setAnchor({ top: edges.top, start: edges.start });
+      return;
+    }
+    // Beside the line, outside the list, so every row stays where it can be clicked.
+    const edges = edgesOf(lineOf(row));
+    // A narrow window has less room beside the list than a row is wide: no box, and no row covered.
+    if (viewportWidth() - edges.end < edges.size) return;
+    setAnchor({ top: edges.top, start: edges.end });
+  }, [clipped, wrap]);
 
   const hide = useCallback(() => setAnchor(undefined), []);
 
   // The box hangs past the row's edge, so moving onto it is not a leave (WCAG 1.4.13, hoverable).
-  const leave = useCallback((event: PointerEvent<Element>) => {
-    const to = event.relatedTarget;
-    const node = to instanceof Node ? to : null;
-    if (node && (rowRef.current?.contains(node) || overlayRef.current?.contains(node))) return;
-    setAnchor(undefined);
-  }, []);
+  const leave = useCallback(
+    (event: { relatedTarget: EventTarget | null }) => {
+      const to = event.relatedTarget;
+      const node = to instanceof Node ? to : null;
+      const row = rowRef.current;
+      const held = row && wrap ? lineOf(row) : row;
+      if (node && (held?.contains(node) || overlayRef.current?.contains(node))) return;
+      setAnchor(undefined);
+    },
+    [wrap],
+  );
+
+  // On its way to the box beside it the pointer crosses the row's «…», which is outside the link.
+  const open = anchor !== undefined;
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!open || !wrap || !row) return;
+    const line = lineOf(row);
+    if (line === row) return;
+    line.addEventListener('pointerleave', leave);
+    return () => line.removeEventListener('pointerleave', leave);
+  }, [open, wrap, leave]);
 
   const meta = (withTime: boolean) =>
     time || dataset || done ? (
@@ -165,18 +203,9 @@ export const ThreadRow = ({
   );
 };
 
-const clipping = new Set(['auto', 'scroll', 'hidden', 'clip']);
-
-/** Where the list is seen, in viewport coordinates: the box it scrolls in, or else the window. */
-const clipOf = (from: Element | null): { top: number; bottom: number } => {
-  for (let node = from; node; node = node.parentElement)
-    if (clipping.has(getComputedStyle(node).overflowY)) return node.getBoundingClientRect();
-  return { top: 0, bottom: window.innerHeight };
-};
-
 interface RowOverlayProps {
   anchor: Anchor;
-  /** A wrapping row's box: the row's width and size, opening downward over the row. */
+  /** A wrapping row's box: beside the row, outside the list, at the panel's size. */
   wrap: boolean;
   /** Escape, a scroll, a resize: anything that ends the hover from outside. */
   onDismiss: () => void;
@@ -185,10 +214,7 @@ interface RowOverlayProps {
   children: ReactNode;
 }
 
-/**
- * The whole row again, across the panel's edge, or down over the row when it wraps (WCAG 1.4.13:
- * dismissible, hoverable, persistent).
- */
+/** The whole row again, over it or, when it wraps, beside it (WCAG 1.4.13: dismissible, hoverable, persistent). */
 const RowOverlay = ({
   anchor,
   wrap,
@@ -215,18 +241,14 @@ const RowOverlay = ({
     };
   }, [onDismiss]);
 
-  // A wrapping row's box opens downward, so from a row at the end of the list it would run past
-  // where the list scrolls, over what is pinned under it: the reader at the panel's foot and the
-  // line over it, which stay in sight for the focus (WCAG 2.4.11). It moves up as far as it must,
-  // and is never taller than that box. Before the paint, so it is never drawn where it would cover.
+  // Up from the window's foot and never taller than the window, before the paint, so it is never cut.
   const [fit, setFit] = useState<{ top: number; room: number }>();
   useLayoutEffect(() => {
     const box = ref.current;
     if (!wrap || !box) return;
-    const clip = clipOf(box.parentElement);
-    const room = clip.bottom - clip.top;
+    const room = window.innerHeight;
     const height = Math.min(box.getBoundingClientRect().height, room);
-    setFit({ top: Math.min(Math.max(anchor.top, clip.top), clip.bottom - height), room });
+    setFit({ top: Math.max(Math.min(anchor.top, room - height), 0), room });
   }, [anchor, wrap, ref]);
 
   return (
@@ -238,14 +260,13 @@ const RowOverlay = ({
       data-size={wrap ? undefined : 'sm'}
       style={{
         insetBlockStart: `${fit?.top ?? anchor.top}px`,
-        insetInlineStart: `${anchor.left}px`,
+        insetInlineStart: `${anchor.start}px`,
         ...(wrap
-          ? {
-              inlineSize: `${anchor.width}px`,
-              ...(fit ? { maxBlockSize: `${fit.room}px` } : {}),
-            }
+          ? fit
+            ? { maxBlockSize: `${fit.room}px` }
+            : {}
           : {
-              maxInlineSize: `calc(100vw - ${anchor.left}px - var(--genai-threads-overlay-edge-gap, var(--ds-size-4)))`,
+              maxInlineSize: `calc(100vw - ${anchor.start}px - var(--genai-threads-overlay-edge-gap, var(--ds-size-4)))`,
             }),
       }}
     >

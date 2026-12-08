@@ -83,12 +83,19 @@ const citedBy = (raw: unknown): { markers?: string[] } =>
 const wholePage = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 
-/** An excerpt's page, the page it ends on when later, and its PDF at that page (http or https). */
+/** An http or https address that opens an element of its page, `#<id>` (issue 1351). */
+const elementLink = (url: string | undefined) =>
+  url !== undefined && /^https?:\/\/[^#]*#./i.test(url) ? url : undefined;
+
+/** An excerpt's pages and its http(s) PDF at its page, else its web page at its element. */
 const pageOf = (e: Record<string, unknown>) => {
   const page = wholePage(e.page);
-  if (page === undefined) return {};
-  const end = wholePage(e.page_end);
   const url = str(e.url);
+  if (page === undefined) {
+    const link = elementLink(url);
+    return link === undefined ? {} : { url: link };
+  }
+  const end = wholePage(e.page_end);
   return {
     page,
     ...(end !== undefined && end > page ? { pageEnd: end } : {}),

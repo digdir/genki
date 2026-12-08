@@ -5,6 +5,7 @@ import {
   type StortingetStore,
   type StortingetSync,
 } from '@genai/composition';
+import type { HostPacer } from '@genai/ingest';
 
 /** data.stortinget.no into the store for stortinget@1, nightly and at start, on one replica (ADR 0082). */
 
@@ -12,6 +13,8 @@ export interface StortingetJobDeps {
   configEntries: ConfigEntryStore;
   store: StortingetStore;
   guard: GuardedRequest;
+  /** The host pacer the stortinget source's calls wait in too (issue 1322). */
+  pacer?: HostPacer;
   log: (msg: string, extra?: Record<string, unknown>) => void;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
@@ -38,6 +41,7 @@ export const stortingetJob = (deps: StortingetJobDeps) => {
         configEntries: deps.configEntries,
         store: deps.store,
         guard: deps.guard,
+        ...(deps.pacer ? { pacer: deps.pacer } : {}),
         now: deps.now ?? (() => new Date()),
         ...(deps.sleep ? { sleep: deps.sleep } : {}),
         ...(missingOnly ? { missingOnly } : {}),

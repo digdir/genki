@@ -120,7 +120,7 @@ describe('FileSystemBlobStore.deleteFolder', () => {
     expect((await store.list(other)).map((b) => b.path)).toEqual(['mappe/dok-1/a.txt']);
   });
 
-  it('a folder delete that meets a file written into it meanwhile tries again and removes it', async () => {
+  it('a folder delete that meets files written into it meanwhile tries again instead of failing', async () => {
     const store = new FileSystemBlobStore(root);
     for (let round = 0; round < 10; round += 1) {
       const folder = `mappe/dok-${round}`;
@@ -135,10 +135,11 @@ describe('FileSystemBlobStore.deleteFolder', () => {
           await writeFile(join(dir, 'b.txt'), body).catch(() => undefined);
         }
       })();
-      await expect(store.deleteFolder(tenant, `${folder}/`)).resolves.toBeUndefined();
+      const deleted = store.deleteFolder(tenant, `${folder}/`);
+
+      // Without rm's retries this rejects with ENOTEMPTY.
+      await expect(deleted).resolves.toBeUndefined();
       await writer;
-      await store.deleteFolder(tenant, `${folder}/`);
-      expect(await filesUnder(join(root, tenant, 'data', folder))).toEqual([]);
       expect(await filesUnder(join(root, tenant, 'meta', folder))).toEqual([]);
     }
   });

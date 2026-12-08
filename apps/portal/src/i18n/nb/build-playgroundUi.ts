@@ -116,6 +116,8 @@ export const playgroundUi = {
     detailPages: '{from} til {to}',
     readPage: 'Les side {page}',
     readPageNewTab: 'Les side {page} i {title} (åpnes i ny fane)',
+    readSection: 'Les avsnittet',
+    readSectionNewTab: 'Les avsnittet i {title} (åpnes i ny fane)',
     detailRelevance: 'Relevans',
     sourceOf: 'Kilde {n} av {total}: {title}',
     previousSource: 'Forrige kilde',

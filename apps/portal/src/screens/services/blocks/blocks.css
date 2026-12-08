@@ -216,9 +216,16 @@
   zoom: calc(1 / var(--preview-scale, 1));
 }
 
-/* A thread's title over its row has the row's text size; its box keeps screen-size padding. */
+/* A thread's whole title has the row's text size; its box keeps screen-size padding. */
 .service-preview-frame .uib-threads-overlay > * {
   zoom: var(--preview-scale, 1);
+}
+
+/* The box beside a row in the design's list is as many characters wide as at full size. */
+.service-preview-frame .uib-threads[data-variant='nav'] .uib-threads-overlay {
+  max-inline-size: calc(
+    var(--genai-threads-overlay-max-inline-size, 45ch) * var(--preview-scale, 1)
+  );
 }
 
 .service-preview-frame {

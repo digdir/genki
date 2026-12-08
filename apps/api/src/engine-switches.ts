@@ -431,7 +431,12 @@ export const createEngineSwitchesModule =
       if (parts) return t('operations.switchPartsPipeline', { pipeline: parts.id });
       // A cellar source fills only a dataset on the knowledge database (issue 1376).
       const cellar = pipelines.find((p) => p.spec.source.kind === 'cellar');
-      return cellar ? t('operations.switchCellarPipeline', { pipeline: cellar.id }) : undefined;
+      if (cellar) return t('operations.switchCellarPipeline', { pipeline: cellar.id });
+      // So does a stortinget source (issue 1322).
+      const stortinget = pipelines.find((p) => p.spec.source.kind === 'stortinget');
+      return stortinget
+        ? t('operations.switchStortingetPipeline', { pipeline: stortinget.id })
+        : undefined;
     };
 
     const exporterOf = (item: CatalogItem, signal: AbortSignal) => {

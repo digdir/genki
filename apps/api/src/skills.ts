@@ -1743,7 +1743,7 @@ export const skillsModule: PlatformModuleFactory = (deps: ModuleDeps) => {
           fileName: `${id}.zip`,
           contentBase64: Buffer.from(zip).toString('base64'),
         });
-      return c.body(zip.slice().buffer, 200, {
+      return c.body(new Uint8Array(zip), 200, {
         'content-type': 'application/zip',
         'content-disposition': `attachment; filename="${id}.zip"`,
       });

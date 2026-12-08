@@ -12,6 +12,7 @@ import {
   doclingIdentity,
   doclingPages,
   doclingParts,
+  failedStep,
   FileUnreachable,
   knowledgeListingOf,
   onePage,
@@ -1063,6 +1064,23 @@ describe('stored conversions', () => {
       handler(s.work.knowledge, 'knowledge.convert')(job('knowledge.convert', sent[0]?.data ?? {})),
     ).rejects.toThrow(/failed: TypeError ← ECONNRESET$/);
     expect(await stored(await sha(pdf))).toEqual([]);
+  }, 60_000);
+
+  it('a convert job whose fetch fails names the step fetch, not convert', async () => {
+    await clearConvertJobs();
+    const s = await scenario({
+      fetchError: () =>
+        Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }),
+    });
+    const pdf = reportOf('steg');
+    await s.file('steg.pdf', pdf);
+    const { sent } = await ingest(s);
+
+    const error = await handler(
+      s.work.knowledge,
+      'knowledge.convert',
+    )(job('knowledge.convert', sent[0]?.data ?? {})).catch((e: unknown) => e);
+    expect(failedStep(error)).toBe('fetch');
   }, 60_000);
 
   it("names each cause's code in a failed convert job's error, never its message", async () => {

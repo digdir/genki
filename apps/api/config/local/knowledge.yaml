@@ -85,6 +85,23 @@ datasets:
       in_force_from: range
       end_of_validity: range
       consolidated_to: range
+  - id: digdir/stortinget
+    name: Stortinget
+    description: Stortingets innstillinger fra 2011-2012 og alle besvarte skriftlige spørsmål, fra data.stortinget.no og holdt à jour hver natt (issue 1322). Delt opp ved kapitler og avsnitt, med innstillingens navn og overskriftssti i det som søkes, for eksempel «Innst. 81 S (2025–2026) > Komiteens merknader». Filtrer på type (innstilling eller question), sesjon, komité, sak (case_id), innstilling (publication), statsråd (minister) og dato. Kilde Stortinget, data.stortinget.no, Norsk lisens for offentlige data (NLOD) 2.0.
+    endpoint: kunnskapsserveren
+    # The generation it is read by; the stortinget pipeline fills it at its first run.
+    generation: g-20261208-c51a2e
+    residency: global
+    embedding: { model: foundry/text-embedding-3-small, dimensions: 1536 }
+    filters:
+      type: multiselect
+      session: multiselect
+      committee: multiselect
+      case_id: multiselect
+      publication: multiselect
+      minister: multiselect
+      title: text
+      date: range
   - id: digdir/genki-docs
     name: GenKI-dokumentasjon
     description: Dokumentasjonen til GenKI selv, lest inn fra filene i koden som kjører

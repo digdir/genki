@@ -1162,10 +1162,11 @@ const readSources = {
 };
 
 describe('agent-loop sources, as headless-rag publishes them', () => {
-  it("a source carries its chunk's page, page range, PDF address and heading path", async () => {
+  it("a source carries its chunk's page, page range, PDF address, element id and heading path", async () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
     const store = new Map([
       ['c1', chunk(1, { page: 12, pageEnd: 13, fileUrl: pdf, headers: ['3 Funn'] })],
+      ['c3', chunk(3, { elementId: 'art_26' })],
       ['c2', chunk(2)],
     ]);
     const out = await run({
@@ -1174,16 +1175,19 @@ describe('agent-loop sources, as headless-rag publishes them', () => {
         primary: {
           loop: [
             () => result('', [call('search', { queries: ['tildelingsbrev'] })]),
-            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2', 'c3'] })]),
           ],
           synth: [() => 'Digdir skal digitalisere offentlig sektor.'],
         },
       },
     });
 
-    expect(out.sources.map((s) => [s.chunkId, s.page, s.pageEnd, s.fileUrl, s.headers])).toEqual([
-      ['c1', 12, 13, pdf, ['3 Funn']],
-      ['c2', undefined, undefined, undefined, undefined],
+    expect(
+      out.sources.map((s) => [s.chunkId, s.page, s.pageEnd, s.fileUrl, s.elementId, s.headers]),
+    ).toEqual([
+      ['c1', 12, 13, pdf, undefined, ['3 Funn']],
+      ['c3', undefined, undefined, undefined, 'art_26', undefined],
+      ['c2', undefined, undefined, undefined, undefined, undefined],
     ]);
   });
 

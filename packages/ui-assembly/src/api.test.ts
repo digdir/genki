@@ -1003,6 +1003,25 @@ describe('a source from the wire', () => {
     ]);
   });
 
+  it('the client keeps an excerpt url that opens its element and has no page', () => {
+    const page = 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj';
+    const { excerpts } = sourceFromWire({
+      title: 'AI-forordningen',
+      document_id: 'eu:32024R1689',
+      excerpts: [
+        { chunk_id: 'c1', text: 'Artikkel 26.', url: `${page}#art_26` },
+        { chunk_id: 'c2', text: 'Uten anker.', url: page },
+        { chunk_id: 'c3', text: 'Skript.', url: 'javascript:alert(1)//#art_26' },
+      ],
+    });
+    expect(excerpts.map((e) => [e.chunkId, e.page, e.url])).toEqual([
+      ['c1', undefined, `${page}#art_26`],
+      // Without a page, only a link to an element on the page is kept.
+      ['c2', undefined, undefined],
+      ['c3', undefined, undefined],
+    ]);
+  });
+
   it('a stored turn from before this change shows its sources as before', async () => {
     const stored = {
       index: 1,

@@ -635,6 +635,39 @@ describe('the cellar listing', () => {
     expect(recitals.texts[0]).toContain('The purpose.');
   });
 
+  it('a document of the EFTA sector E is read like any act', async () => {
+    // The EFTA Surveillance Authority's and the EFTA Court's documents have CELEX numbers starting with E.
+    const efta: FakeWork = { ...beefDecision, celex: 'E2004G0001', title: 'EFTA decision' };
+    const { listed, access } = await listAll({
+      works: [efta],
+      texts: { [efta.celex]: { body: ojAct({ '1': 'EFTA States shall act.' }) } },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, efta.celex).record,
+    );
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('EFTA States shall act.');
+  });
+
+  it('a record that is not a cellar document is refused naming the field that is wrong, never its value', async () => {
+    const { listed, access } = await listAll({ works: [beefDecision] });
+    const record = recordOf(listed, beefDecision.celex).record;
+    const load = (changed: Record<string, unknown>) =>
+      cellarListing(spec(), { access, signal }).load({ ...record, ...changed });
+    await expect(load({ celex: '../32019D0001' })).rejects.toMatchObject({
+      name: 'CellarRecordRefused',
+      detail: 'its celex is not a CELEX number',
+    });
+    await expect(load({ part: 'annexes' })).rejects.toMatchObject({
+      detail: 'its part is not whole, articles or recitals',
+    });
+    await expect(load({ title: undefined })).rejects.toMatchObject({ detail: 'it has no title' });
+    await expect(load({ url: undefined })).rejects.toMatchObject({ detail: 'it has no url' });
+    await expect(load({ fields: undefined })).rejects.toMatchObject({ detail: 'it has no fields' });
+    const refused = await load({ celex: '../32019D0001' }).catch((error: unknown) => error);
+    expect(JSON.stringify(refused) + String(refused)).not.toContain('../');
+  });
+
   it('an act is filtered by its type and by a broader EuroVoc subject of its tags', async () => {
     const { listed } = await listAll({ works: [aiAct, beefDecision] });
     const filter = (doc: ListedDocument, type: string, subject: string) => {

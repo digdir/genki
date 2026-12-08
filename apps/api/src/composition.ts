@@ -18,6 +18,7 @@ import {
   identityOf,
   type ConnectionFacts,
   createFlags,
+  withModelAdmission,
   type DatasetDrops,
   type KnowledgeOrphans,
   type StateAccountsStore,
@@ -646,6 +647,19 @@ export const platformModules: PlatformModuleFactory[] = [
 
 export { defaultServiceLimits, type QuarantinedDefinition } from '@genai/composition';
 export type { Catalogs };
+
+/** The platform runs the writer, the person as actor: a hosted app's login may invoke only its own service. */
+const memoryWriterPrincipal = (person: Principal, tenant: string): Principal => {
+  const system: Principal = {
+    kind: 'agency-system',
+    issuer: 'platform',
+    subject: 'memory-writer',
+    tenant,
+    scopes: ['legacy:query'],
+    actor: person,
+  };
+  return mayInvokeServices(person) ? withModelAdmission(system) : system;
+};
 
 export const serviceRequirement = (resource: string) => ({
   resource,
@@ -3215,7 +3229,8 @@ export const createPlatform = async (input: PlatformInput) => {
           part.mime === PROVENANCE_MIME &&
           (part.body as { json?: { refused?: unknown } }).json?.refused === true,
       );
-      if (run && !refused) await writeMemory(turn);
+      if (run && !refused)
+        await writeMemory(turn).catch(() => input.onWarning?.('memory learning failed: writer'));
     },
   };
   const writeMemory = memoryWriter({
@@ -3231,7 +3246,7 @@ export const createPlatform = async (input: PlatformInput) => {
       let task: string | undefined;
       try {
         const outcome = await moduleDeps.drafts.run({
-          principal,
+          principal: memoryWriterPrincipal(principal, tenant),
           tenant,
           definition: memoryModels.ephemeralService(tenant, service, 'Minne', system, model, {
             kind: 'answer',

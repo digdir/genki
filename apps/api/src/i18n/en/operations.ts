@@ -50,5 +50,7 @@ export const operations = {
     'The ingestion {pipeline} chunks by its conversion parts, which only the knowledge database has.',
   switchCellarPipeline:
     'The ingestion {pipeline} reads from CELLAR, which only the knowledge database can be filled from.',
+  switchStortingetPipeline:
+    'The ingestion {pipeline} reads from Stortinget, which only the knowledge database can be filled from.',
   switchRunCancelled: 'The run {run} was cancelled.',
 } satisfies Translation<typeof source>;

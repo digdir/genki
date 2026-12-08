@@ -483,12 +483,14 @@ export const sourceRecord = (c: Chunk): SourceRecord => ({
   ...(c.page === undefined ? {} : { page: c.page }),
   ...(c.pageEnd === undefined ? {} : { pageEnd: c.pageEnd }),
   ...(c.fileUrl === undefined ? {} : { fileUrl: c.fileUrl }),
+  ...(c.elementId === undefined ? {} : { elementId: c.elementId }),
   ...(c.document === undefined ? {} : { document: c.document }),
   ...(c.position === undefined ? {} : { position: c.position }),
   ...(c.version === undefined ? {} : { version: c.version }),
   ...(c.publishedAt === undefined ? {} : { publishedAt: c.publishedAt }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
+  ...(c.concernedYear === undefined ? {} : { concernedYear: c.concernedYear }),
   ...(c.own === undefined ? {} : { own: c.own }),
 });
 
