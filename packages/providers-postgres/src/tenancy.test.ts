@@ -119,7 +119,7 @@ describe('postgres conversations', () => {
 
     expect(created).toMatchObject({ topic: 'Hemmelig tittel', tags: ['a', 'b'], userId: 'kari' });
     expect(messages?.map((m) => [m.role ?? null, m.text])).toEqual([
-      ['system', 'You are a helpful assistant.'],
+      ['system', 'Answer the questions in this conversation.'],
       [null, ''],
       ['user', 'Hva står i tildelingsbrevet?'],
       ['assistant', 'Det står [1]'],

@@ -60,6 +60,7 @@ import type { ModuleDeps } from './platform-modules.js';
 import { serviceDrafts } from './service-drafts.js';
 import { chooseEnvironment } from './service-environments.js';
 import { runCanceller } from './tenant-run-cancel.js';
+import { platformRefusalPatterns } from './refusal-patterns.js';
 
 export const judgedModels = (byModel: DraftModelUsage[]) =>
   byModel.filter(judgedAgainst).map((m) => m.model);
@@ -662,6 +663,7 @@ export const serviceEval = (
           context: {
             servedModels: usedModels.length ? usedModels : served,
             modelFamily: choice.familyOf,
+            refusalPatterns: platformRefusalPatterns,
           },
         },
       );
