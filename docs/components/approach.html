@@ -489,6 +489,26 @@
                   <td>the list: the spinner (pinned)</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-approach-mark-warning-background</code></td>
+                  <td><code>--ds-color-warning-surface-tinted</code></td>
+                  <td>the list: a warning step's mark</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-warning-color</code></td>
+                  <td><code>--ds-color-warning-text-subtle</code></td>
+                  <td>a warning or stopped step's icon, and «stoppet»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-failed-background</code></td>
+                  <td><code>--ds-color-danger-surface-tinted</code></td>
+                  <td>the list: a failed step's mark</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-failed-color</code></td>
+                  <td><code>--ds-color-danger-text-subtle</code></td>
+                  <td>a failed step's icon, and «feilet»</td>
+                </tr>
+                <tr>
                   <td><code>--genai-approach-entry-gap</code></td>
                   <td><code>--ds-size-1</code></td>
                   <td>the list: between a step's title and its line</td>
@@ -645,9 +665,21 @@
                 again in a row as one step, so it draws no count.
               </li>
               <li>
-                Each step is done, in progress or waiting. The status is always text: «· pågår» and
-                «· venter» are visible, «ferdig» is for screen readers. The step in progress has
+                Each step is done, in progress, waiting, stopped, failed or a warning. The status is
+                always text: «· pågår», «· venter», «· stoppet» and «· feilet» are visible, «ferdig»
+                and «med avvik» are for screen readers. A warning or stopped step has a warning icon
+                in the warning colour before its title, a failed step one in the danger colour, so
+                it stands apart from a normal step in every variant. The step a stopped or failed
+                run ended on says so, never «ferdig». The step in progress has
                 <code>aria-current="step"</code>. A step that waits shows only its title.
+              </li>
+              <li>
+                The hosted assistant shows what the run skipped or threw away as warning steps: a
+                check skipped for time («Hoppet over kontrollen, tiden var ute»), a loop out of time
+                («Tiden gikk ut»), claims taken out («Fjernet påstander kildene ikke støtter»), a
+                discarded draft («Forkastet et utkast») and a cut answer («Svaret ble kuttet»). A
+                renumbering of markers is not shown. A read that found nothing is a warning with
+                «Noe kunne ikke leses», and its passages are not counted as read.
               </li>
               <li>
                 One polite live region says «Steg 4 av 7: …» when the step in progress changes,
