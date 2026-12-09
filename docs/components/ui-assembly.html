@@ -45,8 +45,9 @@
               </dd>
               <dt>Drawn by</dt>
               <dd>
-                The app builder's «Prøv», and the UI blocks preview, which is kunnskapsassistenten
-                built from blocks
+                The hosted assistant, also in the app builder's «Prøv», which frames it with the
+                draft (ADR 0092), and the UI blocks preview, which is kunnskapsassistenten built
+                from blocks
               </dd>
               <dt>Made from</dt>
               <dd>The UI blocks preview's own wiring, and kunnskapsassistenten's views</dd>
@@ -334,6 +335,10 @@
                 every thread under the key.
               </li>
               <li>
+                <code>openThread</code>: the thread to open first when the address names none, such
+                as the one a preview had on screen before its frame loaded again.
+              </li>
+              <li>
                 <code>storage</code>: where the reader's choices are kept, such as
                 <code>browserStorage('preview.')</code>.
               </li>
@@ -394,6 +399,30 @@
                 <code>onRename</code> and <code>onDelete</code> that only log and say what they
                 would have done, so a real thread is never changed. «Sender …» shows for a moment,
                 as a real request would.
+              </li>
+            </ul>
+            <h2>For a page that frames the service's app</h2>
+            <p>
+              The portal's «Prøv» frames the service's own app at <code>/preview/</code> on its own
+              origin and hands it the draft (ADR 0092). The bridge between the two is exported here,
+              so neither side writes its own.
+            </p>
+            <ul>
+              <li>
+                <code>createAppPreviewBridge(first, thread)</code>: the framing page's side.
+                <code>show</code> draws a change in the frame without loading it again, and
+                <code>hear</code> learns which thread the frame has on screen. The page sets
+                <code>bridge</code> on its <code>&lt;iframe&gt;</code> as
+                <code>appPreviewProperty</code>.
+              </li>
+              <li>
+                <code>appPreviewOf(window)</code>: the frame's side. It reads the bridge only from
+                its frame element, and only when the parent is of its own origin; otherwise nothing.
+              </li>
+              <li>
+                <code>inOwnRealm(api, bridge.errors)</code>: the framing page's api, with the page's
+                errors made the frame's own, so a refusal, a missing thread and a lost connection
+                are told apart.
               </li>
             </ul>
             <h2>Related</h2>

@@ -58,6 +58,7 @@ export const blocksUi = {
     tryHelp:
       'Try the assistant with the sources you chose in the form. Only you see the draft until you publish.',
     tryLoading: 'Loading the assistant',
+    tryFrameTitle: 'The service as its users see it, with the draft',
     tryNotReady:
       'The setup is not ready to try yet. {problems} Fill in what is missing in Setup, and try again. {notStored}',
     reload: 'Start the conversation again',

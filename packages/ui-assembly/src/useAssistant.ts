@@ -221,6 +221,8 @@ export interface AssistantOptions {
   projectGoalInAnswers?: boolean | undefined;
   /** The thread on screen changed: its id, or `undefined` for a new one. */
   onThreadChange?: ((id: string | undefined) => void) | undefined;
+  /** The thread to open first where the address names none, as a preview that loads again keeps it. */
+  openThread?: string | undefined;
   /** An answer asked with steps came back with them, or without any. */
   onStepsReported?: ((reported: boolean) => void) | undefined;
   /** The clock, for the year a year field's values run up to; tests give a fixed one. */
@@ -475,6 +477,7 @@ export const useAssistant = ({
   keptDocuments: keptApi,
   projectGoalInAnswers = true,
   onThreadChange,
+  openThread,
   onStepsReported,
   now = () => new Date(),
 }: AssistantOptions) => {
@@ -939,8 +942,8 @@ export const useAssistant = ({
     const timer = setTimeout(() => loadDocuments(documentsShown), documentsApi?.pollMs ?? 3000);
     return () => clearTimeout(timer);
   }, [documentsShown, shownKept, loadDocuments, documentsApi, listFailed]);
-  const [currentId, setCurrentId] = useState<string | undefined>(() =>
-    urlThreads ? threadInAddress() : undefined,
+  const [currentId, setCurrentId] = useState<string | undefined>(
+    () => (urlThreads ? threadInAddress() : undefined) ?? openThread,
   );
   // The thread on screen as the reader last chose it, ahead of the render that shows it.
   const showing = useRef(currentId);

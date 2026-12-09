@@ -66,6 +66,23 @@ set +f
 sed -e "s#__CONNECT_SRC__#$connect#g" -e "s#__FRAME_SRC__#$frame#g" /etc/nginx/genki-headers.conf >/tmp/genki/headers.conf
 sed -e 's#X-Frame-Options "DENY"#X-Frame-Options "SAMEORIGIN"#' -e "s#frame-ancestors 'none'#frame-ancestors 'self'#" \
   /tmp/genki/headers.conf >/tmp/genki/headers-same-origin.conf
+# The portal frames the service's own app as its preview, at /preview/ on its own origin (ADR 0092).
+: >/tmp/genki/preview.conf
+if [ "$APP" = portal ]; then
+  cat >/tmp/genki/preview.conf <<'CONF'
+location /preview/ {
+  include /tmp/genki/headers-same-origin.conf;
+  add_header Cache-Control "no-cache" always;
+  try_files $uri $uri/ /preview/index.html;
+}
+
+location /preview/assets/ {
+  include /tmp/genki/headers.conf;
+  add_header Cache-Control "public, max-age=31536000, immutable" always;
+  try_files $uri =404;
+}
+CONF
+fi
 # The BFF (ADR 0034, ADR 0061): /auth/ goes to the API's /bff/auth/, and both carry the
 # hostname and the proxy key, which the API trusts the forwarded hostname by.
 : >/tmp/genki/bff-api.conf

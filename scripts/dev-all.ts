@@ -17,18 +17,24 @@ export interface DevProcess {
   env?: Record<string, string>;
 }
 
-const vite = (name: string, port: number, env: Record<string, string> = {}): DevProcess => ({
+const vite = (
+  name: string,
+  port: number,
+  env: Record<string, string> = {},
+  { app = name, args = [] }: { app?: string; args?: string[] } = {},
+): DevProcess => ({
   name,
   port,
   ...npmCommand([
     'run',
     'dev',
     '--workspace',
-    `apps/${name}`,
+    `apps/${app}`,
     '--',
     '--port',
     String(port),
     '--strictPort',
+    ...args,
   ]),
   env,
 });
@@ -49,6 +55,7 @@ export const defaultPorts = {
   worker: 8081,
   portal: 5173,
   console: 5174,
+  preview: 5178,
   block: 8090,
 };
 
@@ -62,6 +69,7 @@ export const devPorts = (env: Record<string, string | undefined>) => {
     worker: pick('GENAI_WORKER_PORT', defaultPorts.worker),
     portal: pick('GENAI_PORTAL_PORT', defaultPorts.portal),
     console: pick('GENAI_CONSOLE_PORT', defaultPorts.console),
+    preview: pick('GENAI_PREVIEW_PORT', defaultPorts.preview),
     block: pick('GENAI_BLOCK_PORT', defaultPorts.block),
   };
 };
@@ -152,8 +160,15 @@ export const devProcesses = (env: Record<string, string | undefined>): DevProces
           : { WORKER_HEALTH_PORT: String(ports.worker) }),
       },
     },
-    vite('portal', ports.portal, apiEnv),
+    vite('portal', ports.portal, {
+      ...apiEnv,
+      ...(ports.preview === defaultPorts.preview
+        ? {}
+        : { GENAI_PREVIEW_PORT: String(ports.preview) }),
+    }),
     vite('console', ports.console, apiEnv),
+    // The hosted app's own build for the portal's preview, which the portal serves at /preview/.
+    vite('preview', ports.preview, {}, { app: 'assistant', args: ['--base', '/preview/'] }),
   ];
 };
 

@@ -44,3 +44,13 @@ export { blockData, blockState, pickReads, type BlockContext } from './block-dat
 export { RefBlock, type RefBlockProps } from './ref-block.js';
 export { resolveBlock, type RefBlocks, type ResolvedBlock } from './registry.js';
 export type { AboutYouFields, MemoryApi, MemoryView, RememberedItem } from './memory.js';
+export {
+  appPreviewOf,
+  appPreviewProperty,
+  createAppPreviewBridge,
+  inOwnRealm,
+  type AppPreview,
+  type AppPreviewBridge,
+  type AppPreviewHandle,
+  type AppPreviewTheme,
+} from './app-preview.js';

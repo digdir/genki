@@ -109,7 +109,8 @@ export const InterfaceTab = ({
   }, [storedJson, studio]);
   const refBlocks = usePinnedBlocks(api, tenant, pinned);
   const looks = usePinnedLooks(api, tenant, stored);
-  const theme = usePreviewTheme(api, tenant, service, studio);
+  // Unscoped: the frame the service is drawn in has a `:root` of its own.
+  const theme = usePreviewTheme(api, tenant, service, studio, false);
   const run = useMemo(
     () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks, theme }),
     [api, tenant, definition, files, pinned, refBlocks, looks, theme],

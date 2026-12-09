@@ -2,8 +2,7 @@ import type { Locale } from '@genai/i18n';
 import type { RefBlockPayload, ShellSizes } from '@genai/ui-assembly';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
 import type { Decorations } from '@genai/ui-blocks/seasonal';
-import type { ComponentType, ReactNode } from 'react';
-import type { InterfaceLooks } from './looks.js';
+import { loadLook, type InterfaceLooks, type Look } from './looks.js';
 
 export type Text = string | { nb: string; en: string };
 
@@ -50,10 +49,12 @@ export interface HostTheme {
 export const themeStylesheet = (css: string) =>
   /^\/v1\/themes\/[0-9a-f]{64}\.css$/.test(css) ? `/api${css}` : undefined;
 
+/** The theme on the page's `:root`: genki's stylesheet for it, or in a preview the stylesheet itself (`text`). */
 export const showTheme = (
   theme: HostTheme | null | undefined,
   doc: Document,
   chosenScheme: string | null,
+  text?: string,
 ) => {
   const href = theme?.css ? themeStylesheet(theme.css) : undefined;
   const linked = doc.querySelector<HTMLLinkElement>('link[data-genki-theme]');
@@ -66,11 +67,21 @@ export const showTheme = (
     link.href = href;
     if (!linked) doc.head.append(link);
   }
+  const written = doc.querySelector<HTMLStyleElement>('style[data-genki-theme]');
+  if (href || !text) {
+    written?.remove();
+  } else if (written?.textContent !== text) {
+    const style = written ?? doc.createElement('style');
+    style.dataset.genkiTheme = '';
+    style.textContent = text;
+    if (!written) doc.head.append(style);
+  }
   if (chosenScheme) return;
   doc.documentElement.dataset.colorScheme = theme?.colorScheme ?? 'auto';
 };
 
-export const choosesLanguage = (view: HostView) => (view.languages ?? []).length !== 1;
+export const choosesLanguage = (view: Pick<HostView, 'languages'>) =>
+  (view.languages ?? []).length !== 1;
 
 export const languageOf = (view: HostView, preference: Locale | null, locale: Locale): Locale => {
   const languages = view.languages ?? [];
@@ -138,7 +149,7 @@ export const loadPage = async (fetcher: typeof fetch, hostname: string, id: stri
 export interface ShownInterface {
   layout: AssistantLayout;
   blocks: Record<string, RefBlockPayload>;
-  LookScope?: ComponentType<{ children: ReactNode }> | undefined;
+  look?: Look | undefined;
   /** «Dine dokumenter»: only where the service has `uploads.kept` and genki keeps them. */
   ownDocuments?: { maxBytes: number } | undefined;
   /** «Egne dokumenter» in projects: only where the service has project documents on (#1374). */
@@ -170,15 +181,13 @@ export const loadLayout = async (
     projectDocuments?: unknown;
   }>(await fetcher(`/api/v1/models/${encodeURIComponent(model)}/interface`, { headers }));
   if (!shown?.layout) return undefined;
-  const LookScope = shown.looks
-    ? await (await import('./looks.js')).loadLook(shown.looks, document)
-    : undefined;
+  const look = shown.looks ? await loadLook(shown.looks, document) : undefined;
   const ownDocuments = limitOf(shown.ownDocuments);
   const projectDocuments = limitOf(shown.projectDocuments);
   return {
     layout: shown.layout,
     blocks: shown.blocks ?? {},
-    LookScope,
+    look,
     ...(ownDocuments ? { ownDocuments } : {}),
     ...(projectDocuments ? { projectDocuments } : {}),
   };

@@ -57,6 +57,7 @@ export const blocksUi = {
     tryHelp:
       'Prøv assistenten med kildene du valgte i skjemaet. Bare du ser utkastet til du publiserer.',
     tryLoading: 'Henter assistenten',
+    tryFrameTitle: 'Tjenesten slik den ser ut for brukerne, med utkastet',
     tryNotReady:
       'Oppsettet er ikke klart til å prøves ennå. {problems} Fyll ut det som mangler i Oppsett, og prøv igjen. {notStored}',
     reload: 'Start samtalen på nytt',

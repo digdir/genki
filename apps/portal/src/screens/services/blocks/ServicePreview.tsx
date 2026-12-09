@@ -209,7 +209,6 @@ const Preview = ({
           style={{
             width: `${previewDrawWidth(available)}px`,
             zoom: scale,
-            ['--preview-scale' as string]: scale,
             ...(height ? { height: `${height / scale}px` } : {}),
           }}
         >

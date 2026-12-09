@@ -18,6 +18,7 @@ import {
   useNotice,
   useStoredColorScheme,
   type AssistantProfile,
+  type AssistantProps,
 } from '@genai/ui-assembly';
 import { Markdown } from '@genai/ui-blocks';
 import { ArrowLeftIcon, ExternalLinkIcon, FileTextIcon } from '@navikt/aksel-icons';
@@ -42,6 +43,7 @@ import {
 import { bffSignIn, type HostSession, type HostSignIn, type SignedIn } from './bff';
 import type { HostLogin, Login } from './login';
 import { useT } from './i18n';
+import { LookScope, type Look } from './looks';
 
 export interface AppProps {
   hostname: string;
@@ -137,7 +139,10 @@ const PageView = ({ fetcher, host, id }: { fetcher: typeof fetch; host: HostView
   );
 };
 
-const profileMenu = (host: HostView, locale: Locale): AssistantProfile['menu'] => ({
+export const profileMenu = (
+  host: Pick<HostView, 'menu'>,
+  locale: Locale,
+): AssistantProfile['menu'] => ({
   extra: host.menu.map((item) =>
     'page' in item
       ? {
@@ -154,6 +159,43 @@ const profileMenu = (host: HostView, locale: Locale): AssistantProfile['menu'] =
         },
   ),
 });
+
+type HostAssistantProps = Omit<
+  AssistantProps,
+  'service' | 'tenant' | 'shellSizes' | 'decorations' | 'colorScheme' | 'language'
+> & {
+  host: Pick<HostView, 'service' | 'tenant' | 'theme' | 'languages'>;
+  look: Look | undefined;
+};
+
+/** The assistant as the host draws it, in the host's look, scheme and language: the app's and its preview's. */
+export const HostAssistant = ({ host, look, ...props }: HostAssistantProps) => {
+  const { locale, setPreference } = useLocale();
+  const [colorScheme, setColorScheme] = useStoredColorScheme('assistant.colorScheme');
+  const themeScheme = host.theme?.colorScheme ?? 'auto';
+  // The theme's scheme until the reader picks one, also when a preview's theme changes after this drew.
+  useEffect(() => {
+    if (!chosenScheme()) setColorScheme(themeScheme);
+  }, [themeScheme, setColorScheme]);
+  return (
+    <LookScope look={look}>
+      <Assistant
+        {...props}
+        shellSizes={host.theme?.shell}
+        decorations={host.theme?.decorations}
+        service={host.service}
+        tenant={host.tenant}
+        colorScheme={colorScheme}
+        onColorSchemeChange={(scheme) => {
+          markChosen();
+          setColorScheme(scheme);
+        }}
+        language={locale}
+        {...(choosesLanguage(host) ? { onLanguageChange: setPreference } : {})}
+      />
+    </LookScope>
+  );
+};
 
 const AssistantPane = ({
   fetcher,
@@ -173,8 +215,7 @@ const AssistantPane = ({
   files: boolean;
 }) => {
   const t = useT();
-  const { locale, setPreference } = useLocale();
-  const [colorScheme, setColorScheme] = useStoredColorScheme('assistant.colorScheme');
+  const { locale } = useLocale();
   const [signedOut, setSignedOut] = useState(false);
   const watching = onSignInAgain !== undefined;
   const layout = useLoaded<ShownInterface>(() => {
@@ -190,8 +231,6 @@ const AssistantPane = ({
     const inLocale = inLanguage(layout.value.layout, locale);
     return session.guest ? withoutGuestBlocks(inLocale) : inLocale;
   }, [layout, locale, session.guest]);
-  const refBlocks = layout.kind === 'ok' ? layout.value.blocks : undefined;
-  const LookScope = layout.kind === 'ok' ? layout.value.LookScope : undefined;
   const ownDocuments = layout.kind === 'ok' ? layout.value.ownDocuments : undefined;
   const projectDocuments = layout.kind === 'ok' ? layout.value.projectDocuments : undefined;
   const api = useMemo(
@@ -257,23 +296,14 @@ const AssistantPane = ({
     );
   if (!shown || !api) return alone(<Paragraph>{t('host.noLayout')}</Paragraph>);
   const assistant = (
-    <Assistant
-      api={api}
+    <HostAssistant
+      host={host}
       layout={shown}
-      refBlocks={refBlocks}
-      shellSizes={host.theme?.shell}
-      decorations={host.theme?.decorations}
-      service={host.service}
-      tenant={host.tenant}
+      look={layout.kind === 'ok' ? layout.value.look : undefined}
+      api={api}
+      refBlocks={layout.kind === 'ok' ? layout.value.blocks : undefined}
       profile={profile}
       storage={storage}
-      colorScheme={colorScheme}
-      onColorSchemeChange={(scheme) => {
-        markChosen();
-        setColorScheme(scheme);
-      }}
-      language={locale}
-      {...(choosesLanguage(host) ? { onLanguageChange: setPreference } : {})}
       onNotice={say}
       onFeedback={api.sendFeedback}
       onRename={api.renameThread}
@@ -297,7 +327,7 @@ const AssistantPane = ({
               : t('host.guestLineNoOwner')}
           </p>
         ) : null}
-        {LookScope ? <LookScope>{assistant}</LookScope> : assistant}
+        {assistant}
       </div>
       {signedOutPage}
       {notice}
@@ -372,7 +402,7 @@ const goTo = (url: string) => window.location.assign(url);
 
 const chosenKey = 'assistant.colorSchemeChosen';
 
-const chosenScheme = () => {
+export const chosenScheme = () => {
   try {
     const stored = localStorage.getItem('assistant.colorScheme');
     let chosen = localStorage.getItem(chosenKey);

@@ -69,6 +69,7 @@ export const usePreviewTheme = (
   tenant: string,
   service: string | undefined,
   on: boolean,
+  scoped = true,
 ): PreviewTheme | undefined => {
   const [state] = useAsync(
     async (signal): Promise<PreviewTheme | undefined> => {
@@ -82,13 +83,13 @@ export const usePreviewTheme = (
         ? await api.themes.stylesheet(entry.css, signal).catch(() => undefined)
         : undefined;
       return {
-        css: css ? scopeThemeCss(css) : undefined,
+        css: css && scoped ? scopeThemeCss(css) : css,
         shell: entry.theme.shell,
         colorScheme: entry.theme.colorScheme,
         decorations: entry.theme.decorations,
       };
     },
-    [api, tenant, service, on],
+    [api, tenant, service, on, scoped],
   );
   return state.status === 'ready' ? state.data : undefined;
 };

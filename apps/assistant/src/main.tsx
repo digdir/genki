@@ -27,7 +27,12 @@ const signIn = (login: HostLogin) =>
   });
 const language = storedPreference(window.localStorage);
 const root = document.getElementById('root');
-if (root)
+// The portal's preview build loads the preview apart, so the host's own first load does not carry it.
+if (root && import.meta.env.BASE_URL === '/preview/')
+  void import('./preview').then(({ drawPreview }) =>
+    drawPreview(root, import.meta.env.BASE_URL, window),
+  );
+else if (root)
   createRoot(root).render(
     <StrictMode>
       <LocaleProvider
