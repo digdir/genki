@@ -1,6 +1,6 @@
 # 0070 Versioned content master keys
 
-Status: proposed, 2026-11-21 (built)
+Status: proposed, 2026-11-21 (built; wrapped keys bound to tenant and scope, algorithms in the crypto policy, 2026-12-09)
 
 ## Context
 
@@ -18,15 +18,22 @@ Stored content is sealed with AES-256-GCM under a content key per organisation a
 ### Stored format
 
 - A wrapped content key in the untagged form is 60 bytes: a 12-byte random nonce, the 16-byte GCM tag and the 32-byte ciphertext, with the authenticated data `content-key`. It is always version 1. Every key wrapped before this record has this form and still opens.
-- A tagged wrapped key is 65 bytes: a 5-byte header, then the same three parts. The header is `0x47 0x4b` (`GK`), the format byte `0x01` (AES-256-GCM, 12-byte nonce, 16-byte tag) and the master key version as an unsigned 16-bit big-endian number. The authenticated data is the header followed by `content-key`, so a changed version, format or magic makes the key fail to open; it never opens under another master key.
+- A tagged wrapped key is 65 bytes: a 5-byte header, then the same three parts. The header is `0x47 0x4b` (`GK`), a format byte and the master key version as an unsigned 16-bit big-endian number. The authenticated data is the header followed by `content-key`, so a changed version, format or magic makes the key fail to open; it never opens under another master key.
+- Format byte `0x01` is AES-256-GCM with a 12-byte nonce and a 16-byte tag. Format byte `0x02` is the same cipher with `\0<tenant>\0<scope>` after `content-key` in the authenticated data, so a wrapped key copied to another organisation's or scope's row fails to open (#917). Versions 2 and up are written in format `0x02`; keys already written in format `0x01` still open, for any row, until the re-wrap moves them.
 - The length tells the two forms apart. Any other length, magic or format, or version 0, is refused as not a wrapped content key, and a version whose key is not configured is refused with an error that names the version.
-- Version 1 is written untagged, and versions 2 and up are written tagged. A revision from before this record can therefore open every key this one writes until a second master key is active, and the first deploy and its rollback are safe.
-- Sealed values (`seal` and `open` in `packages/providers-postgres/src/crypto.ts`) keep the untagged form when written. `open` also reads the same header in front of a sealed value, with the header in the authenticated data, but ignores its version field, since the caller picks the content key; only a wrapped key selects its master key by version. The header is there so a later change that needs a second algorithm can start writing it in one release. An untagged value whose nonce happens to start with the header's three bytes (one in about 16 million) still opens, since `open` tries the untagged form when the tagged one fails.
+- Version 1 is written untagged, and versions 2 and up are written tagged. The untagged form keeps the constant authenticated data, so a version 1 key is bound only once a rotation re-wraps it. A revision from before this record can therefore open every key this one writes until a second master key is active, and the first deploy and its rollback are safe.
+- Sealed values (`seal` and `open` in `packages/providers-postgres/src/crypto.ts`) keep the untagged form when written. `open` also reads the same header in front of a sealed value, with the header in the authenticated data, but ignores its version field, since the caller picks the content key; only a wrapped key selects its master key by version. The header is there so a later change that needs a second algorithm can start writing it in one release. An untagged value whose nonce happens to start with a header's three bytes (about two in 16 million) still opens, since `open` tries the untagged form when the tagged one fails.
 - Every GCM operation fixes the tag length at 16 bytes, so a value with a shortened tag is refused.
+
+### Crypto policy
+
+- Every format byte, its cipher, nonce and tag length and its binding is named in `packages/crypto-policy/src/index.ts` (`contentFormats`, `contentPolicy`), which also names the hashes, HMACs and key derivation genki uses, by purpose. `packages/providers-postgres/src/crypto.ts` reads the suite from the format byte and names no algorithm.
+- `scripts/crypto-lint.ts` (`npm run crypto:lint`, in the CI static job) fails on an algorithm name written as a string literal in `apps/*/src` or `packages/*/src` outside the policy package, where it picks an algorithm: an argument to a known crypto function (also under an aliased import), the value of an algorithm-named key such as `alg`, `algorithms` or `hash`, a constant, or a crypto call inside code carried as a string. It guards against drift in algorithm names, not against a deliberate workaround: it does not follow an algorithm through variables, other modules, element access or template strings with substitutions, and does not read test files or `scripts/`. The entries in `scripts/crypto-lint.json`, each with a reason and a count, are the exceptions.
+- A swap adds a format byte to the policy and makes it the one written. It ships in two releases, readers first: a revision that does not know a format byte refuses it as not a wrapped content key. Once a year the swap drill test proves this still needs no change in the callers.
 
 ### Re-wrap
 
-`rewrapContentKeys` in `packages/providers-postgres/src/rewrap.ts`, run by `npm run content:rewrap` or `node scripts/content-rewrap.ts` in the API image, selects every row of `content_keys` not in the active version's form, in batches ordered by tenant and scope, each in its own transaction with platform access (`content-key-rewrap`). For each row it opens the key with any configured version, wraps it with the active one and writes it back only if the row still holds the bytes it read. It prints one JSON line per batch with counts, and at the end the tenant, the SHA-256 of the scope (scopes can hold a person's subject) and the reason of up to 50 keys it could not open, which it leaves as they were. It exits with 1 when any key failed. `--dry-run` opens every pending key and writes nothing; `--batch-size=<n>` sets the batch, 500 by default. A second run finds nothing to do, and a stopped run picks up where it left off, since only rows not yet in the active form are selected.
+`rewrapContentKeys` in `packages/providers-postgres/src/rewrap.ts`, run by `npm run content:rewrap` or `node scripts/content-rewrap.ts` in the API image, selects every row of `content_keys` not in the active version's form, in batches ordered by tenant and scope, each in its own transaction with platform access (`content-key-rewrap`). For each row it opens the key with any configured version and the row's tenant and scope, wraps it with the active one, bound to the same tenant and scope, and writes it back only if the row still holds the bytes it read. It prints one JSON line per batch with counts, and at the end the tenant, the SHA-256 of the scope (scopes can hold a person's subject) and the reason of up to 50 keys it could not open, which it leaves as they were. It exits with 1 when any key failed. `--dry-run` opens every pending key and writes nothing; `--batch-size=<n>` sets the batch, 500 by default. A second run finds nothing to do, and a stopped run picks up where it left off, since only rows not yet in the active form are selected.
 
 ### Rotation procedure
 
@@ -42,7 +49,7 @@ The next rotation adds `content-master-key-3` the same way.
 
 - Before step 2: remove the new key and `CONTENT_MASTER_KEY_ACTIVE` and deploy. Nothing was wrapped with it.
 - After step 2 or 3: set `CONTENT_MASTER_KEY_ACTIVE` to the old version with both keys still set, deploy, and run the re-wrap. Every key goes back to the old version's form (the untagged form for version 1), and the new key can then be removed.
-- Reverting the code of this record is safe while version 1 is active. After a later version has wrapped keys, roll the keys back to version 1 first, as above.
+- Reverting the code of this record is safe while version 1 is active. After a later version has wrapped keys, roll the keys back to version 1 first, as above. The same holds for the binding of 2026-12-09: a revision from before it refuses keys in format `0x02`.
 
 ## Why
 
@@ -58,5 +65,14 @@ The next rotation adds `content-master-key-3` the same way.
 - Operators can replace the content master key without making content unreadable; `docs/security/README.md` and `infra/README.md` describe the steps.
 - A leaked master key also opens the keys in backups taken before the re-wrap. Rotation limits what a leak exposes from then on, not what is already copied.
 - The knowledge database keeps no content keys of its own. `new LocalKeyWrapper(key)` with one key, as the tests use it, still means version 1.
-- Not covered: a wrapped content key's authenticated data is the constant `content-key`, not bound to its tenant and scope, so a wrapped key copied to another row still opens there. A follow-up should bind it (#917).
-- Tests: `packages/providers-postgres/src/crypto.test.ts`, `packages/providers-postgres/src/rewrap.test.ts`, `scripts/content-rewrap.test.ts` and `apps/api/src/platform-login.test.ts`.
+- A wrapped key in format `0x02` is bound to its tenant and scope. Keys in the untagged form or in format `0x01` are not, until the next rotation's re-wrap moves them onto format `0x02`.
+- Tests: `packages/providers-postgres/src/crypto.test.ts`, `packages/providers-postgres/src/crypto-swap-drill.test.ts`, `packages/providers-postgres/src/rewrap.test.ts`, `scripts/content-rewrap.test.ts`, `scripts/crypto-lint.test.ts` and `apps/api/src/platform-login.test.ts`.
+
+## Verified by
+
+- A wrapped key opens only for its tenant and scope: `packages/providers-postgres/src/crypto.test.ts` "opens a wrapped content key only for the tenant and scope it was wrapped for"
+- Format `0x01` keys still open: `packages/providers-postgres/src/crypto.test.ts` "still opens a version 2 key wrapped before keys were bound, for any tenant"
+- Keys wrapped before versions still open: `packages/providers-postgres/src/crypto.test.ts` "opens a content key wrapped before keys had versions, as version 1"
+- The re-wrap binds every key: `packages/providers-postgres/src/rewrap.test.ts` "moves every key onto the form bound to its tenant and scope, so a copied key no longer opens"
+- A swap needs no caller change: `packages/providers-postgres/src/crypto-swap-drill.test.ts` "a new content format set only in the crypto policy wraps, seals and opens with no caller change"
+- No algorithm literal outside the policy: `scripts/crypto-lint.test.ts` "finds no algorithm outside the crypto policy and the allowlist in this repository"

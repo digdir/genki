@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 
 export interface LangfuseSinkOptions {
   host: string;
@@ -9,7 +9,7 @@ export interface LangfuseSinkOptions {
 
 /** Langfuse names a judge's execution trace by the first 32 hex characters of sha256(job_execution_id). */
 export const judgeTraceIdOf = (jobExecutionId: string) =>
-  createHash('sha256').update(jobExecutionId).digest('hex').slice(0, 32);
+  hasher('content').update(jobExecutionId).digest('hex').slice(0, 32);
 
 const targetFilter = (trace: string) =>
   JSON.stringify([

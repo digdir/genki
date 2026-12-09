@@ -16,6 +16,7 @@ let pool: pg.Pool;
 const first = randomBytes(32);
 const second = randomBytes(32);
 const lost = randomBytes(32);
+const at = (scope: string) => ({ tenant: '991825827', scope });
 
 beforeAll(async () => {
   container = await new PostgreSqlContainer('postgres:16-alpine').start();
@@ -24,9 +25,12 @@ beforeAll(async () => {
   await stores.close();
   await stores.runtimePool.end();
   const rows = [
-    ['old-1', await new LocalKeyWrapper(first).wrap(randomBytes(32))],
-    ['old-2', await new LocalKeyWrapper(first).wrap(randomBytes(32))],
-    ['lost', await new LocalKeyWrapper([{ version: 3, key: lost }]).wrap(randomBytes(32))],
+    ['old-1', await new LocalKeyWrapper(first).wrap(randomBytes(32), at('old-1'))],
+    ['old-2', await new LocalKeyWrapper(first).wrap(randomBytes(32), at('old-2'))],
+    [
+      'lost',
+      await new LocalKeyWrapper([{ version: 3, key: lost }]).wrap(randomBytes(32), at('lost')),
+    ],
   ] as const;
   await withPlatformAccess(pool, 'test', async (client) => {
     for (const [scope, wrapped] of rows)

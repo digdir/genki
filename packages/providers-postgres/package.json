@@ -24,6 +24,7 @@
     "@genai/block-ops": "0.0.0",
     "@genai/contracts": "0.0.0",
     "@genai/conversations": "0.0.0",
+    "@genai/crypto-policy": "0.0.0",
     "@genai/definitions": "0.0.0",
     "@genai/eval": "0.0.0",
     "@genai/identity": "0.0.0",

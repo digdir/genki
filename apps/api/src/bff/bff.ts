@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { hasher, hmacFor, sameSecret } from '@genai/crypto-policy/node';
 import { isLocale, negotiate, type Locale } from '@genai/i18n';
 import {
   AuthenticationError,
@@ -183,18 +183,13 @@ export const logoutKeysOf = (
     : {}),
 });
 
-const bindingOf = (bind: string) => createHash('sha256').update(bind).digest('base64url');
+const bindingOf = (bind: string) => hasher('secretDigest').update(bind).digest('base64url');
 
 const opaque = /^[A-Za-z0-9_-]{43}$/;
 
 /** The login methods an app with guests offers: BankID and MinID beside whatever the platform offers. */
 export const guestAcrValues = (acr: string | undefined) =>
   acr === undefined || acr.split(' ').includes('substantial') ? acr : `substantial ${acr}`;
-
-const sameSecret = (a: string, b: string) => {
-  const digest = (v: string) => createHash('sha256').update(v).digest();
-  return timingSafeEqual(digest(a), digest(b));
-};
 
 const text = (value: unknown) =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
@@ -664,7 +659,7 @@ export const createBff = (deps: BffDeps) => {
       const keys = logoutKeysOf(deps.issuer ?? '', credentials.clientId, claims);
       const person =
         typeof claims.sub === 'string' && claims.sub && deps.proxyKey
-          ? createHmac('sha256', deps.proxyKey)
+          ? hmacFor('proxyPerson', deps.proxyKey)
               .update(`person\u0000${deps.issuer ?? ''}\u0000${host.clientId}\u0000${claims.sub}`)
               .digest('base64url')
           : undefined;

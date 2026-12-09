@@ -68,6 +68,13 @@ input: Catalogs, secrets, definition and config stores, policy
 output: A kernel with every strategy registered, and the registries behind it
 replaces: []
 edges:
+  - to: crypto-policy
+    label: Algorithms by purpose
+    kind: call
+    target: call
+    witness:
+      file: packages/composition/src/webhook-signature.ts
+      imports: '@genai/crypto-policy'
   - to: operations
     label: Descriptor executor and registry
     kind: call

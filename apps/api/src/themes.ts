@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   digdirTheme,
   effectiveTheme,
@@ -198,7 +198,7 @@ export const themeProblems = (theme: EffectiveTheme, path: string): ValidationEr
 };
 
 export const themeHash = (theme: EffectiveTheme) =>
-  createHash('sha256')
+  hasher('content')
     .update(JSON.stringify({ version: themeLibraryVersion, ...configOf(theme) }))
     .digest('hex');
 

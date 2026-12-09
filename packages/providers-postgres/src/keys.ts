@@ -25,7 +25,7 @@ export class ContentKeys {
 
     const inTransaction = db !== this.pool;
     if (create) {
-      const wrapped = await this.wrapper.wrap(randomBytes(32));
+      const wrapped = await this.wrapper.wrap(randomBytes(32), { tenant, scope });
       await db.query(
         'insert into content_keys (tenant, scope, wrapped) values ($1, $2, $3) on conflict do nothing',
         [tenant, scope, wrapped],
@@ -37,7 +37,7 @@ export class ContentKeys {
     );
     const row = found.rows[0];
     if (!row) return undefined;
-    const key = await this.wrapper.unwrap(row.wrapped);
+    const key = await this.wrapper.unwrap(row.wrapped, { tenant, scope });
     // A key created in a transaction may still roll back, so only a committed one is cached.
     if (!(create && inTransaction)) this.#cache.set(id, { key, until: Date.now() + CACHE_MS });
     return key;

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   nanoId,
   type MemoryFilter,
@@ -31,7 +31,7 @@ const columns =
 
 /** The same hash of tenant and user as the projects' owner. */
 const hashOwner = (owner: MemoryOwner) =>
-  createHash('sha256').update(`${owner.tenant}\u0000${owner.user}`).digest('hex');
+  hasher('content').update(`${owner.tenant}\u0000${owner.user}`).digest('hex');
 
 /** One key per login and service: «Glem alt» erases it, so every row it sealed is unreadable. */
 export const userMemoryScope = (service: string, ownerHash: string) =>

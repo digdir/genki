@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Ref, Usage } from '@genai/contracts';
 import type { PortContext } from '@genai/kernel';
 import { z } from 'zod';
@@ -8,7 +8,7 @@ import type { EmbedderInfo, EmbeddingPort, EmbedResult, Residency } from './port
 export const fakeVector = (text: string, dimensions: number): number[] => {
   const values: number[] = [];
   for (let block = 0; values.length < dimensions; block++) {
-    const digest = createHash('sha256').update(`${block}:${text}`).digest();
+    const digest = hasher('content').update(`${block}:${text}`).digest();
     for (let i = 0; i + 1 < digest.length && values.length < dimensions; i += 2)
       values.push(digest.readUInt16BE(i) / 32_767.5 - 1);
   }

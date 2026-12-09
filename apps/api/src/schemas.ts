@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { createRoute, z as zo, type RouteConfig } from '@hono/zod-openapi';
 import {
   annotateSchema,
@@ -422,7 +422,7 @@ const listing = (entries: SchemaEntry[], locale: SchemaLocale | undefined) => {
 };
 
 const etagOf = (body: string) =>
-  `"${createHash('sha256').update(body).digest('base64url').slice(0, 27)}"`;
+  `"${hasher('content').update(body).digest('base64url').slice(0, 27)}"`;
 
 const SchemaUseView = zo.object({
   kind: zo.string(),

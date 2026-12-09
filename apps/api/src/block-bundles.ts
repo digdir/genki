@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { t } from './i18n/index.js';
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   blockFilePaths,
   checkCodeEdition,
@@ -10,7 +10,7 @@ import {
   type ValidationError,
 } from '@genai/definitions';
 
-export const sha256Of = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+export const sha256Of = (text: string) => hasher('content').update(text, 'utf8').digest('hex');
 
 /** A code block's checks that need the platform: a block origin, and a bundle matching its hash. */
 export const codeBlockProblems = (

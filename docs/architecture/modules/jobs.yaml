@@ -37,6 +37,13 @@ input: Triggers + inputs
 output: Tasks and batch results
 replaces: []
 edges:
+  - to: crypto-policy
+    label: Algorithms by purpose
+    kind: call
+    target: call
+    witness:
+      file: packages/jobs/src/trigger-runs.ts
+      imports: '@genai/crypto-policy'
   - to: definitions
     label: Definitions, settings and the definition store
     kind: call

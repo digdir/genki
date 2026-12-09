@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Principal } from '@genai/contracts';
 import type { ConversationStore, UserProjectStore } from '@genai/conversations';
 import { isInternalService, type DefinitionStore } from '@genai/definitions';
@@ -216,7 +217,7 @@ export interface AppGuestStore {
 }
 
 export const inviteCodeHash = (code: string) =>
-  createHash('sha256').update(`invite\u0000${code}`).digest('base64url');
+  hasher('secretDigest').update(`invite\u0000${code}`).digest('base64url');
 
 export const newInviteCode = () => randomBytes(32).toString('base64url');
 
