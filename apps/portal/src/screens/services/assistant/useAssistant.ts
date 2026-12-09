@@ -282,7 +282,7 @@ export const useAssistant = ({
     let streamed: string | undefined;
     const onEvent = (event: AssistantEvent) => {
       if (event.type === 'done') return;
-      streamed ??= begin(message, request, draft);
+      streamed ??= begin(display ?? message, request, draft);
       const entry = entriesRef.current[streamed];
       if (!entry) return;
       if (event.type === 'delta') update(entry.id, { text: entry.text + event.text });
@@ -302,7 +302,7 @@ export const useAssistant = ({
       if (result.turn?.turnId) lastTurn.current = result.turn.turnId;
       if (streamed) {
         if (!statusTurn(result.turn)) finish(streamed, result.turn);
-      } else receive(message, request, draft, result.turn);
+      } else receive(display ?? message, request, draft, result.turn);
     } catch (error) {
       failed(error);
     } finally {

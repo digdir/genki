@@ -110,6 +110,26 @@ const askForChange = async () => {
 
 describe('Spør', () => {
   it(
+    'Spør from a section sends the topic with the message and shows only what the owner wrote',
+    { timeout: 40000 },
+    async () => {
+      const turns: AssistantTurnRequest[] = [];
+      await renderLive('#/services/rapportassistenten/setup', setup([], turns));
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Spør om Instruksjoner' }, { timeout: 15000 }),
+      );
+      const pane = await rail();
+      const box = await within(pane).findByRole('textbox', { name: 'Spørsmål om tjenesten' });
+      fireEvent.change(box, { target: { value: 'Gjør svarene kortere.' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await waitFor(() => expect(turns.length).toBeGreaterThan(0), { timeout: 10000 });
+      expect(turns.at(-1)?.message).toBe('Om: Instruksjoner\n\nGjør svarene kortere.');
+      const you = await within(await rail()).findByText('Gjør svarene kortere.');
+      expect(you.textContent).toBe('Gjør svarene kortere.');
+    },
+  );
+
+  it(
     'a Spør proposal changes nothing before «Bruk» and writes exactly the proposed text after it',
     { timeout: 40000 },
     async () => {
@@ -126,6 +146,63 @@ describe('Spør', () => {
       fireEvent.click(within(await openAsk()).getByRole('button', { name: 'Bruk' }));
       expect(await within(await rail()).findByText('Brukt i testutgaven')).toBeTruthy();
       expect(await tryOnce(runs)).toBe(proposed);
+    },
+  );
+
+  it(
+    '«Angre» after «Bruk» puts the testutgave back and offers «Bruk» again',
+    { timeout: 40000 },
+    async () => {
+      const runs: PlaygroundRunRequest[] = [];
+      await renderLive('#/services/rapportassistenten/setup', setup(runs, []));
+      const original = await tryOnce(runs);
+      await askForChange();
+      fireEvent.click(within(await openAsk()).getByRole('button', { name: 'Bruk' }));
+      fireEvent.click(await within(await rail()).findByRole('button', { name: 'Angre' }));
+      expect(await within(await rail()).findByRole('button', { name: 'Bruk' })).toBeTruthy();
+      expect(await tryOnce(runs)).toBe(original);
+    },
+  );
+
+  it(
+    'a question about what is already there starts on «Behold som nå»',
+    { timeout: 40000 },
+    async () => {
+      const turns: AssistantTurnRequest[] = [];
+      const asking = (): AssistantTurn => ({
+        turnId: 'trn_q',
+        status: 'completed',
+        message: 'Ett spørsmål først.',
+        questions: [
+          {
+            id: 'q1',
+            label: 'Skal analysemalen beholdes?',
+            options: ['Behold som nå', 'Bare ved full analyse', 'Forenkle'],
+            allowOther: true,
+          },
+        ],
+        proposals: [],
+        usage: { tokens: 10, budgetLeftToday: 1000, dailyBudget: 2000 },
+      });
+      await renderLive('#/services/rapportassistenten/setup', {
+        features: {
+          flags: { tenant: {} },
+          playground: { runs: [] },
+          assistant: { turns, reply: asking },
+        },
+      });
+      const pane = await openAsk();
+      const box = within(pane).getByRole('textbox', { name: 'Spørsmål om tjenesten' });
+      fireEvent.change(box, { target: { value: 'Hjelp meg med instruksjonene.' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      const keep = await within(await rail()).findByRole(
+        'button',
+        { name: 'Behold som nå' },
+        { timeout: 10000 },
+      );
+      expect(keep.getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(within(await rail()).getByRole('button', { name: 'Send svarene' }));
+      await waitFor(() => expect(turns.at(-1)?.answers).toEqual({ q1: 'Behold som nå' }));
     },
   );
 

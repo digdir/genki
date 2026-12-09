@@ -130,6 +130,7 @@ ul.v3-ask-reason {
 .v3-ask-proposal-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
