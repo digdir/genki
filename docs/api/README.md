@@ -77,7 +77,7 @@ To announce one, add a file `changes/<date>-<slug>.md` that starts with `### <da
 
 ### Answers match the description
 
-`apps/api/src/openapi/described-fields.test.ts` boots the platform with a service, a dataset, a pipeline and a finished run, calls every tenant and operator GET, and checks each answer against its documented response with every object closed: a field, a status or a content type the description leaves out fails, one line per gap naming the route, the field and what to change. Objects with `additionalProperties` stay open. Each route is also called without a credential and, on `/tenants`, as another organisation's person: it must refuse, with a status and body its description lists. Routes it cannot call with success yet are listed by name in the test, and the list must match what happened, so a route that starts answering comes off it. Request bodies, writes and `/v1` answers are not checked by it.
+`apps/api/src/openapi/described-fields.test.ts` boots the platform with a service, a dataset, a pipeline and a finished run, calls every tenant and operator GET, and checks each answer against its documented response with every object closed: a field, a status or a JSON content type the description leaves out fails, one line per gap naming the route, the field and what to change. Objects with `additionalProperties` stay open. Each route is also called without a credential and, on `/tenants`, as another organisation's person: it must refuse, with a status and body its description lists. Routes it cannot call with success yet are listed by name in the test, and the list must match what happened, so a route that starts answering comes off it. Request bodies, writes and `/v1` answers are not checked by it.
 
 ## Areas
 
