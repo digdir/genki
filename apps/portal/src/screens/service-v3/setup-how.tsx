@@ -156,9 +156,14 @@ const WayCard = ({
       }
       action={
         techniques ? (
-          <Button asChild variant="secondary" data-size="sm">
-            <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
-          </Button>
+          <TechniqueBindAction
+            inline
+            fallback={
+              <Button asChild variant="secondary" data-size="sm">
+                <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
+              </Button>
+            }
+          />
         ) : undefined
       }
     />
@@ -326,7 +331,6 @@ export const HowSection = ({
           inUseName={inUse ? wayOf(inUse.spec, inUseRecipe) : undefined}
           defaults={defaults}
         />
-        <TechniqueBindAction />
       </SetupSection>
       {props.maxIterations ? <DepthSection field={props.maxIterations} /> : null}
     </>
