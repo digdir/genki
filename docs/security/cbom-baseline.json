@@ -940,6 +940,12 @@
             "line": 666,
             "symbol": "jwtVerify",
             "additionalContext": "jose"
+          },
+          {
+            "location": "scripts/key-rotate.ts",
+            "line": 55,
+            "symbol": "generateKeyPairSync",
+            "additionalContext": "node:crypto"
           }
         ]
       },
@@ -1479,6 +1485,44 @@
         {
           "name": "genki:purpose",
           "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rsa",
+      "name": "RSA",
+      "description": "RSA key pair",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "cryptoFunctions": ["keygen"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/key-rotate.ts",
+            "line": 54,
+            "symbol": "generateKeyPairSync",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation"
         },
         {
           "name": "genki:quantum",
@@ -2130,6 +2174,43 @@
         {
           "name": "genki:purpose",
           "value": "key import, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "unknown"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/unresolved-node-crypto",
+      "name": "unresolved (node:crypto)",
+      "description": "chosen at run time or from a value the scanner cannot follow",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "unknown",
+          "cryptoFunctions": ["sign"]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/key-rotate.ts",
+            "line": 70,
+            "symbol": "sign",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "unresolved"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "signing"
         },
         {
           "name": "genki:quantum",
