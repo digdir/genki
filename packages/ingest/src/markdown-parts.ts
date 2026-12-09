@@ -79,10 +79,7 @@ const interrupts = (line: string) => /^ {0,3}(?:[-*+]|0{0,8}1[.)])[ \t]+\S/.test
 
 const isThematicBreak = (line: string) => /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line);
 
-/**
- * The lines YAML front matter takes at the start of a text: from a `---` line, followed at once by a
- * `key:` line, to the next `---` or `...`. A `---` with anything else under it is a rule.
- */
+/** The lines of YAML front matter at the start: a `---`, a `key:` line, up to the next `---` or `...`. */
 const frontMatterOf = (lines: string[]) => {
   if (lines[0]?.replace(/^\uFEFF/, '').trimEnd() !== '---') return 0;
   if (!/^[\w-]+\s*:/.test(lines[1] ?? '')) return 0;
@@ -176,10 +173,7 @@ const slicesOf = (line: string, max: number): string[] => {
   return [...slices, slice];
 };
 
-/**
- * A block over `max` as blocks of whole lines, each at most `max` long, so no part is longer than a
- * chunk may be; a line over `max` is cut into slices. Each keeps the line it starts on.
- */
+/** A block over `max` as blocks of whole lines of at most `max`, a longer line cut into slices. */
 const piecesOf = (block: Block, max: number): Block[] => {
   if (block.text.length <= max) return [block];
   const pieces: Block[] = [];
@@ -200,10 +194,7 @@ const piecesOf = (block: Block, max: number): Block[] => {
   return pieces;
 };
 
-/**
- * One `section` unit: a part per ATX or setext heading, paragraph or fenced code block. With
- * `maxPartLength`, a paragraph or code block over it is cut into parts at line boundaries (#1524).
- */
+/** One `section` unit: a part per heading, paragraph or code block, cut at `maxPartLength` (#1524). */
 export const markdownParts = (
   text: string,
   options: { maxPartLength?: number } = {},

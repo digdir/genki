@@ -45,10 +45,7 @@ const isHtml = (bytes: Uint8Array) => {
 
 const markdownTypes = new Set(['text/markdown', 'text/x-markdown']);
 
-/**
- * A file's parts format by its bytes, unless its media type is a text type: a text file is markdown
- * when its type says so and has no parts otherwise, whatever its first bytes look like.
- */
+/** A file's parts format: a text media type picks markdown or nothing, else its bytes pick. */
 export const partsFormatOf = (bytes: Uint8Array, mediaType?: string): PartsFormat | undefined => {
   const type = (mediaType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
   if (type.startsWith('text/')) return markdownTypes.has(type) ? 'markdown' : undefined;

@@ -64,7 +64,7 @@ export interface KeptReadDeps {
    * Q5): Docling's `docling-parts` 3 for a PDF, any format whose reader gives parts later.
    */
   parts?: (output: Uint8Array, bytes: Uint8Array) => Promise<ConversionUnit[] | undefined>;
-  /** Set by tests only: the size limits a file's parts are made within, `docxPartsMaxBytes` and `htmlPartsMaxBytes` when left out. */
+  /** Set by tests only: the parts' size limits, `docxPartsMaxBytes` and `htmlPartsMaxBytes` when left out. */
   partsLimits?: FilePartsLimits;
   embed?: KeptEmbed;
   chunks: KeptChunkWriter;

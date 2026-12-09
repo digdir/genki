@@ -429,15 +429,7 @@ const placeMixed = (
   };
 };
 
-/**
- * A document's chunks from its files' stored parts (ADR 0055, "Chunks and reads"): no length filter
- * drops one, and no search phrases are made. When the chunking names the heading split fallback
- * (issue 1275), a text without a file, such as a Markdown file or a database row, is cut from its
- * markdown parts where the recipe reads them (issue 1524), and any other text with no parts behind
- * it, such as a file without stored parts, with the heading split and its length filter. Both cut
- * at the strategy's `splitMaxLength`, or `maximumLength` when that is smaller. Without the fallback,
- * every file must have parts.
- */
+/** A document's chunks from its parts, its texts' markdown parts or the heading split (ADR 0055, #1275, #1524). */
 const partsChunksOf = (
   document: SourceDocument,
   strategy: { kind: 'parts-unit' | 'parts-section'; splitMaxLength: number },
