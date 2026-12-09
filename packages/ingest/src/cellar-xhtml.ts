@@ -355,7 +355,7 @@ const ownHeadingSections = (root: Element) => {
       .slice(Math.max(title, 0), first)
       .flatMap((b) => (isClass(b, titleClasses) ? [] : [b.text])),
   );
-  type Part = Section & { annex?: boolean; titled?: boolean; part?: boolean };
+  type Part = Section & { annex?: boolean; titled?: boolean };
   const articles: Part[] = [];
   let part: Part | undefined;
   for (const block of blocks.slice(first)) {
@@ -379,7 +379,7 @@ const ownHeadingSections = (root: Element) => {
       if (fresh && current === part && !current.annex)
         current.heading = `${current.heading} ${block.text}`;
       else if (!(fresh && current === part)) {
-        part = { level: 2, heading: block.text, paragraphs: [], part: true };
+        part = { level: 2, heading: block.text, paragraphs: [] };
         articles.push(part);
       }
     } else if (

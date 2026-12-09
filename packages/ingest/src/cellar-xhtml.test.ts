@@ -377,6 +377,29 @@ describe('the XHTML a cellar source reads an act as', () => {
       expect(preamble, left).not.toContain(left);
   });
 
+  it("the Official Journal's L-series header is left out of a preamble even when the text has no title", () => {
+    const untitled = oldAct
+      .replace(
+        '<p class="hd-oj">L 65/1</p>',
+        '<p class="hd-coll">L series</p><p class="hd-uniq">1977/482</p>',
+      )
+      .replace(/<p class="doc-ti"[^>]*>(?:COUNCIL REGULATION|of 8 March)[^<]*<\/p>/g, '');
+    const preamble = sectionText(adoptedActXhtml(wine, untitled), 'Preamble');
+    expect(preamble).toContain('<p>THE COUNCIL OF THE EUROPEAN COMMUNITIES,</p>');
+    expect(preamble).not.toContain('L series');
+    expect(preamble).not.toContain('1977/482');
+  });
+
+  it("a subtitle line right under an old act's ANNEX heading stays in the annex's text", () => {
+    const annexed = oldAct.replace(
+      '<p class="doc-ti">ANNEX CONCERNING REIMPORTATION IN THE SAME STATE</p>',
+      '<p class="sti-art">Reimportation</p>',
+    );
+    const xhtml = adoptedActXhtml(wine, annexed);
+    expect(h2s(xhtml).map(([, text]) => text)).toContain('ANNEX B. 3');
+    expect(sectionText(xhtml, 'ANNEX B. 3')).toContain('<p>Reimportation</p>');
+  });
+
   it('a footnote marker in an Official Journal text leaves no empty brackets behind', () => {
     const recitals = recitalsXhtml(aiAct, fixture('eu-32024R1689'));
     expect(recitals).toContain('The purpose of this Regulation is to improve');
