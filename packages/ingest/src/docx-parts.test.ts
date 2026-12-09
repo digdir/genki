@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { conversionText, type ConversionUnit } from '@genai/port-knowledge';
 import {
   DocxRefused,
@@ -66,6 +66,31 @@ const byText = (units: ConversionUnit[], text: string) => {
 const allText = (units: ConversionUnit[]) => partsOf(units).map((part) => part.text);
 
 describe('docx-parts', () => {
+  it('parses one Word file at a time in a process, whichever queue asks, and a failure frees the next', async () => {
+    const word = await docx(p('Hei'));
+    const load = JSZip.loadAsync.bind(JSZip);
+    let open = 0;
+    let most = 0;
+    const spy = vi.spyOn(JSZip, 'loadAsync').mockImplementation(async (...args) => {
+      open += 1;
+      most = Math.max(most, open);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      open -= 1;
+      return load(...args);
+    });
+    try {
+      const results = await Promise.allSettled([
+        docxParts(word),
+        docxParts(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x01])),
+        docxParts(word),
+      ]);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
+      expect(most).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("a Word heading's level comes from its outline level, also through its style's basedOn", async () => {
     const styles = [
       style('Overskrift1', 'heading 1', '<w:pPr><w:outlineLvl w:val="0"/></w:pPr>'),

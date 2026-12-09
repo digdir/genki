@@ -736,6 +736,7 @@ describe('the heading split for files without parts (issue 1275)', () => {
     files: { name: string; sha256: string; pages: string[]; parts?: typeof pdf.parts }[],
     fallback: boolean,
     maximumLength = 4000,
+    reads?: { converter: string; derivation: string; version: number }[],
   ) => {
     const written: { chunks: WrittenChunk[] }[] = [];
     const stored: { chunks: number; parts?: string[]; fellBack?: number }[] = [];
@@ -776,6 +777,7 @@ describe('the heading split for files without parts (issue 1275)', () => {
         maximumLength,
         metadataStyle: 'pr',
         ...(fallback ? { fallback: 'header-based' as const } : {}),
+        ...(reads ? { reads } : {}),
       },
       onStored: (chunks, parts, fellBack) =>
         stored.push({ chunks, ...(parts ? { parts } : {}), ...(fellBack ? { fellBack } : {}) }),
@@ -804,6 +806,118 @@ describe('the heading split for files without parts (issue 1275)', () => {
 
     expect(chunks.map((c) => [c.text, c.file, c.headingPath])).toEqual([
       ['KI i skolen.', 'text-1', ['Innspill']],
+    ]);
+  });
+
+  /** A recipe kept since markdown-parts: it names the derivation among those it reads (issue 1524). */
+  const withMarkdownParts = [
+    { converter: 'docling', derivation: 'docling-parts', version: 3 },
+    { converter: 'markdown', derivation: 'markdown-parts', version: 1 },
+  ];
+  const row = [
+    '**Tilskudd til skolen**',
+    '',
+    '# Ordningen',
+    '',
+    'Midlene går til elever.',
+    '',
+    'Søknad',
+    '------',
+    '',
+    'Slik søker du.',
+  ].join('\n');
+
+  it('a Parquet row is cut by its markdown headings with the heading path kept', async () => {
+    const { chunks, stored } = await index([row], [], true, 4000, withMarkdownParts);
+
+    expect(chunks.map((c) => [c.text, c.headingPath, c.contextLine])).toEqual([
+      ['**Tilskudd til skolen**', undefined, 'Innspill til KI-strategien'],
+      [
+        'Ordningen\n\nMidlene går til elever.',
+        ['Ordningen'],
+        'Innspill til KI-strategien > Ordningen',
+      ],
+      [
+        'Søknad\n\nSlik søker du.',
+        ['Ordningen', 'Søknad'],
+        'Innspill til KI-strategien > Ordningen > Søknad',
+      ],
+    ]);
+    expect(chunks.map((c) => c.file)).toEqual(['text-1', 'text-1', 'text-1']);
+    expect(stored).toEqual([{ chunks: 3, parts: ['markdown-parts'] }]);
+  });
+
+  it('a Parquet row with no heading is one chunk of markdown parts under no heading path', async () => {
+    const { chunks, stored } = await index(
+      ['**Tilskudd til skolen**\n\nMidlene går til elever.'],
+      [],
+      true,
+      4000,
+      withMarkdownParts,
+    );
+
+    expect(chunks.map((c) => [c.text, c.headingPath])).toEqual([
+      ['**Tilskudd til skolen**\n\nMidlene går til elever.', undefined],
+    ]);
+    expect(stored).toEqual([{ chunks: 1, parts: ['markdown-parts'] }]);
+  });
+
+  it('a chunk of markdown parts is no longer than the split length or the length filter', async () => {
+    const paragraph = 'Midlene går til elever i hele landet.\n'.repeat(300);
+    const table = [
+      '| Fylke | Sum |',
+      '| --- | --- |',
+      ...Array.from({ length: 1000 }, (_, i) => `| Fylke ${i} | ${i} |`),
+    ].join('\n');
+    const line = 'ø'.repeat(9000);
+    const text = `# Ordningen\n\n${paragraph}\n${table}\n\n${line}`;
+
+    for (const maximumLength of [4000, 1500]) {
+      const { chunks } = await index([text], [], true, maximumLength, withMarkdownParts);
+
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(Math.max(...chunks.map((c) => c.text.length))).toBeLessThanOrEqual(maximumLength);
+      expect(chunks.every((c) => c.headingPath?.join() === 'Ordningen')).toBe(true);
+      // Nothing is lost: every line is in a chunk.
+      expect(chunks.map((c) => c.text.replace(/\n/g, '')).join('')).toBe(
+        text.replace('# ', '').replace(/\n/g, ''),
+      );
+    }
+  });
+
+  it('an .md file in a new dataset is cut by section from markdown-parts', async () => {
+    const { chunks } = await index(
+      ['# Innspill\n\nKI i skolen.\n\n## Personvern\n\n```\n# ikke en overskrift\n```'],
+      [],
+      true,
+      4000,
+      withMarkdownParts,
+    );
+
+    expect(chunks.map((c) => [c.text, c.headingPath])).toEqual([
+      ['Innspill\n\nKI i skolen.', ['Innspill']],
+      ['Personvern\n\n```\n# ikke en overskrift\n```', ['Innspill', 'Personvern']],
+    ]);
+  });
+
+  it('a generation kept before markdown-parts keeps the heading split', async () => {
+    const before = [{ converter: 'docling', derivation: 'docling-parts', version: 3 }];
+    const { chunks, stored } = await index([row], [], true, 4000, before);
+
+    expect(chunks.map((c) => [c.text, c.headingPath, c.contextLine])).toEqual([
+      ['**Tilskudd til skolen**', undefined, undefined],
+      ['Midlene går til elever.\n\nSøknad\n------\n\nSlik søker du.', ['Ordningen'], undefined],
+    ]);
+    expect(stored).toEqual([{ chunks: 2, parts: [], fellBack: 1 }]);
+  });
+
+  it('a file read without parts keeps the heading split, also where the recipe reads markdown-parts', async () => {
+    const { chunks } = await index([word], [wordFile], true, 4000, withMarkdownParts);
+
+    expect(chunks.map((c) => [c.text, c.headingPath])).toEqual([
+      ['Svar fra Lånekassen', undefined],
+      ['Vi har lest strategien.', ['Bakgrunn']],
+      ['Mer om KI.', ['Innspill']],
     ]);
   });
 

@@ -97,6 +97,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { nothingSearchableMessage } from './heavy-work.js';
 import { givingWayMs, knowledgeWork, replacementRuns } from './knowledge-handlers.js';
 import { conversionRunJobs } from './knowledge-jobs.js';
+import { partsOfUpload } from './upload-convert.js';
 
 const ORG = '991825827';
 const OTHER_ORG = '974760673';
@@ -4967,6 +4968,7 @@ describe('parts chunking (issue 635)', () => {
         { converter: 'docling', derivation: 'docling-parts', version: 1 },
         { converter: 'text-layer', derivation: 'text-layer-parts', version: 1 },
         { converter: 'html', derivation: 'html-parts', version: 1 },
+        { converter: 'markdown', derivation: 'markdown-parts', version: 1 },
       ],
     });
   }, 60_000);
@@ -5227,7 +5229,7 @@ describe('HTML parts (issue 1306)', () => {
     expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
   }, 60_000);
 
-  it('an HTML file whose parts are refused is chunked with the heading split from its text', async () => {
+  it('an HTML file whose parts are refused is cut from the markdown parts of its text', async () => {
     await clearConvertJobs();
     const s = await htmlScenario({ htmlPartsMaxBytes: 100 });
     const bytes = page(randomBytes(6).toString('hex'));
@@ -5242,7 +5244,11 @@ describe('HTML parts (issue 1306)', () => {
     const written = await sectionChunks(s.generation);
     expect(written.map((c) => c.text).join('\n')).toContain('Første versjon om ansvar.');
     expect(written.every((c) => c.conversion === null)).toBe(true);
-    expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
+    // Read as text, its markdown is cut by its headings where the recipe names markdown-parts (#1524).
+    expect(written.map((c) => c.heading_path.slice(1))).toContainEqual(['Ansvar']);
+    const report = (await runRecords.find(run))?.report;
+    expect(report).toMatchObject({ 'parts.markdown-parts': 1 });
+    expect(report).not.toHaveProperty('fallback.header-based');
   }, 60_000);
 
   it('an HTML file listed before gets parts in a new parts generation, with no change in its bytes', async () => {
@@ -5449,6 +5455,30 @@ describe('Word parts (issue 1277)', () => {
     // A section is cited by its heading: no chunk of a Word file has a page.
     expect(written.map((c) => c.page_from)).toEqual([null, null]);
     expect((await runRecords.find(run))?.report).toMatchObject({ 'parts.docx-parts': 1 });
+  }, 60_000);
+
+  it('a Word file gets the same parts in a dataset as in a chat and in Mine dokumenter', async () => {
+    await clearConvertJobs();
+    const s = await wordScenario();
+    const bytes = report(randomBytes(6).toString('hex'));
+    await s.file('tilskudd.docx', bytes);
+
+    await ingest(s);
+    await drain(s);
+
+    const stored = await conversions.find(await sha(bytes), docxOnly);
+    expect(stored?.units?.length).toBeGreaterThan(0);
+    // A chat file (upload.convert) and a kept document (kept.read) both make their parts here.
+    const upload = await partsOfUpload(
+      {},
+      {
+        bytes,
+        mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      },
+      () => undefined,
+    );
+    expect(upload?.derivation).toEqual(docxPartsDerivation);
+    expect(upload?.units).toEqual(stored?.units);
   }, 60_000);
 
   it('a generation whose recipe does not name docx-parts keeps the heading split for a Word file', async () => {

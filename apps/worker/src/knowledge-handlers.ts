@@ -7,7 +7,6 @@ import {
   DoclingFailed,
   DocxRefused,
   NotDocx,
-  docxParts,
   copyOwner,
   doclingIdentity,
   doclingKey,
@@ -20,7 +19,10 @@ import {
   markStep,
   pushRecord,
   doclingParts,
-  looksLikePdf,
+  filePartsOf,
+  htmlPartsMaxBytes,
+  partsFormatOf,
+  PartsRefused,
   NotDoclingDocument,
   pipelineSpec,
   readDoclingOutput,
@@ -73,6 +75,7 @@ import {
   docxPartsDerivation,
   htmlConverter,
   htmlPartsDerivation,
+  markdownPartsDerivation,
   isPartsKey,
   GenerationBusy,
   textLayerDerivation,
@@ -297,7 +300,7 @@ const acceptedFor = (chunking: ChunkDocumentConfig | typeof copiedChunking, kept
       : acceptedPartsConvertersBeforeDocx;
 
 /** The most bytes an HTML file's parts are derived from: a larger page is read as text (issue 1306). */
-export const htmlPartsMaxBytes = 20 * 1024 * 1024;
+export { htmlPartsMaxBytes };
 
 /**
  * The converters a generation's parts chunking reads a file from when its parts are refused, such
@@ -321,11 +324,19 @@ const recipeChunking = (chunking: ChunkDocumentConfig | typeof copiedChunking) =
   readsParts(chunking)
     ? {
         ...chunking,
-        reads: acceptedPartsConverters.map((a) => ({
-          converter: a.converter,
-          derivation: a.derivation.name,
-          version: a.derivation.version,
-        })),
+        reads: [
+          ...acceptedPartsConverters.map((a) => ({
+            converter: a.converter,
+            derivation: a.derivation.name,
+            version: a.derivation.version,
+          })),
+          // Made in memory from a text read without a file, never stored (issue 1524).
+          {
+            converter: 'markdown',
+            derivation: markdownPartsDerivation.name,
+            version: markdownPartsDerivation.version,
+          },
+        ],
       }
     : chunking;
 
@@ -501,9 +512,6 @@ const textLayerPartsOnly = [
 const docxPartsOnly = [
   { converter: docxConverter.converter, derivation: docxPartsDerivation, kept: true },
 ];
-/** A zip's first bytes: a Word file is a zip of its XML parts. */
-const looksLikeZip = (bytes: Uint8Array) =>
-  bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
 /** Docling's pages of any version and settings, which name its output in Blob storage. */
 const doclingPagesOnly = [
   { converter: doclingIdentity.name, derivation: doclingPagesDerivation, kept: true },
@@ -1100,7 +1108,7 @@ export const knowledgeWork = (
       if (
         parts &&
         !found.failure &&
-        looksLikePdf(file.bytes) &&
+        partsFormatOf(file.bytes) === 'pdf' &&
         !(await conversions.find(sha256, textLayerPartsOnly))
       )
         await storeParts(
@@ -1122,7 +1130,7 @@ export const knowledgeWork = (
       throw error;
     }
     const target = conversionTarget(sha256, textLayer.name);
-    if (looksLikePdf(file.bytes))
+    if (partsFormatOf(file.bytes) === 'pdf')
       await storeParts(conversions, target, textLayerPartsDerivation, () => textLayerParts(pages));
     await conversions.store({ ...target, derivation: textLayerDerivation, pages }, sendIndex);
   }
@@ -1132,7 +1140,7 @@ export const knowledgeWork = (
    * is no PDF or that the reader fails on: its parts are then version 1, and the job goes on.
    */
   async function layoutOf(file: DocumentFile) {
-    if (!deps.pdfLayout || !looksLikePdf(file.bytes)) return undefined;
+    if (!deps.pdfLayout || partsFormatOf(file.bytes) !== 'pdf') return undefined;
     try {
       return await deps.pdfLayout(file.bytes);
     } catch (error) {
@@ -1211,9 +1219,10 @@ export const knowledgeWork = (
   ) {
     if (await conversions.find(sha256, docxPartsOnly)) return;
     let derived: { units: ConversionUnit[] } | { failure: string } | undefined;
-    if (file && looksLikeZip(file.bytes))
+    // Made as chat files and kept documents make theirs, so a Word file gets the same parts (#1524).
+    if (file && partsFormatOf(file.bytes) === 'docx')
       try {
-        const units = await docxParts(file.bytes);
+        const units = (await filePartsOf({ bytes: file.bytes }))?.units ?? [];
         const body = units.some((unit) =>
           unit.parts.some((part) => part.layer === 'body' && part.text !== ''),
         );
@@ -1222,13 +1231,14 @@ export const knowledgeWork = (
         // A zip that is no Word file, such as a spreadsheet, is read as any other file below.
         if (!(error instanceof NotDocx)) {
           // Its name only: an XML error's message quotes the file.
-          if (!(error instanceof DocxRefused))
+          const refused = error instanceof DocxRefused || error instanceof PartsRefused;
+          if (!refused)
             deps.log?.('parts could not be derived', {
               sha256,
               derivation: docxPartsDerivation.name,
               error: (error as Error).name,
             });
-          derived = { failure: error instanceof DocxRefused ? error.reason : 'conversion_failed' };
+          derived = { failure: refused ? error.reason : 'conversion_failed' };
         }
       }
     if (!derived && failure === 'unsupported_type') derived = { failure };
@@ -1405,7 +1415,7 @@ export const knowledgeWork = (
         }
         // By its bytes, not its name or media type: a source can pass on a server's Content-Type,
         // such as application/octet-stream for a PDF.
-        else if (made.name === textLayer.name && looksLikePdf(file.bytes))
+        else if (made.name === textLayer.name && partsFormatOf(file.bytes) === 'pdf')
           parts = {
             derivation: textLayerPartsDerivation,
             derive: () => textLayerParts(conversion.pages),

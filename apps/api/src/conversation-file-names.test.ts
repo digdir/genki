@@ -9,7 +9,8 @@ import {
   type UploadConvertJob,
   type UploadReading,
 } from '@genai/jobs';
-import { InMemoryBlobStore } from '@genai/port-blob';
+import { docxBodyBytes, InMemoryBlobStore } from '@genai/port-blob';
+import { docxParts } from '@genai/ingest';
 import type { Part } from '@genai/contracts';
 import type { ConversionUnit } from '@genai/port-knowledge';
 import { attachedSectionsMeta, searchedMeta } from '@genai/strategy-agent-loop';
@@ -206,6 +207,40 @@ describe('a file in the prompt cited by section (#1377)', () => {
       { text: 'Kompetanse\n\nVi trenger fagfolk.', headers: ['Kompetanse'], page: 2 },
     ]);
     expect(parts[1]?.meta).not.toHaveProperty(attachedSectionsMeta);
+  });
+
+  it('a Word file in the prompt hands the run the sections of its docx-parts, with no page', async () => {
+    const heading = (text: string) =>
+      `<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const word = docxBodyBytes(
+      heading('Ansvar') +
+        paragraph('Den behandlingsansvarlige.') +
+        heading('Kontakt') +
+        paragraph('Skriv.'),
+    );
+    const { intake } = setUp([
+      {
+        // Mammoth's flat reading, and the docx-parts upload.convert keeps beside it (#1524).
+        reading: pages('Ansvar Den behandlingsansvarlige. Kontakt Skriv.'),
+        units: await docxParts(word),
+      },
+    ]);
+    const file = {
+      name: 'veileder.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      body: word,
+    };
+
+    const { parts } = await partsOf(await intake.store(principal, [file], capability));
+
+    expect(parts.map((p) => (p.body.kind === 'text' ? p.body.text : ''))).toEqual([
+      'Ansvar Den behandlingsansvarlige. Kontakt Skriv.',
+    ]);
+    expect(parts[0]?.meta?.[attachedSectionsMeta]).toEqual([
+      { text: 'Ansvar\n\nDen behandlingsansvarlige.', headers: ['Ansvar'] },
+      { text: 'Kontakt\n\nSkriv.', headers: ['Kontakt'] },
+    ]);
   });
 
   it('a file in the prompt with no parts hands the run no sections', async () => {

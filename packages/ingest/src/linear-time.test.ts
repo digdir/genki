@@ -3,6 +3,7 @@ import { citationPdfUrl } from './kudos.js';
 import { headingLevels } from './heading-levels.js';
 import { extractMainContent, htmlToMarkdown } from './html.js';
 import { htmlParts } from './html-parts.js';
+import { markdownParts } from './markdown-parts.js';
 import { ingestDocuments, type DocumentLoopOptions } from './pipeline.js';
 import { parseFrontmatter, parseSitemapXml } from './website.js';
 
@@ -50,6 +51,17 @@ describe('ingestion parsers on adversarial input', () => {
       ({ headings, outline }) => headingLevels(headings, { outline, runs: [] }),
       100_000,
     );
+  });
+
+  it("markdown-parts' heading patterns run in linear time", async () => {
+    const lines = (n: number, line: string) => Array<string>(n).fill(line).join('\n');
+    // Long runs of markers that almost make a heading, fence or break, and one long line of each.
+    await expectLinear((n) => `${'#'.repeat(n)} x${' #'.repeat(n)}`, markdownParts, 200_000);
+    await expectLinear((n) => `${'- '.repeat(n)}x`, markdownParts, 200_000);
+    await expectLinear((n) => `x\n${'='.repeat(n)}y`, markdownParts, 200_000);
+    await expectLinear((n) => `${'`'.repeat(n)}${'`'.repeat(n)}`, markdownParts, 200_000);
+    await expectLinear((n) => lines(n / 4, '## a ## b'), markdownParts, 100_000);
+    await expectLinear((n) => `\`\`\`\n${lines(n / 4, '``')}`, markdownParts, 100_000);
   });
 
   it('removes comments and scripts in linear time and drops an unclosed script', async () => {

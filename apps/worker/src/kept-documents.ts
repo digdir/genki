@@ -1,4 +1,4 @@
-import { documentPiecesOf } from '@genai/ingest';
+import { documentPiecesOf, type FilePartsLimits } from '@genai/ingest';
 import {
   conversationChunks,
   conversationChunksName,
@@ -15,6 +15,7 @@ import {
 import type { BlobStore } from '@genai/port-blob';
 import type { ConversionUnit } from '@genai/port-knowledge';
 import type { UnreadablePage } from '@genai/providers-documents';
+import { partsOfUpload } from './upload-convert.js';
 
 /** Logs a PDF page of a kept document that could not be read: its page and error, never its hash (ADR 0077). */
 export const unreadableKeptPage =
@@ -63,6 +64,8 @@ export interface KeptReadDeps {
    * Q5): Docling's `docling-parts` 3 for a PDF, any format whose reader gives parts later.
    */
   parts?: (output: Uint8Array, bytes: Uint8Array) => Promise<ConversionUnit[] | undefined>;
+  /** Set by tests only: the parts' size limits, `docxPartsMaxBytes` and `htmlPartsMaxBytes` when left out. */
+  partsLimits?: FilePartsLimits;
   embed?: KeptEmbed;
   chunks: KeptChunkWriter;
   now?: () => number;
@@ -118,17 +121,15 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
     });
     return;
   }
-  // Cut by section from the file's parts, made in memory from its reader's output and kept
-  // nowhere; a file without them, or whose parts fail, is cut from its pages (#1309).
-  const units =
-    output && deps.parts
-      ? await deps.parts(output, stored.body).catch((error: unknown) => {
-          // The error's name only: its message may quote the document.
-          const reason = error instanceof Error ? error.name : typeof error;
-          deps.log?.('a kept document is cut without its parts', { tenant: job.tenant, reason });
-          return undefined;
-        })
-      : undefined;
+  // Parts picked as a dataset's file's are, kept nowhere; none means cut from pages (#1524).
+  const units = (
+    await partsOfUpload(
+      deps,
+      { bytes: stored.body, mediaType: document.mediaType, output },
+      (reason) =>
+        deps.log?.('a kept document is cut without its parts', { tenant: job.tenant, reason }),
+    )
+  )?.units;
   // Making parts takes no signal, so its time is checked after it, as the read's is.
   if (signal.aborted) return;
   if (now() >= deadline) return void (await timedOut());

@@ -14,6 +14,8 @@ import {
   documentNameOf,
   documentPieceLength,
   documentPiecesOf,
+  markdownParts,
+  partsFormatOf,
   documentSectionsOf,
   storedDocumentName,
 } from '@genai/ingest';
@@ -227,25 +229,30 @@ const textLength = (parts: Part[]) =>
  * use too (#1309): every piece starts with the line «file > heading path».
  */
 export const conversationPiecesOf = (
-  file: Pick<ReadFile, 'name' | 'parts'>,
+  file: Pick<ReadFile, 'name' | 'parts'> & { mediaType?: string },
   units?: readonly ConversionUnit[],
-): ConversationPieces => ({
-  pieces: documentPiecesOf(
-    file.parts.flatMap((part) =>
-      part.body.kind === 'text'
-        ? [
-            {
-              text: part.body.text,
-              ...(typeof part.meta?.page === 'number' ? { page: part.meta.page } : {}),
-            },
-          ]
-        : [],
-    ),
-    { ...(units ? { units } : {}), label: file.name },
-  ),
-});
+): ConversationPieces => {
+  const texts = file.parts.flatMap((part) =>
+    part.body.kind === 'text'
+      ? [
+          {
+            text: part.body.text,
+            ...(typeof part.meta?.page === 'number' ? { page: part.meta.page } : {}),
+          },
+        ]
+      : [],
+  );
+  // Markdown the API read itself gets its own parts, picked by its media type (#1524).
+  const text = texts.map((t) => t.text).join('\n\n');
+  const own =
+    units ??
+    (partsFormatOf(new TextEncoder().encode(text), file.mediaType) === 'markdown'
+      ? markdownParts(text)
+      : undefined);
+  return { pieces: documentPiecesOf(texts, { ...(own ? { units: own } : {}), label: file.name }) };
+};
 
-/** The parts `upload.convert` kept beside the upload, when Docling read it (#1170 Q20). */
+/** The parts `upload.convert` kept beside the upload, a PDF's or a Word file's (#1170 Q20, #1524). */
 const keptUnits = async (blobs: BlobStore, tenant: string, folder: string) => {
   const found = await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` });
   if (!found) return undefined;
@@ -269,10 +276,7 @@ const keptTitle = async (blobs: BlobStore, tenant: string, folder: string) => {
   }
 };
 
-/**
- * A whole file's sections, cut from the parts Docling gave it, handed to the run on its first page
- * so the run cites it by section; its prompt text stays its pages (#1377). None without parts.
- */
+/** A whole file's sections from its kept parts, on its first page, so the run cites it by section (#1377, #1524). */
 const withSections = (parts: Part[], units: readonly ConversionUnit[] | undefined): Part[] => {
   const sections = units ? documentSectionsOf(units) : [];
   const [first, ...rest] = parts;
