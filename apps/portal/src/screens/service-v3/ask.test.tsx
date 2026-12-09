@@ -308,8 +308,11 @@ const streamingTurn = () => {
   return { override, send, close: () => push?.close() };
 };
 
-const askAndWait = async (override: (url: string, method: string) => Response | undefined) => {
-  await renderLive('#/services/rapportassistenten/setup', setup([], []), override);
+const askAndWait = async (
+  override?: (url: string, method: string) => Response | undefined,
+  extras: Parameters<typeof renderLive>[1] = setup([], []),
+) => {
+  await renderLive('#/services/rapportassistenten/setup', extras, override);
   const pane = await openAsk();
   const box = within(pane).getByRole('textbox', { name: 'Spørsmål om tjenesten' });
   fireEvent.change(box, { target: { value: 'Gjør svarene kortere.' } });
@@ -372,6 +375,60 @@ describe('Spør while it works', () => {
       ).toBeTruthy();
       expect(pane.querySelector('.v3-ask-reply[aria-busy]')).not.toBeNull();
       turn.close();
+    },
+  );
+});
+
+describe('Spør when a turn fails or is refused', () => {
+  it('a refused turn leaves no empty answer behind', { timeout: 40000 }, async () => {
+    const pane = await askAndWait(undefined, {
+      features: {
+        flags: { tenant: {} },
+        playground: { runs: [] },
+        assistant: { status: 'budget_exhausted' },
+      },
+    });
+    expect(await within(pane).findByText('Dagens grense for Spør er brukt opp.')).toBeTruthy();
+    expect(within(pane).queryByText('Gjør svarene kortere.')).toBeNull();
+    expect(within(pane).queryByText('Tenker …')).toBeNull();
+  });
+
+  it(
+    'a turn that fails before any words arrive leaves no empty answer behind',
+    {
+      timeout: 40000,
+    },
+    async () => {
+      const pane = await askAndWait((url, method) =>
+        method === 'POST' && url.endsWith('/assistant/turns')
+          ? new Response(JSON.stringify({ title: 'Bad Gateway', status: 502 }), {
+              status: 502,
+              headers: { 'content-type': 'application/problem+json' },
+            })
+          : undefined,
+      );
+      expect(await within(pane).findByText('Spør er ikke tilgjengelig akkurat nå.')).toBeTruthy();
+      expect(within(pane).queryByText('Gjør svarene kortere.')).toBeNull();
+      expect(within(pane).queryByText('Tenker …')).toBeNull();
+    },
+  );
+
+  it(
+    'a turn that breaks off keeps the words that arrived and stops looking busy',
+    {
+      timeout: 40000,
+    },
+    async () => {
+      const turn = streamingTurn();
+      const pane = await askAndWait(turn.override);
+      turn.send('delta', { text: 'Svarene er lange.' });
+      await within(pane).findByText('Svarene er lange.');
+      turn.close();
+      expect(await within(pane).findByText('Spør er ikke tilgjengelig akkurat nå.')).toBeTruthy();
+      expect(within(pane).getByText('Svarene er lange.')).toBeTruthy();
+      expect(within(pane).getByText('Gjør svarene kortere.')).toBeTruthy();
+      expect(pane.querySelector('.v3-ask-reply[aria-busy]')).toBeNull();
+      expect(within(pane).queryByText('Tenker …')).toBeNull();
     },
   );
 });
