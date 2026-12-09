@@ -503,6 +503,21 @@ describe('the tests that read files from disk', () => {
     expect(url.reads).toEqual(['apps/api']);
   });
 
+  it('runs a test that reads through a path it imports on every change', () => {
+    const readsImported = placeTest(
+      'packages/providers-openai/src/discovered-kinds.test.ts',
+      "import { join } from 'node:path';\nimport {\n  bundledDescriptorDir,\n  type Kind,\n} from '@genai/operations';\nreadFileSync(join(bundledDescriptorDir, 'compatible/rerank@1.yaml'), 'utf8');",
+      topLevel,
+    );
+    expect(readsImported.reads).toBeUndefined();
+    const readsOwn = placeTest(
+      'apps/api/src/x.test.ts',
+      "import { join } from 'node:path';\nimport { parse } from './parse.ts';\nparse(readFileSync(join(import.meta.dirname, 'x.json'), 'utf8'));",
+      topLevel,
+    );
+    expect(readsOwn.reads).toEqual(['apps/api']);
+  });
+
   it('runs a test that names a root file when that file changes', () => {
     const readsDockerfile = placeTest(
       'scripts/docs-bundle.test.ts',

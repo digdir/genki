@@ -234,6 +234,27 @@ const namedFolder = (
   return folderOf(literal.split('/'), topLevel);
 };
 
+const namedImports = /import\s*\{([^}]*)\}\s*from\s*['"](?!node:)[^'"]+['"]/g;
+
+// The values a test imports from another module, such as a directory constant.
+const importedNames = (source: string) =>
+  [...source.matchAll(namedImports)].flatMap((match) =>
+    (match[1] ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => name && !name.startsWith('type '))
+      .map((name) => name.split(/\s+as\s+/).pop() ?? ''),
+  );
+
+const pathCall =
+  '(?<![.\\w])(?:join|resolve|readFileSync|readFile|readdirSync|readdir|globSync|existsSync)';
+
+// A path built from an imported name (not the root) reads a place the source does not name.
+const readsImportedPath = (source: string) =>
+  importedNames(source)
+    .filter((name) => name !== 'repoRoot')
+    .some((name) => new RegExp(`${pathCall}\\([^;\\n]*?\\b${name}\\b`).test(source));
+
 const placeBicep = (path: string, source: string): DiskTest => {
   if (listsDirectories.test(source)) return { path };
   const named = [...source.matchAll(namedDirectory)].map((match) => match[1] ?? '');
@@ -249,6 +270,7 @@ export const placeTest = (
   rootFiles: string[] = [],
 ): DiskTest => {
   if (startsBicep.test(source)) return placeBicep(path, source);
+  if (readsImportedPath(source)) return { path };
   const top = new Set(topLevel);
   const files = new Set(rootFiles);
   const named = [...source.matchAll(quoted)].map((match) =>
