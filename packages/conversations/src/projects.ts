@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Principal } from '@genai/contracts';
+import { findPii, type PiiCategory } from '@genai/guardrails';
 import {
   fail,
   HttpError,
@@ -149,6 +150,26 @@ const textField = (value: unknown, name: keyof typeof userProjectLimits) => {
   return text;
 };
 
+const identifying: readonly PiiCategory[] = [
+  'national-id',
+  'd-number',
+  'phone',
+  'email',
+  'account-number',
+];
+
+const goalField = (value: unknown) => {
+  const goal = textField(value, 'goal');
+  if (findPii(goal, identifying).length > 0)
+    throw new HttpError(
+      400,
+      'The goal must not hold personal data such as an ID number, phone, email or account number',
+      undefined,
+      'goal_has_personal_data',
+    );
+  return goal;
+};
+
 const projectFields = new Set(['name', 'goal']);
 
 const publicProject = (p: UserProject, documents?: number) => ({
@@ -218,7 +239,7 @@ export const userProjectRoutes = ({
       const body = await readBody(c);
       const created = await projects.create(who.owner, {
         name: textField(body.name, 'name'),
-        goal: textField(body.goal, 'goal'),
+        goal: goalField(body.goal),
       });
       await record(who, 'created', created.id);
       return c.json({ project: publicProject(created) }, 201);
@@ -252,7 +273,7 @@ export const userProjectRoutes = ({
         );
       const changes = {
         ...(body.name === undefined ? {} : { name: textField(body.name, 'name') }),
-        ...(body.goal === undefined ? {} : { goal: textField(body.goal, 'goal') }),
+        ...(body.goal === undefined ? {} : { goal: goalField(body.goal) }),
       };
       if (Object.keys(changes).length === 0)
         throw new HttpError(400, 'Give a name or a goal', undefined, 'invalid_request');

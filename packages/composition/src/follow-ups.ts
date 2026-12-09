@@ -5,6 +5,7 @@ import {
   type Input,
   type Part,
 } from '@genai/contracts';
+import { detectLanguage, languageName, type Language } from '@genai/guardrails';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
 import type { Capability, ChatRequest, ModelPort } from '@genai/port-model';
 
@@ -64,9 +65,23 @@ export const followUpInstructions = [
   'You suggest the questions a reader is most likely to ask next, after reading an answer.',
   'Write two or three short questions, at most 15 words each, that build on the answer: go deeper into a point it makes, compare, or narrow it down.',
   'Prefer questions the listed sources can answer. Never repeat the question that was asked, and never ask the reader anything: write each question as the reader would ask it.',
+  'Never ask for something the answer already says: each question must ask for what the answer leaves out.',
   'Write the questions in the language the answer is written in.',
   'Reply with JSON only: {"questions": ["...", "..."]}.',
 ].join('\n');
+
+const known = (text: string): Language | undefined => {
+  const { language } = detectLanguage(text);
+  return language === 'unknown' ? undefined : language;
+};
+
+const english = (language: Language | undefined) =>
+  language === undefined ? undefined : language === 'en';
+
+const languageLine = (answer: string) => {
+  const language = known(answer);
+  return language ? [`Write every question in ${languageName[language]}.`] : [];
+};
 
 export const followUpRequest = (
   question: string,
@@ -82,6 +97,7 @@ export const followUpRequest = (
         `Question:\n${question.slice(0, followUpBudget.questionChars)}`,
         `Answer:\n${answer.slice(0, followUpBudget.answerChars)}`,
         ...(titles.length ? [`Sources:\n${titles.map((t) => `- ${t}`).join('\n')}`] : []),
+        ...languageLine(answer),
       ].join('\n\n'),
     },
   ],
@@ -103,7 +119,7 @@ export const followUpRequest = (
     : {}),
 });
 
-export const parseFollowUps = (content: string, question: string): string[] => {
+export const parseFollowUps = (content: string, question: string, answer = ''): string[] => {
   const start = content.indexOf('{');
   const end = content.lastIndexOf('}');
   if (start < 0 || end <= start) return [];
@@ -114,8 +130,11 @@ export const parseFollowUps = (content: string, question: string): string[] => {
     return [];
   }
   const asked = question.trim().toLocaleLowerCase();
+  const inEnglish = english(known(answer));
   const questions = followUpQuestions(isObject(parsed) ? parsed.questions : undefined).filter(
-    (q) => q.toLocaleLowerCase() !== asked,
+    (q) =>
+      q.toLocaleLowerCase() !== asked &&
+      (inEnglish === undefined || english(known(q)) !== !inEnglish),
   );
   return questions.length >= 2 ? questions : [];
 };
@@ -175,7 +194,7 @@ export const withFollowUps = <C>(
           port.info().capabilities,
         );
         const result = await within(port.chat(request), timeoutMs);
-        const questions = result ? parseFollowUps(result.content, question) : [];
+        const questions = result ? parseFollowUps(result.content, question, followed.answer) : [];
         const notice: Emitted = {
           type: 'kernel.notice',
           audience: 'audit',
