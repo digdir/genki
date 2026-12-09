@@ -240,7 +240,7 @@ const listDocuments = async (
   const listed: ListedDocument[] = [];
   for (const session of sessions) {
     const own = await innstillingerOf(client, session);
-    const ids = new Set(own.map((i) => i.id.toLowerCase()));
+    const ids = new Set(own.map((i) => i.id));
     const linked = [...links.keys()].filter((id) => id.startsWith(`inns-${codeOf(session)}-`));
     const found = linked.filter((id) => ids.has(id)).length;
     if (found < Math.ceil(linked.length * shortShare))
@@ -252,7 +252,7 @@ const listDocuments = async (
         `${session} lists no innstillinger: a short list changes nothing`,
       );
     for (const inns of own) {
-      const link = links.get(inns.id.toLowerCase());
+      const link = links.get(inns.id);
       const format =
         startYear(session) >= startYear(firstHtmlSession) && inns.formats.includes('HTML')
           ? 'html'

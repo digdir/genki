@@ -487,7 +487,7 @@ describe('the stortinget source', () => {
     );
   });
 
-  it('a listed id is still checked against the innstilling id pattern after lowercasing', async () => {
+  it('a listed id that starts Inns- but is no innstilling id is left out', async () => {
     const lists = defaultLists('2026-2027');
     lists['2025-2026']?.push(item('Inns-202526-X/../Y', 'Not an innstilling id'));
     const { listed, error } = await listAll({ lists });
@@ -497,7 +497,7 @@ describe('the stortinget source', () => {
     expect(ids).not.toContain('inns-202526-x/../y');
   });
 
-  it('an innstilling whose id Stortinget serves no text for, inns-201617-098l (2), is left out and the listing still completes', async () => {
+  it('an id outside the innstilling id pattern, inns-201617-098l (2), is left out and the listing still completes', async () => {
     const lists = defaultLists('2026-2027');
     lists['2016-2017']?.push(
       item('inns-201617-098l', 'Innst. 98 L (2016-2017)'),
