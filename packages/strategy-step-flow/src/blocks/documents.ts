@@ -10,6 +10,8 @@ import {
   scopeLookups,
   scopeSchema,
   scopeSummary,
+  unmatchedNote,
+  unmatchedValues,
   type ScopeFilters,
 } from './scope-filters.js';
 
@@ -308,12 +310,19 @@ export const documentsBlock: Block<
         ctx.invocation.signal,
       );
       const documents = matched.slice(0, params.limit);
+      const unmatched = unmatchedValues(scoped);
       const scope = {
         filters: scopeSummary(scoped),
         matched: matched.length,
         counts: scopeCounts(matched, scoped, params),
+        ...(unmatched.length > 0 ? { unmatched } : {}),
       };
-      const note = documents.length === 0 ? `No document matched ${scopeLabel(scoped)}.` : '';
+      const note = [
+        documents.length === 0 ? `No document matched ${scopeLabel(scoped)}.` : '',
+        unmatchedNote(scoped),
+      ]
+        .filter(Boolean)
+        .join(' ');
       yield {
         type: 'kernel.notice',
         data: {
@@ -323,6 +332,7 @@ export const documentsBlock: Block<
           documents: listed(documents),
           scope,
           selection: byField(scoped, params),
+          ...(unmatched.length > 0 ? { unmatched } : {}),
         },
       };
       return { documents, scope, note };

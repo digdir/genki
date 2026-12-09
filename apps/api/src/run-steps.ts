@@ -1253,6 +1253,15 @@ export class RunMapper {
       step.blocks.push({ kind: 'note', text: t('steps.filterFellBack') });
       this.warn(t('steps.warnFellBack'));
     }
+    const unmatched = strings(data.unmatched);
+    const unmatchedText = t('steps.filterUnmatched', { values: unmatched.join(', ') });
+    if (
+      unmatched.length &&
+      !step.blocks.some((b) => b.kind === 'note' && b.text === unmatchedText)
+    ) {
+      step.warning = true;
+      step.blocks.push({ kind: 'note', text: unmatchedText });
+    }
     const rerankMs = num(record(data.reranked).ms);
     if (rerankMs !== undefined)
       step.summary = `${step.summary} · ${t('steps.searchReranked', { seconds: secondsText(rerankMs) })}`;

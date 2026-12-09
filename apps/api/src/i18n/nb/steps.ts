@@ -146,6 +146,7 @@ export const steps = defineNamespace({
   searchMany: '{searches}: {queries} · {hits}',
   filterFellBack: 'Ingen treff med filteret, så det ble søkt uten.',
   warnFellBack: 'Søket fant ingenting med filteret og ble kjørt uten.',
+  filterUnmatched: 'Fant ikke {values} i datasettet, så det ble søkt uten filter for dem.',
   searchByContent: 'innholdssøket',
   searchByMetadata: 'metadatasøket',
   searchByPhrase: 'frasesøket',
