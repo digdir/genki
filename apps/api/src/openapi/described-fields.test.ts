@@ -68,7 +68,6 @@ const urlOf = (path: string) => {
  */
 const uncallable: string[] = [
   'GET /operator/block-share-requests/{rid}', // 404 Not found
-  'GET /operator/block-share-requests', // 404 Not found
   'GET /operator/catalog/{kind}/{id}', // 404 Not found
   'GET /operator/datasets/{dataset}/conversions', // 404 Not found
   'GET /operator/datasets/{dataset}/pipelines/{id}/estimate', // 404 Not found
@@ -89,8 +88,6 @@ const uncallable: string[] = [
   'GET /operator/recordings/{id}', // 404 Not found
   'GET /tenants/{tenant}/access/people', // 503 Altinn is not connected
   'GET /tenants/{tenant}/audit/{task}', // 404 Not found
-  'GET /tenants/{tenant}/block-drafts', // 404 Not found
-  'GET /tenants/{tenant}/blocks/{id}/share-requests', // 404 Not found
   'GET /tenants/{tenant}/blocks/{publisher}/{id}/cases', // 404 Not found
   'GET /tenants/{tenant}/blocks/{publisher}/{id}/draft/live', // 404 Not found
   'GET /tenants/{tenant}/blocks/{publisher}/{id}/draft/ops', // 404 Not found
@@ -114,8 +111,6 @@ const uncallable: string[] = [
   'GET /tenants/{tenant}/design-connector/grant-check', // 404 Not found
   'GET /tenants/{tenant}/design-connector/requests/{request}', // 404 Not found
   'GET /tenants/{tenant}/design-connector/request', // 404 Not found
-  'GET /tenants/{tenant}/design-connector/status', // 404 Not found
-  'GET /tenants/{tenant}/design-connector', // 404 Not found
   'GET /tenants/{tenant}/diagnostics/services/{service}/resolution', // 404 Fant ikke
   'GET /tenants/{tenant}/diagnostics/tasks/{task}/attribution', // 404 Fant ikke oppgaven
   'GET /tenants/{tenant}/eval-runs/{runId}', // 404 Fant ikke
@@ -133,7 +128,6 @@ const uncallable: string[] = [
   'GET /tenants/{tenant}/services/{id}/eval-runs/compare', // 400 Ugyldig sammenligning
   'GET /tenants/{tenant}/services/{id}/eval-runs/sending', // 404 Fant ikke
   'GET /tenants/{tenant}/services/{id}/recipe-source', // 422 Not a technique
-  'GET /tenants/{tenant}/services/{service}/real-answers', // 404 Not found
   'GET /tenants/{tenant}/settings/overrides', // 400 Invalid request
   'GET /tenants/{tenant}/skills/{id}/export', // 404 Not found
   'GET /tenants/{tenant}/skills/{id}/requirements', // 404 Not found
@@ -150,8 +144,6 @@ const uncallable: string[] = [
   'GET /tenants/{tenant}/techniques/{id}', // 404 Fant ikke
   'GET /tenants/{tenant}/test-sets/{id}', // 404 Not found
   'GET /tenants/{tenant}/test-sets/{setId}/cases', // 404 Fant ikke
-  'GET /tenants/{tenant}/themes/organisation', // 404 Not found
-  'GET /tenants/{tenant}/themes', // 404 Not found
   'GET /tenants/{tenant}/triggers/{id}/runs', // 404 Not found
 ];
 
