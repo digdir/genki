@@ -83,10 +83,13 @@ const openRecipeForm = async () => {
 describe('Avansert', () => {
   it('names a tool under Verktøy by what it does, with its id only as the second line', async () => {
     await renderLive('#/services/rapportassistenten/setup', { features: flags });
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Legg til fra Katalog' }, { timeout: 15_000 }),
-    );
-    fireEvent.change(screen.getByPlaceholderText('Søk i Katalog'), { target: { value: 'arkiv' } });
+    const tools = (
+      await screen.findByRole('heading', { level: 2, name: 'Verktøy' }, { timeout: 15_000 })
+    ).closest('section') as HTMLElement;
+    fireEvent.click(within(tools).getByRole('button', { name: 'Legg til fra Katalog' }));
+    fireEvent.change(within(tools).getByPlaceholderText('Søk i Katalog'), {
+      target: { value: 'arkiv' },
+    });
     fireEvent.click(await screen.findByRole('button', { name: 'Legg til arkiv.sok' }));
     window.location.hash = '#/services/rapportassistenten/advanced/tools';
     const title = await screen.findByText('Søk i saksarkivet', undefined, { timeout: 8000 });
