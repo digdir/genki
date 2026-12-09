@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   scope:
-    runs-on: ${{ (vars.CI_AZURE_RUNNERS == 'on' && github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User'))) && 'genki-small' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
@@ -28,6 +28,7 @@ jobs:
       size: ${{ steps.scope.outputs.size }}
       image: ${{ steps.scope.outputs.image }}
       tested_in_queue: ${{ steps.queue.outputs.tested_in_queue }}
+      runner: ${{ steps.route.outputs.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,6 +36,11 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: ${{ runner.environment == 'github-hosted' }}
+      - id: route
+        env:
+          CI_AZURE_RUNNERS: ${{ vars.CI_AZURE_RUNNERS }}
+          TRUSTED: ${{ github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User')) }}
+        run: node scripts/ci-runner-route.ts
       - id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || '' }}
@@ -58,7 +64,7 @@ jobs:
 
   static:
     needs: scope
-    runs-on: ${{ (vars.CI_AZURE_RUNNERS == 'on' && github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User'))) && 'genki-large' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,7 +125,7 @@ jobs:
   typecheck:
     needs: scope
     if: needs.scope.outputs.static == 'true'
-    runs-on: ${{ (vars.CI_AZURE_RUNNERS == 'on' && github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User'))) && 'genki-large' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,7 +156,7 @@ jobs:
   test:
     needs: scope
     if: needs.scope.outputs.tests != 'none' && needs.scope.outputs.tested_in_queue != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
@@ -175,7 +181,7 @@ jobs:
   size:
     needs: scope
     if: needs.scope.outputs.size == 'true' && needs.scope.outputs.tested_in_queue != 'true'
-    runs-on: ${{ (vars.CI_AZURE_RUNNERS == 'on' && github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User'))) && 'genki-large' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,7 +201,7 @@ jobs:
   docling:
     needs: scope
     if: needs.scope.outputs.tested_in_queue != 'true'
-    runs-on: ${{ (vars.CI_AZURE_RUNNERS == 'on' && github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User'))) && 'genki-large' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -207,8 +213,9 @@ jobs:
         run: '"$RUNNER_TEMP/venv/bin/python" -m unittest test_busy'
 
   reviewed:
+    needs: scope
     if: github.event_name == 'pull_request'
-    runs-on: ${{ (vars.CI_AZURE_RUNNERS == 'on' && github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User'))) && 'genki-small' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       actions: read
@@ -235,7 +242,7 @@ jobs:
   check:
     needs: [scope, static, typecheck, test, size, docling, reviewed]
     if: always()
-    runs-on: ${{ (vars.CI_AZURE_RUNNERS == 'on' && github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User'))) && 'genki-small' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - env:
@@ -256,7 +263,8 @@ jobs:
           test "$SCOPE" = success && test "$STATIC" = success && passed "$TYPECHECK" "$TYPECHECK_IN_SCOPE" && passed "$TEST" "$TESTS_IN_SCOPE" && passed "$SIZE" "$SIZE_IN_SCOPE" && passed "$DOCLING" "$DOCLING_IN_SCOPE" && passed "$REVIEWED" "$REVIEWED_IN_SCOPE"
 
   secrets:
-    runs-on: ${{ (vars.CI_AZURE_RUNNERS == 'on' && github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User'))) && 'genki-small' || 'ubuntu-latest' }}
+    needs: scope
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

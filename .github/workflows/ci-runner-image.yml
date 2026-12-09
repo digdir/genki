@@ -7,6 +7,7 @@ on:
       - docker/ci-runner/**
       - scripts/ci-runner-hook.ts
       - scripts/ci-runner-maintainers.ts
+      - scripts/ci-runner-test-images.ts
       - mise.toml
       - package-lock.json
       - .github/workflows/ci-runner-image.yml
@@ -40,6 +41,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci-runner-maintainers.ts docker/ci-runner/maintainers.json digdir/genki
+      - name: The test container images
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          mapfile -t images < <(node scripts/ci-runner-test-images.ts)
+          for image in "${images[@]}"; do docker pull -q "$image"; done
+          docker save -o docker/ci-runner/test-images.tar "${images[@]}"
       - id: versions
         run: echo "playwright=$(jq -r '.packages["node_modules/playwright-core"].version' package-lock.json)" >> "$GITHUB_OUTPUT"
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0

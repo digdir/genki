@@ -1,4 +1,12 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -160,18 +168,106 @@ describe('the hook as the runner calls it', () => {
   });
 });
 
-describe('the runner when the hook refuses', () => {
-  it('kills every process of the runner user, so no later always() step of the job runs', () => {
-    const script = readFileSync(
-      join(import.meta.dirname, '../docker/ci-runner/job-started.sh'),
-      'utf8',
+describe('the job-started wrapper the runner runs before every job', () => {
+  const wrapperSource = readFileSync(
+    join(import.meta.dirname, '../docker/ci-runner/job-started.sh'),
+    'utf8',
+  );
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'genki-job-started-')));
+  symlinkSync(process.execPath, join(root, 'node'));
+  copyFileSync(join(import.meta.dirname, 'ci-runner-hook.ts'), join(root, 'ci-runner-hook.ts'));
+  writeFileSync(join(root, 'maintainers.json'), JSON.stringify(['kari-maintainer']));
+  writeFileSync(join(root, 'exits-zero.ts'), 'process.exit(0);\n');
+
+  const wrapper = (hook = 'ci-runner-hook.ts') => {
+    const path = join(root, `job-started-${hook}.sh`);
+    writeFileSync(
+      path,
+      wrapperSource
+        .replaceAll('/opt/genki-runner/ci-runner-hook.ts', join(root, hook))
+        .replaceAll('/opt/genki-runner', root)
+        .replace('kill -KILL -1', 'echo killed-runner'),
     );
-    expect(script.trim().split('\n')).toEqual([
-      '#!/bin/sh',
-      '/opt/genki-runner/node /opt/genki-runner/ci-runner-hook.ts /opt/genki-runner/maintainers.json && exit 0',
-      'kill -KILL -1',
-      'exit 1',
+    return path;
+  };
+
+  const runWrapper = (
+    event: { name: string; ref: string; payload: Record<string, unknown> },
+    extra: Record<string, string> = {},
+    hook?: string,
+  ) => {
+    const eventPath = join(root, `${event.name}-${Object.keys(extra).join('-')}.json`);
+    writeFileSync(eventPath, JSON.stringify(event.payload));
+    return spawnSync('/bin/sh', [wrapper(hook)], {
+      encoding: 'utf8',
+      env: {
+        PATH: '/usr/bin:/bin',
+        GITHUB_EVENT_PATH: eventPath,
+        GITHUB_EVENT_NAME: event.name,
+        GITHUB_REPOSITORY: 'digdir/genki',
+        GITHUB_REF: event.ref,
+        GITHUB_ACTOR: 'kari-maintainer',
+        ...extra,
+      },
+    });
+  };
+
+  const forkPullRequest = {
+    name: 'pull_request',
+    ref: 'refs/pull/7/merge',
+    payload: pullRequest(fork, 'kari-maintainer').event,
+  };
+  const pushToMain = {
+    name: 'push',
+    ref: 'refs/heads/main',
+    payload: { repository: repo, ref: 'refs/heads/main', sender: { login: 'kari-maintainer' } },
+  };
+
+  it('kills every process of the runner user, so no later always() step of the job runs', () => {
+    expect(wrapperSource).toContain('\nkill -KILL -1\nexit 1\n');
+    const refused = runWrapper(forkPullRequest);
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toContain('killed-runner');
+    expect(refused.stderr).toContain('genki runner refused this job');
+  });
+
+  it('allows a trusted job only on the hook’s marker with this run’s nonce', () => {
+    const allowed = runWrapper(pushToMain);
+    expect(allowed.status).toBe(0);
+    expect(allowed.stdout).not.toContain('killed-runner');
+  });
+
+  it('a job cannot skip the trust check by setting NODE_OPTIONS', () => {
+    const attack = {
+      NODE_OPTIONS: '--import=data:text/javascript,process.exit(0)',
+      NODE_PATH: '/tmp',
+      NODE_EXTRA_CA_CERTS: '/tmp/ca.pem',
+      LD_PRELOAD: '/tmp/evil.so',
+    };
+    const refused = runWrapper(forkPullRequest, attack);
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toContain('killed-runner');
+    expect(runWrapper(pushToMain, attack).status).toBe(0);
+  });
+
+  it('refuses a job when the hook exits 0 without printing its marker', () => {
+    const refused = runWrapper(pushToMain, {}, 'exits-zero.ts');
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toContain('killed-runner');
+  });
+
+  it('passes the hook only the variables it reads, by absolute paths', () => {
+    const passed = [...wrapperSource.matchAll(/^\s+([A-Z_]+)=/gm)].map((m) => m[1]);
+    expect(passed).toEqual([
+      'LANG',
+      'GITHUB_EVENT_PATH',
+      'GITHUB_EVENT_NAME',
+      'GITHUB_REPOSITORY',
+      'GITHUB_REF',
+      'GITHUB_ACTOR',
     ]);
+    expect(wrapperSource).toContain('verdict=$(/usr/bin/env -i \\');
+    expect(wrapperSource).toContain('/opt/genki-runner/node /opt/genki-runner/ci-runner-hook.ts');
   });
 });
 

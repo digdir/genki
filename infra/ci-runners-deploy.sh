@@ -5,16 +5,19 @@ usage() {
   cat <<'EOF'
 Deploys genki's self-hosted CI runners (docs/adr/0092-self-hosted-ci-runners-trial.md) by hand.
 
-  infra/ci-runners-deploy.sh [--jobs] [--scope org|repo] [--credential app|pat]
+  infra/ci-runners-deploy.sh [--pool] [--instances 2|3] [--runners-per-vm 2|3]
+                             [--scope org|repo] [--credential app|pat]
                              [--app-id ID] [--installation-id ID] [--location norwayeast]
 
-Without --jobs: the resource group, network, environment, registry, vault, cache share,
-identities and budget, and no runner. With --jobs: also the two runner jobs and the weekly
-cache purge; put the GitHub credential in the vault and push the image first.
+Without --pool: the resource group, network, NAT gateway, registry, vault, identities and
+budget, and no VM. With --pool: also the scale set and its weekday schedule; put the GitHub
+credential in the vault and push the image first.
 EOF
 }
 
-jobs=false
+pool=false
+instances=2
+per_vm=3
 scope=org
 credential=app
 app_id=''
@@ -26,7 +29,9 @@ alerts_name=genai-test-alerts
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --jobs) jobs=true ;;
+    --pool) pool=true ;;
+    --instances) instances=$2; shift ;;
+    --runners-per-vm) per_vm=$2; shift ;;
     --scope) scope=$2; shift ;;
     --credential) credential=$2; shift ;;
     --app-id) app_id=$2; shift ;;
@@ -38,8 +43,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-if [ "$jobs" = true ] && [ "$credential" = app ] && { [ -z "$app_id" ] || [ -z "$installation_id" ]; }; then
-  echo 'With --jobs and --credential app, give --app-id and --installation-id.' >&2
+if [ "$pool" = true ] && [ "$credential" = app ] && { [ -z "$app_id" ] || [ -z "$installation_id" ]; }; then
+  echo 'With --pool and --credential app, give --app-id and --installation-id.' >&2
   exit 2
 fi
 
@@ -48,11 +53,18 @@ subscription_name=$(az account show --query name -o tsv)
 action_group="/subscriptions/$subscription/resourceGroups/$alerts_group/providers/Microsoft.Insights/actionGroups/$alerts_name"
 here=$(cd "$(dirname "$0")" && pwd)
 deployment="ci-runners-$(date -u +%Y%m%d%H%M%S)"
+keys=$(mktemp -d)
+trap 'rm -rf -- "$keys"' EXIT
+ssh-keygen -q -t ed25519 -N '' -C genki-ci-unused -f "$keys/id"
+ssh_key=$(cat "$keys/id.pub")
 
 params=(
   location="$location"
   resourceGroupName="$group"
-  jobsEnabled="$jobs"
+  poolEnabled="$pool"
+  instanceCount="$instances"
+  runnersPerVm="$per_vm"
+  adminSshPublicKey="$ssh_key"
   runnerScope="$scope"
   credentialKind="$credential"
   githubAppId="$app_id"
@@ -64,14 +76,12 @@ cat <<EOF
 This deploys to subscription $subscription_name ($subscription):
 
   resource group      $group in $location (created if missing)
-  network             genki-ci-vnet, subnet runners, service endpoint for Storage
-  environment         genki-ci-env (Consumption, internal, in that subnet)
+  network             genki-ci-vnet 10.90.0.0/24, no inbound, outbound only through genki-ci-nat
   registry            genkicirunners<suffix> (Basic), AcrPull for genki-ci-runner-id, AcrPush for genki-ci-push-id
   key vault           genki-ci-<suffix> (RBAC); the credential secret is yours to add
-  cache share         genkicicache<suffix>/cache (Premium NFS, 100 GiB, runner subnet only)
-  logs                genki-ci-logs (30 days)
-  budget              5,000 a month on $group, alerts at 70 % and 100 % to $alerts_name
-  runner jobs         $([ "$jobs" = true ] && echo "genki-ci-runner-small and genki-ci-runner-large, scope $scope, credential $credential, and genki-ci-cache-purge" || echo 'none (run again with --jobs)')
+  budget              2,500 a month on $group, alerts at 1,500 and 2,500 to $alerts_name
+  runner pool         $([ "$pool" = true ] && echo "genki-ci-pool, $instances x Standard_D4ads_v5 with $per_vm runners each, Monday to Friday 07:00 to 18:00 Oslo time, scope $scope, credential $credential" || echo 'none (run again with --pool)')
+  ssh key             made for this run and thrown away; sshd is off on the VMs
 
 Nothing in genki's own resource groups changes.
 EOF

@@ -19,10 +19,9 @@ ENV MISE_DATA_DIR=/opt/mise \
     PATH=/opt/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git jq openssl python3 python3-pyflakes python3-venv shellcheck unzip util-linux xz-utils \
+ && apt-get install -y --no-install-recommends ca-certificates curl docker.io git iptables jq openssl python3 python3-pyflakes python3-venv shellcheck unzip util-linux xz-utils \
  && rm -rf /var/lib/apt/lists/* \
  && gpasswd -d runner sudo \
- && gpasswd -d runner docker \
  && rm -f /etc/sudoers.d/runner
 
 WORKDIR /tmp/tools
@@ -50,10 +49,11 @@ RUN cd /opt/genki-runner && mise trust mise.toml && mise install \
 COPY scripts/ci-runner-hook.ts /opt/genki-runner/ci-runner-hook.ts
 COPY docker/ci-runner/maintainers.json /opt/genki-runner/maintainers.json
 COPY docker/ci-runner/entrypoint.sh docker/ci-runner/start-runner.sh docker/ci-runner/job-started.sh /opt/genki-runner/
-COPY docker/ci-runner/cache-purge.sh /usr/local/bin/genki-cache-purge
-RUN chmod 0755 /opt/genki-runner/*.sh /usr/local/bin/genki-cache-purge \
- && chmod 0644 /opt/genki-runner/ci-runner-hook.ts /opt/genki-runner/maintainers.json /opt/genki-runner/mise.toml \
+COPY docker/ci-runner/test-images.tar /opt/genki-runner/test-images.tar
+RUN chmod 0755 /opt/genki-runner/*.sh \
+ && chmod 0644 /opt/genki-runner/ci-runner-hook.ts /opt/genki-runner/maintainers.json /opt/genki-runner/mise.toml /opt/genki-runner/test-images.tar \
+ && tar -tf /opt/genki-runner/test-images.tar manifest.json > /dev/null \
  && /opt/genki-runner/node /opt/genki-runner/ci-runner-hook.ts /opt/genki-runner/maintainers.json --check-list \
- && actionlint -version && shellcheck --version && gitleaks version && gh --version
+ && dockerd --version && actionlint -version && shellcheck --version && gitleaks version && gh --version
 
 ENTRYPOINT ["/opt/genki-runner/entrypoint.sh"]

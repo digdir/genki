@@ -2,8 +2,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { githubHosted, poolHours, poolIsUp, poolLabel, route } from './ci-runner-route.js';
 
 interface Step {
+  id?: string;
+  env?: Record<string, string>;
   uses?: string;
   run?: string;
   if?: string;
@@ -11,6 +14,8 @@ interface Step {
 }
 interface Job {
   'runs-on': string;
+  needs?: string | string[];
+  outputs?: Record<string, string>;
   steps?: Step[];
 }
 interface Workflow {
@@ -99,11 +104,34 @@ const evaluate = (source: string, context: Context): Value => {
   return value;
 };
 
-const runsOn = (job: string, context: Context) => {
+const expression = (spec: string) => {
+  const match = /^\$\{\{(.*)\}\}$/s.exec(spec.trim());
+  if (!match?.[1]) throw new Error(`not an expression: ${spec}`);
+  return match[1];
+};
+
+const routeStep = () => {
+  const step = ci.jobs.scope?.steps?.find((s) => s.id === 'route');
+  if (!step?.env) throw new Error('the scope job has no route step');
+  return step;
+};
+
+const runnerFor = (context: Context, now: Date) => {
+  const env = routeStep().env ?? {};
+  const trusted = evaluate(expression(env.TRUSTED ?? ''), context);
+  const switchValue = evaluate(expression(env.CI_AZURE_RUNNERS ?? ''), context);
+  return route({
+    switchValue: typeof switchValue === 'string' ? switchValue : undefined,
+    trusted: String(trusted),
+    now,
+  });
+};
+
+const runsOn = (job: string, scopeRunner: string) => {
   const spec = ci.jobs[job]?.['runs-on'];
   if (!spec) throw new Error(`no job ${job}`);
-  const match = /^\$\{\{(.*)\}\}$/s.exec(spec.trim());
-  return match?.[1] ? evaluate(match[1], context) : spec;
+  if (!spec.includes('${{')) return spec;
+  return evaluate(expression(spec), { needs: { scope: { outputs: { runner: scopeRunner } } } });
 };
 
 const on = { CI_AZURE_RUNNERS: 'on' };
@@ -131,63 +159,71 @@ const push = (ref: string, vars: Context = on): Context => ({
   github: { repository: 'digdir/genki', event_name: 'push', ref, event: { sender: user } },
 });
 
+const tuesdayNoon = new Date('2026-12-08T11:00:00Z');
+const tuesdayEvening = new Date('2026-12-08T17:00:00Z');
+const tuesdayEarly = new Date('2026-12-08T06:10:00Z');
+const saturdayNoon = new Date('2026-12-12T11:00:00Z');
+
 const routed = Object.entries(ci.jobs)
-  .filter(([, job]) => job['runs-on'].includes('CI_AZURE_RUNNERS'))
+  .filter(([, job]) => job['runs-on'].includes('needs.scope.outputs.runner'))
   .map(([name]) => name);
 
 describe('which runners ci.yml sends its jobs to', () => {
-  it('routes the light and the heavy jobs, but never the test shards or the image build, which need Docker', () => {
+  it('sends the light jobs and all test shards to the pool, and keeps scope and the image build on GitHub', () => {
     expect(routed.sort()).toEqual(
-      ['check', 'docling', 'reviewed', 'scope', 'secrets', 'size', 'static', 'typecheck'].sort(),
+      ['check', 'docling', 'reviewed', 'secrets', 'size', 'static', 'test', 'typecheck'].sort(),
     );
-    expect(ci.jobs.test?.['runs-on']).toBe('ubuntu-latest');
+    expect(ci.jobs.scope?.['runs-on']).toBe('ubuntu-latest');
     expect(ci.jobs.image?.['runs-on']).toBe('ubuntu-latest');
+    for (const job of routed) {
+      expect(runsOn(job, poolLabel)).toBe(poolLabel);
+      expect(runsOn(job, '')).toBe(githubHosted);
+      const needs = ci.jobs[job]?.needs;
+      expect([needs].flat()).toContain('scope');
+    }
+    expect(ci.jobs.scope?.outputs?.runner).toBe('${{ steps.route.outputs.runner }}');
   });
 
-  it('uses one trust condition for every routed job', () => {
-    const conditions = new Set(
-      routed.map((name) =>
-        ci.jobs[name]?.['runs-on'].replace(/'genki-(small|large)'/, "'genki-size'"),
-      ),
-    );
-    expect(conditions.size).toBe(1);
+  it('sends trusted runs to the pool only in its hours: weekdays 07:15 to 17:30 Oslo time', () => {
+    expect(runnerFor(mergeQueue(), tuesdayNoon)).toBe(poolLabel);
+    expect(runnerFor(push('refs/heads/main'), tuesdayNoon)).toBe(poolLabel);
+    expect(runnerFor(pullRequest('digdir/genki'), tuesdayNoon)).toBe(poolLabel);
+    expect(runnerFor(mergeQueue(), tuesdayEvening)).toBe(githubHosted);
+    expect(runnerFor(mergeQueue(), tuesdayEarly)).toBe(githubHosted);
+    expect(runnerFor(mergeQueue(), saturdayNoon)).toBe(githubHosted);
+  });
+
+  it('follows Oslo time across daylight saving', () => {
+    expect(poolIsUp(new Date('2026-07-07T05:20:00Z'))).toBe(true);
+    expect(poolIsUp(new Date('2026-07-07T15:40:00Z'))).toBe(false);
+    expect(poolIsUp(new Date('2026-12-08T06:20:00Z'))).toBe(true);
+    expect(poolIsUp(new Date('2026-12-08T16:20:00Z'))).toBe(true);
+    expect(poolIsUp(new Date('2026-12-08T16:30:00Z'))).toBe(false);
+    expect(poolHours).toEqual({ from: { hour: 7, minute: 15 }, until: { hour: 17, minute: 30 } });
   });
 
   it('sends a pull request from a fork to ubuntu-latest', () => {
-    for (const job of routed) {
-      expect(runsOn(job, pullRequest('someone/genki'))).toBe('ubuntu-latest');
-    }
+    expect(runnerFor(pullRequest('someone/genki'), tuesdayNoon)).toBe(githubHosted);
   });
 
   it('sends a pull request whose sender is a bot to ubuntu-latest', () => {
     const bot = { login: 'dependabot[bot]', type: 'Bot' };
-    for (const job of routed) {
-      expect(runsOn(job, pullRequest('digdir/genki', bot))).toBe('ubuntu-latest');
-    }
+    expect(runnerFor(pullRequest('digdir/genki', bot), tuesdayNoon)).toBe(githubHosted);
   });
 
   it('sends everything to ubuntu-latest while the kill switch CI_AZURE_RUNNERS is not on', () => {
     for (const vars of [{}, { CI_AZURE_RUNNERS: 'off' }, { CI_AZURE_RUNNERS: '' }]) {
-      for (const job of Object.keys(ci.jobs)) {
-        expect(runsOn(job, mergeQueue(vars))).toBe('ubuntu-latest');
-        expect(runsOn(job, push('refs/heads/main', vars))).toBe('ubuntu-latest');
-        expect(runsOn(job, pullRequest('digdir/genki', user, vars))).toBe('ubuntu-latest');
-      }
+      expect(runnerFor(mergeQueue(vars), tuesdayNoon)).toBe(githubHosted);
+      expect(runnerFor(push('refs/heads/main', vars), tuesdayNoon)).toBe(githubHosted);
+      expect(runnerFor(pullRequest('digdir/genki', user, vars), tuesdayNoon)).toBe(githubHosted);
     }
   });
 
-  it('sends trusted runs to the genki runners: the merge queue, a push to main and a user’s same-repository pull request', () => {
-    expect(runsOn('scope', mergeQueue())).toBe('genki-small');
-    expect(runsOn('typecheck', mergeQueue())).toBe('genki-large');
-    expect(runsOn('static', push('refs/heads/main'))).toBe('genki-large');
-    expect(runsOn('secrets', pullRequest('digdir/genki'))).toBe('genki-small');
-    expect(runsOn('static', push('refs/heads/feature'))).toBe('ubuntu-latest');
-  });
-
-  it('sends a fork of another repository to ubuntu-latest', () => {
+  it('sends a push to another branch and another repository to ubuntu-latest', () => {
+    expect(runnerFor(push('refs/heads/feature'), tuesdayNoon)).toBe(githubHosted);
     const other = pullRequest('digdir/genki');
     (other.github as Context).repository = 'someone/genki';
-    expect(runsOn('typecheck', other)).toBe('ubuntu-latest');
+    expect(runnerFor(other, tuesdayNoon)).toBe(githubHosted);
   });
 
   it('skips the GitHub cache restore and the Docker steps on the genki runners', () => {

@@ -1,0 +1,154 @@
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - jq
+  - curl
+  - openssl
+  - iptables
+write_files:
+  - path: /etc/genki-runner.env
+    permissions: '0600'
+    content: |
+      ACR=__ACR__
+      IMAGE=__IMAGE__
+      CLIENT_ID=__CLIENT_ID__
+      VAULT_URI=__VAULT_URI__
+      SECRET_NAME=__SECRET_NAME__
+      CREDENTIAL_KIND=__CREDENTIAL_KIND__
+      APP_ID=__APP_ID__
+      INSTALLATION_ID=__INSTALLATION_ID__
+      RUNNER_SCOPE=__RUNNER_SCOPE__
+      LABEL=__LABEL__
+      SLOTS=__SLOTS__
+      VNET=__VNET__
+  - path: /etc/docker/daemon.json
+    permissions: '0644'
+    content: |
+      {"icc": false, "log-driver": "local", "live-restore": false}
+  - path: /usr/local/sbin/genki-runner-firewall
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      . /etc/genki-runner.env
+      iptables -N DOCKER-USER 2>/dev/null || true
+      iptables -F DOCKER-USER
+      iptables -A DOCKER-USER -d 168.63.129.16 -p udp --dport 53 -j RETURN
+      iptables -A DOCKER-USER -d 168.63.129.16 -p tcp --dport 53 -j RETURN
+      iptables -A DOCKER-USER -d 168.63.129.16 -j DROP
+      iptables -A DOCKER-USER -d 169.254.169.254 -j DROP
+      iptables -A DOCKER-USER -d "$VNET" -j DROP
+      iptables -A DOCKER-USER -j RETURN
+  - path: /usr/local/sbin/genki-runner-slot
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env bash
+      set -uo pipefail
+      . /etc/genki-runner.env
+      slot=$1
+      api=https://api.github.com
+
+      azure_token() {
+        curl -fsS -H Metadata:true \
+          "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=$1&client_id=$CLIENT_ID" | jq -er .access_token
+      }
+
+      b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+      github_token() {
+        local credential now header payload signature
+        credential=$(curl -fsS -H "Authorization: Bearer $(azure_token https://vault.azure.net)" \
+          "${VAULT_URI}secrets/${SECRET_NAME}?api-version=7.4" | jq -er .value) || return 1
+        if [ "$CREDENTIAL_KIND" = pat ]; then
+          printf '%s' "$credential"
+          return
+        fi
+        now=$(date +%s)
+        header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+        payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$APP_ID" | b64url)
+        signature=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign <(printf '%s\n' "$credential") | b64url)
+        curl -fsS -X POST -H "Authorization: Bearer $header.$payload.$signature" -H 'Accept: application/vnd.github+json' \
+          "$api/app/installations/$INSTALLATION_ID/access_tokens" | jq -er .token
+      }
+
+      registration_token() {
+        local token endpoint
+        token=$(github_token) || return 1
+        if [ "$RUNNER_SCOPE" = org ]; then
+          endpoint=$api/orgs/digdir/actions/runners/registration-token
+        else
+          endpoint=$api/repos/digdir/genki/actions/runners/registration-token
+        fi
+        curl -fsS -X POST -H "Authorization: Bearer $token" -H 'Accept: application/vnd.github+json' "$endpoint" | jq -er .token
+      }
+
+      registry_login() {
+        local refresh
+        refresh=$(curl -fsS -X POST "https://$ACR/oauth2/exchange" \
+          --data-urlencode grant_type=access_token --data-urlencode "service=$ACR" \
+          --data-urlencode "access_token=$(azure_token https://management.azure.com/)" | jq -er .refresh_token) || return 1
+        printf '%s' "$refresh" | docker login "$ACR" -u 00000000-0000-0000-0000-000000000000 --password-stdin > /dev/null
+      }
+
+      run_once() {
+        local token cpus memory url group
+        registry_login && docker pull -q "$IMAGE" > /dev/null || return 1
+        token=$(registration_token) || return 1
+        cpus=$(awk -v n="$(nproc)" -v s="$SLOTS" 'BEGIN { printf "%.2f", n / s }')
+        memory=$(awk -v s="$SLOTS" '/^MemTotal/ { printf "%dm", ($2 / 1024 - 1024) / s }' /proc/meminfo)
+        if [ "$RUNNER_SCOPE" = org ]; then
+          url=https://github.com/digdir
+          group='--runnergroup genki'
+        else
+          url=https://github.com/digdir/genki
+          group=''
+        fi
+        docker run --rm --runtime=sysbox-runc --name "genki-runner-$slot" --hostname "$(hostname)-$slot-$(date +%s)" \
+          --cpus "$cpus" --memory "$memory" \
+          --env-file <(printf 'RUNNER_TOKEN=%s\nRUNNER_URL=%s\nRUNNER_LABELS=%s\nRUNNER_GROUP_ARGS=%s\n' "$token" "$url" "$LABEL" "$group") \
+          "$IMAGE"
+      }
+
+      while true; do
+        run_once || { echo "genki-runner-$slot: retrying in 30 s" >&2; sleep 30; }
+      done
+  - path: /etc/systemd/system/genki-runner-firewall.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Keep runner containers away from instance metadata, the wire server and the other VMs
+      After=docker.service
+      Requires=docker.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/genki-runner-firewall
+
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/systemd/system/genki-runner@.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=genki ephemeral runner slot %i
+      After=docker.service sysbox.service genki-runner-firewall.service
+      Requires=docker.service sysbox.service genki-runner-firewall.service
+
+      [Service]
+      ExecStart=/usr/local/sbin/genki-runner-slot %i
+      Restart=always
+      RestartSec=10
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - systemctl disable --now ssh.socket ssh.service
+  - curl -fsSL -o /tmp/sysbox.deb https://github.com/nestybox/sysbox/releases/download/v0.7.2/sysbox-ce_0.7.2.linux_amd64.deb
+  - echo '50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9  /tmp/sysbox.deb' | sha256sum -c -
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/sysbox.deb
+  - rm -f /tmp/sysbox.deb
+  - systemctl daemon-reload
+  - systemctl enable --now genki-runner-firewall.service
+  - bash -c '. /etc/genki-runner.env; for slot in $(seq 1 "$SLOTS"); do systemctl enable --now "genki-runner@$slot.service"; done'

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { poolHours } from './ci-runner-route.js';
 
 const root = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -106,75 +107,115 @@ describe.skipIf(!hasAz && !process.env.CI)('the CI runners in Azure', () => {
     ]);
   });
 
-  it('starts one ephemeral runner per queued job, scales to zero, in a small and a large size', () => {
-    const jobs = of('Microsoft.App/jobs');
-    const runnerJob = jobs.find((r) => r.name.includes('runner-'));
-    const text = JSON.stringify(runnerJob);
-    expect(text).toContain('"type":"github-runner"');
-    expect(text).toContain('"minExecutions":0');
-    expect(text).toContain('"maxExecutions":"[variables(\'sizes\')[copyIndex()].maxExecutions]"');
-    expect(text).toContain('"parallelism":1');
-    expect(JSON.stringify(module('ci-runners').variables?.sizes)).toBe(
-      JSON.stringify([
-        {
-          size: 'small',
-          cpu: '1.0',
-          memory: '2Gi',
-          maxExecutions: "[parameters('smallMaxExecutions')]",
-        },
-        {
-          size: 'large',
-          cpu: '4.0',
-          memory: '8Gi',
-          maxExecutions: "[parameters('largeMaxExecutions')]",
-        },
-      ]),
+  const pool = () => {
+    const found = of('Microsoft.Compute/virtualMachineScaleSets')[0];
+    if (!found) throw new Error('no scale set');
+    return found;
+  };
+  const host = () => read('infra/modules/ci-runner-host.yaml');
+
+  it('runs a scale set of 2 to 3 VMs with no public address, leaving only through its NAT gateway', () => {
+    expect(main().parameters.instanceCount?.defaultValue).toBe(2);
+    expect(main().parameters.runnersPerVm?.defaultValue).toBe(3);
+    const text = JSON.stringify(pool().properties);
+    expect(text).not.toContain('publicIPAddressConfiguration');
+    const subnet = JSON.stringify(of('Microsoft.Network/virtualNetworks')[0]?.properties);
+    expect(subnet).toContain('"defaultOutboundAccess":false');
+    expect(subnet).toContain('natGateway');
+    const nsg = JSON.stringify(of('Microsoft.Network/networkSecurityGroups')[0]?.properties);
+    expect(nsg).toContain('"direction":"Inbound","access":"Deny"');
+    expect(of('Microsoft.Network/publicIPAddresses')).toHaveLength(1);
+  });
+
+  it('scales the pool to its size at 07:00 and to zero at 18:00 Oslo time, Monday to Friday', () => {
+    const variables = module('ci-runners').variables ?? {};
+    expect(variables.scaleOutHour).toBe(7);
+    expect(variables.scaleInHour).toBe(18);
+    expect(variables.weekdays).toEqual(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']);
+    const schedule = of('Microsoft.Insights/autoscalesettings')[0];
+    const profiles = (
+      schedule?.properties as {
+        profiles: {
+          name: string;
+          capacity: Record<string, string>;
+          recurrence: { schedule: { timeZone: string; hours: string[] } };
+        }[];
+      }
+    ).profiles;
+    expect(profiles.map((p) => p.name)).toEqual(['weekday-hours', 'off-hours']);
+    expect(profiles[1]?.capacity).toEqual({ minimum: '0', maximum: '0', default: '0' });
+    expect(profiles[0]?.capacity.minimum).toBe("[string(parameters('instanceCount'))]");
+    for (const p of profiles)
+      expect(p.recurrence.schedule.timeZone).toBe('W. Europe Standard Time');
+  });
+
+  it('routes to the pool only inside the hours it is up, with time to boot and to finish', () => {
+    const variables = module('ci-runners').variables ?? {};
+    const from = poolHours.from.hour * 60 + poolHours.from.minute;
+    const until = poolHours.until.hour * 60 + poolHours.until.minute;
+    expect(from - Number(variables.scaleOutHour) * 60).toBeGreaterThanOrEqual(15);
+    expect(Number(variables.scaleInHour) * 60 - until).toBeGreaterThanOrEqual(30);
+  });
+
+  it('runs each job in a fresh sysbox container that is removed after it, with no Azure credential inside', () => {
+    const text = host();
+    expect(text).toContain('docker run --rm --runtime=sysbox-runc');
+    expect(text).not.toMatch(/--privileged|docker\.sock/);
+    const passed = /printf '([^']+)'/.exec(text.slice(text.indexOf('--env-file')))?.[1] ?? '';
+    expect(
+      passed
+        .split('\\n')
+        .filter(Boolean)
+        .map((line) => line.split('=')[0]),
+    ).toEqual(['RUNNER_TOKEN', 'RUNNER_URL', 'RUNNER_LABELS', 'RUNNER_GROUP_ARGS']);
+    expect(text).toContain(
+      "echo '50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9  /tmp/sysbox.deb' | sha256sum -c -",
     );
     expect(read('docker/ci-runner/start-runner.sh')).toMatch(/--ephemeral/);
   });
 
-  it('reads the GitHub credential from Key Vault by reference and keeps the identity out of the container', () => {
-    for (const job of of('Microsoft.App/jobs')) {
-      const configuration = job.properties.configuration as {
-        secrets?: { keyVaultUrl?: string; value?: unknown }[];
-        identitySettings?: { lifecycle: string }[];
-      };
-      for (const secret of configuration.secrets ?? []) {
-        expect(secret.keyVaultUrl).toBeTruthy();
-        expect(secret.value).toBeUndefined();
-      }
-      expect(configuration.identitySettings?.map((s) => s.lifecycle)).toEqual(['None']);
-    }
+  it('shares no writable cache between jobs: a job’s container mounts nothing from the VM', () => {
+    const text = host();
+    const run = text.slice(
+      text.indexOf('docker run --rm'),
+      text.indexOf('"$IMAGE"', text.indexOf('docker run --rm')),
+    );
+    expect(run).not.toMatch(/(^|\s)(-v|--volume|--mount)\s/);
+    expect(text).not.toContain('genki-cache');
+    expect(read('docker/ci-runner/entrypoint.sh')).not.toContain('npm_config_cache');
   });
 
-  it('keeps the jobs and the secret read off until the credential and the image are in place', () => {
-    expect(main().parameters.jobsEnabled?.defaultValue).toBe(false);
-    for (const job of of('Microsoft.App/jobs'))
-      expect(job.condition).toBe("[parameters('jobsEnabled')]");
-    expect(held('runner-id')[1]?.condition).toBe("[parameters('jobsEnabled')]");
+  it('keeps runner containers away from instance metadata, the wire server, each other and the other VMs', () => {
+    const text = host();
+    expect(text).toContain('iptables -A DOCKER-USER -d 169.254.169.254 -j DROP');
+    expect(text).toContain('iptables -A DOCKER-USER -d 168.63.129.16 -j DROP');
+    expect(text).toContain('iptables -A DOCKER-USER -d "$VNET" -j DROP');
+    expect(text).toContain('{"icc": false');
+    expect(text).toContain('systemctl disable --now ssh.socket ssh.service');
+    const os = JSON.stringify(pool().properties);
+    expect(os).toContain('"disablePasswordAuthentication":true');
+    expect(os).toContain('"option":"Local"');
+    expect(os).toContain('"securityType":"TrustedLaunch"');
   });
 
-  it('mounts a cache share that only the runner subnet reaches, with no account keys, and purges it weekly', () => {
-    const account = of('Microsoft.Storage/storageAccounts')[0];
-    const properties = account?.properties as {
-      allowSharedKeyAccess: boolean;
-      networkAcls: { defaultAction: string; virtualNetworkRules: unknown[] };
-    };
-    expect(properties.allowSharedKeyAccess).toBe(false);
-    expect(properties.networkAcls.defaultAction).toBe('Deny');
-    expect(properties.networkAcls.virtualNetworkRules).toHaveLength(1);
-    const purge = of('Microsoft.App/jobs').find((r) => r.name.includes('cache-purge'));
-    expect(JSON.stringify(purge)).toContain('"cronExpression":"0 3 * * 0"');
-    expect(JSON.stringify(purge)).not.toContain('github-credential');
+  it('keeps the pool, its schedule and the secret read off until the credential and the image are in place', () => {
+    expect(main().parameters.poolEnabled?.defaultValue).toBe(false);
+    expect(pool().condition).toBe("[parameters('poolEnabled')]");
+    expect(of('Microsoft.Insights/autoscalesettings')[0]?.condition).toBe(
+      "[parameters('poolEnabled')]",
+    );
+    expect(held('runner-id')[1]?.condition).toBe("[parameters('poolEnabled')]");
+    expect(of('Microsoft.App/jobs')).toHaveLength(0);
+    expect(of('Microsoft.Storage/storageAccounts')).toHaveLength(0);
   });
 
-  it('alerts genki’s action group at 3,500 and 5,000 kr a month on the runner resource group', () => {
-    expect(main().parameters.budgetAmount?.defaultValue).toBe(5000);
+  it('alerts genki’s action group at 1,500 and 2,500 kr a month on the runner resource group', () => {
+    expect(main().parameters.budgetAmount?.defaultValue).toBe(2500);
     const budget = main().resources.find((r) => r.name === 'ci-runners-budget');
     const notifications = (
       budget?.properties.parameters as { notifications: { value: { threshold: number }[] } }
     ).notifications.value;
-    expect(notifications.map((n) => (n.threshold / 100) * 5000)).toEqual([3500, 5000]);
+    expect(notifications.map((n) => (n.threshold / 100) * 2500)).toEqual([1500, 2500]);
   });
 
   it('builds the runner image from a base pinned by digest, with the job-started hook set', () => {

@@ -91,6 +91,8 @@ const readEvent = (path: string | undefined): Record<string, unknown> => {
   return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
 };
 
+export const trustedMarker = 'genki-runner-trusted';
+
 export const run = (argv: string[], env: NodeJS.ProcessEnv): number => {
   const [listPath, mode] = argv;
   if (!listPath) {
@@ -108,6 +110,7 @@ export const run = (argv: string[], env: NodeJS.ProcessEnv): number => {
     console.log(`genki runner: ${maintainers.size} maintainers`);
     return 0;
   }
+  const nonce = mode === '--verdict' ? argv[2] : undefined;
   let event: Record<string, unknown>;
   try {
     event = readEvent(env.GITHUB_EVENT_PATH);
@@ -131,7 +134,8 @@ export const run = (argv: string[], env: NodeJS.ProcessEnv): number => {
     );
     return 1;
   }
-  console.log(`genki runner: allowed, ${decision.reason}`);
+  console.error(`genki runner: allowed, ${decision.reason}`);
+  if (nonce) console.log(`${trustedMarker} ${nonce}`);
   return 0;
 };
 
