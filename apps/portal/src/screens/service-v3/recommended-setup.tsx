@@ -13,12 +13,10 @@ import {
   differencesFrom,
   fillFromRecipe,
   recommendationFor,
-  resetTo,
   resetWay,
   type Difference,
   type Recommendation,
 } from './recommended';
-import { useModelName } from './setup-models';
 import { flowRefParts } from './step-flow';
 import './recommended-setup.css';
 import { wayName } from './way-name';
@@ -83,30 +81,16 @@ export const useRecommendation = () => useRecommendationFrom(useRecommendationSo
 const recipeTitle = (recipe: Recipe | undefined, locale: 'nb' | 'en') =>
   recipe ? recipe.title[locale] || recipe.title.nb : '';
 
-export const RecommendedSetup = ({
-  rec,
-  open,
-  onToggle,
-  onSwitchModel,
-  wayOnly,
-}: {
-  rec: Recommendation;
-  wayOnly?: boolean;
-  open?: boolean;
-  onToggle?: () => void;
-  onSwitchModel?: () => void;
-}) => {
+export const RecommendedSetup = ({ rec }: { rec: Recommendation }) => {
   const t = useT();
   const { locale } = useLocale();
   const { definition, patch, readOnly } = useServiceV3();
   const headingId = useId();
   const differences = differencesFrom(definition, rec).filter(
-    (d) => !wayOnly || d.kind === 'settings' || d.kind === 'limits',
+    (d) => d.kind === 'settings' || d.kind === 'limits',
   );
-  const listed = differences.filter((d) => d.kind !== 'model');
-  const modelDiff = differences.find((d) => d.kind === 'model');
+  const listed = differences;
   const matches = differences.length === 0;
-  const modelName = useModelName();
   const s = definition.spec;
   const name = rec.recipe
     ? recipeTitle(rec.recipe, locale)
@@ -132,7 +116,6 @@ export const RecommendedSetup = ({
         return t('v3Setup.recDiffLimits', { count: d.count });
     }
   };
-  const current = s.model.primary;
   return (
     <Card data-color="neutral" className="v3-rec" asChild>
       <section aria-labelledby={headingId}>
@@ -153,31 +136,10 @@ export const RecommendedSetup = ({
               ))}
             </ul>
           ) : null}
-          {wayOnly ? null : (
-            <div className="v3-rec-model">
-              <Paragraph data-size="sm">
-                {modelDiff
-                  ? t('v3Setup.recModelChanged', {
-                      model: modelName(current),
-                      recommended: modelName(modelDiff.recommended),
-                    })
-                  : t('v3Setup.recModel', { model: modelName(current) })}
-              </Paragraph>
-              {onSwitchModel && !readOnly ? (
-                <Button variant="tertiary" data-size="sm" onClick={onSwitchModel}>
-                  {t('v3Setup.switchModel')}
-                </Button>
-              ) : null}
-            </div>
-          )}
         </div>
         <div className="v3-rec-actions">
           {matches || readOnly ? null : (
-            <Button
-              variant="secondary"
-              data-size="sm"
-              onClick={() => patch(wayOnly ? resetWay(rec) : resetTo(rec))}
-            >
+            <Button variant="secondary" data-size="sm" onClick={() => patch(resetWay(rec))}>
               {rec.recommended
                 ? t('v3Setup.recReset')
                 : rec.recipe
@@ -185,11 +147,6 @@ export const RecommendedSetup = ({
                   : t('v3Setup.wayReset')}
             </Button>
           )}
-          {onToggle ? (
-            <Button variant="tertiary" data-size="sm" aria-expanded={!!open} onClick={onToggle}>
-              {open ? t('v3Setup.recHideAll') : t('v3Setup.recShowAll')}
-            </Button>
-          ) : null}
         </div>
       </section>
     </Card>

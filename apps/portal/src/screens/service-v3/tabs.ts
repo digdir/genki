@@ -39,6 +39,7 @@ export const v3AdvancedItems = [
   'instructions',
   'tools',
   'variants',
+  'memory',
   'limits',
   'channels',
   'environments',
@@ -49,7 +50,7 @@ export const v3AdvancedItems = [
 
 export type V3MenuItem = (typeof v3AdvancedItems)[number];
 
-export type V3AdvancedItem = Exclude<V3MenuItem, 'environments' | 'instructions'>;
+export type V3AdvancedItem = Exclude<V3MenuItem, 'environments' | 'instructions' | 'memory'>;
 
 export const v3AdvancedItemOf = (detail: string | undefined): V3MenuItem =>
   v3AdvancedItems.find((item) => item === detail?.split('/')[0]) ??
