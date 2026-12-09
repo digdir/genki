@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  answerSettleMs,
   conversationRoutes,
   conversationTurns,
   InMemoryConversationStore,
@@ -696,6 +697,56 @@ describe('the run that answers the last question', () => {
       expect((await read(id)).at(-1)).toMatchObject({ runState: 'failed' });
     },
   );
+
+  const finished = (thread?: string): TurnRun => ({
+    status: 'completed',
+    createdAt: asked,
+    endedAt: asked,
+    deadlineMs: 300_000,
+    ...(thread ? { thread } : {}),
+    answer: { role: 'assistant', text: 'Svaret', sources: [] },
+  });
+
+  it('stores the answer of a completed run when no client was left to store it', async () => {
+    let id = '';
+    const { thread, read } = withRun(async () => finished(id));
+    id = await thread({ role: 'user', text: 'Hva?', task: 'task-1' });
+
+    const first = await read(id);
+    const again = await read(id);
+
+    expect(first.at(-1)).toMatchObject({ role: 'assistant', text: 'Svaret', task: 'task-1' });
+    expect(first.at(-1)).not.toHaveProperty('runState');
+    expect(again.map((m) => m.role)).toEqual(['user', 'assistant']);
+  });
+
+  it('leaves the answer of a run that just completed to the stream that is storing it', async () => {
+    let id = '';
+    const { thread, read } = withRun(async () => ({
+      ...finished(id),
+      endedAt: now() - answerSettleMs + 1_000,
+    }));
+    id = await thread({ role: 'user', text: 'Hva?', task: 'task-1' });
+
+    expect((await read(id)).at(-1)).toMatchObject({ role: 'user', runState: 'running' });
+  });
+
+  it('stores no answer from a run of another conversation', async () => {
+    const { thread, read } = withRun(async () => finished('another-thread'));
+    const id = await thread({ role: 'user', text: 'Hva?', task: 'task-1' });
+
+    expect((await read(id)).map((m) => m.role)).toEqual(['user']);
+  });
+
+  it('stores the answer of a completed run once when the thread is read twice at the same time', async () => {
+    let id = '';
+    const { thread, read } = withRun(async () => finished(id));
+    id = await thread({ role: 'user', text: 'Hva?', task: 'task-1' });
+
+    await Promise.all([read(id), read(id)]);
+
+    expect((await read(id)).map((m) => m.role)).toEqual(['user', 'assistant']);
+  });
 
   it('reads only the run of the last question, as the caller who reads the thread', async () => {
     const seen: { caller: ConversationCaller; task: string }[] = [];

@@ -70,6 +70,7 @@ const setup = (
     cancelWaitMs?: number;
     followMs?: number;
     threads?: Map<string, Thread>;
+    answering?: (settled: Promise<void>) => void;
   } = {},
 ) => {
   const gates: (() => void)[] = [];
@@ -167,6 +168,7 @@ const setup = (
         people[request.headers.get('authorization')?.slice('Bearer '.length) ?? ''],
     },
     conversations,
+    ...(options.answering ? { answering: options.answering } : {}),
     cancelWaitMs: options.cancelWaitMs ?? 500,
     followPollMs: 5,
     followMs: options.followMs ?? 2_000,
@@ -285,6 +287,25 @@ describe('POST /v1/tasks/{task}/cancel', () => {
       .poll(() => threads.get('c1')?.turns.at(-1))
       .toMatchObject({ role: 'assistant', text: 'Svaret begynner og slutter.' });
     expect(threads.get('c1')?.turns.at(-1)).not.toHaveProperty('stopped');
+  });
+
+  it('keeps a disconnected stream in flight until the answer of its run is stored', async () => {
+    const held: Promise<void>[] = [];
+    const { ask, release, threads } = setup(undefined, {
+      answering: (settled) => held.push(settled),
+    });
+    const asked = await ask({});
+    const { reader } = await readUntil(asked, 'begynner');
+
+    await reader.cancel();
+    release();
+    await Promise.all(held);
+
+    expect(held).toHaveLength(1);
+    expect(threads.get('c1')?.turns.at(-1)).toMatchObject({
+      role: 'assistant',
+      text: 'Svaret begynner og slutter.',
+    });
   });
 
   it('answers a second cancel of the same run as the first', async () => {

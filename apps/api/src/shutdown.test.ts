@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { textPart, type Principal } from '@genai/contracts';
 import { createKernel, type Strategy } from '@genai/kernel';
-import { drainBeforeExit } from './shutdown.js';
+import { drainBeforeExit, inFlight } from './shutdown.js';
 
 const kari: Principal = {
   kind: 'employee',
@@ -80,6 +80,48 @@ describe('stopping the API', () => {
 
       expect(exited).toBe(true);
       expect(kernel.running()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the API exits only after the answers of ended runs are stored', async () => {
+    const kernel = kernelRunning(async function* () {
+      yield { type: 'kernel.result', data: [textPart('ferdig')] };
+    });
+    const run = await kernel.invoke(kari, 'ka', {});
+    const answers = inFlight();
+    let store: () => void = () => undefined;
+    answers.hold(new Promise<void>((resolve) => (store = resolve)));
+    let exited = false;
+
+    const stopping = drainBeforeExit(kernel, noCases, 60_000, answers).then(() => (exited = true));
+    await run.result;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(exited).toBe(false);
+    store();
+    await stopping;
+
+    expect(exited).toBe(true);
+  });
+
+  it('the API exits at the grace period when an answer is never stored', async () => {
+    vi.useFakeTimers();
+    try {
+      const kernel = kernelRunning(async function* () {
+        yield { type: 'kernel.result', data: [textPart('ok')] };
+      });
+      const answers = inFlight();
+      answers.hold(new Promise<void>(() => undefined));
+      let exited = false;
+
+      const stopping = drainBeforeExit(kernel, noCases, 60_000, answers).then(
+        () => (exited = true),
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      await stopping;
+
+      expect(exited).toBe(true);
     } finally {
       vi.useRealTimers();
     }

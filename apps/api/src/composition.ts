@@ -42,6 +42,7 @@ import { createA2aApp } from '@genai/adapter-a2a';
 import { createMcpApp } from '@genai/adapter-mcp';
 import { createRestAdapter, filterMapErrors } from '@genai/adapter-rest';
 import {
+  assistantTurn,
   createOpenAiAdapter,
   datasetOf,
   uploadLimits,
@@ -395,6 +396,7 @@ import { defaultMonthlyTokens, quotaSettingKey } from './playground.js';
 import { evalCapabilityId, originOf } from './draft-runner.js';
 import type { ChangeFeed } from './change-feed.js';
 import { evalSlots, type EvalSlotLimits } from './eval-slots.js';
+import { inFlight } from './shutdown.js';
 import {
   createDraftRunner,
   usageSummaryOf,
@@ -2884,6 +2886,7 @@ export const createPlatform = async (input: PlatformInput) => {
 
   // Case slots shared by every test-set run on this instance.
   const caseSlots = evalSlots(input.evalSlots);
+  const answersInFlight = inFlight();
 
   const limiter = input.rateLimits?.limiter ?? new SlidingWindowLimiter();
   const guestCallsPerMinute = 30;
@@ -3726,6 +3729,7 @@ export const createPlatform = async (input: PlatformInput) => {
           userProjects,
           turnMemory,
         ),
+        answering: answersInFlight.hold,
         ...(blobStore ? { documents: uploads } : {}),
         media: {
           get: (tenant, path, sha256) => blobMediaReader(blobStore)({ tenant, path, sha256 }),
@@ -4009,6 +4013,11 @@ export const createPlatform = async (input: PlatformInput) => {
                 ?.deadlineMs ??
               input.serviceLimits?.deadlineMs ??
               defaultServiceLimits.deadlineMs,
+            ...(run.endedAt ? { endedAt: Date.parse(run.endedAt) } : {}),
+            ...(run.thread ? { thread: run.thread } : {}),
+            ...(run.status === 'completed' && run.entryPoint === 'openai'
+              ? { answer: assistantTurn(run.result ?? [], run.id) }
+              : {}),
           };
         },
         ...(input.now ? { now: input.now } : {}),
@@ -4089,6 +4098,7 @@ export const createPlatform = async (input: PlatformInput) => {
     modules,
     inbox: (viewer: Principal) => collectInbox(modules, viewer),
     evalSlots: caseSlots,
+    answers: answersInFlight,
     blockOrigin: input.blockOrigin,
     flags,
     sync: resync,
