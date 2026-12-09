@@ -136,13 +136,18 @@ const runsOn = (job: string, scopeRunner: string) => {
 
 const on = { CI_AZURE_RUNNERS: 'on' };
 const user = { login: 'kari', type: 'User' };
-const pullRequest = (head: string, sender = user, vars: Context = on): Context => ({
+const pullRequest = (
+  head: string,
+  sender = user,
+  vars: Context = on,
+  action = 'synchronize',
+): Context => ({
   vars,
   github: {
     repository: 'digdir/genki',
     event_name: 'pull_request',
     ref: 'refs/pull/7/merge',
-    event: { sender, pull_request: { head: { repo: { full_name: head } } } },
+    event: { action, sender, pull_request: { head: { repo: { full_name: head } } } },
   },
 });
 const mergeQueue = (vars: Context = on): Context => ({
@@ -204,6 +209,14 @@ describe('which runners ci.yml sends its jobs to', () => {
 
   it('sends a pull request from a fork to ubuntu-latest', () => {
     expect(runnerFor(pullRequest('someone/genki'), tuesdayNoon)).toBe(githubHosted);
+  });
+
+  it('sends only opened and synchronize pull request runs to the pool, so a reopen by a non-maintainer runs on GitHub', () => {
+    expect(runnerFor(pullRequest('digdir/genki', user, on, 'opened'), tuesdayNoon)).toBe(poolLabel);
+    for (const action of ['reopened', 'ready_for_review', 'edited'])
+      expect(runnerFor(pullRequest('digdir/genki', user, on, action), tuesdayNoon)).toBe(
+        githubHosted,
+      );
   });
 
   it('sends a pull request whose sender is a bot to ubuntu-latest', () => {

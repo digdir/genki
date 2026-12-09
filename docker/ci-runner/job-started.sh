@@ -1,4 +1,5 @@
 #!/bin/sh
+set +e
 nonce=$(/usr/bin/od -An -N16 -tx1 /dev/urandom | /usr/bin/tr -d ' \n')
 verdict=$(/usr/bin/env -i \
   LANG=C.UTF-8 \

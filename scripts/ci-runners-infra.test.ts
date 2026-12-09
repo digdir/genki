@@ -157,32 +157,68 @@ describe.skipIf(!hasAz && !process.env.CI)('the CI runners in Azure', () => {
     expect(Number(variables.scaleInHour) * 60 - until).toBeGreaterThanOrEqual(30);
   });
 
-  it('runs each job in a fresh sysbox container that is removed after it, with no Azure credential inside', () => {
+  it('runs each job in a fresh sysbox container that is removed after it, never privileged', () => {
     const text = host();
-    expect(text).toContain('docker run --rm --runtime=sysbox-runc');
+    expect(text).toContain('docker create --rm --runtime=sysbox-runc');
     expect(text).not.toMatch(/--privileged|docker\.sock/);
-    const passed = /printf '([^']+)'/.exec(text.slice(text.indexOf('--env-file')))?.[1] ?? '';
-    expect(
-      passed
-        .split('\\n')
-        .filter(Boolean)
-        .map((line) => line.split('=')[0]),
-    ).toEqual(['RUNNER_TOKEN', 'RUNNER_URL', 'RUNNER_LABELS', 'RUNNER_GROUP_ARGS']);
     expect(text).toContain(
       "echo '50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9  /tmp/sysbox.deb' | sha256sum -c -",
     );
-    expect(read('docker/ci-runner/start-runner.sh')).toMatch(/--ephemeral/);
+  });
+
+  it('hands the container a single-use JIT runner config as a root-only file, never a registration token or an environment variable', () => {
+    const text = host();
+    expect(text).toContain('/generate-jitconfig');
+    expect(text).not.toMatch(/registration-token|--env-file|\s-e\s|--env\s/);
+    expect(text).toContain('umask 077');
+    expect(text).toContain(
+      'docker cp "$handover/jitconfig" "genki-runner-$slot:/run/genki-jitconfig"',
+    );
+    const entrypoint = read('docker/ci-runner/entrypoint.sh');
+    expect(entrypoint).toContain('jitconfig=$(cat "$handover")\nrm -f "$handover"');
+    expect(entrypoint.indexOf('rm -f "$handover"')).toBeLessThan(entrypoint.indexOf('setpriv'));
+    expect(entrypoint).not.toContain('RUNNER_TOKEN');
+    expect(read('docker/ci-runner/start-runner.sh')).toContain('exec ./run.sh --jitconfig "$1"');
   });
 
   it('shares no writable cache between jobs: a job’s container mounts nothing from the VM', () => {
     const text = host();
     const run = text.slice(
-      text.indexOf('docker run --rm'),
-      text.indexOf('"$IMAGE"', text.indexOf('docker run --rm')),
+      text.indexOf('docker create --rm'),
+      text.indexOf('"$IMAGE"', text.indexOf('docker create --rm')),
     );
     expect(run).not.toMatch(/(^|\s)(-v|--volume|--mount)\s/);
     expect(text).not.toContain('genki-cache');
     expect(read('docker/ci-runner/entrypoint.sh')).not.toContain('npm_config_cache');
+  });
+
+  it('registers runners only in the runner group genki limited to selected repositories, and fails closed otherwise', () => {
+    const text = host();
+    expect(text).toContain('select(.name == "genki" and .visibility == "selected")');
+    expect(text).toContain('if length == 1 then .[0].id else error(');
+  });
+
+  it('removes the just-made runner from GitHub when its container cannot be created or handed its config', () => {
+    const text = host();
+    const failure = text.slice(text.indexOf('if [ "$status" -ne 0 ]; then'));
+    expect(failure.indexOf('remove_runner "$runner_id"')).toBeGreaterThan(0);
+    expect(failure.indexOf('remove_runner "$runner_id"')).toBeLessThan(failure.indexOf('return 1'));
+    expect(text).toContain('-X DELETE');
+    expect(text).toContain('"$(runners_api)/$1"');
+  });
+
+  it('lets only the pool’s NAT address reach the runner vault', () => {
+    const vault = of('Microsoft.KeyVault/vaults')[0];
+    expect((vault?.properties as { networkAcls: unknown }).networkAcls).toEqual({
+      defaultAction: 'Deny',
+      bypass: 'None',
+      ipRules: [
+        {
+          value:
+            "[reference(resourceId('Microsoft.Network/publicIPAddresses', format('{0}-outbound-ip', parameters('name'))), '2024-05-01').ipAddress]",
+        },
+      ],
+    });
   });
 
   it('keeps runner containers away from instance metadata, the wire server, each other and the other VMs', () => {

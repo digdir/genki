@@ -198,7 +198,7 @@ describe('the job-started wrapper the runner runs before every job', () => {
   ) => {
     const eventPath = join(root, `${event.name}-${Object.keys(extra).join('-')}.json`);
     writeFileSync(eventPath, JSON.stringify(event.payload));
-    return spawnSync('/bin/sh', [wrapper(hook)], {
+    return spawnSync('bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', wrapper(hook)], {
       encoding: 'utf8',
       env: {
         PATH: '/usr/bin:/bin',
@@ -223,7 +223,7 @@ describe('the job-started wrapper the runner runs before every job', () => {
     payload: { repository: repo, ref: 'refs/heads/main', sender: { login: 'kari-maintainer' } },
   };
 
-  it('kills every process of the runner user, so no later always() step of the job runs', () => {
+  it('kills every process of the runner user, even under the runner’s bash -e, so no later always() step of the job runs', () => {
     expect(wrapperSource).toContain('\nkill -KILL -1\nexit 1\n');
     const refused = runWrapper(forkPullRequest);
     expect(refused.status).toBe(1);

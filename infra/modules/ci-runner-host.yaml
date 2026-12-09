@@ -72,15 +72,35 @@ write_files:
           "$api/app/installations/$INSTALLATION_ID/access_tokens" | jq -er .token
       }
 
-      registration_token() {
-        local token endpoint
+      runners_api() {
+        if [ "$RUNNER_SCOPE" = org ]; then
+          printf '%s' "$api/orgs/digdir/actions/runners"
+        else
+          printf '%s' "$api/repos/digdir/genki/actions/runners"
+        fi
+      }
+
+      jit_config() {
+        local name=$1 token group_id
         token=$(github_token) || return 1
         if [ "$RUNNER_SCOPE" = org ]; then
-          endpoint=$api/orgs/digdir/actions/runners/registration-token
+          group_id=$(curl -fsS -H "Authorization: Bearer $token" -H 'Accept: application/vnd.github+json' \
+            "$api/orgs/digdir/actions/runner-groups?per_page=100" |
+            jq -er '[.runner_groups[] | select(.name == "genki" and .visibility == "selected")] | if length == 1 then .[0].id else error("no runner group genki limited to selected repositories") end') || return 1
         else
-          endpoint=$api/repos/digdir/genki/actions/runners/registration-token
+          group_id=1
         fi
-        curl -fsS -X POST -H "Authorization: Bearer $token" -H 'Accept: application/vnd.github+json' "$endpoint" | jq -er .token
+        jq -n --arg name "$name" --arg label "$LABEL" --argjson group "$group_id" \
+          '{name: $name, runner_group_id: $group, labels: [$label], work_folder: "_work"}' |
+          curl -fsS -X POST -H "Authorization: Bearer $token" -H 'Accept: application/vnd.github+json' \
+            --data @- "$(runners_api)/generate-jitconfig" | jq -er '"\(.runner.id) \(.encoded_jit_config)"'
+      }
+
+      remove_runner() {
+        local token
+        token=$(github_token) || return 1
+        curl -fsS -X DELETE -H "Authorization: Bearer $token" -H 'Accept: application/vnd.github+json' \
+          "$(runners_api)/$1" > /dev/null
       }
 
       registry_login() {
@@ -92,22 +112,29 @@ write_files:
       }
 
       run_once() {
-        local token cpus memory url group
+        local name cpus memory handover status jit runner_id
         registry_login && docker pull -q "$IMAGE" > /dev/null || return 1
-        token=$(registration_token) || return 1
+        name="$(hostname)-$slot-$(date +%s)"
         cpus=$(awk -v n="$(nproc)" -v s="$SLOTS" 'BEGIN { printf "%.2f", n / s }')
         memory=$(awk -v s="$SLOTS" '/^MemTotal/ { printf "%dm", ($2 / 1024 - 1024) / s }' /proc/meminfo)
-        if [ "$RUNNER_SCOPE" = org ]; then
-          url=https://github.com/digdir
-          group='--runnergroup genki'
-        else
-          url=https://github.com/digdir/genki
-          group=''
+        handover=$(mktemp -d /run/genki-runner-XXXXXX)
+        umask 077
+        jit=$(jit_config "$name") || { rm -rf -- "$handover"; return 1; }
+        runner_id=${jit%% *}
+        printf '%s' "${jit#* }" > "$handover/jitconfig"
+        unset jit
+        docker rm -f "genki-runner-$slot" > /dev/null 2>&1
+        docker create --rm --runtime=sysbox-runc --name "genki-runner-$slot" --hostname "$name" \
+          --cpus "$cpus" --memory "$memory" "$IMAGE" > /dev/null &&
+          docker cp "$handover/jitconfig" "genki-runner-$slot:/run/genki-jitconfig"
+        status=$?
+        rm -rf -- "$handover"
+        if [ "$status" -ne 0 ]; then
+          docker rm -f "genki-runner-$slot" > /dev/null 2>&1
+          remove_runner "$runner_id" || echo "genki-runner-$slot: could not remove runner $runner_id" >&2
+          return 1
         fi
-        docker run --rm --runtime=sysbox-runc --name "genki-runner-$slot" --hostname "$(hostname)-$slot-$(date +%s)" \
-          --cpus "$cpus" --memory "$memory" \
-          --env-file <(printf 'RUNNER_TOKEN=%s\nRUNNER_URL=%s\nRUNNER_LABELS=%s\nRUNNER_GROUP_ARGS=%s\n' "$token" "$url" "$LABEL" "$group") \
-          "$IMAGE"
+        docker start -a "genki-runner-$slot"
       }
 
       while true; do
