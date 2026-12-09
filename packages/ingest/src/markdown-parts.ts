@@ -71,19 +71,36 @@ const closes = (line: string, fence: { char: string; length: number }) => {
   return run >= fence.length && line.slice(at + run).trim() === '';
 };
 
+/** A list item's first line: `-`, `*` or `+`, or 1 to 9 digits and `.` or `)`, then a space or the end. */
+const isListItem = (line: string) => /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line);
+
+const isThematicBreak = (line: string) => /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line);
+
+/** The lines YAML front matter takes at the start of a text: from a `---` line to the next `---` or `...`. */
+const frontMatterOf = (lines: string[]) => {
+  if (lines[0]?.replace(/^\uFEFF/, '').trimEnd() !== '---') return 0;
+  const end = lines.findIndex((line, i) => i > 0 && /^(?:---|\.\.\.)\s*$/.test(line));
+  return end === -1 ? 0 : end + 1;
+};
+
 /** The text's blocks in reading order: headings, fenced code and paragraphs, each with its first line. */
 const blocksOf = (text: string): Block[] => {
   const lines = text.split(/\r\n|\r|\n/);
   const blocks: Block[] = [];
   let paragraph: string[] = [];
   let paragraphLine = 0;
+  /** Whether the open paragraph is a list: a list item ends a paragraph, and a list has no underline. */
+  let list = false;
+  const skip = frontMatterOf(lines);
   let fence: { char: string; length: number; lines: string[]; line: number } | undefined;
   const flush = () => {
     if (paragraph.length > 0)
       blocks.push({ kind: 'text', level: null, text: paragraph.join('\n'), line: paragraphLine });
     paragraph = [];
+    list = false;
   };
   for (const [index, line] of lines.entries()) {
+    if (index < skip) continue;
     if (fence) {
       fence.lines.push(line);
       if (closes(line, fence)) {
@@ -108,7 +125,16 @@ const blocksOf = (text: string): Block[] => {
       blocks.push({ kind: 'section_header', level: atx.level, text: atx.text, line: index + 1 });
       continue;
     }
-    const underline = paragraph.length > 0 ? underlineOf(line) : undefined;
+    // A thematic break (`---`, `***`, `___`) is no text, unless it underlines a paragraph's heading.
+    if (isThematicBreak(line) && (paragraph.length === 0 || list || !underlineOf(line))) {
+      flush();
+      continue;
+    }
+    if (isListItem(line) && !list) {
+      flush();
+      list = true;
+    }
+    const underline = paragraph.length > 0 && !list ? underlineOf(line) : undefined;
     if (underline !== undefined) {
       blocks.push({
         kind: 'section_header',
@@ -119,8 +145,6 @@ const blocksOf = (text: string): Block[] => {
       paragraph = [];
       continue;
     }
-    // A thematic break (`---`, `***`, `___`) outside a paragraph is no text.
-    if (paragraph.length === 0 && /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) continue;
     if (paragraph.length === 0) paragraphLine = index + 1;
     paragraph.push(line);
   }
@@ -131,9 +155,56 @@ const blocksOf = (text: string): Block[] => {
   return blocks.filter((block) => block.text.trim() !== '');
 };
 
-/** One `section` unit: a part per ATX or setext heading, paragraph or fenced code block. */
-export const markdownParts = (text: string): ConversionUnit[] => {
-  const blocks = blocksOf(text);
+/** A line's slices of at most `max` UTF-16 code units, never splitting a code point. */
+const slicesOf = (line: string, max: number): string[] => {
+  const slices: string[] = [];
+  let slice = '';
+  for (const char of line) {
+    if (slice.length + char.length > max) {
+      slices.push(slice);
+      slice = '';
+    }
+    slice += char;
+  }
+  return [...slices, slice];
+};
+
+/**
+ * A block over `max` as blocks of whole lines, each at most `max` long, so no part is longer than a
+ * chunk may be; a line over `max` is cut into slices. Each keeps the line it starts on.
+ */
+const piecesOf = (block: Block, max: number): Block[] => {
+  if (block.text.length <= max) return [block];
+  const pieces: Block[] = [];
+  let open: string[] = [];
+  let openLine = block.line;
+  const close = () => {
+    if (open.length > 0) pieces.push({ ...block, text: open.join('\n'), line: openLine });
+    open = [];
+  };
+  for (const [offset, line] of block.text.split('\n').entries()) {
+    for (const slice of slicesOf(line, max)) {
+      if (open.length > 0 && open.join('\n').length + 1 + slice.length > max) close();
+      if (open.length === 0) openLine = block.line + offset;
+      open.push(slice);
+    }
+  }
+  close();
+  return pieces;
+};
+
+/**
+ * One `section` unit: a part per ATX or setext heading, paragraph or fenced code block. With
+ * `maxPartLength`, a paragraph or code block over it is cut into parts at line boundaries (#1524).
+ */
+export const markdownParts = (
+  text: string,
+  options: { maxPartLength?: number } = {},
+): ConversionUnit[] => {
+  const max = options.maxPartLength;
+  const blocks = blocksOf(text).flatMap((block) =>
+    max === undefined || block.kind === 'section_header' ? [block] : piecesOf(block, max),
+  );
   if (blocks.length === 0) return [];
   const path: { level: number; text: string }[] = [];
   const parts: ConversionPart[] = [];

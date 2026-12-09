@@ -80,6 +80,40 @@ describe('markdownParts', () => {
     ]);
   });
 
+  it('a list item ends a paragraph, so a line of dashes under a list is no heading', () => {
+    const parts = partsOf('## Krav\nIntro.\n- punkt en\n1. punkt to\n---\n## Neste\n\nTekst.');
+    expect(parts.map((p) => [p.kind, p.text, p.headingPath])).toEqual([
+      ['section_header', 'Krav', []],
+      ['text', 'Intro.', ['Krav']],
+      ['text', '- punkt en\n1. punkt to', ['Krav']],
+      ['section_header', 'Neste', []],
+      ['text', 'Tekst.', ['Neste']],
+    ]);
+  });
+
+  it('skips YAML front matter at the start, so its last line is no heading', () => {
+    const parts = partsOf('---\ntitle: Veileder\n---\n\nTekst.\n\n---\n\nMer.');
+    expect(parts.map((p) => [p.kind, p.text, p.headingPath])).toEqual([
+      ['text', 'Tekst.', []],
+      ['text', 'Mer.', []],
+    ]);
+  });
+
+  it('cuts a paragraph or code block over the longest part at its lines, and a line over it into slices', () => {
+    const parts = markdownParts('# Å\n\nen\nto\ntre\n\n😀😀😀', { maxPartLength: 7 }).flatMap(
+      (unit) => unit.parts,
+    );
+    expect(parts.map((p) => [p.text, p.native])).toEqual([
+      ['Å', 'line:1'],
+      ['en\nto', 'line:3'],
+      ['tre', 'line:5'],
+      ['😀😀😀', 'line:7'],
+    ]);
+    expect(
+      markdownParts('😀😀😀😀', { maxPartLength: 4 }).flatMap((u) => u.parts.map((p) => p.text)),
+    ).toEqual(['😀😀', '😀😀']);
+  });
+
   it('gives no unit for an empty text', () => {
     expect(markdownParts('')).toEqual([]);
     expect(markdownParts('\n  \n')).toEqual([]);

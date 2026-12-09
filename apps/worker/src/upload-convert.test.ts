@@ -740,6 +740,8 @@ describe('the parts of a Word file sent with a question (#1524)', () => {
       ['Kontakt'],
     ]);
     expect(pieces[1]?.text).toContain('Behandlingen skal ha et formål.');
+    // A Word file's units are sections, not pages: no piece names a page.
+    expect(pieces.map((p) => p.page)).toEqual([undefined, undefined, undefined]);
   });
 
   it("a chat file's kept parts name the derivation that made them", async () => {

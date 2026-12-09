@@ -1219,7 +1219,7 @@ export const knowledgeWork = (
   ) {
     if (await conversions.find(sha256, docxPartsOnly)) return;
     let derived: { units: ConversionUnit[] } | { failure: string } | undefined;
-    // Picked by the one function every path picks a file's parts by (issue 1524).
+    // Made as chat files and kept documents make theirs, so a Word file gets the same parts (#1524).
     if (file && partsFormatOf(file.bytes) === 'docx')
       try {
         const units = (await filePartsOf({ bytes: file.bytes }))?.units ?? [];

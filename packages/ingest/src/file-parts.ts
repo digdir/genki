@@ -1,4 +1,4 @@
-/** The one picker of a file's conversion parts, by its bytes, for every path (ADR 0055, #1524). */
+/** The picker of a file's conversion parts by its bytes and media type (ADR 0055, #1524). */
 import {
   docxPartsDerivation,
   doclingPartsHeadersDerivation,
@@ -45,13 +45,17 @@ const isHtml = (bytes: Uint8Array) => {
 
 const markdownTypes = new Set(['text/markdown', 'text/x-markdown']);
 
-/** A file's parts format by its bytes; markdown only by its media type, which bytes cannot show. */
+/**
+ * A file's parts format by its bytes, unless its media type is a text type: a text file is markdown
+ * when its type says so and has no parts otherwise, whatever its first bytes look like.
+ */
 export const partsFormatOf = (bytes: Uint8Array, mediaType?: string): PartsFormat | undefined => {
+  const type = (mediaType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  if (type.startsWith('text/')) return markdownTypes.has(type) ? 'markdown' : undefined;
   if (looksLikePdf(bytes)) return 'pdf';
   if (isZip(bytes)) return 'docx';
   if (isHtml(bytes)) return 'html';
-  const type = (mediaType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
-  return markdownTypes.has(type) ? 'markdown' : undefined;
+  return undefined;
 };
 
 /** A file's parts and the derivation that made them. */

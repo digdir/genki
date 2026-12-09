@@ -97,6 +97,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { nothingSearchableMessage } from './heavy-work.js';
 import { givingWayMs, knowledgeWork, replacementRuns } from './knowledge-handlers.js';
 import { conversionRunJobs } from './knowledge-jobs.js';
+import { partsOfUpload } from './upload-convert.js';
 
 const ORG = '991825827';
 const OTHER_ORG = '974760673';
@@ -5454,6 +5455,30 @@ describe('Word parts (issue 1277)', () => {
     // A section is cited by its heading: no chunk of a Word file has a page.
     expect(written.map((c) => c.page_from)).toEqual([null, null]);
     expect((await runRecords.find(run))?.report).toMatchObject({ 'parts.docx-parts': 1 });
+  }, 60_000);
+
+  it('a Word file gets the same parts in a dataset as in a chat and in Mine dokumenter', async () => {
+    await clearConvertJobs();
+    const s = await wordScenario();
+    const bytes = report(randomBytes(6).toString('hex'));
+    await s.file('tilskudd.docx', bytes);
+
+    await ingest(s);
+    await drain(s);
+
+    const stored = await conversions.find(await sha(bytes), docxOnly);
+    expect(stored?.units?.length).toBeGreaterThan(0);
+    // A chat file (upload.convert) and a kept document (kept.read) both make their parts here.
+    const upload = await partsOfUpload(
+      {},
+      {
+        bytes,
+        mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      },
+      () => undefined,
+    );
+    expect(upload?.derivation).toEqual(docxPartsDerivation);
+    expect(upload?.units).toEqual(stored?.units);
   }, 60_000);
 
   it('a generation whose recipe does not name docx-parts keeps the heading split for a Word file', async () => {

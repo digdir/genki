@@ -36,6 +36,13 @@ const slicesOf = (text: string, max: number): string[] => {
   return rest ? [...slices, rest] : slices;
 };
 
+/**
+ * A chunk's first unit as its page, only when the units are pages: a Word or markdown file's units
+ * are sections, which no reader can turn to as a page (#1524).
+ */
+const pageOf = (units: readonly ConversionUnit[], unit: number | undefined) =>
+  units.some((u) => u.kind === 'page') ? unit : undefined;
+
 /** A section of a file for citing it in the prompt: its text, heading path and start page (#1377). */
 export interface DocumentSection {
   text: string;
@@ -44,19 +51,23 @@ export interface DocumentSection {
 }
 
 /**
- * A file Docling read, cut by section from its parts as a searched file is (#1309), for citing it
- * when it goes whole into the prompt (#1377): no top line, since the card shows the heading path.
- * Parts with no body text give none, so the file is cited as before.
+ * A file read with parts, such as a PDF Docling read or a Word file (#1524), cut by section from
+ * them as a searched file is (#1309), for citing it when it goes whole into the prompt (#1377): no
+ * top line, since the card shows the heading path. Parts with no body text give none, so the file
+ * is cited as before.
  */
 export const documentSectionsOf = (units: readonly ConversionUnit[]): DocumentSection[] =>
   partsSectionChunks(units, { splitMaxLength: documentPieceLength })
     .filter((chunk) => chunk.text.trim() !== '')
     .flatMap((chunk) =>
-      slicesOf(chunk.text, documentPieceLength).map((slice) => ({
-        text: slice,
-        headingPath: [...chunk.headingPath],
-        ...(chunk.pageFrom === undefined ? {} : { page: chunk.pageFrom }),
-      })),
+      slicesOf(chunk.text, documentPieceLength).map((slice) => {
+        const page = pageOf(units, chunk.pageFrom);
+        return {
+          text: slice,
+          headingPath: [...chunk.headingPath],
+          ...(page === undefined ? {} : { page }),
+        };
+      }),
     );
 
 /** The top line «label > heading path», or the text alone when there is neither. */
@@ -79,11 +90,14 @@ export const documentPiecesOf = (
     partsSectionChunks(units, { splitMaxLength: documentPieceLength })
       .filter((chunk) => chunk.text.trim() !== '')
       .flatMap((chunk) =>
-        slicesOf(chunk.text, documentPieceLength).map((slice) => ({
-          text: withTopLine([...label, ...chunk.headingPath], slice),
-          page: page ?? chunk.pageFrom,
-          ...(chunk.headingPath.length > 0 ? { headingPath: [...chunk.headingPath] } : {}),
-        })),
+        slicesOf(chunk.text, documentPieceLength).map((slice) => {
+          const at = page ?? pageOf(units, chunk.pageFrom);
+          return {
+            text: withTopLine([...label, ...chunk.headingPath], slice),
+            ...(at === undefined ? {} : { page: at }),
+            ...(chunk.headingPath.length > 0 ? { headingPath: [...chunk.headingPath] } : {}),
+          };
+        }),
       );
   // Parts with no body text, only running headers or no parts at all, give no pieces: the pages
   // the reading gave are cut instead, so such a file is never refused for having no text.

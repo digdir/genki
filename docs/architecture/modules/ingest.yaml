@@ -30,7 +30,7 @@ responsibilities:
   - Parts from an HTML or XHTML page (htmlParts, derivation html-parts 1), parsed with parse5 as a browser parses it, a section a unit, with what the extractor leaves out as furniture and a CssSelector for each part (ADR 0055, issue 1306)
   - Parts from a Word file (docxParts, derivation docx-parts 1), walked over Word's own XML and styles with jszip and xmldom, a section a unit, with headers, footers and the table of contents as furniture and notes at their anchors (ADR 0055, issue 1277)
   - Parts from markdown text (markdownParts, derivation markdown-parts 1), one unit with its ATX and setext headings as the heading path and headings in code fences left as text, made in memory for a text read without a file where the recipe names it (ADR 0055, issue 1524)
-  - One picker of a file's parts by its bytes (partsFormatOf, filePartsOf) for the knowledge convert job, conversation files, kept documents and the API's cutter (ADR 0055, issue 1524)
+  - The picker of a file's parts by its media type and bytes (partsFormatOf, filePartsOf), for conversation files, kept documents, the knowledge convert job's Word files and the API's cutter (ADR 0055, issue 1524)
 files:
   - packages/ingest/src/throttled-embedder.ts
   - packages/ingest/src/pipeline.ts

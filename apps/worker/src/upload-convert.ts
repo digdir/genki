@@ -60,7 +60,7 @@ export interface UploadConvertDeps {
   now?: () => number;
   /** A Docling-read PDF's `docling-parts` 3; other formats' parts come from `filePartsOf` (#1524). */
   parts?: (output: Uint8Array, bytes: Uint8Array) => Promise<ConversionUnit[] | undefined>;
-  /** The size limits a file's parts are made within: `docxPartsMaxBytes` and `htmlPartsMaxBytes` when left out. */
+  /** Set by tests only: the size limits a file's parts are made within, `docxPartsMaxBytes` and `htmlPartsMaxBytes` when left out. */
   partsLimits?: FilePartsLimits;
   /**
    * A PDF's own Title from its metadata, kept beside the upload so the intake names the file by it

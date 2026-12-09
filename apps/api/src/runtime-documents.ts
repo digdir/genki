@@ -242,7 +242,7 @@ export const conversationPiecesOf = (
         ]
       : [],
   );
-  // Markdown the API read itself gets its own parts, picked as on every path (#1524).
+  // Markdown the API read itself gets its own parts, picked by its media type (#1524).
   const text = texts.map((t) => t.text).join('\n\n');
   const own =
     units ??
@@ -252,7 +252,7 @@ export const conversationPiecesOf = (
   return { pieces: documentPiecesOf(texts, { ...(own ? { units: own } : {}), label: file.name }) };
 };
 
-/** The parts `upload.convert` kept beside the upload, when Docling read it (#1170 Q20). */
+/** The parts `upload.convert` kept beside the upload: a PDF's from Docling, a Word file's docx-parts (#1170 Q20, #1524). */
 const keptUnits = async (blobs: BlobStore, tenant: string, folder: string) => {
   const found = await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` });
   if (!found) return undefined;
@@ -277,8 +277,9 @@ const keptTitle = async (blobs: BlobStore, tenant: string, folder: string) => {
 };
 
 /**
- * A whole file's sections, cut from the parts Docling gave it, handed to the run on its first page
- * so the run cites it by section; its prompt text stays its pages (#1377). None without parts.
+ * A whole file's sections, cut from its kept parts (a PDF's from Docling, a Word file's docx-parts),
+ * handed to the run on its first page so the run cites it by section; its prompt text stays its
+ * pages (#1377, #1524). None without parts.
  */
 const withSections = (parts: Part[], units: readonly ConversionUnit[] | undefined): Part[] => {
   const sections = units ? documentSectionsOf(units) : [];

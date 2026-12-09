@@ -561,16 +561,30 @@ const furnitureNames = (zip: JSZip, kind: 'header' | 'footer') =>
  * (`p12`, `tbl13`) or its note (`footnote2`). The file's headers come first and its footers last, as
  * furniture. Throws `NotDocx` for a zip with no `word/document.xml`, and `DocxRefused` for a file
  * past `maxBytes`, XML past `maxXmlBytes` or `maxElements` in all its parts together, or XML that
- * cannot be read or nests too deep.
+ * cannot be read or nests too deep. One Word file is parsed at a time in a process; the others wait.
  */
-export const docxParts = async (
+export const docxParts = (bytes: Uint8Array, options: DocxPartsOptions = {}) => {
+  const parsed = parsing.then(() => readDocx(bytes, options));
+  parsing = parsed.catch(() => undefined);
+  return parsed;
+};
+
+interface DocxPartsOptions {
+  sectionSize?: number;
+  maxBytes?: number;
+  maxXmlBytes?: number;
+  maxElements?: number;
+}
+
+/**
+ * The Word file being parsed in this process: at `docxPartsMaxXmlBytes` one parse takes about half
+ * the worker's 3 GB heap, and chat files, kept documents and datasets all parse here (#1524).
+ */
+let parsing: Promise<unknown> = Promise.resolve();
+
+const readDocx = async (
   bytes: Uint8Array,
-  options: {
-    sectionSize?: number;
-    maxBytes?: number;
-    maxXmlBytes?: number;
-    maxElements?: number;
-  } = {},
+  options: DocxPartsOptions,
 ): Promise<ConversionUnit[]> => {
   const maxBytes = options.maxBytes ?? docxPartsMaxBytes;
   const maxXmlBytes = options.maxXmlBytes ?? docxPartsMaxXmlBytes;

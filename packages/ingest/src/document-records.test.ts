@@ -847,9 +847,9 @@ describe('the heading split for files without parts (issue 1275)', () => {
     expect(stored).toEqual([{ chunks: 3, parts: ['markdown-parts'] }]);
   });
 
-  it('a Parquet row with no heading is one part', async () => {
-    const { chunks } = await index(
-      ['**Tilskudd til skolen**\nMidlene går til elever.'],
+  it('a Parquet row with no heading is one chunk of markdown parts under no heading path', async () => {
+    const { chunks, stored } = await index(
+      ['**Tilskudd til skolen**\n\nMidlene går til elever.'],
       [],
       true,
       4000,
@@ -857,8 +857,32 @@ describe('the heading split for files without parts (issue 1275)', () => {
     );
 
     expect(chunks.map((c) => [c.text, c.headingPath])).toEqual([
-      ['**Tilskudd til skolen**\nMidlene går til elever.', undefined],
+      ['**Tilskudd til skolen**\n\nMidlene går til elever.', undefined],
     ]);
+    expect(stored).toEqual([{ chunks: 1, parts: ['markdown-parts'] }]);
+  });
+
+  it('a chunk of markdown parts is no longer than the split length or the length filter', async () => {
+    const paragraph = 'Midlene går til elever i hele landet.\n'.repeat(300);
+    const table = [
+      '| Fylke | Sum |',
+      '| --- | --- |',
+      ...Array.from({ length: 1000 }, (_, i) => `| Fylke ${i} | ${i} |`),
+    ].join('\n');
+    const line = 'ø'.repeat(9000);
+    const text = `# Ordningen\n\n${paragraph}\n${table}\n\n${line}`;
+
+    for (const maximumLength of [4000, 1500]) {
+      const { chunks } = await index([text], [], true, maximumLength, withMarkdownParts);
+
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(Math.max(...chunks.map((c) => c.text.length))).toBeLessThanOrEqual(maximumLength);
+      expect(chunks.every((c) => c.headingPath?.join() === 'Ordningen')).toBe(true);
+      // Nothing is lost: every line is in a chunk.
+      expect(chunks.map((c) => c.text.replace(/\n/g, '')).join('')).toBe(
+        text.replace('# ', '').replace(/\n/g, ''),
+      );
+    }
   });
 
   it('an .md file in a new dataset is cut by section from markdown-parts', async () => {

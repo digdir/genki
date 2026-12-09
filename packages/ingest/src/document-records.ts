@@ -431,10 +431,11 @@ const placeMixed = (
 
 /**
  * A document's chunks from its files' stored parts (ADR 0055, "Chunks and reads"): no length filter
- * drops one, and no search phrases are made. A text with no parts behind it, such as a Word file, a
- * Markdown file or a database row, is chunked with the heading split when the chunking names that
- * fallback (issue 1275), at the strategy's `splitMaxLength`, or `maximumLength` when that is
- * smaller, and with its length filter; without it,
+ * drops one, and no search phrases are made. When the chunking names the heading split fallback
+ * (issue 1275), a text without a file, such as a Markdown file or a database row, is cut from its
+ * markdown parts where the recipe reads them (issue 1524), and any other text with no parts behind
+ * it, such as a file without stored parts, with the heading split and its length filter. Both cut
+ * at the strategy's `splitMaxLength`, or `maximumLength` when that is smaller. Without the fallback,
  * every file must have parts.
  */
 const partsChunksOf = (
@@ -445,12 +446,10 @@ const partsChunksOf = (
   // One file at a time, so a file's chunker can be chosen for it.
   const chunker = strategy.kind === 'parts-section' ? partsSectionChunks : partsUnitChunks;
   // Split at no more than the length filter keeps, as the page split does, so no section is dropped.
+  const cap = Math.min(strategy.splitMaxLength, config.maximumLength);
   const headings: ChunkDocumentConfig = {
     ...config,
-    strategy: {
-      kind: 'header-based',
-      splitMaxLength: Math.min(strategy.splitMaxLength, config.maximumLength),
-    },
+    strategy: { kind: 'header-based', splitMaxLength: cap },
   };
   const chunks: Chunk[] = [];
   const placed: MixedPlace[] = [];
@@ -493,7 +492,9 @@ const partsChunksOf = (
     // A text without a file, such as a Parquet row, is cut from its markdown parts (#1524).
     if (!file && markdown) {
       fromMarkdown += 1;
-      for (const chunk of chunker(markdownParts(text), strategy))
+      // No part is over the split length, so no chunk is longer than the length filter keeps.
+      const units = markdownParts(text, { maxPartLength: cap });
+      for (const chunk of chunker(units, { splitMaxLength: cap }))
         add(
           {
             content_markdown: chunk.text,
