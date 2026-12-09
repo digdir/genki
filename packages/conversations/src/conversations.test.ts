@@ -752,8 +752,9 @@ describe('the run that answers the last question', () => {
     const store = new InMemoryConversationStore();
     let id = '';
     const runOf = async () => finished(id);
-    const processes = [setup(store, { runOf, now }), setup(store, { runOf, now })];
-    id = (await create(processes[0]!.send, 'ka', 'u')).json.conversation.id;
+    const first = setup(store, { runOf, now });
+    const processes = [first, setup(store, { runOf, now })];
+    id = (await create(first.send, 'ka', 'u')).json.conversation.id;
     await store.append(owner, id, { role: 'user', text: 'Hva?', task: 'task-1' });
 
     await Promise.all(
