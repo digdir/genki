@@ -36,6 +36,9 @@ param serviceHealthAlert bool = false
 
 param mailMaxSeverity int = 4
 
+@description('genki\'s Key Vault: a secret version near its expiry date or past it raises an alert. Empty: none.')
+param keyVaultName string = ''
+
 resource insights 'Microsoft.Insights/components@2020-02-02' existing = {
   name: insightsName
 }
@@ -390,5 +393,53 @@ resource failureAnomalies 'Microsoft.AlertsManagement/smartDetectorAlertRules@20
     actionGroups: { groupIds: [group.id] }
   }
 }
+
+resource vault 'Microsoft.KeyVault/vaults@2024-11-01' existing = if (!empty(keyVaultName)) {
+  name: keyVaultName
+}
+
+resource vaultEvents 'Microsoft.EventGrid/systemTopics@2025-02-15' = if (!empty(keyVaultName)) {
+  name: '${name}-kv-events'
+  location: location
+  tags: tags
+  properties: {
+    source: vault.id
+    topicType: 'Microsoft.KeyVault.vaults'
+  }
+}
+
+var secretExpiryAlerts = [
+  {
+    key: 'secret-near-expiry'
+    event: 'Microsoft.KeyVault.SecretNearExpiry'
+    severity: 2
+    description: 'A Key Vault secret expires within 30 days: rotate it (docs/security/README.md, "Rotating credentials").'
+  }
+  {
+    key: 'secret-expired'
+    event: 'Microsoft.KeyVault.SecretExpired'
+    severity: 1
+    description: 'A Key Vault secret is past its expiry date: rotate it now (docs/security/README.md, "Rotating credentials").'
+  }
+]
+
+resource secretExpiry 'Microsoft.EventGrid/systemTopics/eventSubscriptions@2025-02-15' = [for alert in secretExpiryAlerts: if (!empty(keyVaultName) && alert.severity <= mailMaxSeverity) {
+  parent: vaultEvents
+  name: alert.key
+  properties: {
+    eventDeliverySchema: 'CloudEventSchemaV1_0'
+    destination: {
+      endpointType: 'MonitorAlert'
+      properties: {
+        severity: 'Sev${alert.severity}'
+        description: alert.description
+        actionGroups: [group.id]
+      }
+    }
+    filter: {
+      includedEventTypes: [alert.event]
+    }
+  }
+}]
 
 output actionGroupId string = group.id
