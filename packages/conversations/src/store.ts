@@ -110,6 +110,16 @@ export interface NewMessage {
   input?: Record<string, unknown>;
 }
 
+export type NewAnswer = NewMessage & { task: string };
+
+export interface AppendedAnswer {
+  message: Message;
+  inserted: boolean;
+}
+
+export const answersTask = (task: string) => (m: Pick<Message, 'role' | 'task'>) =>
+  m.role !== 'user' && m.task === task;
+
 export interface Page {
   pageSize: number;
   pageIndex: number;
@@ -132,6 +142,7 @@ export interface ConversationStore {
   messages(owner: Owner, id: string): Promise<Message[] | undefined>;
   update(owner: Owner, id: string, changes: ConversationChanges): Promise<Conversation | undefined>;
   append(owner: Owner, id: string, message: NewMessage): Promise<Message | undefined>;
+  appendAnswer(owner: Owner, id: string, answer: NewAnswer): Promise<AppendedAnswer | undefined>;
   delete(owner: Owner, id: string): Promise<boolean>;
 }
 
@@ -233,6 +244,14 @@ export class InMemoryConversationStore implements ConversationStore {
     list.push(stored);
     this.#messages.set(id, list);
     return structuredClone(stored);
+  }
+
+  async appendAnswer(owner: Owner, id: string, answer: NewAnswer) {
+    if (!this.#find(owner, id)) return undefined;
+    const kept = this.#messages.get(id)?.find(answersTask(answer.task));
+    if (kept) return { message: structuredClone(kept), inserted: false };
+    const message = await this.append(owner, id, answer);
+    return message && { message, inserted: true };
   }
 
   async delete(owner: Owner, id: string) {

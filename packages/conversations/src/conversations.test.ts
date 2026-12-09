@@ -748,6 +748,25 @@ describe('the run that answers the last question', () => {
     expect((await read(id)).map((m) => m.role)).toEqual(['user', 'assistant']);
   });
 
+  it('stores the answer of a completed run once when two API processes read the thread at the same time', async () => {
+    const store = new InMemoryConversationStore();
+    let id = '';
+    const runOf = async () => finished(id);
+    const processes = [setup(store, { runOf, now }), setup(store, { runOf, now })];
+    id = (await create(processes[0]!.send, 'ka', 'u')).json.conversation.id;
+    await store.append(owner, id, { role: 'user', text: 'Hva?', task: 'task-1' });
+
+    await Promise.all(
+      processes.map(({ send }) => send(`/api/conversations/${id}`, 'ka', { user: 'u' })),
+    );
+
+    expect((await store.messages(owner, id))?.map((m) => m.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+    ]);
+  });
+
   it('reads only the run of the last question, as the caller who reads the thread', async () => {
     const seen: { caller: ConversationCaller; task: string }[] = [];
     const { thread, read } = withRun(async (caller, task) => {
@@ -817,6 +836,25 @@ describe('in-memory conversation store', () => {
     await store.append(owner, conversation.id, { role: 'user', text: 'Hva?', task: 'task-7' });
 
     expect((await store.messages(owner, conversation.id))?.at(-1)?.task).toBe('task-7');
+  });
+
+  it('appends an answer for a task only once', async () => {
+    const store = new InMemoryConversationStore();
+    const owner = { tenant: '991825827', user: 'u' };
+    const conversation = await store.create(owner, { agentId: AGENT, userId: 'u' });
+    await store.append(owner, conversation.id, { role: 'user', text: 'Hva?', task: 'task-7' });
+    const answer = { role: 'assistant', text: 'Svaret', task: 'task-7' };
+
+    const both = await Promise.all([
+      store.appendAnswer(owner, conversation.id, answer),
+      store.appendAnswer(owner, conversation.id, answer),
+    ]);
+
+    expect(both.map((a) => a?.inserted).sort()).toEqual([false, true]);
+    expect(both[0]?.message.id).toBe(both[1]?.message.id);
+    expect(
+      (await store.messages(owner, conversation.id))?.filter((m) => m.task === 'task-7'),
+    ).toMatchObject([{ role: 'user' }, { role: 'assistant', text: 'Svaret' }]);
   });
 
   it('keeps messages in order even when appended within the same millisecond', async () => {

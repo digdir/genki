@@ -210,12 +210,9 @@ export const conversationRoutes = ({
   const settleAnswer = (owner: Owner, id: string, task: string, answer: NewMessage) => {
     const pending =
       settling.get(task) ??
-      (async () => {
-        const kept = (await store.messages(owner, id))?.find(
-          (m) => m.role !== 'user' && m.task === task,
-        );
-        return kept ?? store.append(owner, id, { ...answer, task });
-      })()
+      store
+        .appendAnswer(owner, id, { ...answer, task })
+        .then((appended) => appended?.message)
         .catch(() => undefined)
         .finally(() => settling.delete(task));
     settling.set(task, pending);

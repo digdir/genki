@@ -4015,8 +4015,8 @@ export const createPlatform = async (input: PlatformInput) => {
               defaultServiceLimits.deadlineMs,
             ...(run.endedAt ? { endedAt: Date.parse(run.endedAt) } : {}),
             ...(run.thread ? { thread: run.thread } : {}),
-            ...(run.status === 'completed' && run.entryPoint === 'openai'
-              ? { answer: assistantTurn(run.result ?? [], run.id) }
+            ...(run.status === 'completed' && run.entryPoint === 'openai' && run.result
+              ? { answer: assistantTurn(run.result, run.id) }
               : {}),
           };
         },
