@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { textPart, type Principal, type Task } from '@genai/contracts';
@@ -594,8 +594,14 @@ describe('rate limits and quota', () => {
   });
 
   it('no route-level quota lookup remains: entry points leave the refusal to the kernel and the gate', () => {
+    const root = join(import.meta.dirname, '..', '..', '..');
+    const composition = readdirSync(join(root, 'apps/api/src/composition'), { recursive: true })
+      .map(String)
+      .filter((file) => file.endsWith('.ts'))
+      .map((file) => `apps/api/src/composition/${file}`);
     const entryPoints = [
       'apps/api/src/composition.ts',
+      ...composition,
       'apps/api/src/extensions.ts',
       'apps/api/src/dataset-enrichment.ts',
       'apps/api/src/playground.ts',
@@ -603,7 +609,6 @@ describe('rate limits and quota', () => {
       'packages/adapter-mcp/src/app.ts',
       'packages/adapter-a2a/src/app.ts',
     ];
-    const root = join(import.meta.dirname, '..', '..', '..');
 
     const checks = entryPoints.filter((file) =>
       /if\s*\([^)]*\.exhausted\b|quotaExhausted\??\.?\(/.test(
