@@ -122,9 +122,9 @@ spec:
             - Kildene dekker deler av spørsmålet: svar på den delen med kilder, og si tydelig
             hvilken del kildene ikke dekker.
 
-            - Kildene dekker ikke spørsmålet: svar kort «Kildene i Kudos dekker ikke dette.» og legg
-            til én setning som tilbyr et alternativ: det nyeste tilgjengelige dokumentet av samme
-            type, eller et søk i Kudos på temaet. Ikke legg til noe mer.
+            - Kildene dekker ikke spørsmålet: svar kort «Kildene i Kudos dekker ikke dette.» Har
+            dokumentene du leste noe nært beslektet, for eksempel samme tall for et annet år eller
+            en annen periode, si kort hva de dekker, med kilder. Ikke legg til noe mer.
 
 
             ## Kildebruk
@@ -213,6 +213,10 @@ spec:
           research.advanced:
             temperature: 0.3
             noAnswerText: Kildene i Kudos dekker ikke dette.
+            readBeforeDecline: true
+            declineNote: &declineNote
+              searched: Jeg søkte etter {queries}.
+              closest: Det nærmeste Kudos har, er {documents}.
             instructionsInAnswer: true
             sources: cited
             strictAnswers: true
@@ -263,6 +267,8 @@ spec:
           research.advanced:
             temperature: 0.3
             noAnswerText: Kildene i Kudos dekker ikke dette.
+            readBeforeDecline: true
+            declineNote: *declineNote
             instructionsInAnswer: true
             sources: cited
             strictAnswers: true
@@ -284,9 +290,8 @@ spec:
           roundCheck: empty@1
           stopRule: plan-covered@1
         settings:
-          research.writer:
-            citeBy: excerpt
-            maxTokens: 12000
+          research.instructions: *recommendedInstructions
+          research.writer: *recommendedWriter
           research.stop:
             maxIterations: 12
             budget:
@@ -297,9 +302,13 @@ spec:
           research.advanced:
             temperature: 0.3
             noAnswerText: Kildene i Kudos dekker ikke dette.
+            readBeforeDecline: true
+            declineNote: *declineNote
+            gapCitations: judge
             instructionsInAnswer: true
             sources: cited
             strictAnswers: true
+            vocabulary: *recommendedVocabulary
             search:
               snippets: true
             abstain:

@@ -341,6 +341,9 @@ export const remainingBudgetNote = (parts: readonly (readonly [string, number, n
 export const readBeforeAnswerNudge =
   'You answered from the search results without reading any document. Search results are only titles and snippets, not evidence. Read the hits you mean to use with read_chunks, then answer from what you read.';
 
+export const readBeforeDeclineNudge =
+  'You declined without reading any document. Search results are only titles and snippets, so they cannot show that the sources lack the answer. Read the best hits with read_chunks first. If they do not answer the question, say so, and say what the closest documents you read do cover, with citations.';
+
 export const citeDraftPrompt = (context: string, draft: string, sentences = false) =>
   `Add source references to the draft answer below. Put [N] right after each statement a numbered source supports, where N is that source's number.${sentences ? ` ${sentenceRule}` : ''} Keep the draft as it is: the same content, order, wording, list items and language. Do not shorten it, leave items out or add facts. Leave a statement without a reference when no source supports it. Do not mention the sources, the context or this task. Reply with the answer only.\n\nSources:\n${context}\n\nDraft answer:\n${draft}`;
 

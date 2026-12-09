@@ -453,6 +453,45 @@ describe('techniques API', () => {
     ).toEqual([]);
   });
 
+  it('refuses a playground run whose preset names a model the service is not granted, as publish does', async () => {
+    const { publish, call } = await boot();
+    await publish(
+      technique('felles', other, [
+        { id: 'standard', default: true },
+        { id: 'rask', models: { judge: 'egen/billig' } },
+      ] as never),
+    );
+    const setup = (preset: string) => ({
+      setup: {
+        service: {
+          id: 'svarer',
+          version: 'draft',
+          definition: usingFlow('svarer', other, { flow: 'felles@1', preset }),
+        },
+        output: 'text',
+      },
+      input: { text: 'Hei' },
+    });
+
+    const refused = await call(`/tenants/${other}/playground/runs`, 'ola', {
+      body: setup('rask'),
+    });
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({
+      errors: [
+        {
+          path: 'setup.spec.strategy.config.preset',
+          message: expect.stringContaining('egen/billig'),
+        },
+      ],
+    });
+    const allowed = await call(`/tenants/${other}/playground/runs`, 'ola', {
+      body: setup('standard'),
+    });
+    expect(allowed.status).not.toBe(422);
+    expect(await allowed.text()).not.toContain('egen/billig');
+  });
+
   it('refuses a preset whose own model runs outside the service residency', async () => {
     const withModel = technique('felles', other, [
       { id: 'standard', default: true },

@@ -52,6 +52,7 @@ export const steps = {
   verifierChecked: 'Checked',
   verifierRemoved: 'Removed',
   verifierGaps: 'Missing',
+  verifierErrors: 'Errors',
   citationsTitle: 'Checked the citations',
   citationsKeep: 'The citations were kept',
   citationsCarry: 'Used the draft answer with citations',
@@ -61,6 +62,10 @@ export const steps = {
   sentenceCitationsTitle: 'Checked the citations sentence by sentence',
   sentenceLocated: '{located} of {cited} point to sentences in the source',
   uncitedClaims: '{uncited} of {claims} sentences without a citation',
+  gapsFilled: {
+    one: 'Added a citation to {count} paragraph',
+    other: 'Added citations to {count} paragraphs',
+  },
   uncitedBlocks: {
     one: '{count} paragraph without a citation',
     other: '{count} paragraphs without a citation',
@@ -175,9 +180,11 @@ export const steps = {
   rerankFailedSummary: 'Used the order from the search',
   warnRerank: 'Reranking failed, so the order from the search was used.',
   discardedTitle: 'Draft answer discarded',
+  trimmedTitle: 'Claims removed',
+  trimmedUnsupported:
+    'Claims without support in the sources were removed. The rest of the answer was delivered.',
   discardedUncited: 'The answer was rewritten to include citations.',
   discardedBeyondDecline: 'The answer was cut to the decline.',
-  discardedUnsupported: 'Claims without support in the sources were removed from the answer.',
   discardedNotCovered: 'The answer was replaced because the sources do not cover the question.',
   discardedGate: 'A draft answer was discarded because the sources did not hold.',
   discardedOther: 'A draft answer was discarded.',

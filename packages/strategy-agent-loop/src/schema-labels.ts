@@ -52,6 +52,27 @@ const nb = {
     label: 'Krev søk før svar',
     help: 'Svarer modellen på et spørsmål uten å søke, bes den søke inntil to ganger. Gjør den det ikke, blir svaret at kildene ikke dekker spørsmålet. Et oppfølgingsspørsmål kan bygge på samtalen og slipper gjennom etter det. Hilsener og spørsmål om hva tjenesten kan hjelpe med besvares som vanlig.',
   },
+  readBeforeDecline: {
+    label: 'Les før avslag',
+    help: 'Avslår agenten uten å ha lest noe, bes den lese de beste treffene først.',
+  },
+  declineNote: {
+    label: 'Tillegg til avslaget',
+    help: 'Legges etter svaret når kildene ikke dekker spørsmålet.',
+  },
+  'declineNote.searched': { label: 'Hva det ble søkt etter', help: '{queries} blir søkene.' },
+  'declineNote.closest': {
+    label: 'Det nærmeste som finnes',
+    help: '{documents} blir dokumentene som ble lest.',
+  },
+  gapCitations: {
+    label: 'Kildehenvisninger der de mangler',
+    values: {
+      writer: 'Med svarmodellen',
+      judge: 'Med modellen for egenvurdering',
+      pages: 'Bare ut fra sidetall',
+    },
+  },
   noAnswerText: {
     label: 'Svar når kildene ikke dekker spørsmålet',
     help: 'Erstatter modellens egen formulering når den søkte og ikke fant noe i kildene. Ikke satt lar modellen formulere det selv.',
@@ -183,6 +204,30 @@ const en: Record<keyof typeof nb, LabelText> = {
     label: 'Require a search before answering',
     help: 'When the model answers a question without searching, it is asked to search, up to twice. If it still does not, the answer is that the sources do not cover the question. A follow-up may rest on the conversation and passes after that. Greetings and questions about what the service can help with are answered as usual.',
   },
+  readBeforeDecline: {
+    label: 'Read before declining',
+    help: 'When the agent declines without reading anything, it is asked to read the best hits first.',
+  },
+  declineNote: {
+    label: 'Added to a decline',
+    help: 'Comes after the answer when the sources do not cover the question.',
+  },
+  'declineNote.searched': {
+    label: 'What was searched for',
+    help: '{queries} becomes the searches.',
+  },
+  'declineNote.closest': {
+    label: 'The closest there is',
+    help: '{documents} becomes the documents that were read.',
+  },
+  gapCitations: {
+    label: 'Citations where they are missing',
+    values: {
+      writer: 'With the answer model',
+      judge: 'With the self-check model',
+      pages: 'From page numbers only',
+    },
+  },
   noAnswerText: {
     label: 'Answer when the sources do not cover the question',
     help: "Replaces the model's own wording when it searched and found nothing in the sources. Not set lets the model put it in its own words.",
@@ -279,6 +324,9 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     maxOutputTokens: { 'x-advanced': true },
     effort: { 'x-advanced': true },
     continueCutAnswers: { 'x-advanced': true },
+    readBeforeDecline: { 'x-advanced': true },
+    declineNote: { 'x-advanced': true },
+    gapCitations: { 'x-advanced': true },
     noToolCallRetry: { 'x-advanced': true },
     citeBy: { 'x-advanced': true },
     sources: { 'x-advanced': true },

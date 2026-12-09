@@ -69,6 +69,7 @@ import { datasetDataLocation, setupResidency } from './residency.js';
 import { requireRight, rightLabels, type Right } from './rights.js';
 import { strategyTitle } from './schemas.js';
 import { strategyCatalogue, type StrategyEntry } from './strategy-catalogue.js';
+import { ungrantedPresetModels } from './techniques.js';
 import { environmentsOf, environmentViews, productionEnvironment } from './service-environments.js';
 
 export type PlaygroundOutput = 'text' | 'fields';
@@ -1340,6 +1341,18 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           };
           return c.json(refusal, 403, { 'content-type': 'application/problem+json' });
         }
+        const ungranted = await ungrantedPresetModels(deps, definition.definition);
+        if (ungranted.length)
+          return c.json(
+            {
+              type: 'about:blank',
+              title: 'Invalid setup',
+              status: 422,
+              errors: ungranted.map((e) => ({ path: `${name}.${e.path}`, message: e.message })),
+            },
+            422,
+            { 'content-type': 'application/problem+json' },
+          );
         definitions.push({
           name,
           setup,

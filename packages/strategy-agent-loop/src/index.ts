@@ -30,6 +30,7 @@ import { z } from 'zod';
 import { runtimeSkills } from '@genai/strategy-single-call';
 import { inferQueryIntent, queryVocabulary, type QueryVocabulary } from './intent.js';
 import { ContextLedger, contextPolicies } from './context-ledger.js';
+import { declineNote } from './decline-note.js';
 import { parallelRetrieval } from './parallel-fetches.js';
 import {
   maxPlanNudges,
@@ -60,6 +61,7 @@ import {
   remainingBudgetNote,
   noToolCallNudge,
   readBeforeAnswerNudge,
+  readBeforeDeclineNudge,
   searchScaffold,
   smallTalkCheck,
   systemPromptWithDate,
@@ -301,6 +303,14 @@ export const agentLoopConfig = z.strictObject({
   evaluatorTemperature: z.number().min(0).max(2).meta({ 'x-fallback': 0 }).optional(),
   noToolCallRetry: z.boolean().optional(),
   noAnswerText: z.string().min(1).max(500).optional(),
+  readBeforeDecline: z.boolean().optional(),
+  declineNote: z
+    .strictObject({
+      searched: z.string().min(1).max(300).optional(),
+      closest: z.string().min(1).max(300).optional(),
+    })
+    .optional(),
+  gapCitations: z.enum(['writer', 'judge', 'pages']).optional(),
   instructionsInAnswer: z.boolean().optional(),
   citeBy: z.enum(['document', 'excerpt']).optional(),
   sources: z.enum(['cited', 'read']).optional(),
@@ -544,6 +554,15 @@ export const sourceRecord = (c: Chunk): SourceRecord => ({
 
 const blank = (text: string | undefined) => !text || text.trim().length === 0;
 
+export const failureReasons = (failed: unknown[]) =>
+  [
+    ...new Set(
+      failed.map((f) =>
+        (f instanceof Error ? f.message : String(f)).replace(/\s+/g, ' ').trim().slice(0, 300),
+      ),
+    ),
+  ].slice(0, 3);
+
 // A second sentence explains more than that nothing was found.
 const onlySaysNothingFound = (text: string) =>
   text.trim().length <= 200 &&
@@ -557,6 +576,18 @@ export const answersFromSnippets = (workspace: Workspace, text: string, citesToo
   if (blank(text) || soundsLikeRefusal(text)) return false;
   if (workspace.attached.length || citesTool || workspace.sourceFactsRead) return false;
   if (workspace.searches.length === 0 || workspace.readChunkIds().size > 0) return false;
+  const budget = workspace.budget();
+  return (
+    !budget.readsExhausted &&
+    !budget.readCharsExhausted &&
+    workspace.searches.some((s) => s.chunkIds.length > 0)
+  );
+};
+
+export const declinesUnread = (workspace: Workspace, text: string, noAnswerText?: string) => {
+  if (!soundsLikeRefusal(text) && text.trim() !== noAnswerText) return false;
+  if (workspace.attached.length || workspace.sourceFactsRead) return false;
+  if (workspace.readChunkIds().size > 0) return false;
   const budget = workspace.budget();
   return (
     !budget.readsExhausted &&
@@ -900,6 +931,26 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       ...(ledger ? { dedupeReads: true } : {}),
     });
 
+    const gapEnvironment = (env: ToolEnvironment): ToolEnvironment =>
+      settings.gapCitations === 'judge'
+        ? {
+            ...env,
+            synthesize: async (system, user) => {
+              const reply = await judgeSession.chat({
+                messages: [
+                  { role: 'system', content: system },
+                  { role: 'user', content: user },
+                ],
+                temperature: settings.evaluatorTemperature ?? 0,
+                maxTokens: caps.writer,
+              });
+              return refusalOf(reply) || reply.finishReason === 'length'
+                ? undefined
+                : reply.content;
+            },
+          }
+        : env;
+
     let answer: string | undefined;
     let clarification: ClarificationRequest | undefined;
     let fallbackMessages: ChatMessage[] = initialMessages;
@@ -1077,6 +1128,17 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         ) {
           readNudges += 1;
           messages = [...messages, assistant, { role: 'system', content: readBeforeAnswerNudge }];
+          continue;
+        }
+        if (
+          !cutOff &&
+          settings.readBeforeDecline &&
+          readNudges < 2 &&
+          iteration < toolRounds - 1 &&
+          declinesUnread(workspace, turn.content, settings.noAnswerText)
+        ) {
+          readNudges += 1;
+          messages = [...messages, assistant, { role: 'system', content: readBeforeDeclineNudge }];
           continue;
         }
         // An answer right after a read waits for its check, so a gap's range-read hint still comes.
@@ -1687,6 +1749,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         },
       };
       let resent = false;
+      let gapsFilled: number | undefined;
       if (settled !== undefined && settled !== answer) {
         const reason = settlement.action === 'decline' ? 'beyond-decline' : 'uncited';
         yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason } };
@@ -1701,13 +1764,17 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         !timeUp('citation-gaps')
       ) {
         const filled = await citeGaps(
-          environment(
-            () => undefined,
-            () => undefined,
+          gapEnvironment(
+            environment(
+              () => undefined,
+              () => undefined,
+            ),
           ),
           answer,
+          settings.gapCitations !== 'pages',
         );
         uncited = filled.uncited;
+        gapsFilled = filled.filled;
         if (filled.text !== answer) {
           if (answer === workspace.quotedText) workspace.quotedText = filled.text;
           yield {
@@ -1762,6 +1829,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             missed: workspace.sentenceIds.missed,
             cited: workspace.citations.length,
             uncited,
+            ...(gapsFilled === undefined ? {} : { filled: gapsFilled }),
             ...(coverage
               ? {
                   claims: coverage.claims,
@@ -1790,6 +1858,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       const t = verifierText(language === 'en' ? 'en' : 'nb');
       const called = !(blank(answer) || isFallbackText(answer) || answer === settings.noAnswerText);
       let degraded = false;
+      let failures: string[] = [];
       let verification: Verification = {
         outcome: 'not-covered',
         text: answer,
@@ -1848,6 +1917,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           });
         }
         degraded = failed.length > 0 && failed.length === batches.length;
+        failures = failureReasons(failed);
         if (degraded) verification = { ...verification, outcome: 'partial' };
       }
       verifiedOutcome =
@@ -1897,6 +1967,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           gaps: verification.gaps,
           ...(verification.marked ? { marked: verification.marked } : {}),
           ...(degraded ? { degraded } : {}),
+          ...(failures.length ? { errors: failures } : {}),
         },
       };
       if (shown !== answer) {
@@ -1947,6 +2018,19 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'no-answer' } };
       yield { type: 'kernel.part.delta', data: { text: settings.noAnswerText } };
       answer = settings.noAnswerText;
+    }
+    if (
+      foundNothing &&
+      settings.declineNote &&
+      answer !== undefined &&
+      answer === settings.noAnswerText &&
+      workspace.searches.length > 0
+    ) {
+      const note = declineNote(settings.declineNote, workspace, language);
+      if (note) {
+        yield { type: 'kernel.part.delta', data: { text: ` ${note}` } };
+        answer = `${answer} ${note}`;
+      }
     }
 
     const cut =
