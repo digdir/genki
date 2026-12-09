@@ -219,6 +219,26 @@ describe('the run mapper', () => {
     });
   });
 
+  it('says on the search step which asked filter values the dataset did not know', () => {
+    seq = 0;
+    const steps = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(700, { kind: 'retrieval', queries: ['a'], hits: [], unmatched: ['Ukjent etat'] }),
+    ]).steps;
+
+    const notes = steps
+      .filter((s) => s.type === 'search')
+      .flatMap((s) => s.blocks)
+      .filter((b) => b.kind === 'note');
+    expect(notes).toEqual([
+      {
+        kind: 'note',
+        text: 'Fant ikke Ukjent etat i datasettet, så det ble søkt uten filter for dem.',
+      },
+    ]);
+    expect(steps.find((s) => s.type === 'search')?.warning).toBe(true);
+  });
+
   it('a failed search strategy shows as a warning on the search step in the timeline', () => {
     seq = 0;
     const run = mapRun([

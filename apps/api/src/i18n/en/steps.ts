@@ -148,6 +148,7 @@ export const steps = {
   searchMany: '{searches}: {queries} · {hits}',
   filterFellBack: 'No hits with the filter, so it searched without it.',
   warnFellBack: 'The search found nothing with the filter and ran without it.',
+  filterUnmatched: 'Found no {values} in the dataset, so it searched without a filter for them.',
   searchByContent: 'the content search',
   searchByMetadata: 'the metadata search',
   searchByPhrase: 'the phrase search',

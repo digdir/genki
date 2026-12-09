@@ -1926,6 +1926,7 @@ const flowWords: Record<
   Record<FlowStage, string> & {
     readOf: string;
     found: (n: number) => string;
+    unfiltered: (values: string) => string;
     rows: (k: number, n: number) => string;
     dropped: (k: number, n: number) => string;
     coverage: (covered: number, thin: number, missing: number) => string;
@@ -1943,6 +1944,7 @@ const flowWords: Record<
     verify: 'Sjekker svaret mot kildene',
     screen: 'Siler dokumentene',
     found: (n) => `Fant ${n} ${n === 1 ? 'dokument' : 'dokumenter'}`,
+    unfiltered: (values) => `${values} søkt uten filter`,
     rows: (k, n) => `Sjekket ${k} av ${n} rader mot kildene`,
     dropped: (k, n) => `Valgte bort ${k} av ${n} dokumenter`,
     coverage: (c, t, m) => `Delspørsmål: ${c} dekket, ${t} tynt, ${m} mangler`,
@@ -1959,6 +1961,7 @@ const flowWords: Record<
     verify: 'Checking the answer against the sources',
     screen: 'Screening the documents',
     found: (n) => `Found ${n} ${n === 1 ? 'document' : 'documents'}`,
+    unfiltered: (values) => `${values} searched without filter`,
     rows: (k, n) => `Checked ${k} of ${n} rows against the sources`,
     dropped: (k, n) => `Set aside ${k} of ${n} documents`,
     coverage: (c, t, m) => `Sub-questions: ${c} covered, ${t} thin, ${m} missing`,
@@ -2029,11 +2032,15 @@ export class FlowProgress {
     const items = typeof data.items === 'number' ? data.items : undefined;
     if (data.kind === 'documents' && typeof data.count === 'number') {
       const filters = filtersOf(data.selection);
+      const unmatched = filtersOf({ unmatched: data.unmatched })?.unmatched;
       return {
         stage: 'documents',
-        label: words.found(data.count),
+        label: unmatched
+          ? `${words.found(data.count)} · ${words.unfiltered(unmatched.join(', '))}`
+          : words.found(data.count),
         count: data.count,
         ...(filters ? { filters } : {}),
+        ...(unmatched ? { unmatched } : {}),
       };
     }
     if (data.kind === 'screened' && Array.isArray(data.dropped)) {

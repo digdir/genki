@@ -19,6 +19,15 @@ export const scopeSchema = z
 
 export type Scope = z.infer<typeof scopeSchema>;
 
+const unmatchedSchema = z.looseObject({
+  types: z.array(z.string()).nullish(),
+  orgs: z.array(z.string()).nullish(),
+});
+
+export const unmatchedOf = (filters: unknown) =>
+  unmatchedSchema.safeParse((filters as { unmatched?: unknown } | null | undefined)?.unmatched)
+    .data;
+
 export const scopeFieldParams = {
   typeField: z.string().min(1).optional(),
   yearField: z.string().min(1).optional(),
@@ -37,6 +46,8 @@ export interface ScopeFilters {
   orgs: string[];
   filters: Record<string, (string | number)[]>;
   organisationFields: string[];
+  unmatched: { types: string[]; orgs: string[] };
+  wider?: { filters: Record<string, (string | number)[]>; organisationFields: string[] };
 }
 
 export const minQueries = 3;
@@ -79,21 +90,49 @@ export const namedYears = (query: string, now: Date) => {
   return [...years].toSorted((a, b) => a - b);
 };
 
-export const knownValues = (asked: string[], known: string[]) => [
-  ...new Set(
-    asked.flatMap((value) => {
-      const same = known.filter((k) => fold(k.trim()) === fold(value.trim()));
-      return same.length > 0 ? same : namedTypes(value, known);
-    }),
-  ),
-];
+const nameParts = (whole: string) => {
+  const open = whole.lastIndexOf('(');
+  if (open < 1 || !whole.endsWith(')')) return [];
+  const inner = whole.slice(open + 1, -1);
+  const outer = whole.slice(0, open).trimEnd();
+  return inner && outer && !/[()]/.test(inner) ? [outer, inner] : [];
+};
+
+const namesOf = (value: string) => {
+  const whole = value.trim();
+  return new Set([whole, ...nameParts(whole)].map(fold));
+};
+
+const matchOne = (value: string, known: string[]) => {
+  const asked = namesOf(value);
+  const same = known.filter((k) => [...namesOf(k)].some((n) => asked.has(n)));
+  if (same.length > 0) return same;
+  const words = new Set(wordsOf(value));
+  return [
+    ...namedTypes(value, known),
+    ...known.filter((k) => fold(k.trim()).length < 4 && words.has(fold(k.trim()))),
+  ];
+};
+
+export const matchValues = (asked: string[], known: string[]) => {
+  const found = asked.map((value) => ({ value, same: matchOne(value, known) }));
+  return {
+    matched: [...new Set(found.flatMap((f) => f.same))],
+    unmatched: found.filter((f) => f.same.length === 0).map((f) => f.value),
+  };
+};
+
+export const knownValues = (asked: string[], known: string[]) => matchValues(asked, known).matched;
 
 export const namesFilters = (scope: Scope) => {
   const f = scope?.filters;
+  const unmatched = unmatchedOf(f);
   return Boolean(
     f &&
     (f.types?.some((t) => t.trim()) ||
       f.orgs?.some((o) => o.trim()) ||
+      unmatched?.types?.some((t) => t.trim()) ||
+      unmatched?.orgs?.some((o) => o.trim()) ||
       typeof f.years?.from === 'number' ||
       typeof f.years?.to === 'number'),
   );
@@ -146,7 +185,16 @@ export const scopeFilters = (
     range && (typeof range.from === 'number' || typeof range.to === 'number')
       ? yearsOf(range, now)
       : [];
-  if (types.length === 0 && years.length === 0 && orgs.length === 0) return undefined;
+  const asked = unmatchedOf(wanted);
+  const unmatched = { types: clean(asked?.types), orgs: clean(asked?.orgs) };
+  if (
+    types.length === 0 &&
+    years.length === 0 &&
+    orgs.length === 0 &&
+    unmatched.types.length === 0 &&
+    unmatched.orgs.length === 0
+  )
+    return undefined;
   const need = (named: unknown[], field: unknown, what: string, param: string) => {
     if (named.length > 0 && !field)
       throw new Error(`the plan narrows by ${what}, and the step sets no ${param}`);
@@ -154,29 +202,52 @@ export const scopeFilters = (
   need(types, fields.typeField, 'document type', 'typeField');
   need(years, fields.yearField, 'year', 'yearField');
   need(orgs, fields.organisationFields?.length, 'organisation', 'organisationFields');
+  const narrowed = (byType: string[], byOrg: string[]) => ({
+    filters: {
+      ...(byType.length > 0 && fields.typeField ? { [fields.typeField]: byType } : {}),
+      ...(years.length > 0 && fields.yearField ? { [fields.yearField]: years } : {}),
+    },
+    organisationFields: byOrg.length > 0 ? (fields.organisationFields ?? []) : [],
+  });
+  const widen =
+    (unmatched.types.length > 0 && types.length > 0) ||
+    (unmatched.orgs.length > 0 && orgs.length > 0);
   return {
     types,
     years,
     orgs,
-    filters: {
-      ...(types.length > 0 && fields.typeField ? { [fields.typeField]: types } : {}),
-      ...(years.length > 0 && fields.yearField ? { [fields.yearField]: years } : {}),
-    },
-    organisationFields: orgs.length > 0 ? (fields.organisationFields ?? []) : [],
+    ...narrowed(types, orgs),
+    unmatched,
+    ...(widen
+      ? {
+          wider: narrowed(
+            unmatched.types.length > 0 ? [] : types,
+            unmatched.orgs.length > 0 ? [] : orgs,
+          ),
+        }
+      : {}),
   };
 };
+
+const lookupsOf = (
+  filters: Record<string, (string | number)[]>,
+  organisationFields: string[],
+  orgs: string[],
+  base: Record<string, unknown>,
+) =>
+  organisationFields.length === 0
+    ? [{ ...base, ...filters }]
+    : organisationFields.map((field) => ({ ...base, ...filters, [field]: orgs }));
 
 export const scopeLookups = (
   scoped: ScopeFilters,
   base: Record<string, unknown> = {},
-): Record<string, unknown>[] =>
-  scoped.organisationFields.length === 0
-    ? [{ ...base, ...scoped.filters }]
-    : scoped.organisationFields.map((field) => ({
-        ...base,
-        ...scoped.filters,
-        [field]: scoped.orgs,
-      }));
+): Record<string, unknown>[] => [
+  ...lookupsOf(scoped.filters, scoped.organisationFields, scoped.orgs, base),
+  ...(scoped.wider
+    ? lookupsOf(scoped.wider.filters, scoped.wider.organisationFields, scoped.orgs, base)
+    : []),
+];
 
 const yearSpan =
   /(?:(?<![\p{L}\p{N}])(?:fra|from|i|in|mellom|between)\s+)?(?<![\p{L}\p{N}])(?:19|20)\d{2}(?:\s*(?:-|\u2013|til|to|og|and)\s*(?:19|20)\d{2})?(?![\p{L}\p{N}])/giu;
@@ -206,6 +277,18 @@ export const scopeSummary = (scoped: ScopeFilters) => ({
   ...(scoped.years.length > 0 ? { years: { from: scoped.years[0], to: scoped.years.at(-1) } } : {}),
   ...(scoped.orgs.length > 0 ? { orgs: scoped.orgs } : {}),
 });
+
+export const unmatchedValues = (scoped: ScopeFilters) => [
+  ...scoped.unmatched.types,
+  ...scoped.unmatched.orgs,
+];
+
+export const unmatchedNote = (scoped: ScopeFilters) => {
+  const missed = unmatchedValues(scoped);
+  return missed.length === 0
+    ? ''
+    : `${missed.join(', ')} matched no value in the dataset, so the search for ${missed.length === 1 ? 'it' : 'them'} ran without that filter. Do not say the sources lack ${missed.length === 1 ? 'it' : 'them'} unless the documents show it.`;
+};
 
 export const scopeLabel = (scoped: ScopeFilters) => {
   const first = scoped.years[0];
