@@ -1369,6 +1369,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       const relevant = !gatesWait && (gateRelevant(results) || checked);
       const draft = blank(drafted) ? undefined : drafted;
       const citedDraft = draft !== undefined && Boolean(workspace.citationValidation?.grounded);
+      const repairsCitedDraft = (d: SufficiencyDecision): SufficiencyDecision =>
+        citedDraft && d.suggestedStrategy === 'ask-clarification'
+          ? { ...d, suggestedStrategy: 're-search' }
+          : d;
       const draftJudged =
         generated &&
         !spent &&
@@ -1421,7 +1425,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         if (judged) {
           workspace.gateVerdicts.push(judged);
           const decision = enforceSufficiencyLimit(workspace, {
-            ...(generated ? standsWhenUnsure(judged) : judged),
+            ...(generated ? repairsCitedDraft(standsWhenUnsure(judged)) : judged),
             source: 'llm-sufficiency-gate',
           });
           if (generated || (decision.status === 'sufficient' && !hasUnread)) sufficiency = decision;
@@ -1457,7 +1461,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         const judged = await evaluateSufficiency(query, s2, evaluator, ctx.signal, draft);
         if (judged) {
           validation = enforceSufficiencyLimit(workspace, {
-            ...standsWhenUnsure(judged),
+            ...repairsCitedDraft(standsWhenUnsure(judged)),
             source: 'response-validation',
           });
           validationHint = responseValidationHint(query, validation, s2);
