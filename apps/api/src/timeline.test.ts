@@ -139,6 +139,30 @@ describe('audit events the timeline reads', () => {
 
     expect(events.map((e) => e.type)).toEqual(['x.search.error']);
   });
+
+  it('keeps the follow-up notice and the applied settings, and leaves other audit notices out', async () => {
+    const audit = (type: string, data: unknown) =>
+      ({ seq: 1, ts: '', type, data, audience: 'audit' }) as unknown as Event;
+    const kernel = {
+      events: async () =>
+        (async function* () {
+          yield audit('kernel.notice', { stage: 'follow-ups', questions: 3 });
+          yield audit('kernel.notice', { stage: 'private-check' });
+          yield audit('x.settings.applied', { effective: {} });
+        })(),
+    } as unknown as Kernel;
+
+    const events = await kernelTaskReader(kernel, {
+      kind: 'operator',
+      issuer: 'platform',
+      subject: 'task-reader',
+    }).events('t1');
+
+    expect(events.map((e) => [e.type, (e.data as { stage?: string }).stage])).toEqual([
+      ['kernel.notice', 'follow-ups'],
+      ['x.settings.applied', undefined],
+    ]);
+  });
 });
 
 describe('a failed run in the timeline', () => {
@@ -748,7 +772,7 @@ describe('run timeline of a technique', () => {
     expect(timeline.steps[0]).toMatchObject({
       type: 'technique',
       title: 'Teknikk: Dyp research (deep-research@1)',
-      summary: 'Startet som «Dyp research» fra chatten',
+      summary: 'Startet som «Dyp research» fra chatten. Forhåndsvalg: standard',
     });
   });
 
@@ -763,7 +787,7 @@ describe('run timeline of a technique', () => {
 
     expect(timeline.steps[0]).toMatchObject({
       type: 'technique',
-      summary: 'Startet som «sammendrag» fra chatten',
+      summary: 'Startet som «sammendrag» fra chatten. Forhåndsvalg: standard',
     });
   });
 
@@ -773,7 +797,7 @@ describe('run timeline of a technique', () => {
     expect(timeline.steps[0]).toMatchObject({
       type: 'technique',
       title: 'Teknikk: Dyp research (deep-research@1)',
-      summary: '',
+      summary: 'Forhåndsvalg: standard',
     });
   });
 });
