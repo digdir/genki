@@ -970,7 +970,9 @@ export const frontendRoutes: RouteConfig[] = [
     },
     responses: {
       201: json(z.object({ project: UserProject }), 'Made'),
-      400: frontendProblem('invalid_length, or a value of the wrong type'),
+      400: frontendProblem(
+        'invalid_length, goal_has_personal_data (an ID number, phone, email or account number in the goal), or a value of the wrong type',
+      ),
       401: frontendProblem('Invalid or missing credentials'),
     },
   }),
@@ -998,7 +1000,9 @@ export const frontendRoutes: RouteConfig[] = [
     },
     responses: {
       200: json(z.object({ project: UserProject }), 'Changed'),
-      400: frontendProblem('unknown_field, invalid_length, or a value of the wrong type'),
+      400: frontendProblem(
+        'unknown_field, invalid_length, goal_has_personal_data (an ID number, phone, email or account number in the goal), or a value of the wrong type',
+      ),
       401: frontendProblem('Invalid or missing credentials'),
       404: frontendProblem('project_not_found'),
     },

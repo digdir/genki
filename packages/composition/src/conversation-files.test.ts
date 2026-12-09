@@ -181,6 +181,26 @@ describe('a conversation file too big for the prompt', () => {
     );
   });
 
+  it.each([
+    ['a publish pins a new version', `${digdir}/assistent/default@2`],
+    ['the person switches variant', `${digdir}/assistent/kort`],
+    ['research mode runs it', `${digdir}/assistent/default.research@3`],
+  ])(
+    'a thread file is still searched when %s, since files are keyed by tenant and service',
+    async (_case, id) => {
+      const { deps } = await setUp();
+      const port = await conversationKnowledge(
+        context({ capability: { id, version: '1' } as never }),
+        config,
+        deps,
+      );
+
+      expect(
+        ((await port?.search({ query: 'driftsresultat' }))?.hits ?? []).map((h) => h.title),
+      ).toEqual(['arsrapport 2024']);
+    },
+  );
+
   it('another service in the same conversation searches none of the files the first one took', async () => {
     const { deps, store, space, embedded } = await setUp();
     await conversationKnowledge(context(), config, deps);

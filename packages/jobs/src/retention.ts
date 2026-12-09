@@ -13,7 +13,7 @@ import {
   purgeKeptDocuments,
   type KeptRetentionDeps,
 } from './kept-documents.js';
-import { purgeRunDocuments, runDocumentFolder } from './run-documents.js';
+import { purgeRunDocuments, serviceFolderRetention } from './run-documents.js';
 import type { TraceDeliveryStore } from './trace-deliveries.js';
 import { schedule, type Clock, type ScheduledJob } from './scheduler.js';
 
@@ -139,12 +139,7 @@ export const purgeExpired = async (deps: RetentionDeps): Promise<RetentionRun> =
         // A searched conversation file lasts its service's retention period from upload, as the
         // upload itself does in `purgeRunDocuments`, also while its conversation is in use (ADR 0077).
         uploadCutoff: (tenant, folder) => {
-          const service = folder.split('/').slice(0, 2).join('/');
-          const policy = retentionFor(
-            deps.settings,
-            tenant,
-            capabilities.find((c) => runDocumentFolder(c.capability.descriptor.id) === service),
-          );
+          const policy = serviceFolderRetention(deps.settings, tenant, capabilities, folder);
           return new Date(now.getTime() - policy.payloadDays * dayMs).toISOString();
         },
         now: () => now,

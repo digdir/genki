@@ -174,7 +174,6 @@ const known: Record<string, Record<string, string[]>> = {
   names: {
     'agent.yaml': ['agent'],
     'fact-check.yaml': ['retrieve', 'rerank', 'check', 'answer'],
-    'ka-agent.yaml': ['research'],
     'ka-svar.yaml': ['research'],
     'scope-router.yaml': ['route', 'by-scope'],
     'search-only.yaml': ['retrieve', 'rank', 'answer'],

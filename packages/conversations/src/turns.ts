@@ -12,6 +12,7 @@ import type { UserProjectStore } from './projects.js';
 import {
   defaultTopic,
   type ConversationStore,
+  type Message,
   type MessageSource,
   type NewMessage,
   type Owner,
@@ -97,6 +98,22 @@ const maxTitle = 60;
 export const titleOf = (text: string) => {
   const line = text.trim().split('\n')[0]?.trim() ?? '';
   return line.length > maxTitle ? `${line.slice(0, maxTitle - 1).trimEnd()}…` : line;
+};
+
+const unanswered = (m: Message) => m.stopped === true || m.failure !== undefined;
+
+const answeredTurns = (branch: Message[]): PriorTurn[] => {
+  const dropped = new Set(branch.filter(unanswered).flatMap((m) => (m.task ? [m.task] : [])));
+  return branch.flatMap((m, at): PriorTurn[] => {
+    if (m.role !== 'user' && m.role !== 'assistant') return [];
+    if (m.text.trim() === '' || unanswered(m)) return [];
+    if (m.role === 'user') {
+      const next = branch[at + 1];
+      if (m.task ? dropped.has(m.task) : next && next.role !== 'user' && unanswered(next))
+        return [];
+    }
+    return [{ role: m.role, text: m.text }];
+  });
 };
 
 export const conversationTurns = (
@@ -199,14 +216,7 @@ export const conversationTurns = (
         ...(context ? { context } : {}),
         ...(project?.goal ? { instructions: project.goal } : {}),
         ...(project ? { project: project.id } : {}),
-        history: activeBranch(messages).flatMap((m): PriorTurn[] =>
-          (m.role === 'user' || m.role === 'assistant') &&
-          m.text.trim() !== '' &&
-          !m.stopped &&
-          !m.failure
-            ? [{ role: m.role, text: m.text }]
-            : [],
-        ),
+        history: thread?.agentId === agentId ? answeredTurns(activeBranch(messages)) : [],
       };
     },
     append: async (request, conversationId, message) => {

@@ -288,6 +288,7 @@ export interface FilledGaps {
   /** Blocks still without a citation after the page rule and the gap call. */
   uncited: number;
   filled?: number;
+  failed?: string;
 }
 
 /** Every factual block of an excerpt answer gets its own [N]: pages first, then one gap call (#1051). */
@@ -315,6 +316,7 @@ export const citeGaps = async (
   if (!byModel || asked === 0) return { text, uncited: asked };
   gapCandidates(workspace, numbers);
   if (numbers.offered().size === 0) return { text, uncited: asked };
+  let failed: string | undefined;
   try {
     const filled = await citeGapsByModel(env, text, numbers);
     if (filled !== undefined) {
@@ -323,7 +325,8 @@ export const citeGaps = async (
     }
   } catch (error) {
     if (env.signal.aborted) throw error;
+    failed = error instanceof Error ? error.message : String(error);
   }
   const uncited = gapBlocks(text, workspace.citationIndex).length;
-  return { text, uncited, filled: asked - uncited };
+  return { text, uncited, filled: asked - uncited, ...(failed === undefined ? {} : { failed }) };
 };
