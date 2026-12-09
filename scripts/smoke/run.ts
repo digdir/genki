@@ -44,7 +44,7 @@ import {
   type Verdict,
   type WantedTiers,
 } from './assess.ts';
-import type { Browser } from './browser.ts';
+import { playgroundPath, type Browser } from './browser.ts';
 import {
   changedPrs,
   github,
@@ -754,7 +754,7 @@ export const main = async () => {
           plan.models[0]?.model ?? '',
           async () =>
             assessPlaygroundScreen(
-              await b.visit('portal', '#/services/smoke/test', {
+              await b.visit('portal', playgroundPath('smoke'), {
                 token: 'key',
                 act: b.runPlayground(plan.modelQuestion),
               }),
