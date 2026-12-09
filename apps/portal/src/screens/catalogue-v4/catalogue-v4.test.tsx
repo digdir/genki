@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../App';
+import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
 import { renderAt } from '../../test-utils';
+import type { Organisation } from '../../types';
 import type { Recipe } from '../../api/recipes';
 import { firstReadyRecipe } from '../service-v3/recommended';
 import { recommendedDraft } from '../service-v3/recommended-draft';
@@ -244,5 +247,109 @@ describe('Katalog prototype in mock mode', () => {
     expect(screen.queryByRole('button', { name: /^Endre / })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Flere valg for/ }));
     expect(await screen.findByRole('button', { name: 'Lag kopi', hidden: true })).toBeTruthy();
+  });
+});
+
+describe('changing collections and blocks in Katalog', () => {
+  const veiledere = '#/building-blocks/knowledge/veiledere';
+  const kudos = `#/building-blocks/knowledge/${encodeURIComponent('digdir/kudos')}`;
+  const openAs = async (path: string, actions: string[]) => {
+    const recorded = recording({});
+    const organisations: Organisation[] = [{ orgNumber: '999888777', name: 'Testetaten', actions }];
+    const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations });
+    await auth.login();
+    window.location.hash = path;
+    render(<App auth={auth} fetch={recorded.fetch} />);
+    return recorded;
+  };
+  const editor = ['use-services', 'manage-datasets'];
+  const settingsCard = async () =>
+    (await screen.findByRole('heading', { level: 2, name: 'Innstillinger' })).closest(
+      'section',
+    ) as HTMLElement;
+
+  it("an editor can rename and describe the organisation's own collection from Katalog", async () => {
+    const { calls } = await openAs(veiledere, editor);
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre Innstillinger' }));
+    const card = await settingsCard();
+    const name = await within(card).findByRole('textbox', { name: /^Navn/ });
+    fireEvent.change(name, { target: { value: 'Veiledere 2027' } });
+    fireEvent.change(within(card).getByRole('textbox', { name: 'Beskrivelse' }), {
+      target: { value: 'Alle veiledere' },
+    });
+    fireEvent.click(within(card).getByRole('button', { name: 'Lagre endringene' }));
+    expect(await within(card).findByText(/Skriv en begrunnelse/)).toBeTruthy();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    fireEvent.change(within(card).getByRole('textbox', { name: 'Begrunnelse' }), {
+      target: { value: 'Nytt navn for 2027' },
+    });
+    fireEvent.click(within(card).getByRole('button', { name: 'Lagre endringene' }));
+    await waitFor(() => {
+      const put = calls.find((c) => c.method === 'PUT' && /\/datasets\/veiledere$/.test(c.url));
+      expect(put?.body).toMatchObject({ name: 'Veiledere 2027', description: 'Alle veiledere' });
+      expect(decodeURIComponent(put?.reason ?? '')).toBe('Nytt navn for 2027');
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Veiledere 2027' })).toBeTruthy();
+  });
+
+  it('an editor deletes the collection only after typing its name and a reason', async () => {
+    const { calls } = await openAs(veiledere, editor);
+    await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });
+    fireEvent.click(screen.getByRole('button', { name: 'Flere valg for Veiledere og rundskriv' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Slett', hidden: true }));
+    const dialog = await screen.findByRole('dialog', { name: 'Slette Veiledere og rundskriv?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Slett dokumentsamlingen' }));
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    fireEvent.change(
+      within(dialog).getByRole('textbox', {
+        name: 'Skriv navnet på dokumentsamlingen for å bekrefte',
+      }),
+      { target: { value: 'Veiledere og rundskriv' } },
+    );
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Begrunnelse' }), {
+      target: { value: 'Erstattet av ny samling' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Slett dokumentsamlingen' }));
+    await waitFor(() => {
+      const del = calls.find((c) => c.method === 'DELETE');
+      expect(decodeURIComponent(del?.reason ?? '')).toBe('Erstattet av ny samling');
+      expect(window.location.hash).toBe('#/building-blocks?goal=knowledge');
+    });
+  });
+
+  it('opens a collection from a link that names it by its full id', async () => {
+    await openAs(
+      `#/building-blocks/knowledge/${encodeURIComponent('999888777/veiledere')}`,
+      editor,
+    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' }),
+    ).toBeTruthy();
+  });
+
+  it('a person without the right to manage services cannot change a model in Katalog', async () => {
+    await openAs(`#/building-blocks/model/${encodeURIComponent('aivar/borealis-27b')}`, [
+      'use-services',
+      'manage-datasets',
+    ]);
+    await screen.findByRole('heading', { level: 1, name: /Borealis/ });
+    await settingsCard();
+    expect(screen.queryByRole('button', { name: 'Endre Innstillinger' })).toBeNull();
+  });
+
+  it("a platform collection's settings stay read-only in Katalog", async () => {
+    await openAs(kudos, editor);
+    await settingsCard();
+    expect(screen.queryByRole('button', { name: 'Endre Innstillinger' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Flere valg for Kudos-rapporter' })).toBeNull();
+  });
+
+  it('a person without edit rights sees no edit action', async () => {
+    await openAs(veiledere, ['use-services', 'manage-services']);
+    await settingsCard();
+    expect(screen.queryByRole('button', { name: 'Endre Innstillinger' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Flere valg for Veiledere og rundskriv' }),
+    ).toBeNull();
   });
 });
