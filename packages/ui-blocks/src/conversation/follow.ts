@@ -23,6 +23,10 @@ const toEnd = (element: HTMLElement) => {
   element.scrollTop = element.scrollHeight;
 };
 
+const towardEnd = (element: HTMLElement) => {
+  element.scrollTop += Math.min(distanceToEnd(element), Math.round(element.clientHeight / 3));
+};
+
 /**
  * Keeps the column at its end while an answer comes, if the reader was there, and says whether
  * the reader is at the end: one hook, because two cannot agree. Only scrolling up lets go, since
@@ -91,7 +95,7 @@ export const useFollowAnswer = (
     const was = following.current;
     following.current = answering;
     const element = column.current;
-    if (enabled && was && !answering && stuck.current && element) toEnd(element);
+    if (enabled && was && !answering && stuck.current && element) towardEnd(element);
   }, [answering, enabled]);
 
   return atEnd;
