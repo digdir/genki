@@ -6,15 +6,17 @@ import { createAccessPeopleModule } from '../access-people.js';
 import { platformModules } from '../composition.js';
 import { createDefinitionSourcesModule } from '../definition-sources.js';
 import { idleConnectorModule } from '../design-connector/design-connector.test-utils.js';
-import { maskinportenClientsModule } from '../maskinporten-clients.js';
+import { InMemoryExecutionStore } from '../ingestion.js';
 import { bootPlatform, digdir } from '../testkit.js';
-import { describeGaps, gapsIn, type OpenApiDocument, type Schema } from './described-by.js';
+import {
+  answerGaps,
+  type Answer,
+  type OpenApiDocument,
+  type Operation,
+} from './described-by.test-utils.js';
 
 // Every tenant and operator GET answers only the fields and statuses its description lists (#1492).
 
-type Operation = {
-  responses?: Record<string, { content?: Record<string, { schema?: Schema }> }>;
-};
 type Document = OpenApiDocument & { paths: Record<string, Record<string, Operation>> };
 
 const people: Record<string, Principal> = {
@@ -140,15 +142,6 @@ const uncallable: string[] = [
   'GET /tenants/{tenant}/triggers/{id}/runs', // 404 Not found
 ];
 
-interface Answer {
-  route: string;
-  path: string;
-  operation: Operation;
-  status: number;
-  type: string;
-  body: unknown;
-}
-
 let doc: Document;
 let answers: Answer[];
 let send: Awaited<ReturnType<typeof bootPlatform>>['send'];
@@ -174,13 +167,14 @@ beforeAll(async () => {
   vi.stubGlobal('fetch', async () => {
     throw new Error('offline');
   });
+  const executions = new InMemoryExecutionStore();
   const booted = await bootPlatform({
     people,
+    ingestionExecutions: executions,
     services: ['klarsprak'],
-    // The modules and flags main.ts mounts, so a route answers here as it does when deployed.
+    // main.ts's modules plus an idle design connector, with every flag on, so every route is mounted.
     modules: [
       ...platformModules,
-      maskinportenClientsModule,
       createDefinitionSourcesModule([]),
       createAccessPeopleModule({ kind: 'not-configured', key: personKeys('described-fields') }),
       idleConnectorModule(digdir),
@@ -216,6 +210,19 @@ beforeAll(async () => {
     }),
   ];
   expect(seeded.map((r) => r.status)).toEqual([200, 201, 201]);
+  // A finished run, so `lastExecution` is answered as an object, not null.
+  await executions.save({
+    id: 'kjoring-1',
+    dataset: `${digdir}/sider`,
+    pipeline: 'filer',
+    pipelineVersion: 1,
+    backend: 'index',
+    status: 'succeeded',
+    startedBy: 'employee:test:kari',
+    startedAt: '2026-12-01T08:00:00.000Z',
+    endedAt: '2026-12-01T08:05:00.000Z',
+    report: { stored: 2, skipped: 0, failed: [] },
+  });
 
   doc = (await (await app.request('/openapi.json')).json()) as Document;
   answers = [];
@@ -223,19 +230,14 @@ beforeAll(async () => {
     const response = await send(urlOf(path), path.startsWith('/operator/') ? 'drift' : 'kari');
     const type = response.headers.get('content-type')?.split(';')[0] ?? '';
     const body = type.endsWith('json') ? ((await response.json()) as unknown) : undefined;
-    answers.push({ route, path, operation, status: response.status, type, body });
+    answers.push({ route, operation, status: response.status, type, body });
   }
   vi.unstubAllGlobals();
 }, 120_000);
 
 describe('the tenant and operator API description', () => {
   it('every tenant and operator GET answers only the fields its description lists', () => {
-    const gaps = answers.flatMap((answer) => {
-      const schema =
-        answer.operation.responses?.[String(answer.status)]?.content?.[answer.type]?.schema;
-      if (!schema || answer.body === undefined) return [];
-      return describeGaps(answer.route, answer.status, gapsIn(doc, schema, answer.body));
-    });
+    const gaps = answers.flatMap((answer) => answerGaps(doc, answer));
     expect(gaps.join('\n')).toBe('');
   });
 
@@ -248,30 +250,43 @@ describe('the tenant and operator API description', () => {
     expect(undescribed.join('\n')).toBe('');
   });
 
-  it('every tenant and operator GET documents the 401 it answers without a credential', async () => {
+  /** What a refused call answers: a refusal whose status and body its description lists. */
+  const refusal = async (route: string, operation: Operation, response: Response, who: string) => {
+    if (response.status < 400)
+      return [`${route} answers ${response.status} ${who}: it must refuse`];
+    if (!(String(response.status) in (operation.responses ?? {})))
+      return [`${route} answers ${response.status} ${who}: describe status ${response.status}`];
+    const type = response.headers.get('content-type')?.split(';')[0] ?? '';
+    const body = type.endsWith('json') ? ((await response.json()) as unknown) : undefined;
+    return answerGaps(doc, { route, operation, status: response.status, type, body });
+  };
+
+  it('every tenant and operator GET refuses a call without a credential, as its description lists', async () => {
     const wrong: string[] = [];
-    for (const { route, path, operation } of routes()) {
-      const response = await app.request(urlOf(path));
-      // A route behind a feature flag hides itself with a 404 before it asks who is calling.
-      if (response.status < 400)
-        wrong.push(`${route} answers ${response.status} without a credential: it must refuse`);
-      else if (!(String(response.status) in (operation.responses ?? {})))
-        wrong.push(
-          `${route} answers ${response.status} without a credential: describe status ${response.status}`,
-        );
-    }
+    // A route behind a feature flag hides itself with a 404 before it asks who is calling.
+    for (const { route, path, operation } of routes())
+      wrong.push(
+        ...(await refusal(
+          route,
+          operation,
+          await app.request(urlOf(path)),
+          'without a credential',
+        )),
+      );
     expect(wrong.join('\n')).toBe('');
   });
 
-  it("every tenant GET documents the 403 it answers to another organisation's person", async () => {
+  it("every tenant GET refuses another organisation's person, as its description lists", async () => {
     const wrong: string[] = [];
-    for (const { route, path, operation } of routes().filter((r) =>
-      r.path.startsWith('/tenants/'),
-    )) {
-      const response = await send(urlOf(path), 'ola');
-      if (!(String(response.status) in (operation.responses ?? {})))
-        wrong.push(`${route} answers ${response.status}: describe status ${response.status}`);
-    }
+    for (const { route, path, operation } of routes().filter((r) => r.path.startsWith('/tenants/')))
+      wrong.push(
+        ...(await refusal(
+          route,
+          operation,
+          await send(urlOf(path), 'ola'),
+          'to another organisation',
+        )),
+      );
     expect(wrong.join('\n')).toBe('');
   });
 

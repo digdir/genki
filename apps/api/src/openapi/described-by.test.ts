@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { describeGaps, gapsIn, type OpenApiDocument } from './described-by.js';
+import {
+  answerGaps,
+  describeGaps,
+  gapsIn,
+  type OpenApiDocument,
+} from './described-by.test-utils.js';
 
 const doc: OpenApiDocument = {
   components: {
@@ -94,5 +99,38 @@ describe('the described-by checker', () => {
     expect(lines).toEqual([
       "GET /tenants/{tenant}/datasets 200 $[0].engine is answered but not in the description: add it to the route's response schema",
     ]);
+  });
+
+  it('fails an answer whose status documents no schema for the type it answers', () => {
+    const operation = {
+      responses: {
+        '200': {},
+        '404': { content: { 'application/problem+json': { schema: { type: 'object' } } } },
+      },
+    };
+    const answer = (status: number, type: string, body: unknown) =>
+      answerGaps(doc, { route: 'GET /tenants/{tenant}/x', operation, status, type, body });
+    expect(answer(404, 'application/json', { error: 'x' })).toEqual([
+      'GET /tenants/{tenant}/x 404 answers application/json, the description has no schema for it: describe its content',
+    ]);
+    expect(answer(200, 'application/json', { id: 'a' })).toEqual([
+      'GET /tenants/{tenant}/x 200 answers application/json, the description has no schema for it: describe its content',
+    ]);
+    expect(answer(404, 'application/problem+json', { title: 'Not found' })).toEqual([]);
+    expect(answer(200, '', undefined)).toEqual([]);
+  });
+
+  it('follows oneOf branches and prefixItems positions', () => {
+    const either = {
+      oneOf: [
+        { type: 'object', properties: { kind: { enum: ['a'] }, a: { type: 'string' } } },
+        { type: 'object', properties: { kind: { enum: ['b'] }, b: { type: 'integer' } } },
+      ],
+    };
+    expect(gapsIn(doc, either, { kind: 'b', b: 1 })).toEqual([]);
+    expect(fields(gapsIn(doc, either, { kind: 'b', b: 1, c: true }))).toEqual(['$.c']);
+    const pair = { type: 'array', prefixItems: [{ type: 'string' }, { type: 'integer' }] };
+    expect(gapsIn(doc, pair, ['sider', 2])).toEqual([]);
+    expect(fields(gapsIn(doc, pair, ['sider', 'to']))).toEqual(['$[1]']);
   });
 });

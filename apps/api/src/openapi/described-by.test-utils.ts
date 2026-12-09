@@ -145,3 +145,29 @@ const undescribed = (at: string): Gap => ({
 /** One line per gap, so whoever's change it is sees the route, the field and what to change. */
 export const describeGaps = (route: string, status: number, gaps: Gap[]) =>
   gaps.map((gap) => `${route} ${status} ${gap.at} ${gap.problem}: ${gap.fix}`);
+
+/** A documented operation's answers, by status and content type. */
+export interface Operation {
+  responses?: Record<string, { content?: Record<string, { schema?: Schema }> }>;
+}
+
+/** One answer a route gave, as the sweep calls it. */
+export interface Answer {
+  route: string;
+  operation: Operation;
+  status: number;
+  type: string;
+  body: unknown;
+}
+
+/** The gap lines for one answer against the schema its status and content type document. */
+export const answerGaps = (doc: OpenApiDocument, answer: Answer): string[] => {
+  const schema =
+    answer.operation.responses?.[String(answer.status)]?.content?.[answer.type]?.schema;
+  if (answer.body === undefined) return [];
+  if (!schema)
+    return [
+      `${answer.route} ${answer.status} answers ${answer.type}, the description has no schema for it: describe its content`,
+    ];
+  return describeGaps(answer.route, answer.status, gapsIn(doc, schema, answer.body));
+};
