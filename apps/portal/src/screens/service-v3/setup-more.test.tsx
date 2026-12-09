@@ -221,17 +221,19 @@ describe('settings that left Oppsett', { timeout: 30_000 }, () => {
 });
 
 describe('the Katalog picker on Oppsett', { timeout: 30_000 }, () => {
-  it('starts open for an empty new service', async () => {
+  it('starts open under Kunnskap and Verktøy for an empty new service', async () => {
     await openService('tom-ny', 'agent-loop');
-    const sources = await sectionOf('Kunnskap og verktøy');
+    const sources = await sectionOf('Kunnskap');
     expect(within(sources).getByPlaceholderText('Søk i Katalog')).toBeTruthy();
+    const tools = await sectionOf('Verktøy');
+    expect(within(tools).getByPlaceholderText('Søk i Katalog')).toBeTruthy();
   });
 
-  it('starts closed once the service has a source', async () => {
+  it('starts closed under Kunnskap once the service has a source', async () => {
     await openService('med-kilde', 'agent-loop', {
       spec: { knowledge: { datasets: [{ dataset: 'veiledere' }], runtimeDocuments: false } },
     });
-    const sources = await sectionOf('Kunnskap og verktøy');
+    const sources = await sectionOf('Kunnskap');
     expect(within(sources).queryByPlaceholderText('Søk i Katalog')).toBeNull();
     const add = within(sources).getByRole('button', { name: 'Legg til fra Katalog' });
     expect(add.getAttribute('aria-expanded')).toBe('false');
@@ -239,13 +241,14 @@ describe('the Katalog picker on Oppsett', { timeout: 30_000 }, () => {
     expect(within(sources).getByPlaceholderText('Søk i Katalog')).toBeTruthy();
   });
 
-  it('shows integration tools only when searching, one row per integration named by short tool names', async () => {
+  it('shows integration tools under Verktøy only when searching, one row per integration named by short tool names', async () => {
     await openService('verktoy-sok', 'agent-loop');
-    const sources = await sectionOf('Kunnskap og verktøy');
-    const box = within(sources)
+    const tools = await sectionOf('Verktøy');
+    const box = within(tools)
       .getByPlaceholderText('Søk i Katalog')
       .closest('.v3-setup-catalog') as HTMLElement;
-    await within(box).findByRole('list', { name: 'Dokumentsamlinger' });
+    await within(box).findByRole('list', { name: 'Plattformverktøy' });
+    expect(within(box).queryByRole('list', { name: 'Dokumentsamlinger' })).toBeNull();
     expect(within(box).queryByText('Arkivsøk, 2 verktøy')).toBeNull();
     fireEvent.change(within(box).getByPlaceholderText('Søk i Katalog'), {
       target: { value: 'arkiv' },

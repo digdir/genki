@@ -353,3 +353,79 @@ describe('changing collections and blocks in Katalog', () => {
     ).toBeNull();
   });
 });
+
+describe('Katalog keeps what the old block page could do', () => {
+  const openAs = async (path: string, actions: string[]) => {
+    const recorded = recording({});
+    const organisations: Organisation[] = [{ orgNumber: '999888777', name: 'Testetaten', actions }];
+    const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations });
+    await auth.login();
+    window.location.hash = path;
+    render(<App auth={auth} fetch={recorded.fetch} />);
+    return recorded;
+  };
+  const editor = ['use-services', 'manage-services'];
+
+  it('the owner of a tool connection syncs it and sees its tools on its Katalog page', async () => {
+    const { calls } = await openAs('#/building-blocks/tool/arkiv', editor);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Tilkobling' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'arkiv.hent' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Synkroniser nå' }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/arkiv/sync'))).toBe(true),
+    );
+  });
+
+  it('a person without the right to manage services sees the connection but cannot sync it', async () => {
+    await openAs('#/building-blocks/tool/arkiv', ['use-services']);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Tilkobling' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Synkroniser nå' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Vis API-kall' })).toBeNull();
+  });
+
+  it('asks for a reason before it sends an approval request from Katalog', async () => {
+    const { calls } = await openAs('#/building-blocks/tool/a2a-skatt', editor);
+    fireEvent.click(await screen.findByRole('button', { name: 'Be om godkjenning' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Be om godkjenning for Skatteveilederen',
+    });
+    const send = within(dialog).getByRole('button', { name: 'Send forespørselen' });
+    fireEvent.click(send);
+    expect(await within(dialog).findByText(/minst 10 tegn/)).toBeTruthy();
+    expect(calls.some((c) => c.url.endsWith('/approval-requests'))).toBe(false);
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Begrunnelse' }), {
+      target: { value: 'Veiledningen trenger skatteregler' },
+    });
+    fireEvent.click(send);
+    await waitFor(() => {
+      const request = calls.find((c) => c.url.endsWith('/approval-requests'));
+      expect(decodeURIComponent(request?.reason ?? '')).toBe('Veiledningen trenger skatteregler');
+    });
+  });
+
+  it('a person without the right to manage services cannot ask for approval from Katalog', async () => {
+    await openAs('#/building-blocks/tool/a2a-skatt', ['use-services']);
+    await screen.findByRole('heading', { level: 1, name: 'Skatteveilederen' });
+    expect(screen.queryByRole('button', { name: 'Be om godkjenning' })).toBeNull();
+  });
+
+  it("shows the API call and the item's test sets with links to Kvalitet", async () => {
+    await openAs(modelPath, editor);
+    const sets = await screen.findByRole('region', { name: 'Testsett' });
+    expect(
+      within(sets).getByRole('link', { name: 'Rapportassistenten' }).getAttribute('href'),
+    ).toBe('#/services/rapportassistenten/quality');
+    expect(within(sets).getByText(/84 av 100/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Vis API-kall' }));
+    const call = await screen.findByRole('dialog', { name: 'Borealis 27B' });
+    expect(call.textContent).toContain('/building-blocks/model/aivar%2Fborealis-27b');
+  });
+
+  it('leaves the copy of a Digdir work instruction to the editor Katalog links to', async () => {
+    await openAs('#/building-blocks/instruction/klarsprak-i-brev', editor);
+    const link = await screen.findByRole('link', { name: 'Åpne i Arbeidsinstrukser' });
+    cleanup();
+    await openAs(link.getAttribute('href') ?? '', editor);
+    expect(await screen.findByRole('button', { name: 'Lag en kopi' })).toBeTruthy();
+  });
+});

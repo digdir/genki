@@ -883,3 +883,9 @@ textarea.c4-mono {
 .c4-collection .source-dl dd {
   margin: 0;
 }
+
+.c4-tool-card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
