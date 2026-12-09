@@ -1215,7 +1215,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         return fail(
           c,
           'invalid_refine',
-          'That answer has no sources, so there is nothing to rewrite it from.',
+          askedRefine.refine.ask === 'scope'
+            ? `No source of that answer has the document type «${refine.scope}», so there is nothing to keep.`
+            : 'That answer has no sources, so there is nothing to rewrite it from.',
           400,
         );
     }

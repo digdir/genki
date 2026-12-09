@@ -983,6 +983,17 @@ const routesRefine = (steps: readonly FlowStep[]): boolean =>
       ]),
   );
 
+const refinedAnswer: FlowStep = {
+  id: 'refined',
+  block: 'answer@1',
+  input: {
+    text: '{{check.text ?? rewrite.fallback}}',
+    chunks: '{{rewrite.sources}}',
+    citations: '{{check.citations}}',
+    meta: '{{check.meta}}',
+  },
+};
+
 export const refineSteps = (overrides: BindingOverrides = {}): FlowStep[] => [
   {
     id: 'rewrite',
@@ -1007,16 +1018,19 @@ export const refineSteps = (overrides: BindingOverrides = {}): FlowStep[] => [
           text: '{{rewrite.text}}',
           chunks: '{{rewrite.chunks}}',
           query: '{{input.query}}',
+          citeBy: '{{rewrite.citeBy}}',
         },
       },
       {
-        id: 'refined',
-        block: 'answer@1',
-        input: {
-          text: '{{check.text ?? rewrite.fallback}}',
-          chunks: '{{rewrite.chunks}}',
-          citations: '{{check.citations}}',
-        },
+        id: 'shaped',
+        switchOn: 'rewrite.citeBy',
+        cases: [
+          {
+            when: 'excerpt',
+            steps: [{ ...refinedAnswer, id: 'refined-excerpts', params: { sources: 'cited' } }],
+          },
+        ],
+        else: [refinedAnswer],
       },
     ],
   },

@@ -185,3 +185,88 @@ describe('a refine turn on an agent-loop service', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+const report = (id: string, page: number, position: number) =>
+  chunk(id, {
+    document: 'kudos:arsrapport-2024',
+    title: 'Årsrapport Digitaliseringsdirektoratet 2024',
+    content: `Utdrag ${id} fra side ${page}.`,
+    page,
+    position,
+    fileUrl: 'https://kudos.dfo.no/fil.pdf',
+  });
+
+const supportsAll = (request: ChatRequest) =>
+  JSON.stringify({
+    supported: segmentIds(request).map((id) => ({ id, sources: ['a', 'c', 'n'] })),
+    unsupported: [],
+    notClaims: [],
+    gaps: [],
+  });
+
+const refined = async (refine: Record<string, unknown>, reply: string) => {
+  const { agent } = searchingAgent();
+  const { kernel, models } = agentLoopKernel(agent, [reply, supportsAll]);
+  const started = await kernel.invoke(kari, 'agent', question, { steering: { refine } });
+  const result = (await started.result) as Part[];
+  await collect(started.events);
+  const text = result.find((p) => p.mime === 'text/plain');
+  const sources = result.find((p) => p.mime !== 'text/plain');
+  return {
+    text: textOf([text]),
+    meta: text?.meta,
+    sources: (sources?.body as { json: { sources: Record<string, unknown>[] } }).json.sources,
+    prompt: String(models.seen[0]?.request.messages[1]?.content),
+  };
+};
+
+describe('a refined answer keeps the citation shape of the answer it refines', () => {
+  const excerpts = [report('a', 26, 37), report('b', 52, 75), report('c', 16, 21)];
+
+  it('a refined answer keeps one source per document with the excerpts’ pages, its markers numbered by appearance', async () => {
+    const out = await refined(
+      { ask: 'shorter', citeBy: 'excerpt', text: 'Langt svar [1] [2] [3].', chunks: excerpts },
+      'Kort om laben [3]. Om strategien [1]. Igjen laben [3].',
+    );
+
+    expect(out.text).toBe('Kort om laben [1]. Om strategien [2]. Igjen laben [1].');
+    expect(out.meta).toMatchObject({
+      citeBy: 'excerpt',
+      citations: [
+        { index: 1, chunkId: 'c', document: 'kudos:arsrapport-2024' },
+        { index: 2, chunkId: 'a', document: 'kudos:arsrapport-2024' },
+      ],
+    });
+    expect(out.sources.map((s) => [s.chunkId, s.page])).toEqual([
+      ['a', 26],
+      ['c', 16],
+    ]);
+  });
+
+  it('a refined answer cited by document numbers each document once, by appearance, and keeps all its excerpts', async () => {
+    const other = chunk('n', { document: 'kudos:nav-2023', title: 'Nav årsrapport 2023' });
+    const out = await refined(
+      {
+        ask: 'shorter',
+        text: 'Langt svar [1] [2].',
+        chunks: [excerpts[0], excerpts[1], other],
+      },
+      'Nav [2]. Digdir [1]. Nav igjen [2].',
+    );
+
+    expect(out.prompt).toContain('Utdrag a fra side 26.\n\nUtdrag b fra side 52.');
+    expect(out.text).toBe('Nav [1]. Digdir [2]. Nav igjen [1].');
+    expect(out.meta).not.toHaveProperty('citeBy');
+    expect(out.meta).toMatchObject({
+      citations: [
+        { index: 1, chunkId: 'n' },
+        { index: 2, chunkId: 'a' },
+      ],
+    });
+    expect(out.sources.map((s) => [s.chunkId, s.page])).toEqual([
+      ['a', 26],
+      ['b', 52],
+      ['n', undefined],
+    ]);
+  });
+});

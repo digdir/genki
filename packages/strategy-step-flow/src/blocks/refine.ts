@@ -1,4 +1,5 @@
 import { untrustedData } from '@genai/port-model';
+import { documentKey } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import type { Block, BlockContext } from '../blocks.js';
 import type { FlowChunk } from '../services.js';
@@ -13,6 +14,7 @@ const refineInput = z.looseObject({
   refine: z.looseObject({
     ask: z.enum(refineAsks),
     scope: z.string().max(100).optional(),
+    citeBy: z.enum(['document', 'excerpt']).default('document'),
     text: z.string(),
     chunks: z.array(chunkSchema),
   }),
@@ -63,6 +65,15 @@ const asWriter = (ctx: BlockContext): BlockContext => {
     : ctx;
 };
 
+const byDocument = (chunks: FlowChunk[]): FlowChunk[] => {
+  const groups = new Map<string, FlowChunk[]>();
+  for (const c of chunks) groups.set(documentKey(c), [...(groups.get(documentKey(c)) ?? []), c]);
+  return [...groups.values()].map((group) => ({
+    ...(group[0] as FlowChunk),
+    content: group.map((c) => c.content ?? '').join('\n\n'),
+  }));
+};
+
 const sameType = (scope: string) => (chunk: FlowChunk) =>
   chunk.documentType?.trim().toLocaleLowerCase('nb') === scope.trim().toLocaleLowerCase('nb');
 
@@ -74,13 +85,20 @@ export const refineBlock: Block<z.infer<typeof refineInput>, z.infer<typeof refi
     'Rewrite the previous answer from the excerpts it already read, without a new search',
   input: refineInput,
   params: refineParams,
-  output: z.looseObject({ text: z.string(), chunks: z.array(z.unknown()), fallback: z.string() }),
+  output: z.looseObject({
+    text: z.string(),
+    chunks: z.array(z.unknown()),
+    sources: z.array(z.unknown()),
+    citeBy: z.enum(['document', 'excerpt']),
+    fallback: z.string(),
+  }),
   run: async function* (ctx, input, params) {
-    const { ask, scope, text } = input.refine;
+    const { ask, scope, text, citeBy } = input.refine;
     const fallback = notCovered[languageOf(ctx)];
-    const chunks =
+    const sources =
       ask === 'scope' && scope ? input.refine.chunks.filter(sameType(scope)) : input.refine.chunks;
-    if (chunks.length === 0) return { text: '', chunks: [], fallback };
+    if (sources.length === 0) return { text: '', chunks: [], sources, citeBy, fallback };
+    const chunks = citeBy === 'excerpt' ? sources : byDocument(sources);
     const excerpts = chunks
       .map((c, i) => untrustedData(`[${i + 1}] ${c.title ?? c.chunkId}`, c.content ?? ''))
       .join('\n\n');
@@ -103,6 +121,6 @@ export const refineBlock: Block<z.infer<typeof refineInput>, z.infer<typeof refi
       },
       true,
     );
-    return { text: reply.content, chunks, fallback };
+    return { text: reply.content, chunks, sources, citeBy, fallback };
   },
 };

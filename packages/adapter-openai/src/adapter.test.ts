@@ -1021,6 +1021,7 @@ describe('plan turns and refine', () => {
     expect(invoked[0]?.data.refine).toBeUndefined();
     expect(invoked[0]?.steering?.refine).toEqual({
       ask: 'shorter',
+      citeBy: 'document',
       text: 'Nav brukte KI [1].',
       chunks: [
         {
@@ -1061,6 +1062,30 @@ describe('plan turns and refine', () => {
     expect(response.status).toBe(400);
     expect((await response.json()).error.code).toBe('invalid_refine');
     expect(invoked).toEqual([]);
+  });
+
+  it('a scope refine that keeps no source answers 400 invalid_refine, and runs nothing', async () => {
+    const { post, invoked } = withThread();
+    const refused = await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: 'Bare tildelingsbrev' }],
+      conversation_id: 'min-traad',
+      genai_refine: { of: 'task-1', ask: 'scope', scope: 'Tildelingsbrev' },
+    });
+
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.code).toBe('invalid_refine');
+    expect(invoked).toEqual([]);
+
+    const kept = await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: 'Bare årsrapporter' }],
+      conversation_id: 'min-traad',
+      genai_refine: { of: 'task-1', ask: 'scope', scope: 'årsrapport' },
+    });
+
+    expect(kept.status).toBe(200);
+    expect(invoked[0]?.steering?.refine).toMatchObject({ chunks: [{ chunkId: 'c1' }] });
   });
 
   it('refine needs a conversation and a known ask', async () => {

@@ -1971,6 +1971,11 @@
               "type": "string",
               "maxLength": 100
             },
+            "citeBy": {
+              "default": "document",
+              "type": "string",
+              "enum": ["document", "excerpt"]
+            },
             "text": {
               "type": "string"
             },
@@ -2046,11 +2051,19 @@
           "type": "array",
           "items": {}
         },
+        "sources": {
+          "type": "array",
+          "items": {}
+        },
+        "citeBy": {
+          "type": "string",
+          "enum": ["document", "excerpt"]
+        },
         "fallback": {
           "type": "string"
         }
       },
-      "required": ["text", "chunks", "fallback"],
+      "required": ["text", "chunks", "sources", "citeBy", "fallback"],
       "additionalProperties": {}
     }
   },
@@ -3172,6 +3185,17 @@
         },
         "query": {
           "type": ["string", "null"]
+        },
+        "citeBy": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["document", "excerpt"]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["text"],
