@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { dataEn } from '../../mock/techniques-en';
 import { plainDigdirTechnique } from './plain';
 
 interface Seeded {
@@ -35,6 +36,14 @@ describe('seeded Digdir techniques', () => {
         .map((locale) => `${t.id} ${locale}`),
     );
     expect(missing).toEqual([]);
+  });
+
+  it('the English data map turns the bokmål name and line of ka-agent and ka-svar into the English ones', () => {
+    for (const id of ['ka-agent', 'ka-svar']) {
+      const nb = plainDigdirTechnique(id, 'nb');
+      const en = plainDigdirTechnique(id, 'en');
+      expect([dataEn[nb?.name ?? ''], dataEn[nb?.line ?? '']], id).toEqual([en?.name, en?.line]);
+    }
   });
 
   it('carry the plain bokmål name and line the portal shows', () => {
