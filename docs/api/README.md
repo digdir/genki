@@ -73,6 +73,10 @@ The public `/v1` routes are what other systems build on, so CI refuses a breakin
 
 To announce one, add a file `changes/<date>-<slug>.md` that starts with `### <date>: <title>` and has a line naming the operation in backticks as the method and path, such as `` `POST /v1/chat/completions` ``. One file per change keeps pull requests from conflicting. Only lines added in the same change count. Changes outside `/v1` go in the same folder, but CI does not check them, nor path parameter schemas or `additionalProperties`. [changes/](changes/) holds every entry; `npm run api:changes` prints them newest first, the same day by file name.
 
+### Answers match the description
+
+`apps/api/src/openapi/described-fields.test.ts` boots the platform with a service, a dataset and a pipeline, calls every tenant and operator GET, and checks each answer against its documented response with every object closed: a field or a status the description leaves out fails, one line per gap naming the route, the field and what to change. Objects with `additionalProperties` stay open. Each route is also called without a credential and, on `/tenants`, as another organisation's person, and the status it answers must be described. Routes it cannot call with success yet are listed by name in the test, and the list must match what happened, so a route that starts answering comes off it. Request bodies, writes and `/v1` answers are not checked by it.
+
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
 ## Areas
