@@ -243,10 +243,10 @@ describe('techniques against a real API', { timeout: 20_000 }, () => {
   });
 });
 
-describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, () => {
+describe('«Teknikk» on the service page', { timeout: 20_000 }, () => {
   const v3 = { serviceV3: true };
 
-  it('with techniques off, «Slik svarer tjenesten» is v3s', async () => {
+  it('with techniques off, Oppsett shows v3s «Teknikk» section', async () => {
     await openLive('#/services/rapportassistenten/setup', v3);
     await screen.findByRole('heading', { level: 2, name: 'Teknikk' }, { timeout: 15_000 });
     expect(screen.queryByRole('heading', { name: 'Slik svarer tjenesten' })).toBeNull();
@@ -290,18 +290,15 @@ describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, (
     );
   });
 
-  it('shows the technique a service is bound to', async () => {
+  it('shows the technique a service is bound to under «Teknikk», never «Slik svarer tjenesten»', async () => {
     await openLive(
       '#/services/rapportassistenten/setup',
       { ...v3, techniques: true },
       bindTo('rapportassistenten', 'ka-svar@2'),
     );
-    await screen.findByRole(
-      'heading',
-      { level: 2, name: 'Slik svarer tjenesten' },
-      { timeout: 15_000 },
-    );
-    expect(screen.getByText('KA-svar')).toBeTruthy();
+    expect(await screen.findByText('KA-svar', undefined, { timeout: 15_000 })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Teknikk' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Slik svarer tjenesten' })).toBeNull();
   });
 });
 
@@ -312,12 +309,9 @@ describe('adjusting a bound technique for the service', { timeout: 30_000 }, () 
       { serviceV3: true, techniques: true },
       bindTo('rapportassistenten', 'ka-svar@2'),
     );
-    await screen.findByRole(
-      'heading',
-      { level: 2, name: 'Slik svarer tjenesten' },
-      { timeout: 15_000 },
-    );
-    const summary = screen.getByText('Tilpass for tjenesten');
+    const summary = await screen.findByText('Tilpass for tjenesten', undefined, {
+      timeout: 15_000,
+    });
     fireEvent.click(summary);
     const instructions = await within(summary.closest('details') as HTMLElement).findByLabelText(
       'Egne instruksjoner',

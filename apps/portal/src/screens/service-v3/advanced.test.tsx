@@ -84,12 +84,10 @@ describe('Avansert', () => {
   it('names a tool under Verktøy by what it does, with its id only as the second line', async () => {
     await renderLive('#/services/rapportassistenten/setup', { features: flags });
     fireEvent.click(
-      await screen.findByRole(
-        'button',
-        { name: 'Legg til Søk i saksarkivet' },
-        { timeout: 15_000 },
-      ),
+      await screen.findByRole('button', { name: 'Legg til fra Katalog' }, { timeout: 15_000 }),
     );
+    fireEvent.change(screen.getByPlaceholderText('Søk i Katalog'), { target: { value: 'arkiv' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Legg til arkiv.sok' }));
     window.location.hash = '#/services/rapportassistenten/advanced/tools';
     const title = await screen.findByText('Søk i saksarkivet', undefined, { timeout: 8000 });
     expect(title.closest('main')?.textContent).toContain('arkiv.sok');
@@ -142,6 +140,7 @@ describe('Avansert', () => {
       'Instruksjoner',
       'Verktøy',
       'Varianter',
+      'Minne',
       'Begrensninger',
       'Nøkler og kanaler',
       'Utgaver i bruk',

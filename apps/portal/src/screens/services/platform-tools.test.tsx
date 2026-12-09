@@ -104,7 +104,14 @@ const openV3 = async (fetch: typeof globalThis.fetch) => {
   const auth = await login();
   window.location.hash = '#/services/new';
   render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByPlaceholderText('Søk i Katalog', undefined, { timeout: 40_000 });
+  await screen.findByRole(
+    'heading',
+    { level: 2, name: 'Kunnskap og verktøy' },
+    { timeout: 40_000 },
+  );
+  const add = screen.queryByRole('button', { name: 'Legg til fra Katalog' });
+  if (add) fireEvent.click(add);
+  await screen.findByPlaceholderText('Søk i Katalog');
   return auth;
 };
 
@@ -332,9 +339,9 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
   it("does not offer a platform tool in the new service page's picker on a strategy that cannot use it", async () => {
     const { fetch } = platform({ strategy: 'single-call', flags: { serviceV3: true } });
     await openV3(fetch);
-    const box = (await screen.findByPlaceholderText('Søk i Katalog')).closest(
-      '.v3-setup-catalog',
-    ) as HTMLElement;
+    const search = await screen.findByPlaceholderText('Søk i Katalog');
+    const box = search.closest('.v3-setup-catalog') as HTMLElement;
+    fireEvent.change(search, { target: { value: '.' } });
 
     expect(await within(box).findByRole('list', { name: 'Verktøy' })).toBeTruthy();
     expect(within(box).queryByRole('list', { name: 'Plattformverktøy' })).toBeNull();

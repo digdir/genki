@@ -29,7 +29,7 @@ export const shownLanguageOf = (spec: ServiceSpec): AnswerLanguage =>
 
 export const LanguageSetting = ({ mainLanguage = true }: { mainLanguage?: boolean }) => {
   const t = useT();
-  const { definition, inUse, patch, readOnly } = useServiceV3();
+  const { definition, inUse, patch, isNew } = useServiceV3();
   const start = useRef((inUse ?? definition).spec);
   const mode = answerModeOf(definition.spec);
   const shown = shownLanguageOf(definition.spec);
@@ -50,26 +50,17 @@ export const LanguageSetting = ({ mainLanguage = true }: { mainLanguage?: boolea
         (unchangedMain ? fixedAnswerLanguageOf(start.current) : undefined) ?? main,
       );
     });
-  if (readOnly) {
-    const name = t(languageName(shown));
-    return (
-      <div className="v3-setup-rows" id="omrade-language">
-        <SetupRow
-          rowKey="language"
-          label={t('v3Setup.languageTitle')}
-          value={
-            mode === 'same'
-              ? t('v3Setup.languageValueFollow', { language: name })
-              : mode === 'standard'
-                ? t('v3Setup.languageValueStandard', { language: name })
-                : name
-          }
-        />
-      </div>
-    );
-  }
-  return (
-    <div className="stack-sm" id="omrade-language">
+  const valueOf = (spec: ServiceSpec) => {
+    const name = t(languageName(shownLanguageOf(spec)));
+    const of = answerModeOf(spec);
+    return of === 'same'
+      ? t('v3Setup.languageValueFollow', { language: name })
+      : of === 'standard'
+        ? t('v3Setup.languageValueStandard', { language: name })
+        : name;
+  };
+  const editor = (
+    <div className="stack-sm">
       {mainLanguage ? (
         <Fieldset data-size="sm">
           <Fieldset.Legend>{t('v3Setup.languageTitle')}</Fieldset.Legend>
@@ -98,5 +89,16 @@ export const LanguageSetting = ({ mainLanguage = true }: { mainLanguage?: boolea
         onChange={(e) => follow(e.target.checked)}
       />
     </div>
+  );
+  if (isNew) return <div id="omrade-language">{editor}</div>;
+  return (
+    <SetupRow
+      rowKey="language"
+      id="omrade-language"
+      label={t('v3Setup.languageTitle')}
+      value={valueOf(definition.spec)}
+      inUseValue={inUse ? valueOf(inUse.spec) : undefined}
+      editor={editor}
+    />
   );
 };
