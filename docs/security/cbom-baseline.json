@@ -264,6 +264,45 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ml-dsa-87",
+      "name": "ML-DSA-87",
+      "description": "ML-DSA-87 signature (FIPS 204)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "87",
+          "cryptoFunctions": ["keygen"],
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/key-rotate.ts",
+            "line": 55,
+            "symbol": "generateKeyPairSync",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "ML-DSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/algorithm/rs256",
       "name": "RS256",
       "description": "RSASSA-PKCS1-v1_5 with SHA-256 (JWS)",
@@ -354,6 +393,44 @@
         {
           "name": "genki:purpose",
           "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rsa",
+      "name": "RSA",
+      "description": "RSA key pair",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "cryptoFunctions": ["keygen"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/key-rotate.ts",
+            "line": 54,
+            "symbol": "generateKeyPairSync",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation"
         },
         {
           "name": "genki:quantum",
@@ -702,7 +779,7 @@
           },
           {
             "location": "packages/ingest/src/cellar.ts",
-            "line": 589,
+            "line": 600,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
@@ -1011,6 +1088,43 @@
         {
           "name": "genki:purpose",
           "value": "key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "unknown"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/unresolved-node-crypto",
+      "name": "unresolved (node:crypto)",
+      "description": "chosen at run time or from a value the scanner cannot follow",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "unknown",
+          "cryptoFunctions": ["sign"]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/key-rotate.ts",
+            "line": 70,
+            "symbol": "sign",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "unresolved"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "signing"
         },
         {
           "name": "genki:quantum",
