@@ -26,3 +26,4 @@ export {
   type LangfuseJudge,
 } from './judges.js';
 export { datasetName, langfuseDatasets, type LangfuseDataset } from './datasets.js';
+export type { RunShape } from './filters.js';

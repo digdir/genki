@@ -9,5 +9,4 @@
 0024-skills-as-a-definition-kind.md
 0026-builder-assistant-and-proposals.md
 0041-durable-jobs-on-pg-boss.md
-0075-live-co-editing-of-block-drafts.md
 0080-run-toolbox-for-own-engines.md
