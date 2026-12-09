@@ -594,6 +594,26 @@ The old revision keeps its replicas, so requests and streams it was serving fini
 
 `infra.yml` keeps the labels, the API revision and the worker's `APP_VERSION` as they are; after a rollback the template still names the revision now labelled `previous`, and it keeps that label. After a failed gate the template names the stopped candidate: whether `infra.yml` starts it again is not checked in Azure, so run the deploy workflow first. A change to the API's settings reaches users only through the deploy workflow; whether Azure refuses such a change from `infra.yml`, since it reuses the revision's suffix, is not checked in Azure.
 
+## CI runners
+
+Self-hosted, ephemeral GitHub runners for genki's trusted CI runs, as a one-month trial from the deploy until about 2027-01-09 ([ADR 0092](../docs/adr/0092-self-hosted-ci-runners-trial.md)). `ci-runners.bicep` deploys them apart from genki: the resource group `rg-genki-ci-runners-noe` in Norway East with its own network, Container Apps environment, registry, Key Vault, NFS cache share, identities and budget. Nothing here has a role on genki's resource groups. `ci-runners-deploy.sh` deploys it by hand: it prints what it creates, runs `what-if` and asks before it deploys.
+
+The admin checklist, in this order; `CI_AZURE_RUNNERS` stays unset until the last step, since a job on a label no runner serves waits in the queue:
+
+1. In the repository's Actions settings, set «Require approval for all external contributors».
+2. Create a GitHub App owned by digdir with Self-hosted runners (read and write) on the organisation and Actions (read) on the repository, no webhook, and install it on digdir/genki only. Note its App id and installation id, and download a private key. Without an App: a fine-grained personal access token with Administration (read and write) and Actions (read) on digdir/genki, and `--scope repo --credential pat` below; it belongs to a person and is broader, so prefer the App.
+3. In the organisation's Actions settings, create the runner group `genki`, limited to the repository digdir/genki. Do not limit it to `ci.yml` on `main`: pull request and merge queue runs have another workflow ref and would never start. On a plan without runner groups, use repository runners (`--scope repo`), which only digdir/genki can use; the App then needs Administration (read and write) on the repository instead.
+4. Run `infra/ci-runners-deploy.sh` (no `--jobs`). It creates everything but the runner jobs.
+5. Give yourself Key Vault Secrets Officer on the new vault (`az role assignment create --role "Key Vault Secrets Officer" --assignee <you> --scope <vault id>`), and put the App's private key in it: `az keyvault secret set --vault-name <vault> --name github-runner-credential --file <key.pem>`. Delete the downloaded key, and remove your Secrets Officer role again.
+6. Create the GitHub environment `ci-runners`, limited to the branch `main`, with the variables `CI_RUNNERS_CLIENT_ID` (the deploy's `pushIdentityClientId` output), `CI_RUNNERS_ACR_NAME` (the registry name), `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. Run `ci-runner-image.yml` from `main` and check that it pushed `genki-ci-runner:stable`. If its maintainer list step gets 403, the workflow's `GITHUB_TOKEN` may not list collaborators: give that step a read-only App token instead.
+7. Run `infra/ci-runners-deploy.sh --jobs --app-id <id> --installation-id <id>`.
+8. Before turning them on, try a refusal: from a fork, open a pull request whose `ci.yml` sends a job to `genki-small` with a later step `if: always()` that prints a marker. The job must fail at the hook, the marker must never appear in its log, and the runner must disappear. Then set the repository variable `CI_AZURE_RUNNERS` to `on`. The next push or pull request in digdir/genki should show its light jobs on `genki-small` and heavy jobs on `genki-large`.
+9. Note the deploy date, and on about 2027-01-09 compare the month with the month before: `node scripts/ci-timing.ts --before 2026-12-01..2026-12-09 --after <deploy date>..2027-01-09`.
+
+The rollback is two steps: set `CI_AZURE_RUNNERS` to anything but `on` (every job goes back to `ubuntu-latest` on its next run), then delete the resource group: `az group delete -n rg-genki-ci-runners-noe`. Remove the App or the token and the runner group afterwards.
+
+To rotate the credential, generate a new private key in the App's settings, put it in the vault as a new version of `github-runner-credential` (with a Secrets Officer role you remove afterwards), and delete the old key in the App. Container Apps reads the newest version within 30 minutes.
+
 ## Validate locally
 
 ```sh
