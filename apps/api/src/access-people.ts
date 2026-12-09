@@ -5,6 +5,7 @@ import {
   altinnDirectory,
   altinnTokens,
   httpAltinnPeople,
+  isPrivateSigningJwk,
   maskinportenTokens,
   peopleFromTestData,
   personKeys,
@@ -81,7 +82,8 @@ export type PeopleSource =
 
 const privateKeyOf = (raw: string): JWK => {
   const key = JSON.parse(raw) as JWK;
-  if (!key.kty || !key.d) throw new Error('the Maskinporten key must be a private JWK in JSON');
+  if (!isPrivateSigningJwk(key as Record<string, unknown>))
+    throw new Error('the Maskinporten key must be a private JWK in JSON');
   return key;
 };
 

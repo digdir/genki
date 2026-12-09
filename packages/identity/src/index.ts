@@ -1,6 +1,7 @@
 export * from './altinn.js';
 export * from './claims.js';
 export * from './keys.js';
+export * from './signing-algorithms.js';
 export * from './mock-ansattporten.js';
 export * from './mock-maskinporten.js';
 export * from './platform-rights.js';

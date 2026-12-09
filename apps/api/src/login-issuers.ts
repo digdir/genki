@@ -1,6 +1,9 @@
 import {
   createMockAnsattporten,
   createSigningKey,
+  issuerSigningAlgorithms,
+  ISSUER_SIGNING_SETTINGS,
+  OWN_SIGNING_ALGORITHM,
   remoteJwks,
   type IdentityTestDataInput,
   type MemberNameList,
@@ -72,6 +75,7 @@ export const loginIssuers = async ({
   const keysOf = (issuer: string, uri: string) =>
     remoteJwks(uri, watchedFetch({ issuer, uri }, fetchFn, onKeysNotFetched));
   const trusted: TrustedIssuer[] = [];
+  const ansattportenAlgorithms = issuerSigningAlgorithms(env, ISSUER_SIGNING_SETTINGS.ansattporten);
   if (env.ANSATTPORTEN_ISSUER) {
     trusted.push({
       kind: 'ansattporten',
@@ -81,6 +85,7 @@ export const loginIssuers = async ({
         env.ANSATTPORTEN_ISSUER,
         env.ANSATTPORTEN_JWKS_URI ?? `${env.ANSATTPORTEN_ISSUER}/jwks.json`,
       ),
+      algorithms: ansattportenAlgorithms,
       trustedClients: employeeClientIds(env),
       registeredClients,
       platformLoginClients,
@@ -97,13 +102,19 @@ export const loginIssuers = async ({
       issuer: env.MASKINPORTEN_ISSUER,
       audience,
       keys: keysOf(env.MASKINPORTEN_ISSUER, env.MASKINPORTEN_JWKS_URI),
+      algorithms: issuerSigningAlgorithms(env, ISSUER_SIGNING_SETTINGS.maskinporten),
       ...(env.MASKINPORTEN_REQUIRED_SCOPE
         ? { requiredScopes: env.MASKINPORTEN_REQUIRED_SCOPE.split(/[ ,]+/).filter(Boolean) }
         : {}),
     });
   }
   if (trusted.length > 0 || !isDevMode(env)) return { trusted };
-  const key = await createSigningKey();
+  const key = await createSigningKey(
+    undefined,
+    ansattportenAlgorithms.includes(OWN_SIGNING_ALGORITHM)
+      ? OWN_SIGNING_ALGORITHM
+      : ansattportenAlgorithms[0],
+  );
   const issuer = `http://localhost:${port}/mock/ansattporten`;
   const mock = createMockAnsattporten({ issuer, key, testData });
   trusted.push({
@@ -111,6 +122,7 @@ export const loginIssuers = async ({
     issuer,
     audience,
     keys: createLocalJWKSet({ keys: [key.publicJwk] }),
+    algorithms: ansattportenAlgorithms,
     registeredClients,
     platformLoginClients,
     ...(platformLoginKey ? { platformLoginKey } : {}),

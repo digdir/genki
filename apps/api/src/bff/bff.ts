@@ -10,6 +10,7 @@ import {
   type AuthenticationHint,
   type ClientDefinition,
   type ClientStore,
+  type SigningAlgorithm,
 } from '@genai/identity';
 import { openingOf, type HostingRules } from '../hosts.js';
 import { organisationNames, type OrganisationNameSources } from '../organisation-names.js';
@@ -80,6 +81,7 @@ export interface BffDeps {
   /** Whether the hostname draws a service now, as `GET /v1/hosts/{hostname}` answers. */
   hostActive: (hostname: string) => Promise<boolean>;
   issuer: string | undefined;
+  signingAlgorithms?: readonly SigningAlgorithm[] | undefined;
   altinnResource?: string | undefined;
   /** Sent as `acr_values`: the login methods Ansattporten offers. */
   acrValues?: string | (() => Promise<string | undefined>) | undefined;
@@ -385,7 +387,11 @@ const withSetCookie = (response: Response, value: string) => {
 /** The BFF of ADR 0061 in front of the API: auth routes, and a session swapped for a bearer token. */
 export const createBff = (deps: BffDeps) => {
   const now = deps.now ?? Date.now;
-  const oidc: Oidc = createOidc({ ...(deps.fetch ? { fetch: deps.fetch } : {}), now });
+  const oidc: Oidc = createOidc({
+    ...(deps.fetch ? { fetch: deps.fetch } : {}),
+    ...(deps.signingAlgorithms ? { algorithms: deps.signingAlgorithms } : {}),
+    now,
+  });
   const log = deps.log ?? (() => undefined);
 
   const platformLogin = deps.platformLogin;

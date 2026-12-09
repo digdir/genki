@@ -8,11 +8,13 @@ status: Plugin
 packages:
   - '@genai/identity'
 summary: Turns every caller into a Principal and asks Altinn whether it may act.
-description: Verifies Ansattporten, Maskinporten and Entra ID tokens against JWKS, bridges legacy
+description: Verifies Ansattporten, Maskinporten and Entra ID tokens against JWKS with a per-issuer
+  allowlist of signature algorithms (RS256 and ML-DSA by default, RS256 retired by configuration), bridges legacy
   API keys as a ceiling (ADR 0008) and makes access decisions through an Altinn PDP. Ships mock
   Ansattporten, Maskinporten and Altinn for local development and tests.
 responsibilities:
   - Token verification and principal mapping
+  - Signature algorithms per issuer, ready for ML-DSA (ADR 0008)
   - Legacy API-key bridge
   - Altinn authorization (mocked today)
   - Altinn actions for parties the token lists without actions
@@ -20,6 +22,7 @@ responsibilities:
   - Limits on who may use a service (ADR 0060)
 files:
   - packages/identity/src/verify.ts
+  - packages/identity/src/signing-algorithms.ts
   - packages/identity/src/authenticate.ts
   - packages/identity/src/altinn.ts
   - packages/identity/src/altinn-actions.ts
