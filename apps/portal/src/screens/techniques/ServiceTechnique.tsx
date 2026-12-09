@@ -1,5 +1,5 @@
 import { Button, Card, Heading } from '@digdir/designsystemet-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { keepOwnInstructions } from '../../data/service-languages';
 import { useFlag } from '../../flags';
 import { BindingOverrides } from './BindingOverrides';
@@ -61,21 +61,29 @@ const useBindTechnique = () => {
   };
 };
 
-export const TechniqueBindAction = () => {
+/** «Bytt teknikk» opening the chooser on the page, or `fallback` where it cannot bind. */
+export const TechniqueBindAction = ({
+  fallback = null,
+  inline = false,
+}: {
+  fallback?: ReactNode;
+  inline?: boolean;
+} = {}) => {
   const on = useFlag('techniques');
   const { t } = useTx();
   const { id, readOnly, tenantName } = useServiceV3();
   const { store, technique } = useServiceTechnique();
   const bind = useBindTechnique();
   const [choosing, setChoosing] = useState(false);
-  if (!on || readOnly || store.prototype || technique) return null;
+  if (!on || readOnly || store.prototype || technique) return <>{fallback}</>;
+  const button = (
+    <Button variant="secondary" data-size="sm" onClick={() => setChoosing(true)}>
+      {t('tech.switch')}
+    </Button>
+  );
   return (
     <>
-      <div className="tq-actions">
-        <Button variant="secondary" data-size="sm" onClick={() => setChoosing(true)}>
-          {t('tech.switch')}
-        </Button>
-      </div>
+      {inline ? button : <div className="tq-actions">{button}</div>}
       {choosing ? (
         <TechniqueChooser
           mode="switch"
