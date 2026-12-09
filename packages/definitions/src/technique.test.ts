@@ -199,16 +199,15 @@ describe('techniques', () => {
     }
   });
 
-  it('ka-agent «Rimelige kontroller» judges and verifies on a free gateway model and stops when the plan has sources', () => {
+  it('ka-agent «Rimelige kontroller» judges and verifies on a free gateway model and stops when the model answers', () => {
     const cheap = compiled(technique('ka-agent'), 'low-cost-checks');
 
     expect(cheap.models).toEqual({
       judge: 'ai-gateway/sigma2-qwen3.8-27b',
       verifier: 'ai-gateway/sigma2-qwen3.8-27b',
     });
-    expect(cheap.fills.stopRule).toBe('plan-covered@1');
+    expect(cheap.fills.stopRule).toBe('model-answers@1');
     expect(cheap.agents.research).toMatchObject({
-      stopRule: 'plan-covered',
       verification: 'final',
       budget: { reads: 20, seconds: 150, searches: 30, readChars: 90000 },
     });
