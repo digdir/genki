@@ -207,6 +207,7 @@ export const steps = {
     'The agent stopped searching and reading to keep the time limit of {seconds} seconds.',
   timeBudgetFinalize:
     'The time limit of {seconds} seconds was reached, so this was not done: {skipped}.',
+  timeBudgetStopped: 'Stopped when the time ran out',
   timeBudgetCitations: 'the footnotes',
   timeBudgetVerifier: 'the check of the answer',
   exhausted: 'The agent used up all its rounds ({count}) without a finished answer.',

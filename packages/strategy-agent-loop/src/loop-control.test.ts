@@ -373,6 +373,77 @@ describe('the budget an agent sees and how it ends', () => {
     expect(rawToolMessages(out.loops[1])[0]).not.toContain('seconds');
   });
 
+  const stopped = (signal: AbortSignal, then: () => void = () => undefined) =>
+    new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () => {
+        then();
+        reject(new Error('stopped'));
+      }),
+    );
+
+  it('a model turn still running when the time budget runs out is stopped and the run still answers', async () => {
+    let now = Date.parse('2026-10-06T10:00:00Z');
+    const out = await run({
+      now: () => new Date(now),
+      config: {
+        ...baseConfig,
+        strategy: {
+          maxIterations: 6,
+          budget: { searches: 10, reads: 6, readChars: 12000, seconds: 100 },
+        },
+      },
+      scripts: {
+        primary: {
+          loop: [
+            () => {
+              now += 99_950;
+              return result('', [call('search', { queries: ['x'] })]);
+            },
+            (_request, signal) => stopped(signal, () => (now += 100)),
+          ],
+        },
+      },
+    });
+
+    expect(out.task.status).toBe('completed');
+    expect(out.notices).toContainEqual(
+      expect.objectContaining({ stage: 'time-budget', stopped: 'model-call' }),
+    );
+    expect(out.loops).toHaveLength(2);
+    expect(out.text).toBeTruthy();
+  });
+
+  it('a read check still running when the time budget runs out is stopped and the drafted answer stands', async () => {
+    let now = Date.parse('2026-10-06T10:00:00Z');
+    const out = await run({
+      now: () => new Date(now),
+      config: {
+        ...baseConfig,
+        strategy: {
+          maxIterations: 6,
+          budget: { searches: 10, reads: 6, readChars: 12000, seconds: 100 },
+        },
+      },
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['x'] })]),
+            () => {
+              now += 99_950;
+              return result('', [call('read_chunks', { chunk_ids: ['c1'] })]);
+            },
+            () => result('Innholdet står i rapporten [1].'),
+          ],
+          read: [(_prompt, signal) => stopped(signal, () => (now += 100))],
+        },
+      },
+    });
+
+    expect(out.task.status).toBe('completed');
+    expect(out.seen.filter((s) => s.kind === 'loop')).toHaveLength(3);
+    expect(out.text).toContain('Innholdet står i rapporten');
+  });
+
   it('takes a time budget of 10 to 600 seconds', () => {
     expect(agentLoopConfig.safeParse({ budget: { seconds: 90 } }).success).toBe(true);
     expect(agentLoopConfig.safeParse({ budget: { seconds: 5 } }).success).toBe(false);
