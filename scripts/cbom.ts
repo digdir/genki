@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -89,6 +90,7 @@ export interface Component {
 export interface Cbom {
   bomFormat: 'CycloneDX';
   specVersion: '1.6';
+  serialNumber?: string;
   version: number;
   metadata: {
     component: { type: string; 'bom-ref': string; name: string; version?: string };
@@ -1286,9 +1288,7 @@ export const buildCbom = (findings: Finding[], runtime?: RuntimeFacts): Cbom => 
       description: 'the Node.js runtime in the image',
     });
   const [imageName, digest] = (runtime?.image ?? '').split('@');
-  return {
-    bomFormat: 'CycloneDX',
-    specVersion: '1.6',
+  const body = {
     version: 1,
     metadata: {
       component: runtime
@@ -1303,6 +1303,18 @@ export const buildCbom = (findings: Finding[], runtime?: RuntimeFacts): Cbom => 
     },
     components,
   };
+  const head = { bomFormat: 'CycloneDX', specVersion: '1.6' } as const;
+  return runtime
+    ? { ...head, serialNumber: serialNumberOf(JSON.stringify({ ...head, ...body })), ...body }
+    : { ...head, ...body };
+};
+
+export const serialNumberOf = (content: string) => {
+  const bytes = createHash('sha256').update(content).digest().subarray(0, 16);
+  bytes[6] = ((bytes[6] as number) & 0x0f) | 0x50;
+  bytes[8] = ((bytes[8] as number) & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `urn:uuid:${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
 export const propertyValue = (component: Component, name: string) =>
