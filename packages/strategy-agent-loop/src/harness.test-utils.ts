@@ -126,7 +126,10 @@ type Step = (request: ChatRequest, signal: AbortSignal) => ChatResult | Promise<
 export interface Script {
   loop: Step[];
   synth?: ((request: ChatRequest) => string | ChatResult)[];
-  read?: ((prompt: string) => string | ChatResult | Promise<string | ChatResult>)[];
+  read?: ((
+    prompt: string,
+    signal: AbortSignal,
+  ) => string | ChatResult | Promise<string | ChatResult>)[];
   sufficiency?: ((prompt: string) => string)[];
   smallTalk?: (message: string) => string;
   verify?: (request: ChatRequest) => string | ChatResult;
@@ -173,7 +176,7 @@ export const models = (scripts: Record<string, Script>, stream = false) => {
         }
         if (system === readEvaluatorSystemPrompt) {
           seen.push({ model: ref.id, kind: 'read', request });
-          const judged = await (pick(script.read, 'read') ?? allSupported)(user);
+          const judged = await (pick(script.read, 'read') ?? allSupported)(user, ctx.signal);
           return typeof judged === 'string' ? result(judged) : judged;
         }
         if (system === smallTalkCheck) {
