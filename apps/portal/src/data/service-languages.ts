@@ -77,8 +77,12 @@ export const withHouseStyle = (
   return { settings: Object.keys(next).length ? next : undefined };
 };
 
-const joined = (...texts: (string | undefined)[]) =>
-  texts.filter((text) => !!text?.trim()).join('\n\n') || undefined;
+const promptPath = /^prompts\/[a-z0-9][a-z0-9._/-]*\.md$/;
+
+const joined = (...texts: (string | undefined)[]) => {
+  const given = texts.filter((text): text is string => !!text?.trim());
+  return given.find((text) => promptPath.test(text)) ?? (given.join('\n\n') || undefined);
+};
 
 export const keepOwnInstructions = (spec: ServiceSpec, next: StrategyRef): StrategyRef => {
   const shared = sharedInstructionsOf(spec);
@@ -93,15 +97,28 @@ export const keepOwnInstructions = (spec: ServiceSpec, next: StrategyRef): Strat
     return { ...next, config: { ...next.config, ...kept } };
   }
   const languages = languagesOf(spec);
+  const sharedFor = (l: AnswerLanguage) => (languages.includes(l) ? shared : '');
+  const sharedFile =
+    promptPath.test(shared) &&
+    next.config.serviceInstructions === undefined &&
+    answerLanguages.some((l) => sharedFor(l) && own[l]?.trim())
+      ? shared
+      : undefined;
+  const carried = spec.strategy.config.serviceInstructions;
+  const serviceInstructions = sharedFile ?? (typeof carried === 'string' ? carried : undefined);
   const texts = Object.fromEntries(
     answerLanguages.flatMap((l) => {
-      const text = joined(byLanguage[l] ?? (languages.includes(l) ? shared : ''), own[l]);
+      const text = joined(byLanguage[l] ?? (sharedFile ? '' : sharedFor(l)), own[l]);
       return text ? [[l, text]] : [];
     }),
   );
-  return Object.keys(texts).length
-    ? { ...next, config: { ...next.config, languageInstructions: texts } }
-    : next;
+  const kept = {
+    ...(serviceInstructions && next.config.serviceInstructions === undefined
+      ? { serviceInstructions }
+      : {}),
+    ...(Object.keys(texts).length ? { languageInstructions: texts } : {}),
+  };
+  return Object.keys(kept).length ? { ...next, config: { ...next.config, ...kept } } : next;
 };
 
 const mainLanguageOf = (spec: ServiceSpec) => languagesOf(spec)[0] ?? 'nb';

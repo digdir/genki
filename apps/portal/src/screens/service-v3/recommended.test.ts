@@ -75,6 +75,32 @@ describe("an owner's instructions", () => {
     );
     expect(languageInstructionsOf(switched.spec)).toEqual({ nb: 'Svar høflig.' });
   });
+
+  it('never join a prompt-file reference with language text, and keep both through later switches', () => {
+    const written = applySpec(plainService('prompts/main.md'), (d) =>
+      withLanguageInstruction(d.spec, 'nb', 'Svar høflig.'),
+    );
+    const chosen = applySpec(written, fillFromRecipe(first, written));
+    expect(chosen.spec.strategy.config.serviceInstructions).toBe('prompts/main.md');
+    expect(languageInstructionsOf(chosen.spec)).toEqual({ nb: 'Svar høflig.' });
+    const switched = applySpec(chosen, (d) =>
+      applyProposal(d.spec, { kind: 'recipe', recipe: second }),
+    );
+    expect(switched.spec.strategy.config.serviceInstructions).toBe('prompts/main.md');
+    expect(languageInstructionsOf(switched.spec)).toEqual({ nb: 'Svar høflig.' });
+  });
+
+  it('keep a prompt-file reference whole in each language when there is no language text', () => {
+    const chosen = applySpec(
+      plainService('prompts/main.md'),
+      fillFromRecipe(first, plainService('prompts/main.md')),
+    );
+    expect(chosen.spec.strategy.config.serviceInstructions).toBeUndefined();
+    expect(languageInstructionsOf(chosen.spec)).toEqual({
+      nb: 'prompts/main.md',
+      en: 'prompts/main.md',
+    });
+  });
 });
 
 describe('the purpose of a new service', () => {
