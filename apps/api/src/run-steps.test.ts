@@ -1126,6 +1126,27 @@ describe('the run mapper', () => {
     });
   });
 
+  it('shows a failed follow-up model as a warning step with the error, not as «Ingen forslag»', () => {
+    seq = 0;
+    const run = mapRun([
+      notice(0, {
+        stage: 'follow-ups',
+        model: 'billig',
+        questions: 0,
+        failed: [{ model: 'billig', error: 'model billig does not support reasoning' }],
+      }),
+    ]);
+
+    expect(run.steps[0]).toMatchObject({
+      title: 'Foreslo oppfølgingsspørsmål',
+      summary: 'Modellen feilet',
+      state: 'failed',
+      warning: true,
+      blocks: [{ kind: 'error', items: [['billig', 'model billig does not support reasoning']] }],
+    });
+    expect(run.stats().warnings).toContain('En modell for oppfølgingsspørsmålene feilet.');
+  });
+
   it('shows the follow-up questions as «Foreslo oppfølgingsspørsmål» with how many, not as an unknown event', () => {
     seq = 0;
     const steps = mapRun([

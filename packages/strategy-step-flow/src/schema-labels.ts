@@ -198,6 +198,10 @@ const nb = {
     values: { read: 'Alt som ble lest', cited: 'Bare det svaret viser til' },
   },
   batch: { label: 'Dokumenter vurdert per modellkall' },
+  excerpts: { label: 'Utdrag per dokument i silingen' },
+  excerptChars: { label: 'Tegn per utdrag i silingen' },
+  keepWhenNone: { label: 'Behold så mange av de beste når silingen ville tømt listen' },
+  mergeVersionsBy: { label: 'Slå sammen versjoner med samme tittel og felt' },
   card: {
     label: 'Planen vises',
     values: { always: 'Alltid', ambiguous: 'Når et ord kan bety to ting' },
@@ -345,6 +349,10 @@ const en: Record<keyof typeof nb, LabelText> = {
     values: { read: 'Everything read', cited: 'Only what the answer cites' },
   },
   batch: { label: 'Documents judged per model call' },
+  excerpts: { label: 'Excerpts per document in screening' },
+  excerptChars: { label: 'Characters per excerpt in screening' },
+  keepWhenNone: { label: 'Keep this many of the best when screening would empty the list' },
+  mergeVersionsBy: { label: 'Merge versions with the same title and fields' },
   card: {
     label: 'Show the plan',
     values: { always: 'Always', ambiguous: 'When a word can mean two things' },
@@ -383,6 +391,10 @@ export const blockSchemaLabels: SchemaLabels = {
     retrieval: { 'x-widget': 'code', 'x-advanced': true },
     advanced: { 'x-widget': 'code', 'x-advanced': true },
     batch: { 'x-advanced': true },
+    excerpts: { 'x-advanced': true },
+    excerptChars: { 'x-advanced': true },
+    keepWhenNone: { 'x-advanced': true },
+    mergeVersionsBy: { 'x-advanced': true },
     fills: { 'x-widget': 'map' },
     tool: {
       'x-widget': 'tool',

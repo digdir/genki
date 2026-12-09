@@ -32,11 +32,14 @@ const screenParams = z.strictObject({
   floor: z.number().min(0).max(1).default(0.5),
   batch: z.number().int().min(1).max(60).default(20),
   temperature: z.number().min(0).max(2).default(0),
+  excerpts: z.number().int().min(1).max(8).default(1),
+  excerptChars: z.number().int().min(100).max(4000).default(400),
+  keepWhenNone: z.number().int().min(0).max(50).default(0),
+  mergeVersionsBy: z.array(z.string().min(1)).max(8).optional(),
 });
 
 export const maxReasonLength = 200;
 export const maxDroppedListed = 60;
-const excerptLength = 400;
 
 const verdictSchema = {
   type: 'object',
@@ -124,12 +127,74 @@ const verdictsOf = (content: string, size: number): Map<number, Verdict> => {
   return out;
 };
 
-const bestExcerpt = (chunks: FlowChunk[]) => {
-  const byDocument = new Map<string, string>();
+const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+const excerptsOf = (
+  chunks: FlowChunk[],
+  term: string | undefined,
+  count: number,
+  chars: number,
+): Map<string, string> => {
+  const byDocument = new Map<string, FlowChunk[]>();
   for (const chunk of chunks)
-    if (chunk.document && chunk.content && !byDocument.has(chunk.document))
-      byDocument.set(chunk.document, chunk.content.replace(/\s+/g, ' ').slice(0, excerptLength));
-  return byDocument;
+    if (chunk.document && chunk.content)
+      byDocument.set(chunk.document, [...(byDocument.get(chunk.document) ?? []), chunk]);
+  const wanted = term?.trim().toLocaleLowerCase('nb');
+  const matches = (c: FlowChunk) =>
+    wanted ? (c.content ?? '').toLocaleLowerCase('nb').includes(wanted) : false;
+  return new Map(
+    [...byDocument].map(([document, list]) => {
+      if (count === 1)
+        return [document, (list[0]?.content ?? '').replace(/\s+/g, ' ').slice(0, chars)];
+      const best = [...list.filter(matches), ...list.filter((c) => !matches(c))];
+      const texts = [...new Set(best.map((c) => flat(c.content ?? '')))].slice(0, count);
+      return [document, texts.map((t) => t.slice(0, chars)).join('\n…\n')];
+    }),
+  );
+};
+
+const fieldText = (value: unknown): string =>
+  Array.isArray(value)
+    ? value.map(fieldText).sort().join('|')
+    : typeof value === 'string' || typeof value === 'number'
+      ? String(value).trim().toLocaleLowerCase('nb')
+      : '';
+
+const versionKey = (doc: FlowDocument, fields: readonly string[], pinned: ReadonlySet<string>) =>
+  doc.title?.trim() && !pinned.has(doc.id)
+    ? [
+        flat(doc.title).toLocaleLowerCase('nb'),
+        ...fields.map((f) => fieldText(doc.fields?.[f])),
+      ].join('\u0000')
+    : `id:${doc.id}`;
+
+export const mergeVersions = (
+  documents: FlowDocument[],
+  fields: readonly string[] | undefined,
+  pinned: ReadonlySet<string> = new Set(),
+): { documents: FlowDocument[]; merged: { doc: FlowDocument; into: FlowDocument }[] } => {
+  if (!fields?.length) return { documents, merged: [] };
+  const groups = new Map<string, FlowDocument[]>();
+  for (const doc of documents) {
+    const key = versionKey(doc, fields, pinned);
+    groups.set(key, [...(groups.get(key) ?? []), doc]);
+  }
+  const newest = (list: FlowDocument[]) =>
+    list.reduce((best, d) => ((d.publishedAt ?? '') > (best.publishedAt ?? '') ? d : best));
+  const chosen = new Map([...groups].map(([key, list]) => [key, newest(list)]));
+  const merged: { doc: FlowDocument; into: FlowDocument }[] = [];
+  const kept: FlowDocument[] = [];
+  const placed = new Set<string>();
+  for (const doc of documents) {
+    const key = versionKey(doc, fields, pinned);
+    const into = chosen.get(key) as FlowDocument;
+    if (into.id !== doc.id) merged.push({ doc, into });
+    if (!placed.has(key)) {
+      placed.add(key);
+      kept.push(into);
+    }
+  }
+  return { documents: kept, merged };
 };
 
 const listed = (d: FlowDocument) => ({
@@ -157,10 +222,21 @@ export const screenBlock: Block<z.infer<typeof screenInput>, z.infer<typeof scre
   }),
   run: async function* (ctx, input, params) {
     const seen = new Set<string>();
-    const candidates = input.documents.filter((d) => !seen.has(d.id) && seen.add(d.id));
+    const unique = input.documents.filter((d) => !seen.has(d.id) && seen.add(d.id));
     const addedBack = new Set(input.keep ?? []);
+    const versions = mergeVersions(unique, params.mergeVersionsBy, addedBack);
+    const candidates = versions.documents;
     const toJudge = candidates.filter((d) => !addedBack.has(d.id));
-    const excerpts = bestExcerpt(input.chunks ?? []);
+    const alias = new Map(versions.merged.map((m) => [m.doc.id, m.into.id]));
+    const excerpts = excerptsOf(
+      (input.chunks ?? []).map((c): FlowChunk => {
+        const into = c.document ? alias.get(c.document) : undefined;
+        return into ? { ...c, document: into } : c;
+      }),
+      input.scope?.term,
+      params.excerpts,
+      params.excerptChars,
+    );
     const scope = scopeText(input.scope, input.query);
     const verdicts = new Map<string, Verdict>();
     for (let at = 0; at < toJudge.length; at += params.batch) {
@@ -185,13 +261,22 @@ export const screenBlock: Block<z.infer<typeof screenInput>, z.infer<typeof scre
         if (verdict) verdicts.set(d.id, verdict);
       });
     }
-    const kept: FlowDocument[] = [];
-    const dropped: Dropped[] = [];
+    const passed = new Set<string>();
     for (const doc of candidates) {
       const verdict = addedBack.has(doc.id) ? undefined : verdicts.get(doc.id);
-      if (!verdict || (verdict.keep && verdict.relevance >= params.floor)) kept.push(doc);
-      else dropped.push({ doc, reason: verdict.reason });
+      if (!verdict || (verdict.keep && verdict.relevance >= params.floor)) passed.add(doc.id);
     }
+    const refill = candidates
+      .filter((d) => !passed.has(d.id))
+      .toSorted(
+        (a, b) => (verdicts.get(b.id)?.relevance ?? 0) - (verdicts.get(a.id)?.relevance ?? 0),
+      )
+      .slice(0, passed.size === 0 ? params.keepWhenNone : 0);
+    for (const doc of refill) passed.add(doc.id);
+    const kept = candidates.filter((d) => passed.has(d.id));
+    const dropped: Dropped[] = candidates.flatMap((doc) =>
+      passed.has(doc.id) ? [] : [{ doc, reason: verdicts.get(doc.id)?.reason ?? '' }],
+    );
     yield {
       type: 'kernel.notice',
       data: {
@@ -202,6 +287,14 @@ export const screenBlock: Block<z.infer<typeof screenInput>, z.infer<typeof scre
         dropped: dropped
           .slice(0, maxDroppedListed)
           .map((d) => ({ ...listed(d.doc), reason: d.reason })),
+        ...(refill.length ? { keptAnyway: refill.map((d) => d.id) } : {}),
+        ...(versions.merged.length
+          ? {
+              merged: versions.merged
+                .slice(0, maxDroppedListed)
+                .map((m) => ({ ...listed(m.doc), into: m.into.id })),
+            }
+          : {}),
       },
     };
     return { kept, dropped };

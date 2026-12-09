@@ -436,7 +436,9 @@ export const withGaps = (
 ): Part[] => {
   const text = result.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : [])).join('\n');
   const unnamed = [...new Set(gaps)].filter((gap) => !text.includes(gap));
-  return unnamed.length ? [...result, textPart(uncoveredNote(unnamed, language))] : result;
+  return unnamed.length
+    ? [...result, textPart(`${text.trim() ? '\n\n' : ''}${uncoveredNote(unnamed, language)}`)]
+    : result;
 };
 
 export interface RunBounds {

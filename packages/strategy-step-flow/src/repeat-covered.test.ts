@@ -186,6 +186,15 @@ describe('a repeat until the sub-questions are covered', () => {
     expect(named).toHaveLength(1);
   });
 
+  it('puts the gap footer in its own paragraph, not glued to the last sentence of the answer', () => {
+    const parts = withGaps([textPart('Svaret står her [5].')], [questions[1] as string], 'nb');
+    const text = parts.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : [])).join('');
+
+    expect(text).toBe(
+      `Svaret står her [5].\n\nKildene dekket ikke disse delspørsmålene i planen:\n- ${questions[1]}`,
+    );
+  });
+
   it('calls a sub-question thin with one document behind it and covered with two or more', () => {
     const one = { chunkId: 'a', document: 'd1', content: answers[questions[0] as string] };
     const two = [

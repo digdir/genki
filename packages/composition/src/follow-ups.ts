@@ -6,7 +6,7 @@ import {
   type Part,
 } from '@genai/contracts';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
-import type { ChatRequest, ModelPort } from '@genai/port-model';
+import type { Capability, ChatRequest, ModelPort } from '@genai/port-model';
 
 const sourcesMime = 'application/vnd.genai.sources+json';
 
@@ -72,6 +72,7 @@ export const followUpRequest = (
   question: string,
   answer: string,
   titles: readonly string[],
+  can: readonly Capability[] = ['reasoning', 'json-schema'],
 ): ChatRequest => ({
   messages: [
     { role: 'system', content: followUpInstructions },
@@ -86,16 +87,20 @@ export const followUpRequest = (
   ],
   temperature: 0.3,
   maxTokens: followUpBudget.maxTokens,
-  reasoning: 'low',
-  jsonSchema: {
-    name: 'follow_ups',
-    schema: {
-      type: 'object',
-      properties: { questions: { type: 'array', items: { type: 'string' } } },
-      required: ['questions'],
-      additionalProperties: false,
-    },
-  },
+  ...(can.includes('reasoning') ? { reasoning: 'low' as const } : {}),
+  ...(can.includes('json-schema')
+    ? {
+        jsonSchema: {
+          name: 'follow_ups',
+          schema: {
+            type: 'object',
+            properties: { questions: { type: 'array', items: { type: 'string' } } },
+            required: ['questions'],
+            additionalProperties: false,
+          },
+        },
+      }
+    : {}),
 });
 
 export const parseFollowUps = (content: string, question: string): string[] => {
@@ -115,11 +120,18 @@ export const parseFollowUps = (content: string, question: string): string[] => {
   return questions.length >= 2 ? questions : [];
 };
 
-const modelOf = (config: FollowUpConfig) => {
+const modelsOf = (config: FollowUpConfig) => {
   const role = config.model?.roles?.followUps;
   const primary = config.model?.primary;
-  return typeof role === 'string' && role ? role : typeof primary === 'string' ? primary : '';
+  return [
+    ...new Set(
+      [role, primary].filter((m): m is string => typeof m === 'string' && m.trim() !== ''),
+    ),
+  ];
 };
+
+const errorText = (error: unknown) =>
+  (error instanceof Error ? error.message : String(error)).slice(0, 300);
 
 const within = <T>(work: Promise<T>, ms: number) => {
   work.catch(() => undefined);
@@ -147,35 +159,56 @@ export const withFollowUps = <C>(
     parts: Part[],
   ): Promise<{ parts: Part[]; notice?: Emitted }> => {
     const followed = answerToFollow(parts);
-    const model = modelOf(config);
-    if (!followed || !model) return { parts };
+    const models = modelsOf(config);
+    if (!followed || !models.length) return { parts };
     const question = questionOf(input);
     const started = Date.now();
-    try {
-      const tenant = typeof config.model?.tenant === 'string' ? config.model.tenant : ctx.tenant;
-      const port = await ctx.use<ModelPort>('model', { kind: 'model', id: model, tenant });
-      const result = await within(
-        port.chat(followUpRequest(question, followed.answer, followed.titles)),
-        timeoutMs,
-      );
-      const questions = result ? parseFollowUps(result.content, question) : [];
-      const notice: Emitted = {
+    const tenant = typeof config.model?.tenant === 'string' ? config.model.tenant : ctx.tenant;
+    const failed: { model: string; error: string }[] = [];
+    for (const model of models) {
+      try {
+        const port = await ctx.use<ModelPort>('model', { kind: 'model', id: model, tenant });
+        const request = followUpRequest(
+          question,
+          followed.answer,
+          followed.titles,
+          port.info().capabilities,
+        );
+        const result = await within(port.chat(request), timeoutMs);
+        const questions = result ? parseFollowUps(result.content, question) : [];
+        const notice: Emitted = {
+          type: 'kernel.notice',
+          audience: 'audit',
+          data: {
+            stage: 'follow-ups',
+            model,
+            questions: questions.length,
+            'duration-ms': Date.now() - started,
+            ...(result ? {} : { timedOut: true }),
+            ...(failed.length ? { failed } : {}),
+          },
+        };
+        return questions.length
+          ? { parts: [...parts, followUpsPart(questions)], notice }
+          : { parts, notice };
+      } catch (error) {
+        failed.push({ model, error: errorText(error) });
+      }
+    }
+    return {
+      parts,
+      notice: {
         type: 'kernel.notice',
         audience: 'audit',
         data: {
           stage: 'follow-ups',
-          model,
-          questions: questions.length,
+          model: models[0],
+          questions: 0,
           'duration-ms': Date.now() - started,
-          ...(result ? {} : { timedOut: true }),
+          failed,
         },
-      };
-      return questions.length
-        ? { parts: [...parts, followUpsPart(questions)], notice }
-        : { parts, notice };
-    } catch {
-      return { parts };
-    }
+      },
+    };
   };
   const followed = async function* (
     ctx: InvocationContext,

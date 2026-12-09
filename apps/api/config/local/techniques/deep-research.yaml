@@ -269,20 +269,162 @@ spec:
                 scope: '{{scope.scope}}'
                 query: '{{scope.query}}'
                 keep: '{{input.keep}}'
-            - id: by-shape
-              name: Velg tabell eller rapport
-              switchOn: scope.format
+              params:
+                excerpts: 3
+                excerptChars: 800
+                keepWhenNone: 3
+                mergeVersionsBy: [orgs_long, type, concerned_years]
+            - id: by-kept
+              name: Sjekk at noe er igjen
+              switchOn: screened.kept.0.id ?? ''
               cases:
-                - when: report
+                - when: ''
                   steps:
-                    - id: reading
+                    - id: uncovered
+                      name: Si at kildene ikke dekker det
+                      block: synthesize@1
+                      input:
+                        query: '{{scope.query}}'
+                        contextDocs: []
+                      params:
+                        answerLength: short
+                        generationPrompt: >-
+                          No document in the sources is about the question, so there is nothing to
+                          answer from. Say plainly, in one or two short sentences in the language of
+                          the question, that the sources do not cover it, and name what the question
+                          asks for that is missing. Never answer from your own knowledge, never ask
+                          the user to send anything, and never mention excerpts, lists or a search
+                          note.
+
+
+                          Search note: {{find.note}}
+
+
+                          Question: {question}
+                    - id: declined
+                      name: Svar
+                      block: answer@1
+                      input:
+                        text: '{{uncovered.response}}'
+                        meta: { noAnswer: true }
+              else:
+                - id: by-shape
+                  name: Velg tabell eller rapport
+                  switchOn: scope.format
+                  cases:
+                    - when: report
+                      steps:
+                        - id: reading
+                          name: Les hvert dokument
+                          onError: skip
+                          forEach:
+                            in: screened.kept
+                            as: doc
+                            steps:
+                              - id: part
+                                name: Les dokumentet
+                                block: read-document@1
+                                input:
+                                  document: '{{doc.id}}'
+                                  query: '{{scope.query}}'
+                                  about: '{{doc}}'
+                                params:
+                                  topK: 6
+                                  typeField: type
+                        - id: excerpts
+                          name: Samle utdragene
+                          block: rerank@1
+                          input:
+                            query: '{{scope.query}}'
+                            chunks: '{{reading.*.chunks}}'
+                          params:
+                            keepOrder: true
+                            contextTopK: 300
+                            maxContextLength: 160000
+                        - id: report
+                          name: Skriv rapporten
+                          block: synthesize@1
+                          input:
+                            query: '{{scope.query}}'
+                            contextDocs: '{{excerpts.contextDocs}}'
+                          params:
+                            answerLength: long
+                            maxTokens: 12000
+                            generationPrompt: >-
+                              Write a report that answers the question from the numbered excerpts, in the
+                              language of the question. Give each document that says something about the
+                              question a section of its own, headed with its title, and end with a short
+                              section on what the documents say together. Cite the excerpts with [N] after
+                              each claim. Leave out a document whose excerpts say nothing about the
+                              question. If the search note below is not empty, start with what it says.
+                              The excerpts come from the search, not from the user: never ask the user
+                              to send them, and never mention excerpts or the search note by those names.
+                              If no excerpt says anything about the question, say plainly that the sources
+                              do not cover it.
+
+
+                              Search note: {{find.note}}
+
+
+                              Excerpts:
+
+                              {context}
+
+
+                              Question: {question}
+                        - id: written
+                          name: Svar
+                          block: answer@1
+                          input:
+                            text: '{{report.response}}'
+                            chunks: '{{excerpts.contextChunks}}'
+                            citations: '{{report.citations}}'
+                          params:
+                            sources: cited
+                  else:
+                    - id: propose
+                      name: Velg kolonnene
+                      switchOn: settings.columns.0 ?? ''
+                      cases:
+                        - when: ''
+                          steps:
+                            - id: proposed
+                              name: Foreslå kolonnene
+                              block: extract@1
+                              input:
+                                prompt: >-
+                                  Choose the columns of a table that answers the question below, one row per
+                                  document. Give two to five short column names, each in Norwegian bokmål (nb)
+                                  and English (en), without a column for the document itself. Use the names the
+                                  question gives, if it gives any.
+
+
+                                  Question: {{scope.query}}
+                              params:
+                                name: columns
+                                temperature: 0
+                                schema:
+                                  type: object
+                                  properties:
+                                    columns:
+                                      type: array
+                                      items:
+                                        type: object
+                                        properties:
+                                          nb: { type: string }
+                                          en: { type: string }
+                                        required: [nb, en]
+                                        additionalProperties: false
+                                  required: [columns]
+                                  additionalProperties: false
+                    - id: each
                       name: Les hvert dokument
                       onError: skip
                       forEach:
                         in: screened.kept
                         as: doc
                         steps:
-                          - id: part
+                          - id: read
                             name: Les dokumentet
                             block: read-document@1
                             input:
@@ -290,34 +432,73 @@ spec:
                               query: '{{scope.query}}'
                               about: '{{doc}}'
                             params:
-                              topK: 6
+                              topK: 8
                               typeField: type
-                    - id: excerpts
-                      name: Samle utdragene
-                      block: rerank@1
+                          - id: row
+                            name: Hent ut én rad
+                            block: extract@1
+                            input:
+                              prompt: >-
+                                Fill one row of a table for the document «{{doc.title}}». The columns are, in
+                                this order: {{proposed.columns ?? settings.columns}}. Give exactly one short
+                                value per column, in the same order, in the language of the question. Leave a
+                                value empty when the excerpts do not say it.
+
+
+                                Question: {{scope.query}}
+                              chunks: '{{read.chunks}}'
+                            params:
+                              name: row
+                              role: verifier
+                              temperature: 0
+                              schema:
+                                type: object
+                                properties:
+                                  values:
+                                    type: array
+                                    items: { type: string }
+                                required: [values]
+                                additionalProperties: false
+                          - id: check
+                            name: Sjekk cellene mot kildene
+                            block: cell-check@1
+                            input:
+                              row: '{{row}}'
+                              chunks: '{{read.chunks}}'
+                              labels: '{{proposed.columns ?? settings.columns}}'
+                              document: '{{doc.title}}'
+                              query: '{{scope.query}}'
+                    - id: table
+                      name: Sett opp tabellen
+                      block: table@1
                       input:
-                        query: '{{scope.query}}'
-                        chunks: '{{reading.*.chunks}}'
+                        items: '{{each}}'
+                        documents: '{{screened.kept}}'
+                        labels: '{{proposed.columns ?? settings.columns}}'
+                        labelsEn: '{{settings.columnsEn}}'
                       params:
-                        keepOrder: true
-                        contextTopK: 300
-                        maxContextLength: 160000
-                    - id: report
-                      name: Skriv rapporten
+                        context: true
+                        yearField: concerned_years
+                        columns:
+                          - {
+                              key: document,
+                              label: { nb: Dokument, en: Document },
+                              from: document.title,
+                            }
+                    - id: summary
+                      name: Skriv oppsummeringen
                       block: synthesize@1
                       input:
                         query: '{{scope.query}}'
-                        contextDocs: '{{excerpts.contextDocs}}'
+                        contextDocs: '{{table.contextDocs}}'
                       params:
-                        answerLength: long
-                        maxTokens: 12000
+                        answerLength: short
                         generationPrompt: >-
-                          Write a report that answers the question from the numbered excerpts, in the
-                          language of the question. Give each document that says something about the
-                          question a section of its own, headed with its title, and end with a short
-                          section on what the documents say together. Cite the excerpts with [N] after
-                          each claim. Leave out a document whose excerpts say nothing about the
-                          question. If the search note below is not empty, start with what it says.
+                          A table under your answer shows what each document says, with a source for every
+                          cell. Write a short summary of what the documents say together about the question, in
+                          two to four sentences, in the language of the question. Cite the numbered excerpts with
+                          [N]. Do not repeat the table row by row; refer to it as «(figur 1)». If the search note
+                          below is not empty, start with what it says.
 
 
                           Search note: {{find.note}}
@@ -329,156 +510,18 @@ spec:
 
 
                           Question: {question}
-                    - id: written
+                    - id: figure
+                      name: Lag figuren
+                      block: research-figure@1
+                      input:
+                        table: '{{table}}'
+                        text: '{{summary.response}}'
+                        citations: '{{summary.citations}}'
+                    - id: answer
                       name: Svar
                       block: answer@1
                       input:
-                        text: '{{report.response}}'
-                        chunks: '{{excerpts.contextChunks}}'
-                        citations: '{{report.citations}}'
-                      params:
-                        sources: cited
-              else:
-                - id: propose
-                  name: Velg kolonnene
-                  switchOn: settings.columns.0 ?? ''
-                  cases:
-                    - when: ''
-                      steps:
-                        - id: proposed
-                          name: Foreslå kolonnene
-                          block: extract@1
-                          input:
-                            prompt: >-
-                              Choose the columns of a table that answers the question below, one row per
-                              document. Give two to five short column names, each in Norwegian bokmål (nb)
-                              and English (en), without a column for the document itself. Use the names the
-                              question gives, if it gives any.
-
-
-                              Question: {{scope.query}}
-                          params:
-                            name: columns
-                            temperature: 0
-                            schema:
-                              type: object
-                              properties:
-                                columns:
-                                  type: array
-                                  items:
-                                    type: object
-                                    properties:
-                                      nb: { type: string }
-                                      en: { type: string }
-                                    required: [nb, en]
-                                    additionalProperties: false
-                              required: [columns]
-                              additionalProperties: false
-                - id: each
-                  name: Les hvert dokument
-                  onError: skip
-                  forEach:
-                    in: screened.kept
-                    as: doc
-                    steps:
-                      - id: read
-                        name: Les dokumentet
-                        block: read-document@1
-                        input:
-                          document: '{{doc.id}}'
-                          query: '{{scope.query}}'
-                          about: '{{doc}}'
-                        params:
-                          topK: 8
-                          typeField: type
-                      - id: row
-                        name: Hent ut én rad
-                        block: extract@1
-                        input:
-                          prompt: >-
-                            Fill one row of a table for the document «{{doc.title}}». The columns are, in
-                            this order: {{proposed.columns ?? settings.columns}}. Give exactly one short
-                            value per column, in the same order, in the language of the question. Leave a
-                            value empty when the excerpts do not say it.
-
-
-                            Question: {{scope.query}}
-                          chunks: '{{read.chunks}}'
-                        params:
-                          name: row
-                          role: verifier
-                          temperature: 0
-                          schema:
-                            type: object
-                            properties:
-                              values:
-                                type: array
-                                items: { type: string }
-                            required: [values]
-                            additionalProperties: false
-                      - id: check
-                        name: Sjekk cellene mot kildene
-                        block: cell-check@1
-                        input:
-                          row: '{{row}}'
-                          chunks: '{{read.chunks}}'
-                          labels: '{{proposed.columns ?? settings.columns}}'
-                          document: '{{doc.title}}'
-                          query: '{{scope.query}}'
-                - id: table
-                  name: Sett opp tabellen
-                  block: table@1
-                  input:
-                    items: '{{each}}'
-                    documents: '{{screened.kept}}'
-                    labels: '{{proposed.columns ?? settings.columns}}'
-                    labelsEn: '{{settings.columnsEn}}'
-                  params:
-                    context: true
-                    yearField: concerned_years
-                    columns:
-                      - {
-                          key: document,
-                          label: { nb: Dokument, en: Document },
-                          from: document.title,
-                        }
-                - id: summary
-                  name: Skriv oppsummeringen
-                  block: synthesize@1
-                  input:
-                    query: '{{scope.query}}'
-                    contextDocs: '{{table.contextDocs}}'
-                  params:
-                    answerLength: short
-                    generationPrompt: >-
-                      A table under your answer shows what each document says, with a source for every
-                      cell. Write a short summary of what the documents say together about the question, in
-                      two to four sentences, in the language of the question. Cite the numbered excerpts with
-                      [N]. Do not repeat the table row by row; refer to it as «(figur 1)». If the search note
-                      below is not empty, start with what it says.
-
-
-                      Search note: {{find.note}}
-
-
-                      Excerpts:
-
-                      {context}
-
-
-                      Question: {question}
-                - id: figure
-                  name: Lag figuren
-                  block: research-figure@1
-                  input:
-                    table: '{{table}}'
-                    text: '{{summary.response}}'
-                    citations: '{{summary.citations}}'
-                - id: answer
-                  name: Svar
-                  block: answer@1
-                  input:
-                    text: '{{figure.text}}'
-                    chunks: '{{figure.chunks}}'
-                    citations: '{{figure.citations}}'
-                    meta: { citeBy: excerpt }
+                        text: '{{figure.text}}'
+                        chunks: '{{figure.chunks}}'
+                        citations: '{{figure.citations}}'
+                        meta: { citeBy: excerpt }
