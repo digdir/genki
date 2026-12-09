@@ -1,13 +1,18 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { chunk } from './harness.test-utils.js';
 import {
   capEvidence,
+  evidenceChars,
   joinAnswer,
   parseVerdict,
+  runEvidence,
   segmentAnswer,
   verdictBatches,
   verifiedAnswer,
   type Verdict,
 } from './verifier.js';
+import { Workspace } from './workspace.js';
 
 const texts = (answer: string) =>
   segmentAnswer(answer).flatMap((l) => l.segments.map((s) => [s.text, s.claimable]));
@@ -100,7 +105,10 @@ describe('the verdict', () => {
     expect(
       verifiedAnswer(
         'A [1]. B [2].',
-        verdict([{ id: 1, claim: true, supported: false, excerpts: [] }]),
+        verdict([
+          { id: 1, claim: true, supported: false, excerpts: [] },
+          { id: 2, claim: true, supported: false, excerpts: [] },
+        ]),
         rules,
       ).outcome,
     ).toBe('not-covered');
@@ -277,5 +285,164 @@ describe('the evidence the verifier sees', () => {
     expect(capped.map((e) => e.text.length)).toEqual([
       8000, 8000, 8000, 8000, 8000, 8000, 8000, 4000,
     ]);
+  });
+});
+
+const splitterCorpus = [
+  'Fra 1. januar 2025 gjelder nye regler [1].',
+  'Ifølge Prop. 1 S (2024-2025) er rammen 300 mill. kroner [1].',
+  'Dette står i Meld. St. 7 (2023-2024) om digitalisering [2].',
+  'Veksten var 3,2 pst. fra 2023 til 2024 [1].',
+  'Skoler, barnehager mv. er med i ordningen [1].',
+  'Det gjelder kommuner, fylker osv. i hele landet [1].',
+  'Innst. 12 S (2024-2025) ble vedtatt 15. mars [2].',
+  'Fristen er kl. 12 den 3. april [1].',
+  'Ordningen ble innført i 2019, jfr. kap. 4 [1].',
+  'Den 17. mai og 1. juni er fridager [1].',
+  'Tallene gjelder bl.a. Digdir, dvs. etaten selv [2].',
+];
+
+describe('the splitter corpus', () => {
+  it.each(splitterCorpus)('keeps «%s» as one segment', (sentence) => {
+    expect(texts(sentence)).toEqual([[sentence, true]]);
+  });
+
+  it('splits the whole corpus into exactly its sentences', () => {
+    expect(texts(splitterCorpus.join(' ')).map(([text]) => text)).toEqual(splitterCorpus);
+  });
+
+  it('still ends a sentence at pst., mv. or osv. before a capital letter', () => {
+    expect(texts('Veksten var 3 pst. Det er lite [1].')).toEqual([
+      ['Veksten var 3 pst.', true],
+      ['Det er lite [1].', true],
+    ]);
+  });
+
+  it('takes a page note after a marker with the sentence before it', () => {
+    const lines = segmentAnswer(
+      'Over halvparten bruker batteri. [2] (p. 58) Andelen er stabil [1].',
+    );
+    expect(lines[0]?.segments.map((s) => s.text)).toEqual([
+      'Over halvparten bruker batteri. [2] (p. 58)',
+      'Andelen er stabil [1].',
+    ]);
+    expect(joinAnswer(lines, (s) => s.id !== 1)).toBe('Andelen er stabil [1].');
+  });
+});
+
+describe('removing claims', () => {
+  const without = (answer: string, ...gone: string[]) =>
+    joinAnswer(segmentAnswer(answer), (s) => !gone.some((g) => s.text.startsWith(g)));
+
+  it('drops a heading whose whole section was removed', () => {
+    expect(without('## Budsjett\n\nA [2].\n\n## Mål\n\nB [1].', 'A')).toBe('## Mål\n\nB [1].');
+  });
+
+  it('keeps a heading while any of its section is left', () => {
+    expect(without('## Tall\n\nA [2]. B [1].', 'A')).toBe('## Tall\n\nB [1].');
+  });
+
+  it('keeps a heading that had no body to begin with', () => {
+    expect(without('# Svar\n\n## Del\n\nB [1].\n\nA [2].', 'A')).toBe('# Svar\n\n## Del\n\nB [1].');
+  });
+
+  it('drops a bold heading whose section was removed', () => {
+    expect(without('**Budsjett**\nA [2].\n\n**Mål**\nB [1].', 'A')).toBe('**Mål**\nB [1].');
+  });
+
+  it('drops a lead-in whose list was removed', () => {
+    expect(without('Tallene er:\n\n- A [2].\n- Ab [2].\n\nC [1].', 'A')).toBe('C [1].');
+  });
+
+  it('drops only the lead-in sentence when the rest of its line stays', () => {
+    expect(without('C [1]. Det gjelder disse:\n- A [2].', 'A')).toBe('C [1].');
+  });
+
+  it('keeps a lead-in while any of its list is left', () => {
+    expect(without('Tallene er:\n- A [2].\n- B [1].', 'A')).toBe('Tallene er:\n- B [1].');
+  });
+
+  it('drops a table with no data rows left, and the lead-in to it', () => {
+    expect(without('Tabell:\n\n| År | Kr |\n|---|---|\n| 2024 | 5 [2] |\n\nC [1].', '| 2024')).toBe(
+      'C [1].',
+    );
+  });
+
+  it('never reads a hash line in a code block as a heading', () => {
+    expect(without('```\n# kommentar\n```\nA [2]. B [1].', 'A')).toBe(
+      '```\n# kommentar\n```\nB [1].',
+    );
+  });
+
+  it('names every removed claim', () => {
+    const out = verifiedAnswer(
+      'A er 5 [1]. B er 6 [2].',
+      {
+        segments: [
+          { id: 1, claim: true, supported: true, excerpts: ['c1'] },
+          { id: 2, claim: true, supported: false, excerpts: [] },
+        ],
+        gaps: [],
+      },
+      rules,
+    );
+    expect(out).toMatchObject({ removed: 1, removedClaims: ['B er 6 [2].'] });
+  });
+
+  it('counts a claim the verifier leaves out of its verdict as unchecked, never as removed', () => {
+    const out = verifiedAnswer(
+      'A er 5 [1]. B er 6 [2].',
+      { segments: [{ id: 1, claim: true, supported: true, excerpts: ['c1'] }], gaps: [] },
+      rules,
+    );
+    expect(out).toMatchObject({
+      outcome: 'partial',
+      text: 'A er 5 [1]. B er 6 [2].',
+      claims: 2,
+      checked: 1,
+      removed: 0,
+      removedClaims: [],
+    });
+  });
+});
+
+describe('the evidence cap', () => {
+  it('never cuts a cited excerpt, however much evidence comes before it', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.record({ size: fc.nat(20000), cited: fc.boolean() }), { maxLength: 30 }),
+        (items) => {
+          const evidence = items.map((item, i) => ({
+            id: `c${i}`,
+            text: 'x'.repeat(item.size),
+            markers: item.cited ? [i + 1] : [],
+          }));
+          const whole = new Set(evidence.filter((e) => e.markers.length).map((e) => e.id));
+          const capped = capEvidence(evidence, { whole });
+          for (const e of evidence.filter((e) => whole.has(e.id)))
+            expect(capped.find((c) => c.id === e.id)?.text).toBe(e.text);
+          const rest = capped.filter((c) => !whole.has(c.id));
+          expect(rest.reduce((n, c) => n + c.text.length, 0)).toBeLessThanOrEqual(evidenceChars);
+        },
+      ),
+    );
+  });
+
+  it('puts cited excerpts first and gives the rest at least the read budget', () => {
+    const w = new Workspace({ searches: 4, reads: 20, readChars: 90000 });
+    const chunks = Array.from({ length: 14 }, (_, i) =>
+      chunk(i + 1, { content: `${i + 1}`.repeat(9000), score: 20 - i }),
+    );
+    w.recordRead({ chunkIds: chunks.map((c) => c.chunkId) }, chunks);
+    w.addChunks(chunks);
+    w.citationIndex = new Map([[1, 'c14']]);
+
+    const { evidence } = runEvidence(w, 'document', [], [{ id: 'tool-1', text: 'T', markers: [] }]);
+
+    expect(evidence[0]).toMatchObject({ id: 'c14', markers: [1] });
+    expect(evidence[0]?.text).toHaveLength(9000 * 2);
+    expect(evidence[1]?.id).toBe('tool-1');
+    const rest = evidence.slice(1).reduce((n, e) => n + e.text.length, 0);
+    expect(rest).toBe(90000);
   });
 });
