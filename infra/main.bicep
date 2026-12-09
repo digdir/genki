@@ -105,6 +105,9 @@ param blockOriginDnsZone string = ''
 param keyVaultSecretNames array = []
 param keyVaultPublicNetworkAccess string = 'Enabled'
 
+@description('Object id of the key age workflow\'s identity, which gets Key Vault Reader on genki\'s vault (infra/key-classes.json). Empty: none.')
+param keyAgeReaderPrincipalId string = ''
+
 @description('Object id of the principal that runs deployments; gets AcrPush. Empty to skip.')
 param deployPrincipalId string = ''
 
@@ -414,7 +417,7 @@ resource sweepWriterTrust 'Microsoft.ManagedIdentity/userAssignedIdentities/fede
   name: 'github-main'
   properties: {
     issuer: 'https://token.actions.githubusercontent.com'
-    subject: 'repo:digdir/genki:ref:refs/heads/main'
+    subject: 'repo:digdir@51157288/genki@1411915404:ref:refs/heads/main'
     audiences: ['api://AzureADTokenExchange']
   }
 }
@@ -490,6 +493,7 @@ module vault 'modules/keyvault.bicep' = if (infra) {
     tags: allTags
     readerPrincipalId: appIdentity.properties.principalId
     publicNetworkAccess: keyVaultPublicNetworkAccess
+    metadataReaderPrincipalId: keyAgeReaderPrincipalId
   }
 }
 
@@ -929,6 +933,7 @@ module alerts 'modules/alerts.bicep' = if (alertsEnabled && infra) {
     backupJobName: apps.outputs.platformBackupJobName
     serviceHealthAlert: serviceHealthAlertEnabled
     mailMaxSeverity: alertMailMaxSeverity
+    keyVaultName: vaultName
   }
 }
 

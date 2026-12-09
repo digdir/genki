@@ -279,7 +279,10 @@ export function fetchAndTriage(runArg: string | undefined, deps: Deps): Triage |
         id,
         JSON.parse(blob(['list', '--prefix', `${id}-`, '--query', '[].name', '-o', 'json'])),
       );
-      if (!name) throw new Error(`no sealed findings for run ${id} in the ${CONTAINER} container`);
+      if (!name)
+        throw new Error(
+          `no sealed findings for run ${id} in the ${CONTAINER} container; if storing failed, they are the run's artifact security-sweep-sealed-${id}-<attempt>`,
+        );
       blob(['download', '--no-progress', '--name', name, '--file', join(dir, SEALED)]);
     }
   } catch (error) {

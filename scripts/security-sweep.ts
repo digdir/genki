@@ -91,7 +91,7 @@ export const STEPS = [
   'merge',
   'coordinate',
 ] as const;
-const VERDICT_STEPS = ['keys', ...STEPS, 'seal', 'store'] as const;
+const VERDICT_STEPS = ['keys', 'probe', ...STEPS, 'seal', 'store', 'fallback'] as const;
 const OUTCOMES = ['success', 'failure', 'skipped', 'cancelled'] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
@@ -148,6 +148,9 @@ export function verdict(outcomes: string): { ok: boolean; summary: string } {
   const missed = missedSteps(o);
   const setup = [
     ...(o.keys === 'success' ? [] : [`key check ${o.keys ?? 'did not run'}`]),
+    ...(o.keys !== 'success' || o.probe === 'success'
+      ? []
+      : [`store check ${o.probe ?? 'did not run'}`]),
     ...(o.login === 'success' ? [] : [`Azure login ${o.login ?? 'did not run'}`]),
   ];
   const progress =
@@ -162,7 +165,10 @@ export function verdict(outcomes: string): { ok: boolean; summary: string } {
     (stored
       ? '; findings sealed for the maintainers. See the security sweep section in docs/review.md to open them.'
       : sealed
-        ? `; findings sealed but not stored (store ${o.store ?? 'did not run'}).`
+        ? `; findings sealed but not stored (store ${o.store ?? 'did not run'})` +
+          (o.fallback === 'success'
+            ? ', kept as a sealed artifact of this run instead.'
+            : ', and not kept anywhere.')
         : '; nothing was sealed.');
   return { ok: setup.length === 0 && missed.length === 0 && stored, summary };
 }
@@ -545,6 +551,16 @@ export function storageAccount(name: string): string {
   return name;
 }
 
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function writerLogin(clientId: string, tenantId: string) {
+  if (!GUID.test(clientId) || !GUID.test(tenantId))
+    throw new Error(
+      'no identity to store the findings with: set the repository variables SECURITY_SWEEP_WRITER_CLIENT_ID (the deploy output securitySweepWriterClientId) and SECURITY_SWEEP_TENANT_ID',
+    );
+  return { clientId, tenantId };
+}
+
 export interface ExecutionMessage {
   type?: string;
   subtype?: string;
@@ -628,6 +644,7 @@ function main(command: string | undefined, args: string[]) {
   if (command === 'keys') {
     publicKeys(env('SWEEP_PUBLIC_KEYS'));
     storageAccount(env('SWEEP_STORAGE_ACCOUNT'));
+    writerLogin(env('SWEEP_WRITER_CLIENT_ID'), env('SWEEP_TENANT_ID'));
     return;
   }
   if (command === 'merge') {

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import {
   closeSync,
   fstatSync,
@@ -514,7 +514,7 @@ describe('the sweep commands in the workflow', () => {
     const dir = mkdtempSync(join(tmpdir(), 'sweep-'));
     const summary = join(dir, 'summary.md');
     const outcomes =
-      'keys=success login=success tenancy=failure tenancy_retry=failure rights=success secrets=success coordinate=success merge=success seal=success store=success';
+      'keys=success probe=success login=success tenancy=failure tenancy_retry=failure rights=success secrets=success coordinate=success merge=success seal=success store=success';
     const result = run('verdict', dir, { GITHUB_STEP_SUMMARY: summary, OUTCOMES: outcomes });
     expect(result.status).toBe(1);
     expect(readFileSync(summary, 'utf8')).toBe(`${verdict(outcomes).summary}\n`);
@@ -523,7 +523,7 @@ describe('the sweep commands in the workflow', () => {
 
 describe('the verdict at the end of the job', () => {
   const complete =
-    'keys=success login=success tenancy=success rights=success secrets=success coordinate=success merge=success seal=success store=success';
+    'keys=success probe=success login=success tenancy=success rights=success secrets=success coordinate=success merge=success seal=success store=success';
 
   it('a complete run ends the job in success and says the findings are sealed', () => {
     expect(verdict(complete)).toEqual({
@@ -562,7 +562,7 @@ describe('the verdict at the end of the job', () => {
 
   it('a run whose Azure login failed ends the job in failure', () => {
     const result = verdict(
-      'keys=success login=failure tenancy=skipped rights=skipped secrets=skipped coordinate=skipped merge=success seal=success store=success',
+      'keys=success probe=success login=failure tenancy=skipped rights=skipped secrets=skipped coordinate=skipped merge=success seal=success store=success',
     );
     expect(result.ok).toBe(false);
     expect(result.summary).toMatch(/^Azure login failure; 1 of 4 steps finished, tenancy skipped/);
@@ -572,11 +572,29 @@ describe('the verdict at the end of the job', () => {
     const result = verdict(complete.replace('store=success', 'store=failure'));
     expect(result.ok).toBe(false);
     expect(result.summary).toBe(
-      '4 of 4 steps finished; findings sealed but not stored (store failure).',
+      '4 of 4 steps finished; findings sealed but not stored (store failure), and not kept anywhere.',
     );
     expect(verdict(complete.replace(' store=success', '')).summary).toMatch(
-      /sealed but not stored \(store did not run\)\.$/,
+      /sealed but not stored \(store did not run\), and not kept anywhere\.$/,
     );
+  });
+
+  it('sealed findings that could not be stored are kept as a sealed artifact, so nothing is lost', () => {
+    const result = verdict(
+      complete.replace('store=success', 'store=failure') + ' fallback=success',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.summary).toBe(
+      '4 of 4 steps finished; findings sealed but not stored (store failure), kept as a sealed artifact of this run instead.',
+    );
+  });
+
+  it('a run whose store check failed before the models ends the job in failure and says so', () => {
+    const result = verdict(
+      'keys=success probe=failure login=skipped tenancy=skipped rights=skipped secrets=skipped coordinate=skipped merge=success seal=success',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.summary).toMatch(/^store check failure; Azure login skipped; 1 of 4 steps/);
   });
 
   it('a run without a key to seal to ends the job in failure and says nothing was sealed', () => {
@@ -620,23 +638,28 @@ describe('a maintainer key', () => {
     }
   });
 
-  it('keys refuses to start the sweep without a hybrid key and a private store for the findings', () => {
+  it('keys refuses to start the sweep without a hybrid key, a private store and the identity that writes to it', () => {
     const keys = (env: Record<string, string>) =>
       spawnSync(process.execPath, [script, 'keys'], {
         encoding: 'utf8',
         env: { PATH: process.env.PATH ?? '', ...env },
       });
-    const publicKey = generateKeys().publicKey;
-    expect(
-      keys({ SWEEP_PUBLIC_KEYS: publicKey, SWEEP_STORAGE_ACCOUNT: 'genaitestdata1' }).status,
-    ).toBe(0);
-    const noStore = keys({ SWEEP_PUBLIC_KEYS: publicKey });
-    expect(noStore.status).not.toBe(0);
-    expect(noStore.stderr).toContain('SECURITY_SWEEP_STORAGE_ACCOUNT');
-    const rsaOnly = keys({
-      SWEEP_PUBLIC_KEYS: rsa().publicKey,
+    const ready = {
+      SWEEP_PUBLIC_KEYS: generateKeys().publicKey,
       SWEEP_STORAGE_ACCOUNT: 'genaitestdata1',
-    });
-    expect(rsaOnly.stderr).toContain('keygen');
+      SWEEP_WRITER_CLIENT_ID: randomUUID(),
+      SWEEP_TENANT_ID: randomUUID(),
+    };
+    expect(keys(ready).status, keys(ready).stderr).toBe(0);
+    const without = (name: keyof typeof ready) =>
+      keys(Object.fromEntries(Object.entries(ready).filter(([k]) => k !== name)));
+    expect(without('SWEEP_STORAGE_ACCOUNT').stderr).toContain('SECURITY_SWEEP_STORAGE_ACCOUNT');
+    for (const name of ['SWEEP_WRITER_CLIENT_ID', 'SWEEP_TENANT_ID'] as const) {
+      const refused = without(name);
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain('SECURITY_SWEEP_WRITER_CLIENT_ID');
+      expect(refused.stderr).toContain('SECURITY_SWEEP_TENANT_ID');
+    }
+    expect(keys({ ...ready, SWEEP_PUBLIC_KEYS: rsa().publicKey }).stderr).toContain('keygen');
   });
 });

@@ -2,15 +2,18 @@
 
 Generated from [cbom-baseline.json](cbom-baseline.json) by `node scripts/cbom.ts --accept`; do not edit by hand. CI builds the same CycloneDX CBOM from the source on every pull request and fails when it finds an algorithm, a parameter set, or a new use site of a public-key algorithm that the baseline does not have. Each image built on main carries its CBOM as a signed attestation. An unresolved algorithm is chosen at run time, from a key or a setting; its use sites are gated like those of a public-key algorithm.
 
-| Algorithm         | Where                                                              | Purpose                                                       | Quantum                |
-| ----------------- | ------------------------------------------------------------------ | ------------------------------------------------------------- | ---------------------- |
-| AES-256-GCM       | `apps/api`, `packages/providers-postgres`, `scripts`               | encryption                                                    | quantum-safe           |
-| HKDF-SHA256       | `apps/api`, `scripts`                                              | key derivation                                                | quantum-safe           |
-| HMAC-SHA256       | `apps/api`, `packages/composition`, `packages/identity` and 2 more | message authentication                                        | quantum-safe           |
-| MD5               | `packages/valuehash`                                               | hashing                                                       | weak, not for security |
-| ML-KEM-1024       | `scripts`                                                          | key generation                                                | quantum-safe           |
-| RS256             | `apps/api`, `packages/identity`                                    | key generation, key import, token signing, token verification | classical              |
-| SHA-1             | `packages/operations`, `packages/valuehash`                        | hashing                                                       | weak, not for security |
-| SHA-256           | `apps/admin-mcp`, `apps/api`, `apps/assistant` and 21 more         | hashing                                                       | quantum-safe           |
-| unresolved (jose) | `packages/identity`                                                | key import, token signing, token verification                 | unknown                |
-| X25519            | `scripts`                                                          | key generation                                                | classical              |
+| Algorithm                | Where                                                              | Purpose                                                       | Quantum                |
+| ------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------- | ---------------------- |
+| AES-256-GCM              | `apps/api`, `packages/providers-postgres`, `scripts`               | encryption                                                    | quantum-safe           |
+| HKDF-SHA256              | `apps/api`, `scripts`                                              | key derivation                                                | quantum-safe           |
+| HMAC-SHA256              | `apps/api`, `packages/composition`, `packages/identity` and 2 more | message authentication                                        | quantum-safe           |
+| MD5                      | `packages/valuehash`                                               | hashing                                                       | weak, not for security |
+| ML-DSA-87                | `scripts`                                                          | key generation                                                | quantum-safe           |
+| ML-KEM-1024              | `scripts`                                                          | key generation                                                | quantum-safe           |
+| RS256                    | `apps/api`, `packages/identity`                                    | key generation, key import, token signing, token verification | classical              |
+| RSA                      | `scripts`                                                          | key generation                                                | classical              |
+| SHA-1                    | `packages/operations`, `packages/valuehash`                        | hashing                                                       | weak, not for security |
+| SHA-256                  | `apps/admin-mcp`, `apps/api`, `apps/assistant` and 21 more         | hashing                                                       | quantum-safe           |
+| unresolved (jose)        | `packages/identity`                                                | key import, token signing, token verification                 | unknown                |
+| unresolved (node:crypto) | `scripts`                                                          | signing                                                       | unknown                |
+| X25519                   | `scripts`                                                          | key generation                                                | classical              |

@@ -122,7 +122,7 @@ describe.skipIf(!hasAz && !process.env.CI)('the private store for sweep findings
     expect(trusts).toHaveLength(1);
     expect(trusts[0]?.properties).toEqual({
       issuer: 'https://token.actions.githubusercontent.com',
-      subject: 'repo:digdir/genki:ref:refs/heads/main',
+      subject: 'repo:digdir@51157288/genki@1411915404:ref:refs/heads/main',
       audiences: ['api://AzureADTokenExchange'],
     });
   });
