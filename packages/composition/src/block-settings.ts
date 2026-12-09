@@ -1,4 +1,3 @@
-import type { Ref } from '@genai/contracts';
 import {
   flowUsesOf,
   refName,
@@ -212,8 +211,8 @@ export const withBlockSettings = <C>(
         ? ctx
         : {
             ...ctx,
-            use: async <P>(port: string, ref: Ref) => {
-              const opened = await ctx.use<P>(port, ref);
+            use: async <P>(...[port, ref, options]: Parameters<InvocationContext['use']>) => {
+              const opened = await ctx.use<P>(port, ref, options);
               const seconds = port === 'tools' ? timeouts.get(ref.id) : undefined;
               return (seconds ? withTimeout(opened as ToolPort, seconds, texts) : opened) as P;
             },

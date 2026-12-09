@@ -86,6 +86,8 @@ export interface LanguageInstructionPanelProps {
   fullPrompt?: boolean;
   textLabel?: string;
   textHelp?: string;
+  /** Keep the text's label for screen readers only, and drop its description. */
+  textLabelHidden?: boolean;
   rows?: number;
   /** Draw only the service's own text, without the inherited house style it cannot change. */
   part?: 'all' | 'text';
@@ -102,6 +104,7 @@ export const LanguageInstructionPanel = ({
   fullPrompt: offerFullPrompt = true,
   textLabel,
   textHelp,
+  textLabelHidden = false,
   rows = 5,
   part = 'all',
 }: LanguageInstructionPanelProps) => {
@@ -253,13 +256,22 @@ export const LanguageInstructionPanel = ({
       {fullPrompt}
       {asText ? (
         <div className="stack-xs">
-          <span className="ds-label">{textLabel ?? t('languageTabs.serviceText')}</span>
+          <span className={textLabelHidden ? 'visually-hidden' : 'ds-label'}>
+            {textLabel ?? t('languageTabs.serviceText')}
+          </span>
           <p className="body-md">{serviceTexts[l] ?? ''}</p>
         </div>
       ) : (
         <Field>
-          <Label htmlFor={`service-text-${l}`}>{textLabel ?? t('languageTabs.serviceText')}</Label>
-          <Field.Description>{textHelp ?? t('languageTabs.serviceTextHelp')}</Field.Description>
+          <Label
+            htmlFor={`service-text-${l}`}
+            className={textLabelHidden ? 'visually-hidden' : undefined}
+          >
+            {textLabel ?? t('languageTabs.serviceText')}
+          </Label>
+          {textLabelHidden ? null : (
+            <Field.Description>{textHelp ?? t('languageTabs.serviceTextHelp')}</Field.Description>
+          )}
           <Textarea
             id={`service-text-${l}`}
             rows={rows}

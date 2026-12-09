@@ -105,6 +105,54 @@ describe('building block settings outside the API', () => {
     });
   });
 
+  it('a tool block with a timeout still hands the options a strategy gives to the port', async () => {
+    const entries = new InMemoryConfigEntryStore();
+    await entries.append({
+      kind: adoptionKind,
+      scope: tenant,
+      id: 'tool:mcp',
+      version: 1,
+      spec: { status: 'in_use', settings: { timeoutSeconds: 30 } },
+      deleted: false,
+      by: 'test',
+      at: new Date().toISOString(),
+      reason: 'test',
+    });
+    const signal = new AbortController().signal;
+    const given: unknown[] = [];
+    const inner: Strategy<Record<string, unknown>> = {
+      id: 'x',
+      version: '1',
+      requires: { kernel: 1, ports: ['model'], features: [] },
+      run: async function* (ctx) {
+        await ctx.use('model', { kind: 'model', id: 'm' }, { signal });
+        yield { type: 'kernel.result', data: [] };
+      },
+    };
+    const capability = attachRuntimeBlocks(
+      { descriptor: {} as never, strategy: { id: 'x', version: '1' }, config: {}, grants: [] },
+      tenant,
+      [{ key: 'tool:mcp', name: 'mcp', path: 'spec.tools', tool: 'mcp.search' }],
+    );
+    const principal: Principal = { kind: 'agency-system', issuer: 'w', subject: 'w', tenant };
+    const ctx = {
+      principal,
+      tenant,
+      use: async (_port: string, _ref: unknown, options: unknown) => {
+        given.push(options);
+        return {};
+      },
+    } as unknown as InvocationContext;
+
+    const wrapped = withBlockSettings(entries, inner, texts);
+    const out = [];
+    for await (const e of wrapped.run(ctx, {}, capability.config as Record<string, unknown>))
+      out.push(e);
+
+    expect(out).toHaveLength(1);
+    expect(given).toEqual([{ signal }]);
+  });
+
   it('runs a service whose blocks are on and hides the block list from the strategy', async () => {
     const { out } = await run(await store({ enabled: true }));
 

@@ -57,6 +57,7 @@ import {
 } from './maskinporten-clients.js';
 import { kernelTaskReader } from './timeline.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
+import type { ExecutionStore } from './ingestion.js';
 
 export const digdir = '991825827';
 export const other = '999888777';
@@ -317,6 +318,7 @@ export interface BootOptions {
   hostnames?: Parameters<typeof createPlatform>[0]['hostnames'];
   binder?: Parameters<typeof createPlatform>[0]['binder'];
   knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
+  ingestionExecutions?: ExecutionStore;
 }
 
 const noLiveDrafts: NonNullable<PlatformInput['liveDrafts']> = {
@@ -365,6 +367,7 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.hostnames ? { hostnames: options.hostnames } : {}),
     ...(options.binder ? { binder: options.binder } : {}),
     ...(options.knowledgeOrphans ? { knowledgeOrphans: options.knowledgeOrphans } : {}),
+    ...(options.ingestionExecutions ? { ingestionExecutions: options.ingestionExecutions } : {}),
     ...(options.demoRecorderKeyDigest
       ? { demoRecorderKeyDigest: options.demoRecorderKeyDigest }
       : {}),

@@ -63,6 +63,20 @@ param maskinportenJwksUri string = ''
 param maskinportenTokenUrl string = ''
 param maskinportenRequiredScope string = ''
 
+@description('JWS algorithms accepted per issuer, and RS256 retired for it (ADR 0008). Empty keeps the API default.')
+param ansattportenSigningAlgorithms string = ''
+@allowed(['', 'true', 'false'])
+param ansattportenRetireClassicalSignatures string = ''
+param maskinportenSigningAlgorithms string = ''
+@allowed(['', 'true', 'false'])
+param maskinportenRetireClassicalSignatures string = ''
+param hostnameBinderSigningAlgorithms string = ''
+@allowed(['', 'true', 'false'])
+param hostnameBinderRetireClassicalSignatures string = ''
+param demoRecorderSigningAlgorithms string = ''
+@allowed(['', 'true', 'false'])
+param demoRecorderRetireClassicalSignatures string = ''
+
 @description('Altinn access management for the Tilgang people list (ADR 0060). Empty leaves it off.')
 param altinnPeopleUrl string = ''
 param altinnPeopleMaskinportenClientId string = ''
@@ -698,6 +712,10 @@ module apps 'modules/containerapps.bicep' = {
       MASKINPORTEN_JWKS_URI: maskinportenJwksUri
       MASKINPORTEN_TOKEN_URL: maskinportenTokenUrl
       MASKINPORTEN_REQUIRED_SCOPE: maskinportenRequiredScope
+      ANSATTPORTEN_SIGNING_ALGORITHMS: ansattportenSigningAlgorithms
+      ANSATTPORTEN_RETIRE_CLASSICAL_SIGNATURES: ansattportenRetireClassicalSignatures
+      MASKINPORTEN_SIGNING_ALGORITHMS: maskinportenSigningAlgorithms
+      MASKINPORTEN_RETIRE_CLASSICAL_SIGNATURES: maskinportenRetireClassicalSignatures
       ALTINN_PEOPLE_URL: altinnPeopleUrl
       ALTINN_PEOPLE_MASKINPORTEN_CLIENT_ID: altinnPeopleMaskinportenClientId
       ALTINN_PEOPLE_MASKINPORTEN_SCOPE: altinnPeopleMaskinportenScope
@@ -713,6 +731,8 @@ module apps 'modules/containerapps.bicep' = {
       GENAI_HOSTNAME_BINDER_PRINCIPAL_ID: binderOn ? binderIdentity!.properties.principalId : ''
       GENAI_HOSTNAME_BINDER_AUDIENCE: binderOn ? hostnameBinderAudience : ''
       GENAI_HOSTNAME_BINDER_TENANT_ID: binderOn ? tenant().tenantId : ''
+      GENAI_HOSTNAME_BINDER_SIGNING_ALGORITHMS: binderOn ? hostnameBinderSigningAlgorithms : ''
+      GENAI_HOSTNAME_BINDER_RETIRE_CLASSICAL_SIGNATURES: binderOn ? hostnameBinderRetireClassicalSignatures : ''
       GENAI_DNS_ZONE: binderOn && createDnsZone ? dnsZoneName : ''
       GENAI_ASSISTANT_HOST_FQDN: binderOn ? existingHost.properties.configuration.ingress.fqdn : ''
       GENAI_ASSISTANT_HOST_VERIFICATION_ID: binderOn
@@ -723,6 +743,8 @@ module apps 'modules/containerapps.bicep' = {
       GENAI_DEMO_RECORDER_PRINCIPAL_ID: recorderJobOn ? recorderIdentity!.properties.principalId : ''
       GENAI_DEMO_RECORDER_AUDIENCE: recorderJobOn ? demoRecorderAudience : ''
       GENAI_DEMO_RECORDER_TENANT_ID: recorderJobOn ? tenant().tenantId : ''
+      GENAI_DEMO_RECORDER_SIGNING_ALGORITHMS: recorderJobOn ? demoRecorderSigningAlgorithms : ''
+      GENAI_DEMO_RECORDER_RETIRE_CLASSICAL_SIGNATURES: recorderJobOn ? demoRecorderRetireClassicalSignatures : ''
       GENAI_DEMO_RECORDER_JOB: recorderJobOn ? recorderJobId : ''
     }
     webSettings: {

@@ -665,3 +665,17 @@ textarea.v3-setup-instr-big {
   gap: var(--ds-size-3);
   margin-top: var(--ds-size-4);
 }
+
+/* On Oppsett the text sits right under the section's lead, with its label for screen readers only. */
+.v3-setup-languages.v3-setup-own-text {
+  margin-top: 0;
+}
+
+.v3-setup-own-text .visually-hidden + .ds-input {
+  margin-block-start: 0;
+}
+
+/* The answer-language checkbox stands a little further from the main-language radios than they do from each other. */
+.v3-setup-language-editor {
+  gap: var(--ds-size-6);
+}

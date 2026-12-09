@@ -122,7 +122,7 @@ interface Block {
 const label = /^(?:\(?(?:\d{1,3}[a-z]?|[a-z]{1,2}|[ivxlc]{1,6})[.)]|\(\d{1,3}[a-z]?\)|[—–•-])$/i;
 
 /** An element's text as paragraphs, each with its class and its heading level by Word's style. */
-const blocksOf = (element: Element): Block[] => {
+const blocksOf = (element: Element, skipped: string[] = skippedClasses): Block[] => {
   const out: Block[] = [];
   let buffer = '';
   const flush = (cls: string) => {
@@ -140,11 +140,13 @@ const blocksOf = (element: Element): Block[] => {
       buffer += node;
       return;
     }
+    // An older text's footnote marker, a link to its note: not part of the text.
+    if (node.tag === 'a' && /^ntc/.test(node.attrs.id ?? '')) return;
     if (node.tag === 'img') {
       buffer += ` ${imagePlaceholder(node.attrs.alt)} `;
       return;
     }
-    if (skippedTags.has(node.tag) || hasClass(node, skippedClasses)) return;
+    if (skippedTags.has(node.tag) || hasClass(node, skipped)) return;
     if (!blockTags.has(node.tag)) {
       for (const child of node.children) walk(child, parent);
       if (hasClass(node, ['num'])) buffer += ' ';
@@ -226,21 +228,24 @@ const xhtmlOf = (file: { title: string; opening: string[]; sections: Section[] }
     '',
   ].join('\n');
 
+/** Articles by CELLAR's ids: art_1, art_2 and on, or art alone for an act's sole article. */
 const articleSections = (root: Element): Section[] =>
-  findAll(root, /^art_(\d+[a-z]*)$/).map(({ element, match }) => {
-    const number = match[1] as string;
-    const { heading, subtitle, rest } = titled(
-      blocksOf(element),
-      ['oj-ti-art', 'title-article-norm'],
-      ['oj-sti-art', 'stitle-article-norm'],
-    );
+  findAll(root, /^art(?:_(\d+[a-z]*))?$/).map(({ element, match }) => {
+    const number = match[1];
+    const { heading, subtitle, rest } = titled(blocksOf(element), articleHeadingClasses, [
+      'oj-sti-art',
+      'stitle-article-norm',
+    ]);
     return {
       level: 2,
-      id: `art_${number}`,
-      heading: `${heading ?? `Article ${number}`}${subtitle ? `: ${subtitle}` : ''}`,
+      id: number === undefined ? 'art' : `art_${number}`,
+      heading: `${heading ?? (number === undefined ? 'Sole article' : `Article ${number}`)}${subtitle ? `: ${subtitle}` : ''}`,
       paragraphs: rest.map((b) => b.text),
     };
   });
+
+const hasArticleIds = (sections: Section[]) =>
+  sections.some((s) => s.id === 'art' || s.id?.startsWith('art_'));
 
 const annexSections = (root: Element): Section[] =>
   findAll(root, /^anx_([IVXLCDM]+[A-Za-z]?)$/).map(({ element, match }) => {
@@ -285,6 +290,108 @@ const recitalSections = (root: Element): Section[] => {
   });
 };
 
+const articleHeadingClasses = ['ti-art', 'oj-ti-art', 'title-article-norm'];
+const articleHeading = /^(?:Article\s+\d+[a-z]*|Sole Article|Single Article)\b/i;
+const annexHeadingClasses = ['doc-ti', 'oj-doc-ti', 'title-annex-1'];
+const annexHeading = /^ANNEX\b/i;
+/** The title, the page header, the closing formula, the signature and the footnotes of an old text. */
+const titleClasses = ['doc-ti', 'oj-doc-ti', 'title-doc-first', 'title-doc-last'];
+const outsideTheText = [
+  ...skippedClasses,
+  'hd-date',
+  'hd-lg',
+  'hd-ti',
+  'hd-oj',
+  'hd-coll',
+  'hd-uniq',
+  'oj-hd-date',
+  'oj-hd-lg',
+  'oj-hd-ti',
+  'oj-hd-oj',
+  'oj-hd-coll',
+  'oj-hd-uniq',
+  'final',
+  'oj-final',
+  'signatory',
+  'oj-signatory',
+  'note',
+  'oj-note',
+];
+const isClass = (block: Block, names: string[]) =>
+  block.cls.split(/\s+/).some((c) => names.includes(c));
+
+/** Paragraphs in sections of at most 4,000 characters under one heading, the first one plain. */
+const grouped = (heading: string, paragraphs: string[]): Section[] => {
+  const groups: string[][] = [];
+  for (const paragraph of paragraphs) {
+    const group = groups.at(-1);
+    const length = group ? group.reduce((n, p) => n + p.length + 2, 0) : 0;
+    if (group && length + paragraph.length <= recitalBlockChars) group.push(paragraph);
+    else groups.push([paragraph]);
+  }
+  return groups.map((group, i) => ({
+    level: 2,
+    heading: i === 0 ? heading : `${heading}, part ${i + 1}`,
+    paragraphs: group,
+  }));
+};
+
+/** An older text without CELLAR's ids, by its own headings and parts (docs/curated-list-sources.md). */
+const ownHeadingSections = (root: Element) => {
+  const blocks = blocksOf(root, outsideTheText);
+  const first = blocks.findIndex(
+    (b) => isClass(b, articleHeadingClasses) && articleHeading.test(b.text),
+  );
+  if (first < 0) return { preamble: [], articles: [] };
+  // What lies before the act's title is the page header, such as the Official Journal's flag.
+  const title = blocks.slice(0, first).findIndex((b) => isClass(b, titleClasses));
+  const preamble = grouped(
+    'Preamble',
+    blocks
+      .slice(Math.max(title, 0), first)
+      .flatMap((b) => (isClass(b, titleClasses) ? [] : [b.text])),
+  );
+  type Part = Section & { annex?: boolean; titled?: boolean };
+  const articles: Part[] = [];
+  let part: Part | undefined;
+  for (const block of blocks.slice(first)) {
+    const current = articles.at(-1);
+    const fresh = current !== undefined && current.paragraphs.length === 0;
+    if (isClass(block, articleHeadingClasses) && articleHeading.test(block.text))
+      articles.push({
+        level: 2,
+        heading: part ? `${part.heading}: ${block.text}` : block.text,
+        paragraphs: [],
+      });
+    // An annex's own title right under its heading is its subtitle, even when it starts with ANNEX.
+    else if (fresh && current.annex && !current.titled && isClass(block, titleClasses)) {
+      current.heading = `${current.heading}: ${block.text}`;
+      current.titled = true;
+    } else if (isClass(block, annexHeadingClasses) && annexHeading.test(block.text)) {
+      part = { level: 2, heading: block.text, paragraphs: [], annex: true };
+      articles.push(part);
+    } else if (isClass(block, titleClasses)) {
+      // A part's title may run over several lines: "COOPERATION AGREEMENT", "between … and Morocco".
+      if (fresh && current === part && !current.annex)
+        current.heading = `${current.heading} ${block.text}`;
+      else if (!(fresh && current === part)) {
+        part = { level: 2, heading: block.text, paragraphs: [] };
+        articles.push(part);
+      }
+    } else if (
+      isClass(block, ['oj-sti-art', 'sti-art', 'stitle-article-norm']) &&
+      fresh &&
+      current !== part
+    )
+      current.heading = `${current.heading}: ${block.text}`;
+    else current?.paragraphs.push(block.text);
+  }
+  return {
+    preamble,
+    articles: articles.map(({ level, heading, paragraphs }) => ({ level, heading, paragraphs })),
+  };
+};
+
 /** A text CELLAR serves that has none of the parts a reader needs. */
 export class CellarTextRefused extends Error {
   override readonly name = 'CellarTextRefused';
@@ -300,9 +407,15 @@ export interface CellarWorkText {
 /** An act nothing amends in force, read as adopted: its recitals, articles and annexes. */
 export const adoptedActXhtml = (work: CellarWorkText, xhtml: string) => {
   const root = parseXhtml(xhtml);
-  const sections = [...recitalSections(root), ...articleSections(root), ...annexSections(root)];
-  if (!sections.some((s) => s.id?.startsWith('art_')))
-    throw new CellarTextRefused(`${work.celex} has no articles CELLAR's ids name`);
+  const recitals = recitalSections(root);
+  const byIds = articleSections(root);
+  const own = ownHeadingSections(root);
+  const articles = hasArticleIds(byIds) ? [...byIds, ...annexSections(root)] : own.articles;
+  if (articles.length === 0)
+    throw new CellarTextRefused(
+      `${work.celex} has no articles, by CELLAR's ids or its own headings`,
+    );
+  const sections = [...(recitals.length > 0 ? recitals : own.preamble), ...articles];
   return xhtmlOf({
     title: work.title,
     opening: [work.title, ...(work.date ? [`Adopted on ${work.date}.`] : [])],
@@ -320,10 +433,13 @@ export const consolidatedActXhtml = (
   xhtml: string,
 ) => {
   const current = parseXhtml(xhtml);
-  const articles = articleSections(current);
+  const byIds = articleSections(current);
+  const articles = hasArticleIds(byIds)
+    ? [...byIds, ...annexSections(current)]
+    : ownHeadingSections(current).articles;
   if (articles.length === 0)
     throw new CellarTextRefused(
-      `${work.celex}'s consolidated version ${work.consolidated.celex} has no articles CELLAR's ids name`,
+      `${work.celex}'s consolidated version ${work.consolidated.celex} has no articles, by CELLAR's ids or its own headings`,
     );
   const { celex, date } = work.consolidated;
   return xhtmlOf({
@@ -337,13 +453,16 @@ export const consolidatedActXhtml = (
           ]
         : []),
     ],
-    sections: [...articles, ...annexSections(current)],
+    sections: articles,
   });
 };
 
 /** An amended act's recitals from the act as adopted, which are never amended. */
 export const recitalsXhtml = (work: CellarWorkText, xhtml: string) => {
-  const sections = recitalSections(parseXhtml(xhtml));
+  const root = parseXhtml(xhtml);
+  const byIds = recitalSections(root);
+  // An older text's recitals are its preamble, the text before its first Article heading.
+  const sections = byIds.length > 0 ? byIds : ownHeadingSections(root).preamble;
   if (sections.length === 0) throw new CellarTextRefused(`${work.celex} has no recitals`);
   return xhtmlOf({
     title: work.title,
