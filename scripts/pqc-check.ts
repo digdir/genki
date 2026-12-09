@@ -1,5 +1,5 @@
 import type { X509Certificate } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { type AddressInfo, createServer } from 'node:net';
 import { join } from 'node:path';
 import { connect } from 'node:tls';
@@ -508,7 +508,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (out) writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
     const writeExpected = option('--write-expected');
     if (writeExpected) {
-      const gaps = existsSync(writeExpected) ? readJson<Expected>(writeExpected).knownGaps : [];
+      let gaps: Expected['knownGaps'] = [];
+      try {
+        gaps = readJson<Expected>(writeExpected).knownGaps;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
       writeFileSync(writeExpected, `${JSON.stringify(expectedFrom(report, gaps), null, 2)}\n`);
     }
     const found = differences(report, readJson<Expected>(expectedPath));
