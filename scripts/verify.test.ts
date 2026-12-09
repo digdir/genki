@@ -155,6 +155,14 @@ describe('the verify stamp', () => {
     expect(stampFresh(readStamp(repo()), 'anything')).toBe(false);
   });
 
+  it('writes the stamp with the tree and the base it was verified against', () => {
+    const dir = repo();
+    const base = sh(dir, 'rev-parse', 'HEAD');
+    writeStamp(dir, workingTree(dir), base);
+    expect(readStamp(dir)).toBe(`${workingTree(dir)} ${base}`);
+    expect(stampFresh(readStamp(dir), workingTree(dir))).toBe(true);
+  });
+
   it('lives in the git directory, not in the working tree', () => {
     const dir = repo();
     writeStamp(dir, workingTree(dir));
@@ -372,13 +380,26 @@ describe('the other checks', () => {
 });
 
 describe('the tests that read files from disk', () => {
+  const topLevel = [
+    '.github',
+    'apps',
+    'docker',
+    'docs',
+    'examples',
+    'infra',
+    'packages',
+    'scripts',
+    'test',
+  ];
   const bicepTest = placeTest(
     'scripts/worker-infra.test.ts',
     "const root = join(import.meta.dirname, '..');\nexecFileSync('az', ['bicep', 'build', '--file', join(root, 'infra/main.bicep')]);\nreadFileSync(join(root, 'docker/worker/Dockerfile'));\n",
+    topLevel,
   );
   const otherTest = placeTest(
     'apps/portal/src/app-css.test.ts',
     "readFileSync(join(import.meta.dirname, 'app.css'), 'utf8');",
+    topLevel,
   );
   const run = (changed: string[], all = false) =>
     diskTestsToRun([bicepTest, otherTest], changed, all);
@@ -398,32 +419,93 @@ describe('the tests that read files from disk', () => {
       expect(run([path]), path).toContain('scripts/worker-infra.test.ts');
   });
 
+  it('runs a file-reading test only when the change touches its own app or package or a folder it names', () => {
+    const readsAdrs = placeTest(
+      'apps/api/src/adr-links.test.ts',
+      "const root = join(import.meta.dirname, '../../..');\nreadFileSync(join(root, 'docs/adr/README.md'), 'utf8');\nreadFileSync(new URL('../../../packages/i18n/src/nb.json', import.meta.url));",
+      topLevel,
+    );
+    const runs = (path: string) => diskTestsToRun([readsAdrs], [path], false).length === 1;
+    for (const path of ['apps/api/src/x.ts', 'docs/adr/0001-x.md', 'packages/i18n/src/nb.json'])
+      expect(runs(path), path).toBe(true);
+    for (const path of ['apps/portal/src/x.tsx', 'packages/kernel/src/x.ts', 'infra/main.bicep'])
+      expect(runs(path), path).toBe(false);
+    expect(diskTestsToRun([otherTest], ['apps/portal/src/app.css'], false)).toHaveLength(1);
+    expect(diskTestsToRun([otherTest], ['apps/api/src/x.ts'], false)).toHaveLength(0);
+  });
+
+  it('groups file-reading tests by their own app or package, not by all of apps/ or packages/', () => {
+    expect(otherTest.reads).toEqual(['apps/portal']);
+    expect(placeTest('packages/kernel/src/x.test.ts', "readFileSync('x')", topLevel).reads).toEqual(
+      ['packages/kernel'],
+    );
+    expect(placeTest('scripts/x.test.ts', "readFileSync('x')", topLevel).reads).toEqual([
+      'scripts',
+    ]);
+    expect(
+      placeTest('examples/kudos/definition.test.ts', "readFileSync('x')", topLevel).reads,
+    ).toEqual(['examples/kudos']);
+  });
+
   it('a file-reading test it cannot place still runs', () => {
-    expect(otherTest.reads).toBeUndefined();
     const listsInfra = placeTest(
       'scripts/all-infra.test.ts',
       "execFileSync('az', ['bicep', 'build']);\nreaddirSync(join(root, 'infra'));",
+      topLevel,
     );
-    expect(diskTestsToRun([listsInfra], ['apps/portal/src/x.ts'], false)).toEqual([
+    const readsElsewhere = placeTest(
+      'apps/api/src/portal-copy.test.ts',
+      "readFileSync(join(import.meta.dirname, '../../../../outside/x.json'));",
+      topLevel,
+    );
+    for (const test of [listsInfra, readsElsewhere]) expect(test.reads, test.path).toBeUndefined();
+    expect(diskTestsToRun([listsInfra, readsElsewhere], ['apps/portal/src/x.ts'], false)).toEqual([
       'scripts/all-infra.test.ts',
+      'apps/api/src/portal-copy.test.ts',
     ]);
   });
 
-  it('runs every one with --all, after a workflow change and after a change that reruns the whole suite', () => {
-    expect(run(['apps/portal/src/x.ts'], true)).toHaveLength(2);
-    expect(run(['.github/workflows/ci.yml'])).toHaveLength(2);
-    expect(run(['apps/portal/package.json'])).toHaveLength(2);
+  it('runs every file-reading test after a package.json, vitest config or workflow change, and with --all', () => {
+    expect(run(['docs/x.md'], true)).toHaveLength(2);
+    for (const path of [
+      '.github/workflows/ci.yml',
+      'apps/api/package.json',
+      'package.json',
+      'vitest.config.ts',
+      'apps/api/vite.config.ts',
+    ])
+      expect(run([path]), path).toHaveLength(2);
+  });
+
+  it('keeps the --all tests to the related ones and the file-reading ones (never the whole suite)', () => {
+    const everything = { static: true, tests: 'all' as const, size: true, image: true };
+    const step = verifySteps(
+      plan({
+        scope: everything,
+        changedFiles: ['apps/api/src/x.ts'],
+        fileReadingTests: ['scripts/a.test.ts'],
+      }),
+    ).find((s) => s.name === 'tests');
+    expect(step?.args).toContain('related');
+    expect(step?.args.slice(-2)).toEqual(['apps/api/src/x.ts', 'scripts/a.test.ts']);
+    expect(parseOptions(['--all']).all).toBe(true);
   });
 
   it('places every test in the repository that starts Bicep, and those that read nothing else skip a portal change', () => {
     const found = diskTests(repoRoot);
-    const bicep = found.filter(({ reads }) => reads);
+    const bicep = found.filter(({ reads }) => reads?.includes('infra'));
     expect(bicep.map(({ path }) => path)).toContain('scripts/worker-resources.test.ts');
     expect(bicep.map(({ path }) => path)).toContain('scripts/hostname-move-infra.test.ts');
     expect(bicep.length).toBeGreaterThan(15);
     const portal = diskTestsToRun(found, ['apps/portal/src/screens/x.tsx'], false);
     expect(portal).not.toContain('scripts/worker-resources.test.ts');
-    expect(portal).toContain('scripts/size-budget.test.ts');
+    expect(portal).toContain('apps/portal/src/app-css.test.ts');
+  });
+
+  it('places most file-reading tests in the repository, so a one-package change runs a few of them', () => {
+    const found = diskTests(repoRoot);
+    const kernel = diskTestsToRun(found, ['packages/kernel/src/index.ts'], false);
+    expect(kernel.length).toBeLessThan(found.length / 2);
   });
 });
 

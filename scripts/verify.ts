@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { availableParallelism, loadavg, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseNameStatus, scopeOf, type Change, type Scope } from './ci-scope.ts';
 import { npmCommand, pinnedNode, repoRoot } from './setup.ts';
@@ -80,16 +80,48 @@ export const readStamp = (root: string): string | undefined => {
   return existsSync(path) ? readFileSync(path, 'utf8').trim() : undefined;
 };
 
-export const writeStamp = (root: string, stamp: string) =>
-  writeFileSync(stampPath(root), `${stamp}\n`);
+// `<tree> <base>`: the working tree verify passed on and the merge base it ran against.
+export const writeStamp = (root: string, tree: string, base?: string) =>
+  writeFileSync(stampPath(root), `${base ? `${tree} ${base}` : tree}\n`);
 
-export const stampFresh = (stamp: string | undefined, tree: string) => stamp === tree;
+// Fresh for the stamped tree, or for the stamped change replayed cleanly on a later base.
+export const stampFresh = (
+  stamp: string | undefined,
+  tree: string,
+  replay?: (tree: string, base: string) => string | undefined,
+) => {
+  if (!stamp) return false;
+  const [stamped, base] = stamp.split(' ');
+  if (stamped === tree) return true;
+  return !!stamped && !!base && !!replay && replay(stamped, base) === tree;
+};
 
 const isAncestor = (root: string, ancestor: string, descendant: string) =>
   spawnSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], {
     cwd: root,
     env: withoutRepoGitVars(process.env),
   }).status === 0;
+
+// The verified change replayed on a later origin/main, when that merge has no conflict.
+export const replayOnto =
+  (root: string, newBase: string | undefined) =>
+  (tree: string, base: string): string | undefined => {
+    if (!newBase || newBase === base || !isAncestor(root, base, newBase)) return undefined;
+    const merged = spawnSync(
+      'git',
+      ['merge-tree', '--write-tree', `--merge-base=${base}`, newBase, tree],
+      { cwd: root, encoding: 'utf8', env: withoutRepoGitVars(process.env) },
+    );
+    return merged.status === 0 ? merged.stdout.split('\n')[0]?.trim() : undefined;
+  };
+
+export const mergeBaseOf = (root: string, commit: string): string | undefined => {
+  try {
+    return git(root, ['merge-base', 'origin/main', commit]);
+  } catch {
+    return undefined;
+  }
+};
 
 export const mergeBase = (root: string): string | undefined => {
   try {
@@ -115,6 +147,18 @@ export const untrackedFiles = (root: string) =>
     .split('\0')
     .filter(Boolean);
 
+const codeFolders = /^(apps|packages|scripts|infra|\.github|examples|docker|test)\//;
+
+// What the stop hook counts: tracked changes, and untracked files only in the code folders.
+export const codeChangesSince = (root: string, base: string): Change[] => [
+  ...parseNameStatus(git(root, ['diff', '--name-status', base, '--', ':/'])),
+  ...untrackedFiles(root)
+    .filter((path) => codeFolders.test(path))
+    .map((path) => ({ status: 'A', path })),
+];
+
+export const hasCodeChanges = (changes: Change[]) => scopeOf(changes).tests !== 'none';
+
 export const changesSince = (root: string, base: string): Change[] => [
   ...parseNameStatus(git(root, ['diff', '--name-status', base, '--', ':/'])),
   ...untrackedFiles(root).map((path) => ({ status: 'A', path })),
@@ -135,29 +179,76 @@ const startsBicep = /\[\s*['"]bicep['"]/;
 const listsDirectories = /\b(readdirSync|readdir|globSync)\(/;
 const namedDirectory = /['"`](?:\.\.\/)*(\.?[\w-]+)\//g;
 
-/** `reads` holds the top-level directories a Bicep test reads; a test without it always runs. */
+/** `reads` holds the directories a test reads; a test without it always runs. */
 export interface DiskTest {
   path: string;
   reads?: string[];
 }
 
-export const placeTest = (path: string, source: string): DiskTest => {
-  if (!startsBicep.test(source) || listsDirectories.test(source)) return { path };
+const grouped = new Set(['apps', 'packages', 'examples']);
+const quoted = /(['"`])((?:(?!\1)[^\\\n])*)\1/g;
+
+// `apps/<name>`, `packages/<name>` and `examples/<name>`; any other top-level directory whole.
+const folderOf = (segments: string[], topLevel: Set<string>): string | undefined => {
+  const [top = '', second = ''] = segments;
+  if (!topLevel.has(top)) return undefined;
+  return grouped.has(top) && /^[\w.-]+$/.test(second) ? `${top}/${second}` : top;
+};
+
+const unplaced = Symbol('unplaced');
+
+// The directory a quoted path names; `unplaced` when it reaches a place no directory stands for.
+const namedFolder = (
+  testPath: string,
+  literal: string,
+  topLevel: Set<string>,
+): string | typeof unplaced | undefined => {
+  if (/\s/.test(literal) || literal.startsWith('$')) return undefined;
+  if (/^\.\.?\//.test(literal)) {
+    const resolved = posix.normalize(posix.join(posix.dirname(testPath), literal));
+    if (resolved === '.' || /^(\.\.\/)*\.\.$/.test(resolved)) return undefined;
+    const inRepo = folderOf(resolved.split('/'), topLevel);
+    if (inRepo) return inRepo;
+    const fromRoot = folderOf(literal.replace(/^(\.\.?\/)+/, '').split('/'), topLevel);
+    return fromRoot ?? unplaced;
+  }
+  if (!literal.includes('/') && !topLevel.has(literal)) return undefined;
+  return folderOf(literal.split('/'), topLevel);
+};
+
+const placeBicep = (path: string, source: string): DiskTest => {
+  if (listsDirectories.test(source)) return { path };
   const named = [...source.matchAll(namedDirectory)].map((match) => match[1] ?? '');
   const own = path.split('/')[0] ?? '';
   return { path, reads: [...new Set(['infra', '.github', own, ...named])].sort() };
 };
 
-export const diskTests = (root: string): DiskTest[] =>
-  git(root, ['ls-files', '-z', '--', '*.test.ts', '*.test.tsx'])
+// A test reads its own app, package or example (or its top-level directory) and the folders it names.
+export const placeTest = (path: string, source: string, topLevel: string[]): DiskTest => {
+  if (startsBicep.test(source)) return placeBicep(path, source);
+  const top = new Set(topLevel);
+  const named = [...source.matchAll(quoted)].map((match) => namedFolder(path, match[2] ?? '', top));
+  if (named.includes(unplaced)) return { path };
+  const own = folderOf(path.split('/'), new Set([...top, path.split('/')[0] ?? '']));
+  const reads = named.filter((folder): folder is string => typeof folder === 'string');
+  return { path, reads: [...new Set([own ?? '', ...reads])].filter(Boolean).sort() };
+};
+
+const topLevelDirectories = (root: string) =>
+  git(root, ['ls-tree', '-d', '--name-only', 'HEAD']).split('\n').filter(Boolean);
+
+export const diskTests = (root: string): DiskTest[] => {
+  const topLevel = topLevelDirectories(root);
+  return git(root, ['ls-files', '-z', '--', '*.test.ts', '*.test.tsx'])
     .split('\0')
     .filter((path) => testRoots.test(path) && existsSync(join(root, path)))
     .flatMap((path) => {
       const source = readFileSync(join(root, path), 'utf8');
       return readsFromDisk.test(source) || startsBicep.test(source)
-        ? [placeTest(path, source)]
+        ? [placeTest(path, source, topLevel)]
         : [];
     });
+};
 
 export const runsEveryDiskTest = (changed: string[]) =>
   changed.some((path) => path.startsWith('.github/workflows/') || rerunsEverything.test(path));
@@ -436,7 +527,7 @@ const main = () => {
   const skipped = placed.length - diskTestsRun.length;
   if (skipped)
     console.log(
-      `\n${skipped} test file(s) that start Bicep left out: the change touches nothing they read (CI runs them).`,
+      `\n${skipped} test file(s) that read files left out: the change touches nothing they read (CI runs them).`,
     );
   const cores = availableParallelism();
   const plan: Plan = {
@@ -476,7 +567,7 @@ const main = () => {
     );
 
   if (workingTree(root) !== tree) fail('the working tree changed while verify ran; run it again.');
-  writeStamp(root, tree);
+  writeStamp(root, tree, base);
   const note = rerunNote(passedOnRerun);
   if (note) console.log(`\n${note}`);
   console.log(`\nverify green ${tree}`);
