@@ -1019,6 +1019,7 @@ export const refineSteps = (overrides: BindingOverrides = {}): FlowStep[] => [
           chunks: '{{rewrite.chunks}}',
           query: '{{input.query}}',
           citeBy: '{{rewrite.citeBy}}',
+          cut: '{{rewrite.cut}}',
         },
       },
       {

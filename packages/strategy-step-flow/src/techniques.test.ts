@@ -372,7 +372,7 @@ describe('techniques in the step-flow runtime', () => {
     expect(configs).toEqual([]);
   });
 
-  it('source-check keeps only the claims the sources support and cites them', async () => {
+  it('source-check keeps only the claims the sources support, cites them and says how many it removed', async () => {
     const models = fakeModels({
       primary: [
         (request) => {
@@ -399,7 +399,7 @@ describe('techniques in the step-flow runtime', () => {
     );
     const output = (result as Part[])[0]?.body as { json: Record<string, unknown> };
     expect(output.json).toMatchObject({
-      text: 'Fristen er i mars.',
+      text: 'Fristen er i mars.\n\nÉn påstand uten støtte i kildene er tatt ut av svaret.',
       outcome: 'partial',
       citations: [{ index: 2, chunkId: 'c2' }],
       claims: 2,
@@ -412,6 +412,9 @@ describe('techniques in the step-flow runtime', () => {
       cited: ['c2'],
       claims: { checked: 2, supported: 1 },
     });
+    expect(notices(events)).toContainEqual(
+      expect.objectContaining({ stage: 'answer-discarded', reason: 'unsupported-claims' }),
+    );
   });
 
   it('source-check keeps a gap the question asks about, even when its claim was removed', async () => {

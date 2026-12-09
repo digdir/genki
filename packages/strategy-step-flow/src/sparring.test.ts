@@ -248,4 +248,23 @@ describe('sparring', () => {
       'Kildene i forrige svar dekker ikke dette.',
     );
   });
+
+  it('a refine on sparring keeps the earlier answer’s excerpt citations and lists only the cited sources', async () => {
+    const out = await ask({ refine: { ask: 'shorter', citeBy: 'excerpt', ...previous } }, [
+      'Nav brukte KI [1].',
+      supportsFirstOnly,
+    ]);
+
+    const text = out.parts.find((p) => p.mime === 'text/plain');
+    expect(text?.meta).toMatchObject({
+      citeBy: 'excerpt',
+      citations: [{ index: 1, chunkId: 'c1' }],
+    });
+    const sources = out.parts.find((p) => p.mime === 'application/vnd.genai.sources+json');
+    expect(
+      (sources?.body as { json: { sources: { chunkId: string }[] } }).json.sources.map(
+        (s) => s.chunkId,
+      ),
+    ).toEqual(['c1']);
+  });
 });
