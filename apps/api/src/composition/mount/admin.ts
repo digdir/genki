@@ -300,7 +300,7 @@ export const mountAdminRoutes = <E extends Env, S extends Schema, B extends stri
     if (principal.kind !== 'operator') return problem(c, 403, 'Ikke tillatt');
     return c.json({ data: runtime.quarantined() });
   });
-  // Knowledge-server data of datasets the catalog never knew, from every organisation (issue 250).
+  // Data the catalog never knew, of every organisation: knowledge.check lists it, nothing deletes it (issue 250).
   app.get('/operator/knowledge/orphans', async (c) => {
     const principal = (await callerOf(c.req.raw))?.principal;
     if (!principal) return problem(c, 401, 'Du er ikke logget inn');

@@ -291,7 +291,7 @@ export const mountProtocols = <E extends Env, S extends Schema, B extends string
           blocks,
           looks,
           ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
-          // Own documents only where kept and searched, as the portal shows them (#1188, #1374, ADR 0053).
+          // «Dine dokumenter» if kept, project «Egne dokumenter» if searched, neither if nothing is (#1188, #1374 Q2).
           ...(input.kept && keptSearched && keepsOwnDocuments(spec)
             ? { ownDocuments: { maxBytes: uploadLimits.maxBytes } }
             : {}),
