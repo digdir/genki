@@ -408,6 +408,23 @@ describe('the memory routes', () => {
     expect(await store.list(owner)).toHaveLength(1);
   });
 
+  it('with memory off and nothing stored, reading and both erasures answer 404 memory_off', async () => {
+    const app = userMemoryRoutes({
+      store: new InMemoryUserMemoryStore(),
+      auth: { authenticate: async () => ({ principal: kari }) },
+      settingOf: async () => undefined,
+    });
+
+    const answers = await Promise.all([
+      app.request('/api/memory?service=ka'),
+      app.request('/api/memory?service=ka', { method: 'DELETE' }),
+      app.request('/api/memory/m1?service=ka', { method: 'DELETE' }),
+    ]);
+
+    expect(answers.map((a) => a.status)).toEqual([404, 404, 404]);
+    for (const answer of answers) expect(await answer.json()).toMatchObject({ code: 'memory_off' });
+  });
+
   it('still refuses to save or change memory while the environment has memory off', async () => {
     const store = new InMemoryUserMemoryStore();
     const app = userMemoryRoutes({

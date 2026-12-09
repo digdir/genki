@@ -133,17 +133,6 @@ export const conversationTurns = (
     const project = (await store.get(owner, conversationId))?.project;
     return project ? projects.get(owner, project) : undefined;
   };
-  const withQuestionParent = async (
-    owner: Owner,
-    conversationId: string,
-    message: NewMessage,
-  ): Promise<NewMessage> => {
-    if (message.role === 'user' || !message.task || message.parentId) return message;
-    const question = (await store.messages(owner, conversationId))?.find(
-      (m) => m.role === 'user' && m.task === message.task,
-    );
-    return question ? { ...message, parentId: question.id } : message;
-  };
   const servedBy = new WeakMap<Request, { service: string; environment?: string }>();
   const learnFrom = async (
     caller: ConversationCaller,
@@ -234,11 +223,7 @@ export const conversationTurns = (
       const caller = await callerOf(request);
       const found = caller && turnOwner(caller, request);
       if (!found) return;
-      await store.append(
-        found.owner,
-        conversationId,
-        await withQuestionParent(found.owner, conversationId, message),
-      );
+      await store.append(found.owner, conversationId, message);
       const served = servedBy.get(request);
       if (
         memory &&

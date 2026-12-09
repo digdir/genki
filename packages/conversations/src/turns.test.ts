@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryConversationStore } from './store.js';
+import { activeBranch } from './branches.js';
 import { conversationTurns } from './turns.js';
 import { userKey } from './routes.js';
 
@@ -184,7 +185,7 @@ describe('conversation turns for MCP', () => {
     });
   });
 
-  it('attaches an answer to its own question, not to a later question on the active leaf', async () => {
+  it('two questions in flight keep both answers on the thread', async () => {
     const store = new InMemoryConversationStore();
     const turns = conversationTurns(
       store,
@@ -196,11 +197,19 @@ describe('conversation turns for MCP', () => {
     await turns.append(request(), opened.id, { role: 'user', text: 'Q1', task: 't1' });
     await turns.append(request(), opened.id, { role: 'user', text: 'Q2', task: 't2' });
     await turns.append(request(), opened.id, { role: 'assistant', text: 'A1', task: 't1' });
+    await turns.append(request(), opened.id, { role: 'assistant', text: 'A2', task: 't2' });
 
     const stored = await store.messages({ tenant: '991825827', user: userKey(key) }, opened.id);
-    const q1 = stored?.find((m) => m.text === 'Q1');
+    const again = await turns.open(request(), { conversationId: opened.id, agentId: 'a' });
 
-    expect(stored?.find((m) => m.text === 'A1')?.parentId).toBe(q1?.id);
+    expect(
+      activeBranch(stored ?? [])
+        .map((m) => m.text)
+        .slice(-4),
+    ).toEqual(['Q1', 'Q2', 'A1', 'A2']);
+    expect(again).toMatchObject({
+      history: [{ text: 'Q1' }, { text: 'Q2' }, { text: 'A1' }, { text: 'A2' }],
+    });
   });
 
   it('gives a thread started with another service no history, so its answers stay with that service', async () => {

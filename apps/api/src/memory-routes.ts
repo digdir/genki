@@ -232,6 +232,10 @@ export const userMemoryRoutes = ({
 }: UserMemoryRoutesOptions) => {
   const app = new Hono();
 
+  const holdsMemory = async (owner: MemoryOwner) =>
+    (await store.list(owner)).length > 0 ||
+    Object.keys((await store.profile(owner)).about).length > 0;
+
   const reader = async (c: Context) => {
     const found = await auth.authenticate(c.req.raw);
     if (!found) throw new HttpError(401, 'Unauthorized');
@@ -245,11 +249,9 @@ export const userMemoryRoutes = ({
       : { ok: true, name: environmentOf(c.req.raw) };
     if (!place.ok) throw memoryOff();
     const setting = await settingOf(owner.tenant, service, place.name);
-    return {
-      principal: found.principal,
-      owner: { ...owner, service } satisfies MemoryOwner,
-      setting,
-    };
+    const mine: MemoryOwner = { ...owner, service };
+    if (!setting && !(await holdsMemory(mine))) throw memoryOff();
+    return { principal: found.principal, owner: mine, setting };
   };
 
   const caller = async (c: Context) => {
@@ -276,8 +278,6 @@ export const userMemoryRoutes = ({
       const { owner, setting } = await reader(c);
       const profile = await store.profile(owner);
       const memories = await store.list(owner);
-      if (!setting && memories.length === 0 && Object.keys(profile.about).length === 0)
-        throw memoryOff();
       return c.json({
         service: owner.service,
         offers: { about: setting?.about ?? false, learn: setting?.learn ?? false },
