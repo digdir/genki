@@ -758,11 +758,6 @@ const threadEvidence = (history: ConversationTurn[]): Evidence[] =>
       : [],
   );
 
-export const removedClaimsOf = (verification: Verification): string[] => {
-  const listed = (verification as Verification & { removedClaims?: unknown }).removedClaims;
-  return Array.isArray(listed) ? listed.filter((c): c is string => typeof c === 'string') : [];
-};
-
 const statesOwnGap = (text: string) =>
   text
     .split(/\n\s*\n/)
@@ -2147,44 +2142,38 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         verification.outcome === 'partial' && settings.abstain?.partial === 'not-covered'
           ? 'not-covered'
           : verification.outcome;
-      const keptFromThread = called && fromThread && verifiedOutcome === 'not-covered';
-      if (keptFromThread) {
-        verifiedOutcome = 'partial';
-        verification = { ...verification, text: answer, removed: 0, gaps: [] };
-      }
-      const removedClaims = keptFromThread ? [] : removedClaimsOf(verification);
+      const builtOnThread = called && fromThread && verifiedOutcome !== 'not-covered';
       const partlyChecked = !degraded && verification.checked < verification.claims;
       const gapsShown =
         verification.claims > 0 && !statesOwnGap(verification.text) ? verification.gaps : [];
       const note = degraded
         ? t('verifier.unchecked')
-        : keptFromThread
-          ? t('verifier.fromThread')
-          : [
-              gapNote(
-                t('verifier.partialLead'),
-                gapsShown,
-                verification.removed
-                  ? t('verifier.removedClaims', { count: verification.removed })
-                  : undefined,
-              ),
-              ...(partlyChecked
-                ? [
-                    t('verifier.partlyChecked', {
-                      checked: verification.checked,
-                      claims: verification.claims,
-                    }),
-                  ]
-                : []),
-            ]
-              .filter(Boolean)
-              .join('\n\n');
+        : [
+            gapNote(
+              t('verifier.partialLead'),
+              gapsShown,
+              verification.removed
+                ? t('verifier.removedClaims', { count: verification.removed })
+                : undefined,
+            ),
+            ...(partlyChecked
+              ? [
+                  t('verifier.partlyChecked', {
+                    checked: verification.checked,
+                    claims: verification.claims,
+                  }),
+                ]
+              : []),
+            ...(builtOnThread ? [t('verifier.fromThread')] : []),
+          ]
+            .filter(Boolean)
+            .join('\n\n');
       const shown =
         verifiedOutcome === 'not-covered'
           ? called
             ? (noAnswerIn(noteLanguage) ?? t('verifier.notCovered'))
             : answer
-          : verifiedOutcome === 'partial' && note
+          : (verifiedOutcome === 'partial' || builtOnThread) && note
             ? `${verification.text}\n\n${note}`
             : verification.text;
       body = verifiedOutcome === 'not-covered' ? shown : verification.text;
@@ -2198,7 +2187,6 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           claims: verification.claims,
           checked: verification.checked,
           removed: verification.removed,
-          ...(removedClaims.length ? { removedClaims } : {}),
           gaps: verification.gaps,
           ...(verification.marked ? { marked: verification.marked } : {}),
           ...(degraded ? { degraded } : {}),

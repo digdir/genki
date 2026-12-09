@@ -595,12 +595,13 @@
                 already named the gap; wrote notes in bokmål under English answers; and showed
                 «Error executing generate_response» or an earlier rejected draft when a write
                 failed. With <code>verification: final</code> the check now also reads the earlier
-                answers in the thread, a decline stays as written, the notes follow the answer's
-                language, and the text is sent once, after the check, instead of being retracted and
-                sent again. A failed write never becomes the answer, and a failed citation or gap
-                call shows in its step. <code>budget.seconds</code> above 300 is refused, since
-                every run stops at 300 seconds. The calls after the loop, such as the last write,
-                the citation calls and the verifier, now also stop when <code>budget.seconds</code>
+                answers in the thread and keeps a follow-up claim they support, a decline stays as
+                written, the notes follow the answer's language, and the text is sent once, after
+                the check, instead of being retracted and sent again. A failed write never becomes
+                the answer, and a failed citation or gap call shows in its step.
+                <code>budget.seconds</code> above 300 is refused, since every run stops at 300
+                seconds. The calls after the loop, such as the last write, the citation calls and
+                the verifier, now also stop when <code>budget.seconds</code>
                 runs out, instead of only at the run's own limit.
               </li>
               <li>

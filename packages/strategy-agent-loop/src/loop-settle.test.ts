@@ -12,12 +12,7 @@ import {
   systemMessages,
   type Script,
 } from './harness.test-utils.js';
-import {
-  agentLoopConfig,
-  removedClaimsOf,
-  threadEvidenceTitle,
-  type AgentLoopRuntimeConfig,
-} from './index.js';
+import { agentLoopConfig, threadEvidenceTitle, type AgentLoopRuntimeConfig } from './index.js';
 import { excerptCitationInstruction, readUnreadHitsNudge } from './prompts.js';
 
 const noAnswerText = 'Kildene i Kudos dekker ikke dette.';
@@ -232,7 +227,7 @@ describe('the final check', () => {
     synth: [() => answer],
   });
 
-  it('checks a follow-up against the earlier answers in the thread', async () => {
+  it('lets a follow-up that restates the earlier answer stand, checked against the thread', async () => {
     const out = await run({
       config: final({ noAnswerText }),
       question: 'Oppsummer det',
@@ -252,10 +247,34 @@ describe('the final check', () => {
     expect(prompt).toContain(`title="${threadEvidenceTitle}"`);
     expect(prompt).toContain('Digdir hadde 1000 årsverk i 2024 [1].');
     expect(out.sources).toEqual([]);
-    expect(out.text).toBe('Digdir hadde 1000 årsverk i 2024.');
+    expect(out.text).toBe(
+      'Digdir hadde 1000 årsverk i 2024.\n\nSvaret bygger på det som står tidligere i samtalen, ikke på nye kilder.',
+    );
+    expect(notice(out, 'verifier')).toMatchObject({ outcome: 'answer', removed: 0 });
   });
 
-  it('never swaps in the no-answer text for a follow-up answered without searching or reading', async () => {
+  it('removes a follow-up claim neither the thread nor a source supports and keeps the rest', async () => {
+    const out = await run({
+      config: final({ noAnswerText }),
+      question: 'Oppsummer det',
+      history: [
+        { role: 'user', text: 'Hvor mange årsverk hadde Digdir i 2024?' },
+        { role: 'assistant', text: 'Digdir hadde 1000 årsverk i 2024 [1].' },
+      ],
+      scripts: {
+        primary: {
+          loop: [() => result('Digdir hadde 1000 årsverk i 2024. Budsjettet var 300 millioner.')],
+        },
+        fallback: { loop: [], verify: judge({ 1: ['turn-2'], 2: [] }) },
+      },
+    });
+
+    expect(out.text).not.toContain('300 millioner');
+    expect(out.text).toContain('Digdir hadde 1000 årsverk i 2024.');
+    expect(notice(out, 'verifier')).toMatchObject({ outcome: 'partial', removed: 1 });
+  });
+
+  it('declines a follow-up answered without searching when nothing in the thread supports it', async () => {
     const out = await run({
       config: final({ noAnswerText }),
       question: 'Kortere',
@@ -269,11 +288,8 @@ describe('the final check', () => {
       },
     });
 
-    expect(out.text).not.toBe(noAnswerText);
-    expect(out.text).toBe(
-      'Digdir digitaliserer.\n\nSvaret bygger på det som står tidligere i samtalen, ikke på nye kilder.',
-    );
-    expect(out.meta?.noAnswer).toBeUndefined();
+    expect(out.text).toBe(noAnswerText);
+    expect(notice(out, 'verifier')).toMatchObject({ outcome: 'not-covered' });
   });
 
   it('adds no gap note to an answer with no claims', async () => {
@@ -462,26 +478,5 @@ describe('the time budget', () => {
 describe('the writer prompt', () => {
   it('tells the writer never to name an excerpt by its number in the text', () => {
     expect(excerptCitationInstruction).toContain('never name it in the text');
-  });
-});
-
-describe('the removed claims', () => {
-  it('lists the claims the verifier names as removed, and nothing else', () => {
-    const verification = {
-      outcome: 'partial' as const,
-      text: 'Digdir skal digitalisere [1].',
-      gaps: [],
-      claims: 2,
-      checked: 2,
-      removed: 1,
-    };
-
-    expect(removedClaimsOf(verification)).toEqual([]);
-    expect(
-      removedClaimsOf({
-        ...verification,
-        removedClaims: ['Budsjettet er 300 millioner.', 4],
-      } as never),
-    ).toEqual(['Budsjettet er 300 millioner.']);
   });
 });

@@ -304,7 +304,7 @@
                 "seconds": {
                   "type": "integer",
                   "minimum": 10,
-                  "maximum": 600,
+                  "maximum": 300,
                   "x-label": {
                     "nb": "Lengste tid (sekunder)",
                     "en": "Longest time (seconds)"

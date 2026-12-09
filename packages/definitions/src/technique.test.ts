@@ -8,6 +8,8 @@ import {
   serviceDefinition,
   stepFlowDefinition,
   techniqueGuarantees,
+  techniqueLimits,
+  techniquePreset,
   toCapabilities,
   validateDefinition,
   type PluginSchemas,
@@ -589,6 +591,18 @@ describe('a service binding a technique', () => {
         budget: { searches: 30, reads: 20, readChars: 16000, seconds: 150 },
       });
     expect(config).toMatchObject({ preset: 'fast', answer });
+  });
+
+  it('refuses budget.seconds above the 300 seconds every run stops at, in presets and limits', () => {
+    const message = 'budget.seconds can be at most 300: every run stops after 300 seconds';
+
+    expect(techniquePreset.safeParse({ id: 'slow', budget: { seconds: 300 } }).success).toBe(true);
+    expect(
+      techniquePreset.safeParse({ id: 'slow', budget: { seconds: 301 } }).error?.issues[0]?.message,
+    ).toBe(message);
+    expect(techniqueLimits.safeParse({ budget: { seconds: 301 } }).error?.issues[0]?.message).toBe(
+      message,
+    );
   });
 
   it('refuses an answer setting above the technique limit', () => {
