@@ -159,7 +159,7 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
       name: /^Egne instruksjoner/,
     })) as HTMLTextAreaElement;
     expect(own.value).toBe('');
-    const builtIn = screen.getByText(/^Innebygd i steget/);
+    const builtIn = screen.getByText(/^Kommer i tillegg til standardinstruksen/);
     expect(builtIn.closest('details')?.open).toBe(false);
     fireEvent.change(own, { target: { value: 'Svar på bokmål.' } });
     await waitFor(() => expect(saved.length).toBeGreaterThan(1), { timeout: 5000 });

@@ -1,0 +1,193 @@
+import { fileURLToPath } from 'node:url';
+
+export interface WorkflowRun {
+  workflow_id: number;
+  status: string;
+  conclusion: string | null;
+  created_at: string;
+}
+
+export interface Pull {
+  number: number;
+  title: string;
+  html_url: string;
+  created_at: string;
+  labels: { name: string }[];
+  head: { ref: string };
+}
+
+export interface Stuck {
+  number: number;
+  title: string;
+  url: string;
+  redSince?: string;
+  securityOpenSince?: string;
+}
+
+export type IssueAction = 'open' | 'update' | 'close' | 'none';
+
+export type Api = (
+  path: string,
+  init?: { method?: string; body?: unknown; allow?: number[] },
+) => Promise<unknown>;
+
+export const issueLabel = 'renovate-stuck';
+export const issueTitle = 'Renovate pull requests are stuck';
+const hour = 3_600_000;
+export const redLimitMs = 48 * hour;
+export const securityLimitMs = 24 * hour;
+const redConclusions = new Set(['failure', 'timed_out', 'startup_failure']);
+
+export const isRenovate = (pull: Pull) => pull.head.ref.startsWith('renovate/');
+
+export const isSecurity = (pull: Pull) =>
+  pull.labels.some((label) => label.name === 'security') || /\[SECURITY\]\s*$/.test(pull.title);
+
+export const redSince = (runs: WorkflowRun[]): string | undefined => {
+  const byWorkflow = new Map<number, WorkflowRun[]>();
+  for (const run of runs) {
+    if (run.status !== 'completed') continue;
+    if (run.conclusion !== 'success' && !redConclusions.has(run.conclusion ?? '')) continue;
+    byWorkflow.set(run.workflow_id, [...(byWorkflow.get(run.workflow_id) ?? []), run]);
+  }
+  let earliest: string | undefined;
+  for (const finished of byWorkflow.values()) {
+    const newestFirst = finished.toSorted((a, b) => b.created_at.localeCompare(a.created_at));
+    const streak = newestFirst.findIndex((run) => run.conclusion === 'success');
+    const red = streak === -1 ? newestFirst : newestFirst.slice(0, streak);
+    const first = red.at(-1)?.created_at;
+    if (first && (!earliest || first < earliest)) earliest = first;
+  }
+  return earliest;
+};
+
+export const stuckPulls = (pulls: { pull: Pull; runs: WorkflowRun[] }[], now: Date): Stuck[] =>
+  pulls
+    .filter(({ pull }) => isRenovate(pull))
+    .flatMap(({ pull, runs }) => {
+      const red = redSince(runs);
+      const redTooLong = red !== undefined && now.getTime() - Date.parse(red) > redLimitMs;
+      const securityTooLong =
+        isSecurity(pull) && now.getTime() - Date.parse(pull.created_at) > securityLimitMs;
+      if (!redTooLong && !securityTooLong) return [];
+      return [
+        {
+          number: pull.number,
+          title: pull.title,
+          url: pull.html_url,
+          ...(redTooLong ? { redSince: red } : {}),
+          ...(securityTooLong ? { securityOpenSince: pull.created_at } : {}),
+        },
+      ];
+    })
+    .toSorted((a, b) => a.number - b.number);
+
+const day = (iso: string) => iso.slice(0, 10);
+
+const codeSpan = (text: string) => `\`${text.replace(/`/g, "'").replace(/\s+/g, ' ').trim()}\``;
+
+export const issueBody = (stuck: Stuck[]) =>
+  [
+    'These Renovate pull requests have not landed. A red one has failed CI for more than 48 hours; a security one has been open for more than 24 hours. Fix or close them; this issue closes itself once none is left.',
+    '',
+    ...stuck.map((s) => {
+      const reasons = [
+        ...(s.redSince ? [`red since ${day(s.redSince)}`] : []),
+        ...(s.securityOpenSince ? [`security, open since ${day(s.securityOpenSince)}`] : []),
+      ];
+      return `- #${s.number} ${codeSpan(s.title)}: ${reasons.join('; ')}`;
+    }),
+    '',
+  ].join('\n');
+
+export const issueAction = (
+  stuck: Stuck[],
+  openIssue: { number: number; body: string } | undefined,
+): IssueAction => {
+  if (stuck.length === 0) return openIssue ? 'close' : 'none';
+  if (!openIssue) return 'open';
+  return openIssue.body === issueBody(stuck) ? 'none' : 'update';
+};
+
+export const watch = async (api: Api, repo: string, now: Date) => {
+  const pulls = ((await api(`/repos/${repo}/pulls?state=open&per_page=100`)) as Pull[]).filter(
+    isRenovate,
+  );
+  const withRuns = await Promise.all(
+    pulls.map(async (pull) => {
+      const { workflow_runs } = (await api(
+        `/repos/${repo}/actions/runs?branch=${encodeURIComponent(pull.head.ref)}&event=pull_request&per_page=100`,
+      )) as { workflow_runs: WorkflowRun[] };
+      return { pull, runs: workflow_runs };
+    }),
+  );
+  const stuck = stuckPulls(withRuns, now);
+  const issues = (await api(
+    `/repos/${repo}/issues?labels=${issueLabel}&state=open&per_page=10`,
+  )) as { number: number; body: string | null; pull_request?: unknown }[];
+  const found = issues.find((issue) => !issue.pull_request);
+  const openIssue = found ? { number: found.number, body: found.body ?? '' } : undefined;
+  const action = issueAction(stuck, openIssue);
+  if (action === 'open') {
+    await api(`/repos/${repo}/labels`, {
+      method: 'POST',
+      body: {
+        name: issueLabel,
+        color: 'D93F0B',
+        description: 'A Renovate pull request is red or a security update waits',
+      },
+      allow: [422],
+    });
+    await api(`/repos/${repo}/issues`, {
+      method: 'POST',
+      body: { title: issueTitle, body: issueBody(stuck), labels: [issueLabel] },
+    });
+  } else if (action === 'update' && openIssue) {
+    await api(`/repos/${repo}/issues/${openIssue.number}`, {
+      method: 'PATCH',
+      body: { body: issueBody(stuck) },
+    });
+  } else if (action === 'close' && openIssue) {
+    await api(`/repos/${repo}/issues/${openIssue.number}/comments`, {
+      method: 'POST',
+      body: {
+        body: 'Every Renovate pull request is green or merged, and no security update waits.',
+      },
+    });
+    await api(`/repos/${repo}/issues/${openIssue.number}`, {
+      method: 'PATCH',
+      body: { state: 'closed', state_reason: 'completed' },
+    });
+  }
+  return { action, stuck };
+};
+
+export const github =
+  (token: string, send: typeof fetch = fetch): Api =>
+  async (path, init = {}) => {
+    const response = await send(`https://api.github.com${path}`, {
+      method: init.method ?? 'GET',
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: 'application/vnd.github+json',
+        'content-type': 'application/json',
+        'x-github-api-version': '2022-11-28',
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const text = await response.text();
+    if (response.status >= 400 && !init.allow?.includes(response.status))
+      throw new Error(`GitHub answered ${response.status} to ${init.method ?? 'GET'} ${path}`);
+    return text ? (JSON.parse(text) as unknown) : undefined;
+  };
+
+const main = async () => {
+  const { GITHUB_TOKEN, GITHUB_REPOSITORY } = process.env;
+  if (!GITHUB_TOKEN || !GITHUB_REPOSITORY)
+    throw new Error('GITHUB_TOKEN and GITHUB_REPOSITORY are required');
+  const { action, stuck } = await watch(github(GITHUB_TOKEN), GITHUB_REPOSITORY, new Date());
+  console.log(`${stuck.length} stuck Renovate pull request(s); issue: ${action}`);
+};
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
