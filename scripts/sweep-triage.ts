@@ -5,12 +5,13 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { open, stepOutcomes, type Sealed } from './security-sweep.ts';
+import { open, stepOutcomes, storageAccount, type Sealed } from './security-sweep.ts';
 
 export const REPO = 'digdir/genki';
 const WORKFLOW = 'security-sweep.yml';
 const SEALED = 'security-sweep.sealed.json';
 const RECORD = 'security-sweep-run.json';
+const CONTAINER = 'security-sweep';
 const TOKENS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN'];
 
 export interface SweepFinding {
@@ -150,8 +151,19 @@ export function insideWorkTree(path: string): boolean {
   return git.status === 0 && git.stdout.split('\n').includes('true');
 }
 
+export function latestAttempt(id: string, names: unknown): string | null {
+  const attempts = (Array.isArray(names) ? names : []).flatMap((name) => {
+    const match =
+      typeof name === 'string' ? /^(\d+)-(\d+)\/security-sweep\.sealed\.json$/.exec(name) : null;
+    return match && match[1] === id ? [{ name, attempt: Number(match[2]) }] : [];
+  });
+  attempts.sort((a, b) => b.attempt - a.attempt);
+  return attempts[0]?.name ?? null;
+}
+
 export interface Deps {
   gh: (args: string[]) => string;
+  az: (args: string[]) => string;
   env: Record<string, string | undefined>;
   home: string;
   repoRoot: string;
@@ -242,16 +254,40 @@ export function fetchAndTriage(runArg: string | undefined, deps: Deps): Triage |
   privateFolder(base);
   const dir = join(base, id);
   privateFolder(dir);
-  if (!existsSync(join(dir, SEALED))) {
-    try {
+  try {
+    if (!existsSync(join(dir, RECORD)))
       deps.gh(['run', 'download', id, '-R', REPO, '-n', `security-sweep-${id}`, '-D', dir]);
-    } catch (error) {
-      deps.out(
-        `Could not download the findings artifact: ${error instanceof Error ? error.message : String(error)}\n` +
-          'If the run has no findings artifact, it stopped before sealing, or the artifact has expired after 14 days.',
+    if (!existsSync(join(dir, SEALED))) {
+      const account = storageAccount(
+        deps.env.GENKI_SWEEP_STORAGE_ACCOUNT ||
+          deps.gh(['variable', 'get', 'SECURITY_SWEEP_STORAGE_ACCOUNT', '-R', REPO]).trim(),
       );
-      return null;
+      const blob = (args: string[]) =>
+        deps.az([
+          'storage',
+          'blob',
+          ...args,
+          '--auth-mode',
+          'login',
+          '--only-show-errors',
+          '--account-name',
+          account,
+          '--container-name',
+          CONTAINER,
+        ]);
+      const name = latestAttempt(
+        id,
+        JSON.parse(blob(['list', '--prefix', `${id}-`, '--query', '[].name', '-o', 'json'])),
+      );
+      if (!name) throw new Error(`no sealed findings for run ${id} in the ${CONTAINER} container`);
+      blob(['download', '--no-progress', '--name', name, '--file', join(dir, SEALED)]);
     }
+  } catch (error) {
+    deps.out(
+      `Could not download the findings: ${error instanceof Error ? error.message : String(error)}\n` +
+        'If the run stopped before sealing there is nothing to fetch. The run record is kept 14 days and the sealed findings 30 days; reading them needs `az login` and Storage Blob Data Reader on the security-sweep container.',
+    );
+    return null;
   }
 
   const record = JSON.parse(readFileSync(join(dir, RECORD), 'utf8')) as {
@@ -334,6 +370,12 @@ function main(args: string[]) {
       if (gh.status !== 0)
         throw new Error(`gh ${ghArgs.slice(0, 2).join(' ')} failed: ${gh.stderr}`);
       return gh.stdout;
+    },
+    az: (azArgs) => {
+      const az = spawnSync('az', azArgs, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+      if (az.status !== 0)
+        throw new Error(`az ${azArgs.slice(0, 3).join(' ')} failed: ${az.stderr}`);
+      return az.stdout;
     },
     env: process.env,
     home: homedir(),

@@ -6,6 +6,10 @@ param shareQuotaGB int = 100
 @description('Principal that may read and write the conversions container (the knowledge worker identity); empty for none.')
 param conversionsWriterPrincipalId string = ''
 param conversionsContainerName string = 'conversions'
+param securitySweepContainerName string = 'security-sweep'
+param securitySweepRetentionDays int = 30
+@description('Principal that writes the security sweep\'s sealed findings (the sweep workflow identity); empty for none.')
+param securitySweepWriterPrincipalId string = ''
 
 var blobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
@@ -56,6 +60,14 @@ resource conversions 'Microsoft.Storage/storageAccounts/blobServices/containers@
   }
 }
 
+resource securitySweep 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobs
+  name: securitySweepContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
 resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
   parent: account
   name: 'default'
@@ -71,6 +83,18 @@ resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05
             actions: { version: { delete: { daysAfterCreationGreaterThan: 30 } } }
           }
         }
+        {
+          name: 'security-sweep-findings'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: { blobTypes: ['blockBlob'], prefixMatch: ['${securitySweepContainerName}/'] }
+            actions: {
+              baseBlob: { delete: { daysAfterCreationGreaterThan: securitySweepRetentionDays } }
+              version: { delete: { daysAfterCreationGreaterThan: securitySweepRetentionDays } }
+            }
+          }
+        }
       ]
     }
   }
@@ -81,6 +105,16 @@ resource conversionsWriter 'Microsoft.Authorization/roleAssignments@2022-04-01' 
   name: guid(conversions.id, conversionsWriterPrincipalId, blobDataContributor)
   properties: {
     principalId: conversionsWriterPrincipalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobDataContributor)
+  }
+}
+
+resource securitySweepWriter 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(securitySweepWriterPrincipalId)) {
+  scope: securitySweep
+  name: guid(securitySweep.id, securitySweepWriterPrincipalId, blobDataContributor)
+  properties: {
+    principalId: securitySweepWriterPrincipalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobDataContributor)
   }

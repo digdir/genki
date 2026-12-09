@@ -108,6 +108,9 @@ param keyVaultPublicNetworkAccess string = 'Enabled'
 @description('Object id of the principal that runs deployments; gets AcrPush. Empty to skip.')
 param deployPrincipalId string = ''
 
+@description('Object id of the security sweep workflow identity\'s service principal; gets Storage Blob Data Contributor on the security-sweep container only. Empty to skip.')
+param securitySweepWriterPrincipalId string = ''
+
 param postgresAdminGroupObjectId string
 param postgresAdminGroupName string
 param appIdentityIsPostgresAdmin bool = false
@@ -618,6 +621,7 @@ module storage 'modules/storage.bicep' = if (infra) {
     location: location
     tags: allTags
     conversionsWriterPrincipalId: knowledgeOn ? knowledgeWorkerIdentity!.properties.principalId : ''
+    securitySweepWriterPrincipalId: securitySweepWriterPrincipalId
   }
 }
 

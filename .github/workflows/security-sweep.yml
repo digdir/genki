@@ -22,13 +22,14 @@ jobs:
     env:
       MODEL: claude-opus-5-5
       SWEEP_PUBLIC_KEYS: ${{ vars.SECURITY_SWEEP_PUBLIC_KEYS }}
+      SWEEP_STORAGE_ACCOUNT: ${{ vars.SECURITY_SWEEP_STORAGE_ACCOUNT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - id: start
-        name: Refuse to spend anything without a key to seal the findings to
+        name: Refuse to spend anything without a key to seal the findings to and a private store
         shell: bash
         run: |
           node scripts/security-sweep.ts keys
@@ -197,7 +198,7 @@ jobs:
             --allowedTools "Read,Grep,Glob,Bash(git grep:*),Bash(git ls-files:*),Bash(git log:*),Bash(git show:*)"
             --json-schema '{"type":"object","required":["findings"],"properties":{"findings":{"type":"array","items":{"type":"object","required":["severity","title","rule","path","line","problem","evidence","abuser","reach","fix"],"properties":{"severity":{"enum":["Important","Nit"]},"title":{"type":"string"},"rule":{"type":"string"},"invariant":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"start_line":{"type":"integer"},"problem":{"type":"string"},"evidence":{"type":"string"},"abuser":{"type":"string"},"reach":{"type":"string"},"fix":{"type":"string"}}}}}}'
       - id: seal
-        name: Seal the findings to the maintainers' keys
+        name: Seal the findings to the maintainers' keys and store them privately
         if: always() && steps.start.outcome == 'success'
         shell: bash
         env:
@@ -212,16 +213,20 @@ jobs:
             secrets=${{ steps.pass_secrets.outcome }} secrets_retry=${{ steps.pass_secrets_retry.outcome }}
             merge=${{ steps.merge.outcome }}
             coordinate=${{ steps.coordinate.outcome }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           node scripts/security-sweep.ts seal
           rm -rf .sweep "$RUNNER_TEMP"/sweep-*.json "$RUNNER_TEMP/claude-execution-output.json"
+          az storage blob upload --auth-mode login --only-show-errors --no-progress --overwrite false \
+            --account-name "$SWEEP_STORAGE_ACCOUNT" --container-name security-sweep \
+            --name "$RUN_ID-$RUN_ATTEMPT/security-sweep.sealed.json" --file security-sweep.sealed.json > /dev/null
+          rm -f security-sweep.sealed.json
       - if: always() && steps.seal.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: security-sweep-${{ github.run_id }}
-          path: |
-            security-sweep.sealed.json
-            security-sweep-run.json
+          path: security-sweep-run.json
           retention-days: 14
           if-no-files-found: error
       - name: Fail the job if the sweep did not finish

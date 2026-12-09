@@ -5,6 +5,7 @@ param location = 'westeurope'
 param postgresAdminGroupObjectId = readEnvironmentVariable('PG_ADMIN_GROUP_OBJECT_ID')
 param postgresAdminGroupName = readEnvironmentVariable('PG_ADMIN_GROUP_NAME')
 param deployPrincipalId = readEnvironmentVariable('DEPLOY_PRINCIPAL_ID', '')
+param securitySweepWriterPrincipalId = readEnvironmentVariable('SECURITY_SWEEP_WRITER_PRINCIPAL_ID', '')
 param appIdentityIsPostgresAdmin = true
 param postgresSkuName = 'Standard_B2s'
 param postgresSkuTier = 'Burstable'
