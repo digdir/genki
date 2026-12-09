@@ -97,6 +97,8 @@ Platform secrets live in Key Vault, which uses Azure role-based access only and 
 
 ## Cryptography
 
+The [crypto inventory](crypto-inventory.md) adds the algorithms of the services genki talks to and the post-quantum status of each, kept true by a weekly check.
+
 | Use                                | Algorithm                                                                                                                                                                                                                       | Where                                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Content and tenant secrets at rest | AES-256-GCM, random 96-bit IV, authenticated data that binds each value to the record it belongs to                                                                                                                             | [`packages/providers-postgres/src/crypto.ts`](../../packages/providers-postgres/src/crypto.ts) |

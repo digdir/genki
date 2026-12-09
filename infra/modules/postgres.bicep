@@ -32,6 +32,10 @@ param sharedPreloadLibraries string = ''
 @description('max_connections; 0 leaves it. Azure keeps the first SKU\'s value through a resize. Static: it takes effect after a restart.')
 param maxConnections int = 0
 
+@description('ssl_min_protocol_version; empty leaves the server default, TLSv1.2.')
+@allowed(['', 'TLSv1.2', 'TLSv1.3'])
+param sslMinProtocolVersion string = ''
+
 @description('The maintenance window in UTC; the default is Azure\'s own choice of time.')
 param maintenanceWindow object = { customWindow: 'Disabled', dayOfWeek: 0, startHour: 0, startMinute: 0 }
 
@@ -82,12 +86,19 @@ resource connections 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2
   dependsOn: [extensionsConfig, preload]
 }
 
+resource tlsVersion 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-08-01' = if (!empty(sslMinProtocolVersion)) {
+  parent: server
+  name: 'ssl_min_protocol_version'
+  properties: { value: sslMinProtocolVersion, source: 'user-override' }
+  dependsOn: [extensionsConfig, preload, connections]
+}
+
 @batchSize(1)
 resource databases 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = [for database in databaseNames: {
   parent: server
   name: database
   properties: { charset: 'UTF8', collation: 'en_US.utf8' }
-  dependsOn: [extensionsConfig, preload, connections]
+  dependsOn: [extensionsConfig, preload, connections, tlsVersion]
 }]
 
 resource groupAdmin 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@2024-08-01' = {

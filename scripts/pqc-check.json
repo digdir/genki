@@ -1,0 +1,29 @@
+{
+  "hosts": [
+    "portal.genki.digdir.cloud",
+    "api.genki.digdir.cloud",
+    "console.genki.digdir.cloud",
+    "assistant.genki.digdir.cloud",
+    "login.apps.genki.digdir.cloud",
+    "kunnskap.apps.genki.digdir.cloud",
+    "login.microsoftonline.com",
+    "genki-test-ai.openai.azure.com",
+    "genki-test-ai.services.ai.azure.com",
+    "idporten.no",
+    "login.ansattporten.no",
+    "maskinporten.no",
+    "platform.altinn.no",
+    "platform.tt02.altinn.no",
+    "api.aivar.no",
+    "fulcio.sigstore.dev",
+    "rekor.sigstore.dev",
+    "token.actions.githubusercontent.com"
+  ],
+  "issuers": [
+    "https://login.microsoftonline.com/cd0026d8-283b-4a55-9bfa-d0ef4a8ba21c/v2.0",
+    "https://idporten.no",
+    "https://ansattporten.no",
+    "https://maskinporten.no/",
+    "https://token.actions.githubusercontent.com"
+  ]
+}
