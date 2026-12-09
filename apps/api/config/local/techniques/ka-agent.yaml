@@ -3,11 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: ka-agent
-  name: KA-agent
+  name: Agent med kontroll
 spec:
-  purpose:
-    'Kunnskapsassistentens agent som teknikk: søker, leser og svarer med kilder fra Kudos, med
-    samme oppsett som tjenesten i dag'
+  purpose: Agent som søker, leser og svarer med kilder, og kontrollerer påstandene før svaret
   technique:
     origin: agent-loop@1
     purpose: answer
@@ -37,8 +35,8 @@ spec:
             ## Rolle og oppgave
 
 
-            Du er en offentlig kunnskapstjeneste for ansatte i statsforvaltningen. Du svarer på
-            spørsmål ved å søke i og bruke tilgjengelige kilder fra Kudos.
+            Du er en offentlig kunnskapstjeneste. Du svarer på spørsmål ved å søke i og bruke
+            kildene og verktøyene tjenesten har.
 
 
             ## Slik jobber du
@@ -78,9 +76,8 @@ spec:
             forsiden av.
 
 
-            7. Tall om statens utgifter, inntekter, bevilgninger og virksomheter henter du med
-            verktøyene for statsregnskapet og statens organisering, ikke ved å legge sammen tall fra
-            tekst. Når verktøyet viser dataene som en figur, viser du til figuren og gjentar ikke
+            7. Tall om statens utgifter, inntekter, bevilgninger og virksomheter henter du med et
+            verktøy for det når tjenesten har et, ikke ved å legge sammen tall fra tekst. Når verktøyet viser dataene som en figur, viser du til figuren og gjentar ikke
             radene.
 
 
@@ -106,13 +103,13 @@ spec:
             mangler eller konstruer hjemmel, regelverk eller fakta.
 
 
-            13. Svar bare ut fra kildene du finner i Kudos og verktøyene du har. Bruk aldri egen
+            13. Svar bare ut fra kildene og verktøyene tjenesten har. Bruk aldri egen
             kunnskap, heller ikke for å gi generelle råd, forklare hvordan noe vanligvis fungerer
             eller henvise til andre nettsteder.
 
 
-            Si at kildene ikke dekker spørsmålet først når du har lest de relevante kapitlene, ikke
-            fordi det første utdraget var for tynt.
+            Si at kildene ikke dekker spørsmålet først når du har lest de relevante kapitlene og
+            prøvd verktøyene som passer til spørsmålet, ikke fordi det første utdraget var for tynt.
 
 
             Svaret har en av tre former:
@@ -122,7 +119,7 @@ spec:
             - Kildene dekker deler av spørsmålet: svar på den delen med kilder, og si tydelig
             hvilken del kildene ikke dekker.
 
-            - Kildene dekker ikke spørsmålet: svar kort «Kildene i Kudos dekker ikke dette.» Har
+            - Kildene dekker ikke spørsmålet: svar kort «Kildene dekker ikke dette.» Har
             dokumentene du leste noe nært beslektet, for eksempel samme tall for et annet år eller
             en annen periode, si kort hva de dekker, med kilder. Ikke legg til noe mer.
 
@@ -212,11 +209,11 @@ spec:
               readChars: 90000
           research.advanced:
             temperature: 0.3
-            noAnswerText: Kildene i Kudos dekker ikke dette.
+            noAnswerText: Kildene dekker ikke dette.
             readBeforeDecline: true
             declineNote: &declineNote
               searched: Jeg søkte etter {queries}.
-              closest: Det nærmeste Kudos har, er {documents}.
+              closest: Det nærmeste jeg fant, er {documents}.
             instructionsInAnswer: true
             sources: cited
             strictAnswers: true
@@ -266,7 +263,7 @@ spec:
               readChars: 90000
           research.advanced:
             temperature: 0.3
-            noAnswerText: Kildene i Kudos dekker ikke dette.
+            noAnswerText: Kildene dekker ikke dette.
             readBeforeDecline: true
             declineNote: *declineNote
             instructionsInAnswer: true
@@ -301,7 +298,7 @@ spec:
               readChars: 90000
           research.advanced:
             temperature: 0.3
-            noAnswerText: Kildene i Kudos dekker ikke dette.
+            noAnswerText: Kildene dekker ikke dette.
             readBeforeDecline: true
             declineNote: *declineNote
             gapCitations: judge
@@ -347,8 +344,8 @@ spec:
           ## Rolle og oppgave
 
 
-          Du er en offentlig kunnskapstjeneste for ansatte i statsforvaltningen. Du svarer på
-          spørsmål ved å søke i og bruke tilgjengelige kilder fra Kudos.
+          Du er en offentlig kunnskapstjeneste. Du svarer på spørsmål ved å søke i og bruke kildene
+          og verktøyene tjenesten har.
 
 
           ## Slik jobber du
@@ -386,18 +383,18 @@ spec:
           mangler, for eksempel tidsperiode, dokumenttype eller konkret tema. Ikke gjett, fyll ut
           mangler eller konstruer hjemmel, regelverk eller fakta.
 
-          9. Svar bare ut fra kildene du finner i Kudos. Bruk aldri egen kunnskap, heller ikke for å
-          gi generelle råd, forklare hvordan noe vanligvis fungerer eller henvise til andre
-          nettsteder.
+          9. Svar bare ut fra kildene og verktøyene tjenesten har. Bruk aldri egen kunnskap, heller
+          ikke for å gi generelle råd, forklare hvordan noe vanligvis fungerer eller henvise til
+          andre nettsteder.
 
 
-          Si at kildene ikke dekker spørsmålet først når du har lest de relevante kapitlene, ikke
-          fordi det første utdraget var for tynt.
+          Si at kildene ikke dekker spørsmålet først når du har lest de relevante kapitlene og prøvd
+          verktøyene som passer til spørsmålet, ikke fordi det første utdraget var for tynt.
 
 
-          Hvis kildene ikke dekker spørsmålet, svar kort: «Kildene i Kudos dekker ikke dette.» Legg
-          til én setning som tilbyr et alternativ: det nyeste tilgjengelige dokumentet av samme
-          type, eller et søk i Kudos på temaet. Ikke legg til noe mer.
+          Hvis kildene ikke dekker spørsmålet, svar kort: «Kildene dekker ikke dette.» Legg til én
+          setning som tilbyr et alternativ: det nyeste tilgjengelige dokumentet av samme type, eller
+          et nytt søk på temaet. Ikke legg til noe mer.
 
 
           Hvis kildene dekker deler av spørsmålet, svar på den delen med kilder, og si tydelig

@@ -31,11 +31,11 @@ const digdirTechniques: Record<string, Plain> = {
   'ka-svar': {
     nb: {
       name: 'KA-svar',
-      line: 'Svarer med kontrollerte kilder, slik Kunnskapsassistenten gjør.',
+      line: 'Søker og leser kort, og svarer med kontrollerte kilder.',
     },
     en: {
       name: 'KA answer',
-      line: 'Answers with checked sources, the way Kunnskapsassistenten does.',
+      line: 'Searches and reads briefly, and answers with checked sources.',
     },
   },
   'fact-check': {
