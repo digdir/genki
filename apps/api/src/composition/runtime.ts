@@ -142,8 +142,7 @@ export const setupRuntime = async (
           const connection = await connectionOf(configEntries, tenant, run.sink);
           if (!connection) return own;
           const judges = await langfuseOf(tenant, connection);
-          // A run starts only when every judge that reaches it is in use, so those are the ones
-          // that judge, and bill, each case it sends.
+          // A run starts only when every judge reaching it is in use: those judge and bill each case.
           judges.expectJudges((run.sinkJudges as LangfuseJudge[]).map((j) => j.rule.id));
           for (const snapshot of run.sinkJudges as LangfuseJudge[])
             own.set(
