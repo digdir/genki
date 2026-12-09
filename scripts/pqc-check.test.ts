@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type Expected,
   type Handshake,
   type Report,
-  compare,
+  differences,
+  expectedFrom,
+  issueTitle,
+  pageText,
   helloGroups,
   keyOf,
   markdown,
@@ -10,6 +14,8 @@ import {
   probeIssuer,
   readHandshake,
   run,
+  syncIssue,
+  watchValue,
 } from './pqc-check.ts';
 
 const u16 = (n: number) => [n >> 8, n & 0xff];
@@ -108,6 +114,49 @@ describe('the post-quantum check', () => {
     });
   });
 
+  it('refuses an issuer whose jwks_uri is not https', async () => {
+    const requested: string[] = [];
+    const fetch = async (url: string) => {
+      requested.push(url);
+      return json({
+        id_token_signing_alg_values_supported: ['RS256'],
+        jwks_uri: 'http://issuer.example/jwks',
+      });
+    };
+    const result = await probeIssuer('https://issuer.example', fetch);
+    expect(result).toMatchObject({
+      verdict: 'error',
+      error: 'not https: http://issuer.example/jwks',
+    });
+    expect(requested).toEqual(['https://issuer.example/.well-known/openid-configuration']);
+  });
+
+  it('falls back to the OAuth server metadata when an issuer has no OpenID discovery', async () => {
+    const requested: string[] = [];
+    const fetch = async (url: string) => {
+      requested.push(url);
+      if (url.endsWith('/openid-configuration')) return new Response('not found', { status: 404 });
+      if (url.endsWith('/oauth-authorization-server'))
+        return json({
+          token_endpoint_auth_signing_alg_values_supported: ['RS256', 'RS384'],
+          jwks_uri: 'https://issuer.example/jwks',
+        });
+      return json({ keys: [{ kty: 'RSA', n: Buffer.alloc(384, 1).toString('base64url') }] });
+    };
+    const result = await probeIssuer('https://issuer.example/', fetch);
+    expect(requested).toEqual([
+      'https://issuer.example/.well-known/openid-configuration',
+      'https://issuer.example/.well-known/oauth-authorization-server',
+      'https://issuer.example/jwks',
+    ]);
+    expect(result).toMatchObject({
+      signingAlgs: [],
+      clientAssertionAlgs: ['RS256', 'RS384'],
+      keys: [{ kty: 'RSA', size: '3072', verdict: 'classical' }],
+      verdict: 'classical',
+    });
+  });
+
   it('a lost hybrid offer in our own client fails the run', async () => {
     const deps = (groups: number[]) => ({
       clientHello: async () => clientHello(groups),
@@ -145,27 +194,128 @@ describe('the post-quantum check', () => {
     expect(() => helloGroups(Buffer.from([0x17, 0, 0, 0, 0, 0]))).toThrow();
   });
 
-  it('marks what changed since the previous run', () => {
-    const report = (group: string, hosts = ['a.example']): Report => ({
+  describe('against the expected state', () => {
+    const report = (group: string): Report => ({
       checkedAt: now().toISOString(),
       runtime: { node: 'v24', openssl: '3.5', offersHybrid: true },
-      hosts: hosts.map((host) => ({
-        host,
-        protocol: 'TLSv1.3',
-        group,
-        leaf: 'RSA 2048',
-        verdict: 'classical',
-      })),
-      issuers: [],
+      hosts: [
+        {
+          host: 'portal.example',
+          protocol: 'TLSv1.3',
+          group,
+          leaf: 'RSA 2048',
+          verdict: 'classical',
+        },
+        { host: 'down.example', protocol: null, verdict: 'error', error: 'ETIMEDOUT' },
+      ],
+      issuers: [
+        {
+          issuer: 'https://issuer.example',
+          signingAlgs: ['RS256'],
+          keys: [
+            { kty: 'RSA', alg: 'RS256', size: '2048', verdict: 'classical' },
+            { kty: 'RSA', size: '2048', verdict: 'classical' },
+          ],
+          verdict: 'classical',
+        },
+      ],
+      watches: [{ id: 'page', url: 'https://page.example', value: 'sha256:aa' }],
     });
-    const compared = compare(
-      report('X25519MLKEM768', ['a.example', 'b.example']),
-      report('X25519'),
-    );
-    expect(compared.hosts.map((h) => h.change)).toEqual(['was X25519 RSA 2048', 'new']);
-    expect(compare(report('X25519'), report('X25519')).hosts[0]?.change).toBe('unchanged');
-    expect(markdown(report('X25519'))).toContain(
-      '| a.example | X25519 | RSA 2048 | classical | first run |',
-    );
+    const expected: Expected = expectedFrom(report('X25519'));
+
+    interface Call {
+      method: string;
+      url: string;
+      body?: Record<string, unknown>;
+    }
+    const github = (openIssues: { number: number; title: string }[]) => {
+      const calls: Call[] = [];
+      const fetch = async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        calls.push({
+          method,
+          url,
+          ...(init?.body ? { body: JSON.parse(String(init.body)) as Record<string, unknown> } : {}),
+        });
+        return method === 'GET' ? json(openIssues) : json({});
+      };
+      return { calls, fetch };
+    };
+    const token = ['test', 'token'].join('-');
+
+    it('the expected state taken from a report matches it, ignoring unreachable hosts', () => {
+      expect(expected.hosts).toEqual({ 'portal.example': { group: 'X25519', leaf: 'RSA 2048' } });
+      expect(expected.issuers['https://issuer.example']).toEqual({
+        algs: ['RS256'],
+        keys: ['RSA 2048'],
+      });
+      expect(differences(report('X25519'), expected)).toEqual([]);
+    });
+
+    it('a better group is a difference too', () => {
+      expect(differences(report('X25519MLKEM768'), expected)).toEqual([
+        {
+          kind: 'host',
+          id: 'portal.example',
+          expected: 'X25519 RSA 2048',
+          actual: 'X25519MLKEM768 RSA 2048',
+        },
+      ]);
+    });
+
+    it('a changed host opens the issue', async () => {
+      const { calls, fetch } = github([]);
+      const found = differences(report('X25519MLKEM768'), expected);
+      const action = await syncIssue({ found, repo: 'org/repo', token, fetch });
+      expect(action).toBe('open');
+      const created = calls.find(
+        (c) => c.method === 'POST' && c.url.endsWith('/repos/org/repo/issues'),
+      );
+      expect(created?.body?.title).toBe(issueTitle);
+      expect(String(created?.body?.body)).toContain(
+        '| host portal.example | X25519 RSA 2048 | X25519MLKEM768 RSA 2048 |',
+      );
+    });
+
+    it('a still changed host updates the open issue instead of opening another', async () => {
+      const { calls, fetch } = github([{ number: 7, title: issueTitle }]);
+      const found = differences(report('X25519MLKEM768'), expected);
+      expect(await syncIssue({ found, repo: 'org/repo', token, fetch })).toBe('update');
+      expect(calls.filter((c) => c.method !== 'GET')).toEqual([
+        expect.objectContaining({
+          method: 'PATCH',
+          url: 'https://api.github.com/repos/org/repo/issues/7',
+        }),
+      ]);
+    });
+
+    it('matching expected state closes it', async () => {
+      const { calls, fetch } = github([{ number: 7, title: issueTitle }]);
+      const found = differences(report('X25519'), expected);
+      expect(await syncIssue({ found, repo: 'org/repo', token, fetch })).toBe('close');
+      expect(calls.at(-1)).toEqual({
+        method: 'PATCH',
+        url: 'https://api.github.com/repos/org/repo/issues/7',
+        body: { state: 'closed' },
+      });
+    });
+
+    it('matching expected state with no open issue touches nothing', async () => {
+      const { calls, fetch } = github([]);
+      expect(await syncIssue({ found: [], repo: 'org/repo', token, fetch })).toBe('none');
+      expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    });
+  });
+
+  it('a watched page is hashed on its article text, not its nonces', () => {
+    const page = (nonce: string, text: string) =>
+      `<html><script nonce="${nonce}">x</script><main><nav>Menu</nav><article><h1>Kvantemigrasjon</h1><p>${text}</p></article></main><footer>f</footer></html>`;
+    expect(pageText(page('a', 'Råd'))).toBe('Kvantemigrasjon Råd');
+    const watch = { id: 'nsm', url: 'https://nsm.example' };
+    expect(watchValue(watch, page('a', 'Råd'))).toBe(watchValue(watch, page('b', 'Råd')));
+    expect(watchValue(watch, page('a', 'Råd'))).not.toBe(watchValue(watch, page('a', 'Nye råd')));
+    const spec = { ...watch, contains: 'is not supported' };
+    expect(watchValue(spec, 'TLS 1.3 is not supported')).toBe('still says it');
+    expect(watchValue(spec, 'TLS1_3')).toBe('no longer says it');
   });
 });

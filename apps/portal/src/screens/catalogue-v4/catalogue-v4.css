@@ -377,7 +377,7 @@
 
 .c4-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
   gap: var(--ds-size-5);
   align-items: start;
 }
@@ -851,4 +851,35 @@ textarea.c4-mono {
   align-items: center;
   justify-content: space-between;
   gap: var(--ds-size-2);
+}
+
+.c4-collection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-4);
+}
+
+.c4-collection .source-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-3);
+}
+
+.c4-collection .source-card + .source-card {
+  padding-block-start: var(--ds-size-4);
+  border-block-start: 1px solid var(--ds-color-neutral-border-subtle);
+}
+
+.c4-collection .card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.c4-editable[data-editing]:has(.c4-collection) {
+  grid-column: 1 / -1;
+}
+
+.c4-collection .source-dl dd {
+  margin: 0;
 }

@@ -925,6 +925,7 @@ const tracingRoutes: RouteConfig[] = [
         }),
         'Connections',
       ),
+      401: problem('Not signed in'),
       404: problem('Not a member of the tenant'),
     },
   }),

@@ -105,6 +105,9 @@ param blockOriginDnsZone string = ''
 param keyVaultSecretNames array = []
 param keyVaultPublicNetworkAccess string = 'Enabled'
 
+@description('Object id of the key age workflow\'s identity, which gets Key Vault Reader on genki\'s vault (infra/key-classes.json). Empty: none.')
+param keyAgeReaderPrincipalId string = ''
+
 @description('Object id of the principal that runs deployments; gets AcrPush. Empty to skip.')
 param deployPrincipalId string = ''
 
@@ -474,6 +477,7 @@ module vault 'modules/keyvault.bicep' = if (infra) {
     tags: allTags
     readerPrincipalId: appIdentity.properties.principalId
     publicNetworkAccess: keyVaultPublicNetworkAccess
+    metadataReaderPrincipalId: keyAgeReaderPrincipalId
   }
 }
 
@@ -913,6 +917,7 @@ module alerts 'modules/alerts.bicep' = if (alertsEnabled && infra) {
     backupJobName: apps.outputs.platformBackupJobName
     serviceHealthAlert: serviceHealthAlertEnabled
     mailMaxSeverity: alertMailMaxSeverity
+    keyVaultName: vaultName
   }
 }
 

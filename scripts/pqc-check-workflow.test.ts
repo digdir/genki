@@ -14,21 +14,42 @@ const text = readFileSync(join(import.meta.dirname, '../.github/workflows/pqc-ch
 const workflow = parse(text) as {
   on: Record<string, unknown>;
   permissions: Record<string, string>;
-  jobs: Record<string, { permissions?: unknown; 'continue-on-error'?: unknown; steps: Step[] }>;
+  jobs: Record<
+    string,
+    {
+      if?: string;
+      needs?: string;
+      permissions?: Record<string, string>;
+      'continue-on-error'?: unknown;
+      steps: Step[];
+    }
+  >;
 };
 const steps = Object.values(workflow.jobs).flatMap((job) => job.steps);
-const check = steps.find((step) => step.run?.includes('scripts/pqc-check.ts'));
+const check = workflow.jobs.check?.steps.find((step) => step.run?.includes('scripts/pqc-check.ts'));
+const issue = workflow.jobs.issue;
 
 describe('the weekly post-quantum check workflow', () => {
-  it('runs weekly and by hand', () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
+  it('runs weekly, by hand, and when the expected state changes on main', () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(['push', 'schedule', 'workflow_dispatch']);
     expect(workflow.on.schedule).toEqual([{ cron: '17 5 * * 3' }]);
+    expect(workflow.on.push).toEqual({
+      branches: ['main'],
+      paths: ['scripts/pqc-check.expected.json'],
+    });
   });
 
-  it('reads the repository only, uses no secrets and posts nothing', () => {
+  it('only the issue job on main may write issues, and nothing uses secrets', () => {
     expect(workflow.permissions).toEqual({ contents: 'read' });
-    for (const job of Object.values(workflow.jobs)) expect(job.permissions).toBeUndefined();
-    expect(text).not.toMatch(/secrets\.|GITHUB_TOKEN|github-script|gh (?:issue|pr|api)/);
+    expect(workflow.jobs.check?.permissions).toBeUndefined();
+    expect(issue?.permissions).toEqual({ contents: 'read', issues: 'write' });
+    expect(issue?.needs).toBe('check');
+    expect(issue?.if).toBe("${{ !cancelled() && github.ref == 'refs/heads/main' }}");
+    expect(issue?.steps.at(-1)?.run).toBe(
+      'node scripts/pqc-check.ts issue --report pqc/report.json',
+    );
+    expect(text).not.toMatch(/secrets\.|github-script|gh (?:issue|pr|api)/);
+    expect(text.match(/GITHUB_TOKEN/g)).toHaveLength(1);
   });
 
   it('pins every action to a full commit SHA', () => {
@@ -36,14 +57,13 @@ describe('the weekly post-quantum check workflow', () => {
       expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
   });
 
-  it('fails only when the script does, and compares with the previous report', () => {
+  it('fails only when the script does, and compares with the committed expected state, not a cache', () => {
     expect(check?.run).toBe(
-      'node scripts/pqc-check.ts --previous pqc/report.json --out pqc/report.json >> "$GITHUB_STEP_SUMMARY"',
+      'node scripts/pqc-check.ts --out pqc/report.json >> "$GITHUB_STEP_SUMMARY"',
     );
     for (const job of Object.values(workflow.jobs))
       expect(job['continue-on-error']).toBeUndefined();
-    const cache = steps.find((s) => s.uses?.startsWith('actions/cache@'));
-    expect(cache?.with).toMatchObject({ path: 'pqc', 'restore-keys': 'pqc-check-' });
+    expect(steps.some((s) => s.uses?.startsWith('actions/cache@'))).toBe(false);
   });
 
   it('uploads the JSON report even when the run fails', () => {

@@ -26,7 +26,8 @@ export const integrationGroups = (tools: ToolOption[]) => {
   return [...groups.entries()].map(([name, list]) => ({ name, tools: list }));
 };
 
-const Picker = () => {
+/** The Katalog list for one section: document collections, or tools. */
+const Picker = ({ kind }: { kind: 'knowledge' | 'tools' }) => {
   const t = useT();
   const { definition, datasets = [], tools = [], patch } = useServiceV3();
   const [query, setQuery] = useState('');
@@ -37,11 +38,14 @@ const Picker = () => {
   const chosenTools = new Set(toolRefsOf(definition.spec));
   const hit = (...texts: string[]) =>
     texts.some((text) => text.toLowerCase().includes(query.trim().toLowerCase()));
-  const freeSets = datasets.filter((d) => !chosenSets.has(d.id));
+  const freeSets = kind === 'knowledge' ? datasets.filter((d) => !chosenSets.has(d.id)) : [];
   // A platform tool the strategy cannot call is not offered (#669).
   const blockOf = (x: ToolOption) =>
     x.platform ? platformToolBlock(x.platform, definition.spec) : undefined;
-  const freeTools = tools.filter((x) => !chosenTools.has(x.ref) && blockOf(x) !== 'strategy');
+  const freeTools =
+    kind === 'tools'
+      ? tools.filter((x) => !chosenTools.has(x.ref) && blockOf(x) !== 'strategy')
+      : [];
   const searching = query.trim() !== '';
   const sets = freeSets.filter((d) => hit(d.name));
   const found = searching
@@ -186,19 +190,9 @@ const Group = ({ title, children }: { title: string; children: ReactNode }) => {
   );
 };
 
-export const SourcesSection = () => {
+const RemoveButton = ({ name, onRemove }: { name: string; onRemove: () => void }) => {
   const t = useT();
-  const { definition, inUse, datasets, tools, patch, readOnly, isNew } = useServiceV3();
-  const [adding, setAdding] = useState(
-    () => isNew && datasetsOf(definition.spec).length + toolRefsOf(definition.spec).length === 0,
-  );
-  const refs = datasetsOf(definition.spec);
-  const toolRefs = toolRefsOf(definition.spec);
-  const toolOf = (ref: string) => tools?.find((x) => x.ref === ref);
-  const builtIn = (ref: string) => builtInTools.find((x) => x.ref === ref);
-  const builtInName = (ref: string) =>
-    ref === 'rag@1' ? t('v3Setup.toolSearch') : builtIn(ref)?.name;
-  const remove = (name: string, onRemove: () => void) => (
+  return (
     <Button
       variant="tertiary"
       data-size="sm"
@@ -208,16 +202,46 @@ export const SourcesSection = () => {
       {t('v3Setup.remove')}
     </Button>
   );
+};
+
+/** «Legg til fra Katalog», with the section's Katalog list under it. */
+const AddFromCatalog = ({
+  kind,
+  startOpen,
+}: {
+  kind: 'knowledge' | 'tools';
+  startOpen: boolean;
+}) => {
+  const t = useT();
+  const { readOnly } = useServiceV3();
+  const [adding, setAdding] = useState(startOpen);
+  if (readOnly) return null;
+  return (
+    <div className="v3-setup-add" data-open={adding || undefined}>
+      <Button
+        variant="tertiary"
+        data-size="sm"
+        aria-expanded={adding}
+        onClick={() => setAdding(!adding)}
+      >
+        <Icon icon={adding ? ChevronUpIcon : PlusIcon} size={18} />
+        {adding ? t('v3Setup.hide') : t('v3Setup.addFromCatalog')}
+      </Button>
+      {adding ? <Picker kind={kind} /> : null}
+    </div>
+  );
+};
+
+/** Kunnskap: the document collections the service answers from. */
+export const SourcesSection = () => {
+  const t = useT();
+  const { definition, inUse, datasets, patch, readOnly, isNew } = useServiceV3();
+  const [startOpen] = useState(() => isNew && datasetsOf(definition.spec).length === 0);
+  const refs = datasetsOf(definition.spec);
   const namesOf = (spec: ServiceSpec) =>
-    [
-      ...datasetsOf(spec).map(
-        (ref) => datasets?.find((d) => d.id === ref.dataset)?.name ?? datasetName(ref.dataset),
-      ),
-      ...toolRefsOf(spec).map((ref) => {
-        const tool = toolOf(ref);
-        return tool ? tool.name : (builtInName(ref) ?? ref);
-      }),
-    ].join(', ') || t('v3Setup.nothing');
+    datasetsOf(spec)
+      .map((ref) => datasets?.find((d) => d.id === ref.dataset)?.name ?? datasetName(ref.dataset))
+      .join(', ') || t('v3Setup.nothing');
   const inUseNote =
     inUse && namesOf(inUse.spec) !== namesOf(definition.spec) ? namesOf(inUse.spec) : undefined;
   const removeDataset = (id: string) =>
@@ -236,7 +260,7 @@ export const SourcesSection = () => {
       inUseNote={inUseNote}
     >
       <div className="v3-setup-rows">
-        {readOnly && refs.length + toolRefs.length === 0 ? (
+        {readOnly && refs.length === 0 ? (
           <Paragraph data-size="sm" className="v3-setup-meta">
             {t('v3Setup.noSources')}
           </Paragraph>
@@ -258,54 +282,81 @@ export const SourcesSection = () => {
                   ? t('v3Setup.documents', { count: option.documents })
                   : undefined
               }
-              action={remove(name, () => removeDataset(ref.dataset))}
+              action={<RemoveButton name={name} onRemove={() => removeDataset(ref.dataset)} />}
             />
           );
         })}
-        <div id="omrade-tools" className="v3-setup-rows">
-          {toolRefs.length ? <RowsTitle>{t('v3Setup.groupTools')}</RowsTitle> : null}
-          {toolRefs.map((ref) => {
-            const tool = toolOf(ref);
-            const name = tool ? tool.name : (builtInName(ref) ?? ref);
-            return (
-              <SetupRow
-                key={ref}
-                rowKey={`tool-${ref}`}
-                icon={WrenchIcon}
-                label={name}
-                meta={
-                  tool
-                    ? tool.platform
-                      ? (platformToolReason(
-                          platformToolBlock(tool.platform, definition.spec),
-                          definition.spec,
-                          t,
-                          t('v3Setup.platformToolNeedsDataset'),
-                        ) ?? tool.description)
-                      : tool.connection
-                    : ref === 'rag@1'
-                      ? t('v3Setup.toolSearchWhat')
-                      : builtIn(ref)?.reach
-                }
-                action={remove(name, () => patch((cur) => withTool(cur.spec, ref, false)))}
-              />
-            );
-          })}
-        </div>
-        {readOnly ? null : (
-          <div className="v3-setup-add" data-open={adding || undefined}>
-            <Button
-              variant="tertiary"
-              data-size="sm"
-              aria-expanded={adding}
-              onClick={() => setAdding(!adding)}
-            >
-              <Icon icon={adding ? ChevronUpIcon : PlusIcon} size={18} />
-              {adding ? t('v3Setup.hide') : t('v3Setup.addFromCatalog')}
-            </Button>
-            {adding ? <Picker /> : null}
-          </div>
-        )}
+        <AddFromCatalog kind="knowledge" startOpen={startOpen} />
+      </div>
+    </SetupSection>
+  );
+};
+
+/** Verktøy: the platform and integration tools the service may call while it answers. */
+export const ToolsSection = () => {
+  const t = useT();
+  const { definition, inUse, tools, patch, readOnly, isNew } = useServiceV3();
+  const [startOpen] = useState(() => isNew && toolRefsOf(definition.spec).length === 0);
+  const toolRefs = toolRefsOf(definition.spec);
+  const toolOf = (ref: string) => tools?.find((x) => x.ref === ref);
+  const builtIn = (ref: string) => builtInTools.find((x) => x.ref === ref);
+  const builtInName = (ref: string) =>
+    ref === 'rag@1' ? t('v3Setup.toolSearch') : builtIn(ref)?.name;
+  const nameOf = (ref: string) => {
+    const tool = toolOf(ref);
+    return tool ? tool.name : (builtInName(ref) ?? ref);
+  };
+  const namesOf = (spec: ServiceSpec) =>
+    toolRefsOf(spec).map(nameOf).join(', ') || t('v3Setup.nothing');
+  const inUseNote =
+    inUse && namesOf(inUse.spec) !== namesOf(definition.spec) ? namesOf(inUse.spec) : undefined;
+  return (
+    <SetupSection
+      id="omrade-tools"
+      title={t('v3Setup.toolsTitle')}
+      lead={t('v3Setup.toolsLead')}
+      question={t('v3Setup.toolsAsk')}
+      inUseNote={inUseNote}
+    >
+      <div className="v3-setup-rows">
+        {readOnly && toolRefs.length === 0 ? (
+          <Paragraph data-size="sm" className="v3-setup-meta">
+            {t('v3Setup.noTools')}
+          </Paragraph>
+        ) : null}
+        {toolRefs.map((ref) => {
+          const tool = toolOf(ref);
+          const name = nameOf(ref);
+          return (
+            <SetupRow
+              key={ref}
+              rowKey={`tool-${ref}`}
+              icon={WrenchIcon}
+              label={name}
+              meta={
+                tool
+                  ? tool.platform
+                    ? (platformToolReason(
+                        platformToolBlock(tool.platform, definition.spec),
+                        definition.spec,
+                        t,
+                        t('v3Setup.platformToolNeedsDataset'),
+                      ) ?? tool.description)
+                    : tool.connection
+                  : ref === 'rag@1'
+                    ? t('v3Setup.toolSearchWhat')
+                    : builtIn(ref)?.reach
+              }
+              action={
+                <RemoveButton
+                  name={name}
+                  onRemove={() => patch((cur) => withTool(cur.spec, ref, false))}
+                />
+              }
+            />
+          );
+        })}
+        <AddFromCatalog kind="tools" startOpen={startOpen} />
       </div>
     </SetupSection>
   );

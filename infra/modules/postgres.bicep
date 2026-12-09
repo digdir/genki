@@ -32,7 +32,7 @@ param sharedPreloadLibraries string = ''
 @description('max_connections; 0 leaves it. Azure keeps the first SKU\'s value through a resize. Static: it takes effect after a restart.')
 param maxConnections int = 0
 
-@description('ssl_min_protocol_version; empty leaves the server default, TLSv1.2.')
+@description('ssl_min_protocol_version; empty leaves the current value (Azure\'s default is TLSv1.2), so set TLSv1.2 explicitly to go back.')
 @allowed(['', 'TLSv1.2', 'TLSv1.3'])
 param sslMinProtocolVersion string = ''
 

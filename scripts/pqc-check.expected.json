@@ -1,0 +1,108 @@
+{
+  "hosts": {
+    "portal.genki.digdir.cloud": {
+      "group": "X25519",
+      "leaf": "RSA 2048"
+    },
+    "api.genki.digdir.cloud": {
+      "group": "X25519",
+      "leaf": "RSA 2048"
+    },
+    "console.genki.digdir.cloud": {
+      "group": "X25519",
+      "leaf": "RSA 2048"
+    },
+    "assistant.genki.digdir.cloud": {
+      "group": "X25519",
+      "leaf": "RSA 2048"
+    },
+    "login.apps.genki.digdir.cloud": {
+      "group": "X25519",
+      "leaf": "RSA 2048"
+    },
+    "kunnskap.apps.genki.digdir.cloud": {
+      "group": "X25519",
+      "leaf": "RSA 2048"
+    },
+    "login.microsoftonline.com": {
+      "group": "secp384r1",
+      "leaf": "RSA 2048"
+    },
+    "genki-test-ai.openai.azure.com": {
+      "group": "secp384r1",
+      "leaf": "RSA 2048"
+    },
+    "genki-test-ai.services.ai.azure.com": {
+      "group": "secp384r1",
+      "leaf": "RSA 2048"
+    },
+    "idporten.no": {
+      "group": "X25519",
+      "leaf": "RSA 2048"
+    },
+    "login.ansattporten.no": {
+      "group": "X25519",
+      "leaf": "RSA 2048"
+    },
+    "maskinporten.no": {
+      "group": "X25519",
+      "leaf": "RSA 2048"
+    },
+    "platform.altinn.no": {
+      "group": "X25519MLKEM768",
+      "leaf": "RSA 2048"
+    },
+    "platform.tt02.altinn.no": {
+      "group": "X25519MLKEM768",
+      "leaf": "RSA 2048"
+    },
+    "api.aivar.no": {
+      "group": "X25519MLKEM768",
+      "leaf": "RSA 2048"
+    },
+    "fulcio.sigstore.dev": {
+      "group": "X25519MLKEM768",
+      "leaf": "RSA 2048"
+    },
+    "rekor.sigstore.dev": {
+      "group": "X25519MLKEM768",
+      "leaf": "RSA 2048"
+    },
+    "token.actions.githubusercontent.com": {
+      "group": "X25519",
+      "leaf": "RSA 4096"
+    }
+  },
+  "issuers": {
+    "https://login.microsoftonline.com/cd0026d8-283b-4a55-9bfa-d0ef4a8ba21c/v2.0": {
+      "algs": ["RS256"],
+      "keys": ["RSA 2048"]
+    },
+    "https://idporten.no": {
+      "algs": ["RS256"],
+      "keys": ["RSA 2048", "RSA 3072"]
+    },
+    "https://ansattporten.no": {
+      "algs": ["RS256"],
+      "keys": ["RSA 2048", "RSA 3072"]
+    },
+    "https://maskinporten.no/": {
+      "algs": [],
+      "keys": ["RSA 3072"]
+    },
+    "https://token.actions.githubusercontent.com": {
+      "algs": ["RS256"],
+      "keys": ["RSA 2048"]
+    }
+  },
+  "watches": {
+    "nsm-kvantemigrasjon": "sha256:917a6e3cdd3f0be938b7df460f03cb1dcb878df19c9e56a347e9fc1e72aa18ba",
+    "azure-storage-tls-1-3": "still says it"
+  },
+  "knownGaps": [
+    {
+      "what": "Azure Storage minimumTlsVersion stays TLS1_2 in infra/modules/storage.bicep and platform-backup.bicep",
+      "why": "The Storage API lists TLS1_3 but says a TLS 1.3 minimum is not supported; the azure-storage-tls-1-3 watch reports when that sentence goes"
+    }
+  ]
+}

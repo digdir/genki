@@ -203,6 +203,7 @@ export const steps = defineNamespace({
   timeBudgetLoop: 'Agenten sluttet å søke og lese for å holde tidsgrensen på {seconds} sekunder.',
   timeBudgetFinalize:
     'Tidsgrensen på {seconds} sekunder var nådd, så dette ble ikke gjort: {skipped}.',
+  timeBudgetStopped: 'Stoppet da tiden var brukt opp',
   timeBudgetCitations: 'fotnotene',
   timeBudgetVerifier: 'kontrollen av svaret',
   exhausted: 'Agenten brukte opp alle rundene ({count}) uten et ferdig svar.',

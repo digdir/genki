@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: '17 5 * * 3'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/pqc-check.expected.json]
 
 permissions:
   contents: read
@@ -17,13 +20,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: pqc
-          key: pqc-check-${{ github.run_id }}
-          restore-keys: pqc-check-
       - run: mkdir -p pqc
-      - run: node scripts/pqc-check.ts --previous pqc/report.json --out pqc/report.json >> "$GITHUB_STEP_SUMMARY"
+      - run: node scripts/pqc-check.ts --out pqc/report.json >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -31,3 +29,25 @@ jobs:
           path: pqc/report.json
           if-no-files-found: warn
           retention-days: 90
+
+  issue:
+    needs: check
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pqc-check
+          path: pqc
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PQC_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/pqc-check.ts issue --report pqc/report.json
