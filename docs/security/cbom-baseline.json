@@ -1,0 +1,1136 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "genki",
+      "name": "genki"
+    },
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "genki scripts/cbom.ts"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/aes-256-gcm",
+      "name": "AES-256-GCM",
+      "description": "AES with a 256-bit key in GCM mode",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "256",
+          "mode": "gcm",
+          "cryptoFunctions": ["encrypt"],
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/sessions.ts",
+            "line": 131,
+            "symbol": "createCipheriv",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/bff/sessions.ts",
+            "line": 140,
+            "symbol": "createDecipheriv",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-postgres/src/crypto.ts",
+            "line": 28,
+            "symbol": "createCipheriv",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-postgres/src/crypto.ts",
+            "line": 36,
+            "symbol": "createDecipheriv",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/security-sweep.ts",
+            "line": 263,
+            "symbol": "createCipheriv",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/security-sweep.ts",
+            "line": 286,
+            "symbol": "createDecipheriv",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "AES"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "encryption"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/hkdf-sha256",
+      "name": "HKDF-SHA256",
+      "description": "HKDF with SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "parameterSetIdentifier": "256",
+          "cryptoFunctions": ["keyderive"]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/platform-login.ts",
+            "line": 105,
+            "symbol": "hkdfSync",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/content-rewrap.ts",
+            "line": 39,
+            "symbol": "hkdfSync",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "HKDF"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key derivation"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/hmac-sha256",
+      "name": "HMAC-SHA256",
+      "description": "HMAC with SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "parameterSetIdentifier": "256",
+          "cryptoFunctions": ["tag"]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/bff.ts",
+            "line": 667,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/sink-labels.ts",
+            "line": 172,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/composition/src/webhook-signature.ts",
+            "line": 6,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/identity/src/altinn-people.ts",
+            "line": 28,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 232,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 538,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 585,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/operations/src/module.ts",
+            "line": 129,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/operations/src/module.ts",
+            "line": 138,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-langfuse/src/exporter.ts",
+            "line": 84,
+            "symbol": "createHmac",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "HMAC"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "message authentication"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/md5",
+      "name": "MD5",
+      "description": "MD5 hash",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "parameterSetIdentifier": "128",
+          "cryptoFunctions": ["digest"]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "packages/valuehash/src/index.ts",
+            "line": 138,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "MD5"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "hashing"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "weak"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ml-dsa-87",
+      "name": "ML-DSA-87",
+      "description": "ML-DSA-87 signature (FIPS 204)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "87",
+          "cryptoFunctions": ["keygen"],
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/key-rotate.ts",
+            "line": 55,
+            "symbol": "generateKeyPairSync",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "ML-DSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rs256",
+      "name": "RS256",
+      "description": "RSASSA-PKCS1-v1_5 with SHA-256 (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "padding": "pkcs1v15",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 156,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 182,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 50,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 11,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 35,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 37,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 573,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 51,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 88,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 662,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rsa",
+      "name": "RSA",
+      "description": "RSA key pair",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "cryptoFunctions": ["keygen"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/key-rotate.ts",
+            "line": 54,
+            "symbol": "generateKeyPairSync",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rsa-oaep-sha256",
+      "name": "RSA-OAEP-SHA256",
+      "description": "RSAES-OAEP with SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "padding": "oaep",
+          "cryptoFunctions": ["encrypt"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/security-sweep.ts",
+            "line": 269,
+            "symbol": "publicEncrypt",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/security-sweep.ts",
+            "line": 282,
+            "symbol": "privateDecrypt",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key wrapping"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/sha-1",
+      "name": "SHA-1",
+      "description": "SHA-1 hash",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "parameterSetIdentifier": "160",
+          "cryptoFunctions": ["digest"]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "packages/operations/src/websocket.ts",
+            "line": 92,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/valuehash/src/index.ts",
+            "line": 138,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "SHA-1"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "hashing"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "weak"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/sha-256",
+      "name": "SHA-256",
+      "description": "SHA-256 hash",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "parameterSetIdentifier": "256",
+          "cryptoFunctions": ["digest"],
+          "nistQuantumSecurityLevel": 2
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/admin-mcp/src/login.ts",
+            "line": 38,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/app-guests.ts",
+            "line": 219,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/assembly.ts",
+            "line": 35,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/bff/bff.ts",
+            "line": 186,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/bff/bff.ts",
+            "line": 195,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 43,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/bff/sessions.ts",
+            "line": 53,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 39,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/block-bundles.ts",
+            "line": 13,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/block-frame-runtime.ts",
+            "line": 71,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/definition-subject.ts",
+            "line": 15,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/demo-director-routes.ts",
+            "line": 165,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/demo-director.ts",
+            "line": 39,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/demos.ts",
+            "line": 725,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/design-connector/grants.ts",
+            "line": 61,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/design-connector/oauth.ts",
+            "line": 89,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/design-connector/oauth.ts",
+            "line": 92,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/design-connector/oauth.ts",
+            "line": 93,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/design-connector/oauth.ts",
+            "line": 97,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/draft-runner.ts",
+            "line": 507,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/live-drafts/module.ts",
+            "line": 75,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/look-stylesheets.ts",
+            "line": 46,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/schemas.ts",
+            "line": 425,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/api/src/themes.ts",
+            "line": 201,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/assistant/src/login.ts",
+            "line": 71,
+            "symbol": "subtle.digest",
+            "additionalContext": "webcrypto"
+          },
+          {
+            "location": "apps/parity/src/playback.ts",
+            "line": 77,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "apps/portal/src/screens/design/definitions.ts",
+            "line": 64,
+            "symbol": "subtle.digest",
+            "additionalContext": "webcrypto"
+          },
+          {
+            "location": "apps/worker/src/hostname-dns.ts",
+            "line": 40,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "examples/team-frontend/genki.ts",
+            "line": 121,
+            "symbol": "subtle.digest",
+            "additionalContext": "webcrypto"
+          },
+          {
+            "location": "packages/composition/src/lookup-text.ts",
+            "line": 11,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/composition/src/operation-try.ts",
+            "line": 67,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/composition/src/state-accounts-rows.ts",
+            "line": 50,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/eval/src/drafting.ts",
+            "line": 130,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/guardrails/src/answer-language.ts",
+            "line": 124,
+            "symbol": "subtle.digest",
+            "additionalContext": "webcrypto"
+          },
+          {
+            "location": "packages/identity/src/altinn-people.ts",
+            "line": 56,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/identity/src/api-keys.ts",
+            "line": 86,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 169,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 170,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 614,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/ingest/src/cellar.ts",
+            "line": 600,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/ingest/src/docling.ts",
+            "line": 532,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/ingest/src/document-records.ts",
+            "line": 90,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/ingest/src/documents.ts",
+            "line": 155,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/ingest/src/documents.ts",
+            "line": 173,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/ingest/src/kudos.ts",
+            "line": 543,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/ingest/src/phrase-archive.ts",
+            "line": 167,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/ingest/src/pipeline-sources.ts",
+            "line": 1055,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/ingest/src/stored-converter.ts",
+            "line": 141,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/jobs/src/trigger-runs.ts",
+            "line": 14,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/kernel/src/kernel.ts",
+            "line": 121,
+            "symbol": "subtle.digest",
+            "additionalContext": "webcrypto"
+          },
+          {
+            "location": "packages/kernel/src/media.ts",
+            "line": 200,
+            "symbol": "subtle.digest",
+            "additionalContext": "webcrypto"
+          },
+          {
+            "location": "packages/operations/src/contract.ts",
+            "line": 431,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/operations/src/encoding.ts",
+            "line": 107,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/operations/src/module.ts",
+            "line": 36,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/operations/src/module.ts",
+            "line": 124,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/port-blob/src/blob.ts",
+            "line": 83,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/port-blob/src/native-output.ts",
+            "line": 85,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/port-embedding/src/testing.ts",
+            "line": 11,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/port-knowledge/src/conversions.ts",
+            "line": 216,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/port-knowledge/src/tombstone.ts",
+            "line": 5,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-documents/src/index.ts",
+            "line": 215,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-langfuse/src/sink.ts",
+            "line": 12,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-langfuse/src/spans.ts",
+            "line": 44,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-pgvector/src/partitions.ts",
+            "line": 275,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-pgvector/src/private-space.ts",
+            "line": 152,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-postgres/src/conversations.ts",
+            "line": 59,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-postgres/src/leader-lease.ts",
+            "line": 5,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-postgres/src/rewrap.ts",
+            "line": 83,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-postgres/src/user-memory.ts",
+            "line": 34,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/providers-postgres/src/user-projects.ts",
+            "line": 25,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "packages/valuehash/src/index.ts",
+            "line": 138,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/assembly-build.ts",
+            "line": 21,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/block-preview-renderer.ts",
+            "line": 38,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/conversions-check.ts",
+            "line": 12,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/demo.ts",
+            "line": 857,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/hostname-binder.ts",
+            "line": 80,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/review-cross.ts",
+            "line": 890,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/review-run.ts",
+            "line": 108,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/security-sweep.ts",
+            "line": 253,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/sweep-triage.ts",
+            "line": 35,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "SHA-2"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "hashing"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/unresolved-jose",
+      "name": "unresolved (jose)",
+      "description": "chosen at run time or from a value the scanner cannot follow",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "unknown",
+          "cryptoFunctions": ["other", "sign", "verify"]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 35,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 37,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 640,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 52,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "unresolved"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "unknown"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/unresolved-node-crypto",
+      "name": "unresolved (node:crypto)",
+      "description": "chosen at run time or from a value the scanner cannot follow",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "unknown",
+          "cryptoFunctions": ["sign"]
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/key-rotate.ts",
+            "line": 70,
+            "symbol": "sign",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "unresolved"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "signing"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "unknown"
+        }
+      ]
+    }
+  ]
+}

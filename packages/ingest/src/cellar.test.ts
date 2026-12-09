@@ -5,6 +5,7 @@ import {
   cellarMaxTextBytes,
   cellarListing,
   cellarNarrowing,
+  cellarReaderVersion,
   cellarSourceSpec,
   type CellarFetch,
   type CellarRecord,
@@ -215,8 +216,9 @@ const fakeCellar = (fake: FakeCellar) => {
       const kept = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
       return json(200, { results: { bindings: kept } });
     }
-    const celex = url.slice(url.lastIndexOf('/') + 1);
-    const text = fake.texts?.[celex];
+    // CELLAR answers 404 to a CELEX whose brackets or slashes are not percent-encoded.
+    const segment = url.slice(url.lastIndexOf('/') + 1);
+    const text = /[()]/.test(segment) ? undefined : fake.texts?.[decodeURIComponent(segment)];
     if (!text)
       return { status: 404, headers: { get: () => null }, text: async () => '', body: null };
     const chunks = (text.chunks ?? [text.body ?? '']).map((c) => new TextEncoder().encode(c));
@@ -647,6 +649,73 @@ describe('the cellar listing', () => {
     );
     expect(doc.skip).toBeUndefined();
     expect(doc.texts[0]).toContain('EFTA States shall act.');
+  });
+
+  it('a CELEX with a bracketed suffix is fetched from CELLAR with its brackets percent-encoded', async () => {
+    const corrigendum: FakeWork = { ...beefDecision, celex: '32012D0281(01)', title: 'Decision' };
+    const { listed, access, sent } = await listAll({
+      works: [corrigendum],
+      texts: { [corrigendum.celex]: { body: ojAct({ '1': 'The bracketed act applies.' }) } },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, corrigendum.celex).record,
+    );
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('The bracketed act applies.');
+    expect(sent.map((s) => s.url)).toContain(
+      'https://publications.europa.eu/resource/celex/32012D0281%2801%29',
+    );
+  });
+
+  it('a CELEX with slashes is accepted and fetched with its slashes percent-encoded', async () => {
+    const ksg: FakeWork = { ...beefDecision, celex: '11979H/DEC/KSG', title: 'ECSC decision' };
+    const { listed, access, sent } = await listAll({
+      works: [ksg],
+      texts: { [ksg.celex]: { body: ojAct({ '1': 'Coal and steel shall be traded.' }) } },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, ksg.celex).record,
+    );
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('Coal and steel shall be traded.');
+    expect(sent.map((s) => s.url)).toContain(
+      'https://publications.europa.eu/resource/celex/11979H%2FDEC%2FKSG',
+    );
+  });
+
+  it('a document whose CELEX has a slash gets a file name with no slash', async () => {
+    const ksg: FakeWork = { ...beefDecision, celex: '11985I/DEC/CEE/EUR', title: 'Decision' };
+    const { listed, access } = await listAll({
+      works: [ksg],
+      texts: { [ksg.celex]: { body: ojAct({ '1': 'It applies.' }) } },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, ksg.celex).record,
+    );
+    expect(doc.name).toBe('11985I_DEC_CEE_EUR.xhtml');
+  });
+
+  it('every cellar record carries the reader version in its listing, never in its fields', async () => {
+    const amended: FakeWork = {
+      ...aiAct,
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
+    };
+    const { listed, complete } = await listAll({ works: [amended, beefDecision] });
+    expect(listed.length).toBe(3);
+    for (const doc of listed) {
+      expect(doc.metadata.reader).toBe(cellarReaderVersion);
+      expect(doc.record).not.toHaveProperty('reader');
+      expect((doc.record as unknown as CellarRecord).fields).not.toHaveProperty('reader');
+    }
+    // A record a reader before this one stored or skipped is read once more.
+    const earlier = listed.map((d) => {
+      const metadata = { ...d.metadata };
+      delete metadata.reader;
+      return { ...owned(d), metadataHash: metadataHash(metadata), state: 'skipped' as const };
+    });
+    const plan = planRun(listed, earlier, { complete, deletes: 'listed' });
+    expect(plan.counts).toEqual({ new: 0, changed: 3, deleted: 0, unchanged: 0 });
   });
 
   it('a record that is not a cellar document is refused naming the field that is wrong, never its value', async () => {
