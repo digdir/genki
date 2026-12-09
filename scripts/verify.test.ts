@@ -513,6 +513,13 @@ describe('the tests that read files from disk', () => {
     for (const path of ['Dockerfile', 'compose.yaml'])
       expect(diskTestsToRun([readsDockerfile], [path], false), path).toHaveLength(1);
     expect(diskTestsToRun([readsDockerfile], ['README.md'], false)).toHaveLength(0);
+    const fromRoot = placeTest(
+      'scripts/x.test.ts',
+      'readFileSync(`${root}/Dockerfile`);',
+      topLevel,
+      ['Dockerfile'],
+    );
+    expect(diskTestsToRun([fromRoot], ['Dockerfile'], false)).toHaveLength(1);
   });
 
   it('runs every file-reading test after a package.json, vitest config or workflow change, and with --all', () => {

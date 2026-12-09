@@ -217,6 +217,7 @@ const namedFolder = (
   if (fromVariable.test(literal)) {
     const rest = literal.replace(fromVariable, '');
     if (rest.split('/').includes('..')) return unplaced;
+    if (rootFiles.has(rest)) return rest;
     return folderOf(rest.split('/'), topLevel);
   }
   if (literal.startsWith('$')) return undefined;
