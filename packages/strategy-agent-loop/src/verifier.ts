@@ -47,14 +47,45 @@ const abbreviations = new Set([
   'vol',
   'mill',
   'mrd',
+  'prop',
+  'meld',
+  'st',
+  'innst',
+  'dok',
+  'kl',
+  'dvs',
+  'evt',
+  'iht',
+  'ift',
+  'mht',
+  'jfr',
+  'inkl',
+  'ekskl',
+  'tab',
 ]);
+const softAbbreviations = new Set(['pst', 'mv', 'm.v', 'osv', 'o.l', 'm.m', 'mfl', 'm.fl', 'etc']);
+const startsSentence = /[\p{Lu}\p{N}*_«"#]/u;
+const pageNote = /\((?:s|ss|p|pp|side|sidene|page|pages)\.?\s?\d[^()\n]{0,30}\)/iuy;
 
-const endsAbbreviation = (text: string, dot: number) => {
+const wordBefore = (text: string, dot: number) => {
   const word = /[\p{L}.]/u;
   let start = dot;
   while (start > Math.max(0, dot - 6) && word.test(text[start - 1] as string)) start -= 1;
-  if (start > 0 && word.test(text[start - 1] as string)) return false;
-  return abbreviations.has(text.slice(start, dot).toLowerCase());
+  if (start > 0 && word.test(text[start - 1] as string)) return '';
+  return text.slice(start, dot).toLowerCase();
+};
+
+const endsAbbreviation = (text: string, dot: number) => abbreviations.has(wordBefore(text, dot));
+
+const continuesAfterDot = (text: string, dot: number, next: number) => {
+  const c = text[next] as string;
+  if (/\p{Ll}/u.test(c)) return true;
+  return softAbbreviations.has(wordBefore(text, dot)) && !startsSentence.test(c);
+};
+
+const noteEnd = (line: string, at: number) => {
+  pageNote.lastIndex = at;
+  return pageNote.test(line) ? pageNote.lastIndex : at;
 };
 
 const markerEnd = (line: string, at: number) => {
@@ -80,7 +111,8 @@ const sentencesOf = (text: string): { text: string; after: string }[] => {
     for (;;) {
       let k = end;
       while (k < text.length && (text[k] === ' ' || text[k] === '\t')) k += 1;
-      const next = markerEnd(text, k);
+      const marker = markerEnd(text, k);
+      const next = marker === k ? noteEnd(text, k) : marker;
       if (next === k) break;
       end = next;
     }
@@ -88,6 +120,10 @@ const sentencesOf = (text: string): { text: string; after: string }[] => {
     while (space < text.length && /\s/.test(text[space] as string)) space += 1;
     if (space === end || space === text.length) {
       i = end;
+      continue;
+    }
+    if (text[i] === '.' && continuesAfterDot(text, i, space)) {
+      i = space;
       continue;
     }
     pieces.push({ text: text.slice(start, end), after: text.slice(end, space) });
@@ -127,15 +163,93 @@ export const segmentAnswer = (answer: string): AnswerLine[] => {
   });
 };
 
-export const joinAnswer = (lines: AnswerLine[], keep: (segment: AnswerSegment) => boolean) => {
-  const out: string[] = [];
-  for (const line of lines) {
+const tableRule = /^\|[\s|:-]*$/;
+const leadIn = /:(?:\*\*|__)?\s*$/;
+
+const headingLevel = (text: string) => {
+  const hashes = /^(#{1,6})\s/.exec(text);
+  if (hashes) return (hashes[1] as string).length;
+  return /^(\*\*|__)[^*_\n]+\1:?$/.test(text) ? 7 : 0;
+};
+
+interface Row {
+  line: AnswerLine;
+  kept: AnswerSegment[];
+  original: string;
+  level: number;
+}
+
+const rowsOf = (lines: AnswerLine[], keep: (segment: AnswerSegment) => boolean): Row[] => {
+  let fenced = false;
+  return lines.map((line) => {
     const left = line.segments.filter(keep);
     const kept =
       left.length < line.segments.length ? left.filter((s) => /\p{L}/u.test(s.text)) : left;
-    if (line.segments.length && !kept.length) continue;
+    const original = (line.prefix + line.segments.map((s) => s.text).join(' ')).trim();
+    const fence = original.startsWith('```');
+    const level = fenced || fence ? 0 : headingLevel(original);
+    if (fence) fenced = !fenced;
+    return { line, kept, original, level };
+  });
+};
+
+const gone = (row: Row) => row.line.segments.length > 0 && row.kept.length === 0;
+
+const dropEmptyTables = (rows: Row[]) => {
+  for (let i = 0; i < rows.length;) {
+    let j = i;
+    while (j < rows.length && (rows[j] as Row).original.startsWith('|')) j += 1;
+    if (j === i) {
+      i += 1;
+      continue;
+    }
+    const table = rows.slice(i, j);
+    const rule = table.findIndex((r) => tableRule.test(r.original));
+    const data = rule < 0 ? [] : table.slice(rule + 1);
+    if (data.length && data.every(gone)) for (const r of table) r.kept = [];
+    i = j;
+  }
+};
+
+const dropOrphanLeadIns = (rows: Row[]) => {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i] as Row;
+    const last = row.kept.at(-1);
+    if (!last || !leadIn.test(last.text)) continue;
+    let j = i + 1;
+    while (j < rows.length && (rows[j] as Row).original === '') j += 1;
+    const block: Row[] = [];
+    while (j < rows.length && (rows[j] as Row).original !== '' && !(rows[j] as Row).level)
+      block.push(rows[j++] as Row);
+    if (!block.length || !block.every(gone)) continue;
+    const rest = row.kept.slice(0, -1);
+    row.kept = rest.some((s) => /\p{L}/u.test(s.text)) ? rest : [];
+  }
+};
+
+const dropEmptySections = (rows: Row[]) => {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i] as Row;
+    if (!row.level || gone(row)) continue;
+    let j = i + 1;
+    while (j < rows.length && !((rows[j] as Row).level && (rows[j] as Row).level <= row.level))
+      j += 1;
+    const body = rows.slice(i + 1, j).filter((r) => r.original !== '');
+    if (body.length && body.every(gone)) row.kept = [];
+  }
+};
+
+export const joinAnswer = (lines: AnswerLine[], keep: (segment: AnswerSegment) => boolean) => {
+  const rows = rowsOf(lines, keep);
+  dropEmptyTables(rows);
+  dropOrphanLeadIns(rows);
+  dropEmptySections(rows);
+  const out: string[] = [];
+  for (const row of rows) {
+    if (gone(row)) continue;
+    const { kept } = row;
     const text =
-      line.prefix + kept.map((s, i) => s.text + (i < kept.length - 1 ? s.after : '')).join('');
+      row.line.prefix + kept.map((s, i) => s.text + (i < kept.length - 1 ? s.after : '')).join('');
     if (text.trim() === '' && out.length && out.at(-1)?.trim() === '') continue;
     out.push(text);
   }
@@ -208,12 +322,17 @@ The answer is split into numbered segments. Put the id of every segment in exact
 
 In gaps, name only the parts of the question the sources do not answer, as short phrases in the language of the question. A claim that is not supported is no gap: it is reported on its own. The user, and what the answer says about them, is never a gap. Leave gaps empty when the sources cover the question.`;
 
-const evidenceChars = 60000;
+export const evidenceChars = 60000;
 const evidenceItemChars = 8000;
 
-export const capEvidence = (evidence: Evidence[]): Evidence[] => {
-  let left = evidenceChars;
+export const capEvidence = (
+  evidence: Evidence[],
+  cap: { chars?: number; whole?: ReadonlySet<string> } = {},
+): Evidence[] => {
+  const whole = cap.whole ?? new Set<string>();
+  let left = cap.chars ?? evidenceChars;
   return evidence.flatMap((e, i) => {
+    if (whole.has(e.id)) return [e];
     const text = e.text.slice(0, Math.min(evidenceItemChars, left));
     if (i > 0 && text.length === 0) return [];
     left -= text.length;
@@ -325,7 +444,7 @@ export const unsupportedSegments = (
   for (const segment of lines.flatMap((l) => l.segments)) {
     const judged = byId.get(segment.id);
     const cited = rules.markerKeys(segment.text);
-    if (unchecked.has(segment.id)) {
+    if (unchecked.has(segment.id) || judged === undefined) {
       if (segment.claimable || cited.length > 0) uncheckedClaims += 1;
       continue;
     }
@@ -349,6 +468,7 @@ export interface Verification {
   claims: number;
   checked: number;
   removed: number;
+  removedClaims?: string[];
   marked?: number;
 }
 
@@ -406,6 +526,9 @@ const outsideQuestion = (
   return share(words, removed) >= 0.6 && share(words, question) < 0.5;
 };
 
+const clip = (text: string, chars: number) =>
+  text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
+
 const cleanGaps = (
   gaps: string[],
   removed: ReadonlySet<string> = new Set(),
@@ -424,7 +547,7 @@ const cleanGaps = (
     ),
   ]
     .slice(0, 5)
-    .map((g) => (g.length > 200 ? `${g.slice(0, 199)}…` : g));
+    .map((g) => clip(g, 200));
 
 export const verifiedAnswer = (
   answer: string,
@@ -442,14 +565,10 @@ export const verifiedAnswer = (
     unchecked,
   );
   const removed = unsupported.size;
+  const removedSegments = lines.flatMap((l) => l.segments).filter((s) => unsupported.has(s.id));
   const gaps = cleanGaps(
     verdict.gaps,
-    new Set(
-      lines
-        .flatMap((l) => l.segments)
-        .filter((s) => unsupported.has(s.id))
-        .flatMap((s) => wordsOf(s.text)),
-    ),
+    new Set(removedSegments.flatMap((s) => wordsOf(s.text))),
     new Set(wordsOf(question)),
   );
   const outcome: VerifierOutcome =
@@ -469,6 +588,7 @@ export const verifiedAnswer = (
     claims: claims + uncheckedClaims,
     checked: claims,
     removed,
+    removedClaims: removedSegments.map((s) => clip(s.text.trim(), 300)),
     ...(marking.marked ? { marked: marking.marked } : {}),
   };
 };
@@ -495,27 +615,36 @@ export const runEvidence = (
   const markersOf = new Map<string, number[]>();
   for (const [n, id] of workspace.citationIndex)
     markersOf.set(keyOf(id), [...(markersOf.get(keyOf(id)) ?? []), n]);
-  const evidence = capEvidence([
-    ...[...read.values()].map((c) => ({
-      id: c.chunkId,
-      ...(c.title === undefined ? {} : { title: c.title }),
-      text: stripPageMarkers(c.content),
-      markers: markersOf.get(keyOf(c.chunkId)) ?? [],
-    })),
-    ...extraSources.flatMap((s) =>
-      s.text
-        ? [
-            {
-              id: s.chunkId,
-              ...(s.title === undefined ? {} : { title: s.title }),
-              text: s.text,
-              markers: [],
-            },
-          ]
-        : [],
-    ),
-    ...toolEvidence,
-  ]);
+  const reads = [...read.values()].map((c) => ({
+    id: c.chunkId,
+    ...(c.title === undefined ? {} : { title: c.title }),
+    text: stripPageMarkers(c.content),
+    markers: markersOf.get(keyOf(c.chunkId)) ?? [],
+  }));
+  const cited = reads.filter((e) => e.markers.length > 0);
+  const evidence = capEvidence(
+    [
+      ...cited,
+      ...toolEvidence,
+      ...extraSources.flatMap((s) =>
+        s.text
+          ? [
+              {
+                id: s.chunkId,
+                ...(s.title === undefined ? {} : { title: s.title }),
+                text: s.text,
+                markers: [],
+              },
+            ]
+          : [],
+      ),
+      ...reads.filter((e) => e.markers.length === 0),
+    ],
+    {
+      chars: Math.max(evidenceChars, workspace.limits.readChars),
+      whole: new Set(cited.map((e) => e.id)),
+    },
+  );
   return {
     evidence,
     rules: {
