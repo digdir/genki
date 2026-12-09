@@ -182,13 +182,25 @@ const inBatches = async (
 
 const timedOut = /statement timeout|timed out|took longer than/i;
 
+const headingPathOf = (value: unknown) =>
+  Array.isArray(value) && value.length > 0 && value.every((h) => typeof h === 'string')
+    ? (value as string[])
+    : undefined;
+
 const rerankText = (
   chunk: Chunk,
   content: string | undefined,
   query: string,
   config: RetrievalConfig['rerank'],
 ) => {
-  const headers = chunk.metadata === undefined ? undefined : formatMetadataHeaders(chunk.metadata);
+  // A chunk cut from conversion parts names its headings, outermost first, as the context line it
+  // was embedded with does (issue 1237); an older chunk names them in its metadata.
+  const path = headingPathOf(chunk.fields.headingPath);
+  const headers = path
+    ? `${path.join(' > ')}\n\n`
+    : chunk.metadata === undefined
+      ? undefined
+      : formatMetadataHeaders(chunk.metadata);
   const prefix = `${chunk.title === undefined ? '' : `Title: ${chunk.title}\n\n`}${headers ?? ''}`;
   return config.windowing
     ? prefix +

@@ -34,6 +34,7 @@ interface Doc {
   text: string;
   title: string;
   metadata?: string;
+  headingPath?: string[];
   digest?: string;
   report?: { own: boolean; date: string; pages: number };
 }
@@ -100,6 +101,15 @@ const corpus: Record<string, Doc> = {
     digest: 'sha-own',
     report: { own: true, date: '2024-04-15', pages: 151 },
   },
+  c10: {
+    document: 'kudos:51fe0107',
+    position: 40,
+    title: 'Årsrapport Helsedirektoratet 2023',
+    text: 'Lønnsforskjellen mellom kvinner og menn ble mindre.',
+    headingPath: ['Del III Årets aktiviteter', 'Likestilling'],
+    // A section chunk's metadata names no headers: its heading path is the one to send.
+    metadata: '{"Header 1" "Gammel overskrift"}',
+  },
 };
 
 type Script = (request: SearchRequest) => string[];
@@ -128,6 +138,7 @@ const knowledgeStub = (script: Script, options: StubOptions = {}) => {
       position: d.position,
       fields: {
         ...(d.metadata ? { metadata: d.metadata } : {}),
+        ...(d.headingPath ? { headingPath: d.headingPath } : {}),
         docs: {
           orgs_long: ['Digitaliseringsdirektoratet'],
           orgs_short: ['Digdir'],
@@ -612,6 +623,27 @@ describe('retrieval pipeline', () => {
     expect(result.chunks[2]?.snippet).toBeUndefined();
     expect(result.chunks[0]?.text).toBeUndefined();
     expect(result.trace.expansion.rerank).toMatchObject({ status: 'reranked', candidates: 2 });
+  });
+
+  it('the text sent to the reranker carries the chunk\'s heading path when it has one', async () => {
+    const k = knowledgeStub((r) => (r.profile === 'content' ? ['c10', 'c4'] : []));
+    const rr = rerankStub((r) => r.documents.map((_, i) => ({ index: i, score: i, rank: i + 1 })));
+
+    await retrieve({
+      knowledge: k.port,
+      rerank: rr.port,
+      queries: ['likestilling'],
+      config: {
+        autoFilter: { enabled: false },
+        duplicateFiles: 'never',
+        rerank: { enabled: true, windowing: false, maxChunkLength: 4500 },
+      },
+    });
+
+    expect(rr.requests[0]?.documents).toEqual([
+      'Title: Årsrapport Helsedirektoratet 2023\n\nDel III Årets aktiviteter > Likestilling\n\nLønnsforskjellen mellom kvinner og menn ble mindre.',
+      'Title: Tildelingsbrev 2023\n\nTildelingen for 2023.',
+    ]);
   });
 
   it('keeps retrieval order when the reranker fails in degrade mode, and warns once per tenant', async () => {
