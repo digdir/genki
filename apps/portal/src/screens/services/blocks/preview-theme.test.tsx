@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { scopeThemeCss, ThemedPreview } from './previewTheme';
+import type { ApiClient } from '../../../api';
+import { scopeThemeCss, ThemedPreview, usePreviewTheme } from './previewTheme';
 
 afterEach(cleanup);
 
@@ -50,5 +51,27 @@ describe('a theme drawn in a preview', () => {
     );
     expect(scope?.contains(screen.getByText('Forhåndsvisning'))).toBe(true);
     expect(scope?.contains(screen.getByText('Portalen'))).toBe(false);
+  });
+});
+
+describe('the service’s theme for its app in the preview frame', () => {
+  const css = ':root { --ds-color-accent-base-default: #1a6b3f; }';
+  const api = {
+    themes: {
+      list: async () => [
+        { service: 'byggesak', layer: 'service', css: '/v1/themes/x.css', theme: {} },
+      ],
+      stylesheet: async () => css,
+    },
+  } as unknown as ApiClient;
+
+  it('hands the frame the theme as genki serves it, for the frame’s own :root', async () => {
+    const { result } = renderHook(() => usePreviewTheme(api, 'eksempel', 'byggesak', true, false));
+    await waitFor(() => expect(result.current?.css).toBe(css));
+  });
+
+  it('scopes it to the preview where the preview is drawn in the portal’s own page', async () => {
+    const { result } = renderHook(() => usePreviewTheme(api, 'eksempel', 'byggesak', true));
+    await waitFor(() => expect(result.current?.css).toBe(scopeThemeCss(css)));
   });
 });

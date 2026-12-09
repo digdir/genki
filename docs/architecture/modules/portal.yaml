@@ -86,12 +86,19 @@ edges:
       file: apps/portal/src/screens/services/blocks/BlocksPanel.tsx
       imports: '@genai/ui-blocks'
   - to: ui-assembly
-    label: The assistant a layout describes, in the interface tab's try view
+    label: The bridge that hands the service's app the draft, in the interface tab's try view
     kind: call
     target: call
     witness:
       file: apps/portal/src/screens/services/blocks/TryView.tsx
       imports: '@genai/ui-assembly'
+  - to: assistant-host
+    label: Frames the service's own app at /preview/ as the try view (ADR 0092)
+    kind: http
+    target: http
+    witness:
+      file: apps/portal/src/screens/services/blocks/TryView.tsx
+      contains: /preview/
   - to: docs-content
     label: Links on the public pages
     kind: call

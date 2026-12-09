@@ -22,6 +22,8 @@ export const nb = defineCatalogue({
     backTo: 'Tilbake til {name}',
     guestLine: 'Du er gjest. Tjenesten tilhører {owner}.',
     guestLineNoOwner: 'Du er gjest i denne tjenesten.',
+    previewOnlyFramed: 'Forhåndsvisningen vises bare i portalen.',
+    previewOnlyFramedDetail: 'Åpne tjenesten i portalen, og velg «Prøv» i Utforming.',
   },
 });
 
@@ -46,6 +48,8 @@ export const en = {
     backTo: 'Back to {name}',
     guestLine: 'You are a guest. The service belongs to {owner}.',
     guestLineNoOwner: 'You are a guest in this service.',
+    previewOnlyFramed: 'The preview is shown only in the portal.',
+    previewOnlyFramedDetail: 'Open the service in the portal, and choose «Try» in Design.',
   },
 } satisfies Translation<typeof nb>;
 

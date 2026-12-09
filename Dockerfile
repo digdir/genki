@@ -37,6 +37,8 @@ FROM build AS apps-build
 RUN for app in portal console assistant; do \
       (cd "apps/$app" && npx vite build --outDir "/web/$app") || exit 1; \
     done
+# The hosted app's own build once more, for the portal to frame as a service's preview at /preview/.
+RUN cd apps/assistant && npx vite build --base /preview/ --outDir /web/portal/preview
 RUN find /web -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.html' \) \
       -size +1k -exec gzip -9 -k -n {} +
 

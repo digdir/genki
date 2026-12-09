@@ -1,6 +1,6 @@
 # 0054 An assembly draws an assistant from a layout
 
-Status: accepted, 2026-12-06 (partly built: the layout, its catalogue, rules and templates, and `@genai/ui-assembly`; a block in both its zones, 2026-11-13; the host's headers, 2026-11-13; the look a layout setting, and a template's options, 2026-11-13; the profile as data in the layout, 2026-11-14; the portal's try view draws it, 2026-11-14; a question the host refuses taken back, 2026-11-14; a document's file from the host, in beta, 2026-11-16; the opened excerpt's file asked for and the PDF opened at its page, 2026-11-16; the layout in `spec.interface` and genki's file route noted, 2026-12-06). Proposed 2026-11-11
+Status: accepted, 2026-12-06 (partly built: the layout, its catalogue, rules and templates, and `@genai/ui-assembly`; a block in both its zones, 2026-11-13; the host's headers, 2026-11-13; the look a layout setting, and a template's options, 2026-11-13; the profile as data in the layout, 2026-11-14; the portal's try view draws it, 2026-11-14; a question the host refuses taken back, 2026-11-14; a document's file from the host, in beta, 2026-11-16; the opened excerpt's file asked for and the PDF opened at its page, 2026-11-16; the layout in `spec.interface` and genki's file route noted, 2026-12-06; the try view frames the hosted app, which draws it, ADR 0092, 2026-12-09). Proposed 2026-11-11
 
 A layout is stored in the service definition as `spec.interface` ([ADR 0065](0065-assistant-layout-in-the-definition.md)). Left: texts in more than one language; and suggestions from the service's example questions, which `/v1/models` does not carry. Each needs its own change.
 
@@ -39,7 +39,7 @@ ADR 0053 keeps the UI blocks free of fetching: data in, events out. It left two 
 ## Consequences
 
 - The atlas has a module `ui-assembly` (`docs/architecture/modules/ui-assembly.yaml`), and `docs/components/ui-assembly.html` describes it.
-- The portal's try view, in the service page's «Utforming» tab, is its first host. The hosted assistant (ADR 0061) followed, and Kunnskapsassistenten's next client can.
+- The portal's try view, in the service page's «Utforming» tab, was its first host. The hosted assistant (ADR 0061) followed, and Kunnskapsassistenten's next client can. Since 2026-12-09 the try view frames the hosted assistant's own build, which draws it from the draft ([ADR 0092](0092-the-portal-previews-a-service-with-its-own-app.md)).
 - The layout's version 1, `AssistantApi` and the assembly's props are public once the package is published: changing them then breaks a host.
 - The assembly's stylesheet follows the blocks' rules, and its lint refuses literal colours.
 - In the template `knowledge-assistant-next`, Fremgangsmåte stood in both zones until 2026-11-17, and now stands in `main` alone: Kunnskapsassistenten shows it over each answer, and its panel keeps to the sources. A layout from that template stored earlier keeps Fremgangsmåte in both zones until it is changed. Its look drew the tool for Fremgangsmåte in `main` before this was a choice, so a layout from that template stored earlier with Fremgangsmåte in `main` alone draws the card alone.

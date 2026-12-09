@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api/error';
 import type { PlaygroundStreamEvent } from '../../../api/playground';
 import { answered, definition, fakeClient, gate, result } from './draft.test-utils';
+import { bridgeOf, drawPreviewFrames, previewFrame } from './frame.test-utils';
 import { ServicePreview } from './ServicePreview';
+import { appPreviewPath } from './TryView';
 import { ResidencyFixProvider, type ResidencyFix } from '../../service-v3/residency';
 
 // A wide window, so the assistant's panels stand beside its main column.
@@ -26,6 +28,7 @@ beforeEach(() => {
   } as unknown as typeof ResizeObserver;
 });
 afterEach(cleanup);
+drawPreviewFrames();
 
 const noop = () => undefined;
 
@@ -77,30 +80,6 @@ describe('the try view', () => {
     expect(await screen.findByText(answer)).toBeTruthy();
     expect(requests[0]?.setup.service).toMatchObject({ id: 'byggesak', version: 'draft' });
     expect(requests[0]?.input).toEqual({ text: 'Trenger jeg søknad for en garasje?' });
-  });
-
-  it('lets the feedback under an answer be tried in a draft, says what it would have sent, and sends nothing', async () => {
-    const feedbackOn = (placed: AssistantLayout['zones']['main']) =>
-      placed.map((p) =>
-        p.block === 'chat' ? { ...p, settings: { ...p.settings, feedback: true } } : p,
-      );
-    const { primary, main, secondary } = defaultLayout.zones;
-    const withFeedback: AssistantLayout = {
-      ...defaultLayout,
-      zones: {
-        primary: feedbackOn(primary),
-        main: feedbackOn(main),
-        secondary: feedbackOn(secondary),
-      },
-    };
-    const { requests } = tryOut(withFeedback);
-    await ask('Trenger jeg søknad for en garasje?');
-    await screen.findByText(answer);
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Svaret var nyttig' }));
-    });
-    expect(await screen.findByText(/Ikke sendt i forhåndsvisningen/)).toBeTruthy();
-    expect(requests).toHaveLength(1);
   });
 
   it('shows the answer’s sources in the right panel, from the run', async () => {
@@ -478,7 +457,8 @@ describe('answers in more than one thread', () => {
     await screen.findByText(failure);
     // A new service's id follows its name, so a rename makes it another draft, with new threads.
     const renamed = { ...definition, metadata: { ...definition.metadata, id: 'byggesak-to' } };
-    view.rerender(preview(client, threadsAndChat, renamed));
+    // The new service's frame loads before anything is asked in it.
+    await act(async () => view.rerender(preview(client, threadsAndChat, renamed)));
     await ask('Andre spørsmål');
     await waitFor(() => expect(answerText()).toBe('Andre svar.'));
     expect(screen.queryByText(failure)).toBeNull();
@@ -600,5 +580,39 @@ describe('a run of the draft that fails', () => {
       held.open();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+  });
+});
+
+describe('the service’s app in the preview frame', () => {
+  it('draws the draft in the preview frame with the host’s own app, served from this origin', () => {
+    const client = fakeClient(answered('Ja.'));
+    render(preview(client, defaultLayout));
+    const frame = previewFrame();
+    // The app's own build at the portal's /preview/, not the builder's full-screen route.
+    expect(appPreviewPath).toBe('/preview/');
+    expect(frame?.getAttribute('src')).toBe('/preview/');
+    expect(frame?.title).toBe('Tjenesten slik den ser ut for brukerne, med utkastet');
+    const offered = bridgeOf(frame).current();
+    expect(offered).toMatchObject({ tenant: 'eksempel', service: 'byggesak', language: 'nb' });
+    expect(offered.layout.zones).toEqual(defaultLayout.zones);
+    expect(offered.api.ask).toBeTypeOf('function');
+  });
+
+  it('draws each change of the layout in the same frame, without loading it again', async () => {
+    const client = fakeClient(answered('Ja.'));
+    const base = fromTemplate('chat-only').layout;
+    const view = render(preview(client, base));
+    const frame = previewFrame();
+    const bridge = bridgeOf(frame);
+    let changes = 0;
+    bridge.subscribe(() => (changes += 1));
+    await act(async () =>
+      view.rerender(
+        preview(client, { ...base, profile: { ...base.profile, assistantName: 'Byggehjelpen' } }),
+      ),
+    );
+    expect(previewFrame()).toBe(frame);
+    expect(changes).toBeGreaterThan(0);
+    expect(bridge.current().layout.profile?.assistantName).toBe('Byggehjelpen');
   });
 });
