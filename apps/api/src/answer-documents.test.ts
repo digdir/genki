@@ -492,14 +492,18 @@ const boot = async (options: { lockdown?: boolean } = {}) => {
     await conversations.append(owner, thread.id, { ...report, text });
     return thread.id;
   };
-  const researchThreadOf = async (as: string, asked: ResearchPlan = plan) => {
+  const researchThreadOf = async (
+    as: string,
+    asked: ResearchPlan = plan,
+    turn: string = planned,
+  ) => {
     const principal = principals[as] as Principal;
     const owner = { tenant: principal.tenant ?? '', user: userKey(principal) };
     const thread = await conversations.create(owner, { agentId: 'assistent', userId: 'x' });
     for (const message of [
       { role: 'user', task: 'plan-1', text: 'Hva sier kommunene om KI?' },
       { role: 'assistant', task: 'plan-1', text: 'Forslag til plan.', plan: asked },
-      { role: 'user', task: 'run-1', text: planned },
+      { role: 'user', task: 'run-1', text: turn },
       { ...report, text: researchText, figures: [table] },
     ])
       await conversations.append(owner, thread.id, message);
@@ -727,6 +731,16 @@ describe('downloading an answer', () => {
       'kari',
     );
     expect((await res.text()).startsWith('# Hva sier kommunene om KI?\n')).toBe(true);
+  });
+
+  it('titles an answer by its own question when the turn after a plan was not the plan', async () => {
+    const b = await boot();
+    const conversation = await b.researchThreadOf('kari', plan, 'Hvor mye fikk kommunene?');
+    const res = await b.call(
+      `/api/conversations/${conversation}/answers/run-1/document?format=md`,
+      'kari',
+    );
+    expect((await res.text()).startsWith('# Hvor mye fikk kommunene?\n')).toBe(true);
   });
 
   it('downloads a research answer with its table in Word, PDF and Markdown', async () => {

@@ -75,7 +75,10 @@ export const answerIn = async (
   const before = asked?.parentId
     ? messages.find((m) => m.id === asked.parentId)
     : asked && messages[messages.indexOf(asked) - 1];
-  const planned = before?.role === 'assistant' && before.plan ? before : undefined;
+  const planned =
+    before?.role === 'assistant' && before.plan && asked && /^- \S/m.test(asked.text)
+      ? before
+      : undefined;
   const question = (
     planned?.plan?.research?.question?.trim() ||
     (planned &&
@@ -170,7 +173,7 @@ const own = (text: FigureText, words: AnswerWords) =>
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-const tableCell = (text: string) => oneLine(text).replace(/\|/g, '\\|');
+const tableCell = (text: string) => oneLine(text).replace(/[\\|]/g, '\\$&');
 
 const citedLabels = (message: Message) => {
   const labels = new Map<string, string[]>();
