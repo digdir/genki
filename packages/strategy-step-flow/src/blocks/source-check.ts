@@ -1,6 +1,8 @@
 import {
   capEvidence,
+  documentKey,
   mergeVerdicts,
+  numberByAppearance,
   parseCitations,
   parseVerdict,
   partialPolicies,
@@ -14,12 +16,14 @@ import { z } from 'zod';
 import type { Block, BlockContext } from '../blocks.js';
 import { evidenceNotice } from './agent2.js';
 import { callModel } from './model.js';
+import type { FlowChunk } from '../services.js';
 import { chunkSchema } from './retrieval.js';
 
 const checkInput = z.looseObject({
   text: z.string(),
   chunks: z.array(chunkSchema).nullish(),
   query: z.string().nullish(),
+  citeBy: z.enum(['document', 'excerpt']).nullish(),
 });
 
 const checkParams = z.strictObject({
@@ -35,6 +39,22 @@ const asVerifier = (ctx: BlockContext): BlockContext => {
   return id && ctx.config.model
     ? { ...ctx, config: { ...ctx.config, model: { ...ctx.config.model, primary: id } } }
     : ctx;
+};
+
+const markedInOrder = (text: string, chunks: FlowChunk[], citeBy: 'document' | 'excerpt') => {
+  const byId = new Map(chunks.map((c) => [c.chunkId, c]));
+  const shown = numberByAppearance(
+    text,
+    chunks.map((c, i) => ({ index: i + 1, chunkId: c.chunkId })),
+    new Map(),
+  );
+  return {
+    text: shown.text,
+    citations: shown.citations.map((c) => {
+      const chunk = byId.get(c.chunkId);
+      return citeBy === 'excerpt' && chunk ? { ...c, document: documentKey(chunk) } : c;
+    }),
+  };
 };
 
 export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof checkParams>> = {
@@ -92,8 +112,13 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
           .flatMap((s) => s.excerpts.filter((id) => position.has(id))),
       ),
     ];
-    const citations =
-      outcome === 'not-covered'
+    const shown =
+      input.citeBy && outcome !== 'not-covered'
+        ? markedInOrder(checked.text, chunks, input.citeBy)
+        : undefined;
+    const citations = shown
+      ? shown.citations
+      : outcome === 'not-covered'
         ? []
         : backing.map((chunkId) => ({ index: position.get(chunkId) as number, chunkId }));
     yield evidenceNotice(
@@ -103,7 +128,8 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
       { checked: checked.claims, supported: checked.claims - checked.removed },
     );
     return {
-      text: outcome === 'not-covered' ? '' : checked.text,
+      text: outcome === 'not-covered' ? '' : (shown?.text ?? checked.text),
+      ...(input.citeBy === 'excerpt' ? { meta: { citeBy: 'excerpt' } } : {}),
       outcome,
       citations,
       gaps: checked.gaps,

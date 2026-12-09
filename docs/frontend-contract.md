@@ -446,7 +446,8 @@ A deep research step (`scope@1`) sends a **scope**: the same kind of plan with `
 - `ask` is `shorter`, `longer`, `bullets`, `table` or `scope`; `scope` also needs `scope`, a document type from the answer's sources (`document_type`), and keeps only those excerpts.
 - The platform reads the answer and the excerpts it cited from the caller's own conversation, never from the request, and rewrites from them without searching. Every claim is checked against those excerpts again.
 - Every service with sources can refine: a technique without its own refine step, and an agent-loop or RAG service, rewrites with the platform's refine step.
-- Without `conversation_id`, with an unknown `ask`, or for an answer without sources, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
+- The refined answer cites like the answer it refines: the same sources per document, with the excerpts' markers, pages and headings, numbered from 1 in order of appearance.
+- Without `conversation_id`, with an unknown `ask`, for an answer without sources, or for a `scope` no source has, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
 - To regenerate a plan or refine turn, send its `genai_plan` or `genai_refine` again. The stored user message keeps them in `input.plan` and `input.refine`.
 
 ### Modes for one question
