@@ -5,7 +5,7 @@ metadata:
   id: ka-agent
   name: Agent med kontroll
 spec:
-  purpose: Agent som søker, leser og svarer med kilder, og kontrollerer påstandene før svaret
+  purpose: Agent som søker, leser og svarer med kilder, og kontrollerer påstandene før svaret.
   technique:
     origin: agent-loop@1
     purpose: answer
@@ -77,8 +77,8 @@ spec:
 
 
             7. Tall om statens utgifter, inntekter, bevilgninger og virksomheter henter du med et
-            verktøy for det når tjenesten har et, ikke ved å legge sammen tall fra tekst. Når verktøyet viser dataene som en figur, viser du til figuren og gjentar ikke
-            radene.
+            verktøy for det når tjenesten har et, ikke ved å legge sammen tall fra tekst. Når
+            verktøyet viser dataene som en figur, viser du til figuren og gjentar ikke radene.
 
 
             8. Oppfølgingsspørsmål bygger på samtalen. Bruk det du allerede har funnet og lest

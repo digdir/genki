@@ -28,6 +28,15 @@ beforeAll(async () => {
 });
 
 describe('seeded Digdir techniques', () => {
+  it('each have a plain name and line in bokmål and English', () => {
+    const missing = seeded.flatMap((t) =>
+      (['nb', 'en'] as const)
+        .filter((locale) => !plainDigdirTechnique(t.id, locale))
+        .map((locale) => `${t.id} ${locale}`),
+    );
+    expect(missing).toEqual([]);
+  });
+
   it('carry the plain bokmål name and line the portal shows', () => {
     const plain = seeded.filter((t) => plainDigdirTechnique(t.id, 'nb'));
     expect(plain.length).toBeGreaterThan(20);

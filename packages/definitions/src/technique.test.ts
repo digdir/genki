@@ -97,6 +97,20 @@ const withAgentFill = (fill: Record<string, string>) => {
   };
 };
 
+/** Ids that name a test set, gate, step or block, not a text the model or a person reads. */
+const idKeys = new Set(['id', 'testSets', 'gates', 'block', 'origin', 'fills']);
+
+/** Every string in a technique, with its path, leaving out the id references above. */
+const textsOf = (value: unknown, path: string[] = []): { key: string; text: string }[] => {
+  if (typeof value === 'string') return [{ key: path.join('.'), text: value }];
+  if (Array.isArray(value)) return value.flatMap((v, i) => textsOf(v, [...path, String(i)]));
+  if (value && typeof value === 'object')
+    return Object.entries(value).flatMap(([k, v]) =>
+      idKeys.has(k) ? [] : textsOf(v, [...path, k]),
+    );
+  return [];
+};
+
 const kaVocabulary = () =>
   (
     yamlIn('services').find((s) => s.file === 'kunnskapsassistenten.yaml')?.value as {
@@ -137,32 +151,40 @@ describe('techniques', () => {
     expect(noAnswerText).toBe('Kildene dekker ikke dette.');
   });
 
-  it('no technique names Kudos or Kunnskapsassistenten in its name, purpose or texts', () => {
-    const texts = (value: unknown, key = ''): { key: string; text: string }[] => {
-      if (typeof value === 'string')
-        return /(^|\.)(instructions|noAnswerText)$|declineNote/.test(key)
-          ? [{ key, text: value }]
-          : [];
-      if (Array.isArray(value)) return value.flatMap((v) => texts(v, key));
-      if (value && typeof value === 'object')
-        return Object.entries(value).flatMap(([k, v]) =>
-          texts(v, /declineNote/.test(key) ? `${key}.${k}` : k),
-        );
-      return [];
-    };
-    const named = yamlIn('techniques').flatMap(({ file, value }) => {
-      const flow = stepFlowDefinition.parse(value);
-      return [
-        { key: 'name', text: flow.metadata.name ?? '' },
-        { key: 'purpose', text: JSON.stringify(flow.spec.purpose ?? '') },
-        ...texts(value),
-      ]
-        .filter(({ text }) => /kudos|kunnskapsassistent/i.test(text))
-        .map(({ key }) => `${file}: ${key}`);
-    });
+  it('no technique names Kudos, Kunnskapsassistenten or a service dataset in its name, purpose or texts', () => {
+    const datasets = yamlIn('services').flatMap(({ value }) =>
+      (
+        (value as { spec?: { knowledge?: { datasets?: { dataset: string }[] } } }).spec?.knowledge
+          ?.datasets ?? []
+      ).flatMap(({ dataset }) => [dataset, dataset.split('/').pop() ?? dataset]),
+    );
+    const named = (value: unknown) =>
+      textsOf(value)
+        .filter(
+          ({ text }) =>
+            /kudos|kunnskapsassistent/i.test(text) ||
+            datasets.some((d) => text.toLowerCase().includes(d.toLowerCase())),
+        )
+        .map(({ key }) => key);
 
-    expect(texts(technique('ka-agent')).length).toBeGreaterThan(5);
-    expect(named).toEqual([]);
+    expect(datasets).toContain('digdir/kudos');
+    expect(textsOf(technique('ka-agent')).length).toBeGreaterThan(5);
+    expect(
+      yamlIn('techniques').flatMap(({ file, value }) => named(value).map((k) => `${file}: ${k}`)),
+    ).toEqual([]);
+
+    expect(
+      named({
+        metadata: { id: 'kudos-agent', name: 'Kunnskapsassistenten' },
+        spec: {
+          technique: {
+            testSets: ['ka-kudos-draft'],
+            presets: [{ id: 'kudos', title: { nb: 'Som Kudos' } }],
+          },
+          steps: [{ id: 'outline', input: { prompt: 'Svar ut fra digdir/public-docs.' } }],
+        },
+      }),
+    ).toEqual(['metadata.name', 'spec.technique.presets.0.title.nb', 'spec.steps.0.input.prompt']);
   });
 
   it('ka-agent refuses with a text that names no collection in every preset', () => {
