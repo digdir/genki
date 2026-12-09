@@ -969,6 +969,28 @@ describe('the run mapper', () => {
     ]);
   });
 
+  it('a model round stopped when the time ran out says so instead of thinking', () => {
+    seq = 0;
+    const run = mapRun([
+      notice(0, { event: 'agent/iteration-started', iteration: 4 }),
+      notice(206, {
+        stage: 'time-budget',
+        reason: 'loop',
+        seconds: 200,
+        iteration: 4,
+        stopped: 'model-call',
+      }),
+    ]);
+
+    expect(run.steps.map((s) => [s.title, s.summary])).toEqual([
+      ['Modellkall · runde 5', 'Stoppet da tiden var brukt opp'],
+      [
+        'Tiden var brukt opp',
+        'Agenten sluttet å søke og lese for å holde tidsgrensen på 200 sekunder.',
+      ],
+    ]);
+  });
+
   it.each([
     ['chunk-ids', {}, 'Gjorde tekstbit-id-er i svaret om til kildehenvisninger.'],
     ['unknown-markers', {}, 'Fjernet kildehenvisninger som ikke pekte på noen kilde.'],

@@ -7,8 +7,12 @@ import {
   gitleaksMissing,
   gitleaksStep,
   hasCommand,
+  codeChangesSince,
+  hasCodeChanges,
   hasOwnChanges,
   mergeBase,
+  mergeBaseOf,
+  replayOnto,
   readStamp,
   stampFresh,
   withoutRepoGitVars,
@@ -37,6 +41,7 @@ export interface Decision {
 
 export interface TreeState {
   ownChanges: boolean;
+  codeChanges: boolean;
   fresh: boolean;
 }
 
@@ -65,7 +70,7 @@ export const stopDecision = (
   stopHookActive: boolean,
   backgroundTasks: BackgroundTask[] = [],
 ): Decision => {
-  if (!state.ownChanges || state.fresh || waitingOnOwnWork(backgroundTasks)) return allow;
+  if (!state.codeChanges || state.fresh || waitingOnOwnWork(backgroundTasks)) return allow;
   if (stopHookActive)
     return {
       code: 0,
@@ -116,21 +121,38 @@ export const parsePushedRefs = (stdin: string): PushedRef[] =>
 
 export type PrePush = 'allow' | 'verify' | 'dirty';
 
-export const prePushDecision = (
-  pushedTrees: string[],
-  stamp: string | undefined,
-  tree: string,
-): PrePush => {
-  const distinct = new Set(pushedTrees);
-  if ([...distinct].every((pushed) => stampFresh(stamp, pushed))) return 'allow';
+export interface PushedTree {
+  tree: string;
+  fresh: boolean;
+}
+
+export const prePushDecision = (pushed: PushedTree[], tree: string): PrePush => {
+  if (pushed.every((ref) => ref.fresh)) return 'allow';
+  const distinct = new Set(pushed.map((ref) => ref.tree));
   return distinct.size === 1 && distinct.has(tree) ? 'verify' : 'dirty';
 };
 
-const treeState = (root: string): TreeState => {
+export const pushedState = (root: string, refs: PushedRef[]): PushedTree[] => {
+  const stamp = readStamp(root);
+  return refs.map((ref) => {
+    const tree = git(root, ['rev-parse', `${ref.localSha}^{tree}`]);
+    return {
+      tree,
+      fresh: stampFresh(stamp, tree, replayOnto(root, mergeBaseOf(root, ref.localSha))),
+    };
+  });
+};
+
+export const treeState = (root: string): TreeState => {
   const base = mergeBase(root);
-  if (!base) return { ownChanges: false, fresh: true };
+  if (!base) return { ownChanges: false, codeChanges: false, fresh: true };
   const tree = workingTree(root);
-  return { ownChanges: hasOwnChanges(root, base, tree), fresh: stampFresh(readStamp(root), tree) };
+  const ownChanges = hasOwnChanges(root, base, tree);
+  return {
+    ownChanges,
+    codeChanges: ownChanges && hasCodeChanges(codeChangesSince(root, base)),
+    fresh: stampFresh(readStamp(root), tree, replayOnto(root, base)),
+  };
 };
 
 const repoOf = (dir: string): string | undefined => {
@@ -180,8 +202,7 @@ export const verifyRun = (root: string, env: NodeJS.ProcessEnv) => {
 
 const prePush = (root: string, stdin: string): number => {
   const refs = parsePushedRefs(stdin);
-  const trees = refs.map((ref) => git(root, ['rev-parse', `${ref.localSha}^{tree}`]));
-  const decision = prePushDecision(trees, readStamp(root), workingTree(root));
+  const decision = prePushDecision(pushedState(root, refs), workingTree(root));
   if (decision === 'dirty') {
     console.error(
       'pre-push: what you push is not the working tree, so npm run verify cannot check it. Commit or set aside the other changes and push again. git push --no-verify skips this, for emergencies only.',
