@@ -46,6 +46,12 @@ describe('which Renovate pull requests are stuck', () => {
     expect(issueAction(stuck, undefined)).toBe('open');
   });
 
+  it("a new pull request on a reused branch does not inherit the old one's red runs", () => {
+    const reopened = pull({ number: 1600, created_at: hoursAgo(10) });
+    const runs = [run(5, 'failure'), run(100, 'failure'), run(150, 'failure')];
+    expect(stuckPulls([{ pull: reopened, runs }], now)).toEqual([]);
+  });
+
   it('leaves a pull request alone that turned red less than 48 hours ago', () => {
     const runs = [run(1, 'failure'), run(47, 'failure'), run(60, 'success')];
     expect(stuckPulls([{ pull: pull(), runs }], now)).toEqual([]);

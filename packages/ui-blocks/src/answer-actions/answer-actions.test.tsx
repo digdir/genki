@@ -134,6 +134,7 @@ describe('the answer actions', () => {
       force?: boolean | TogglePopoverOptions,
     ) {
       shown.set(this, force === true);
+      this.classList.toggle(':popover-open', force === true);
       return force === true;
     });
     draw();

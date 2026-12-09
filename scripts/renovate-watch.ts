@@ -65,7 +65,7 @@ export const stuckPulls = (pulls: { pull: Pull; runs: WorkflowRun[] }[], now: Da
   pulls
     .filter(({ pull }) => isRenovate(pull))
     .flatMap(({ pull, runs }) => {
-      const red = redSince(runs);
+      const red = redSince(runs.filter((run) => run.created_at >= pull.created_at));
       const redTooLong = red !== undefined && now.getTime() - Date.parse(red) > redLimitMs;
       const securityTooLong =
         isSecurity(pull) && now.getTime() - Date.parse(pull.created_at) > securityLimitMs;
