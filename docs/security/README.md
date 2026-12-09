@@ -124,6 +124,10 @@ Credentials are kept apart from code and configuration. Most can be replaced wit
 
 The algorithms are fixed in code, not chosen in configuration. Content encryption sits behind one pair of functions (`seal` and `open`) and one `KeyWrapper` interface in `packages/providers-postgres`. A new cipher is a change there; a key-wrapping service is a new `KeyWrapper` plus the line in the API and worker that creates it. Wrapped content keys from master key version 2 on carry a header with a format byte and the key version, and `open` already reads the same header on sealed values, though values are still written without it ([ADR 0070](../adr/0070-versioned-content-master-keys.md)). A second algorithm is a new format byte: one release that reads it, then one that writes it.
 
+### Cryptography bill of materials
+
+[cbom.md](cbom.md) lists every algorithm the code uses, where and for what, generated from [cbom-baseline.json](cbom-baseline.json), a CycloneDX 1.6 CBOM that `scripts/cbom.ts` builds from the TypeScript sources by following calls to `node:crypto`, Web Crypto and `jose`. CI fails a pull request whose code adds an algorithm, a parameter set or a use site of a public-key algorithm that the baseline does not have; `node scripts/cbom.ts --accept` updates the baseline and the table in the same pull request. Each image built on main gets the CBOM, with the OpenSSL and Node versions it runs with, as a signed attestation: `gh attestation verify oci://<image> --repo <owner>/<repo> --predicate-type https://cyclonedx.org/bom`.
+
 ## Input validation
 
 Input from people, systems, tools and documents is checked against what is allowed, and the rest is refused:
