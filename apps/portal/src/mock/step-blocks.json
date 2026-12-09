@@ -3013,6 +3013,56 @@
             "en": "Temperature"
           },
           "x-widget": "number"
+        },
+        "excerpts": {
+          "default": 1,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "x-label": {
+            "nb": "Utdrag per dokument i silingen",
+            "en": "Excerpts per document in screening"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
+        "excerptChars": {
+          "default": 400,
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 4000,
+          "x-label": {
+            "nb": "Tegn per utdrag i silingen",
+            "en": "Characters per excerpt in screening"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
+        "keepWhenNone": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "x-label": {
+            "nb": "Behold så mange av de beste når silingen ville tømt listen",
+            "en": "Keep this many of the best when screening would empty the list"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
+        "mergeVersionsBy": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Slå sammen versjoner med samme tittel og felt",
+            "en": "Merge versions with the same title and fields"
+          },
+          "x-advanced": true,
+          "x-widget": "list"
         }
       },
       "additionalProperties": false

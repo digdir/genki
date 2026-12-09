@@ -53,12 +53,16 @@ const corpus: { id: string; title: string; text: string }[] = [
 const hitOf = (d: (typeof corpus)[number]): FlowChunk =>
   chunk(`${d.id}-hit`, { document: d.id, title: d.title, content: d.text });
 
-const research = (options: { reworded?: string; offTopic?: boolean } = {}) => {
+const research = (options: { reworded?: string; offTopic?: boolean; empty?: boolean } = {}) => {
   const base = stubRetrieval([]);
   const searched: string[][] = [];
   const planned: string[] = [];
   const read: string[] = [];
-  const pool = options.offTopic ? corpus : corpus.filter((d) => d.id !== 'bio');
+  const pool = options.empty
+    ? []
+    : options.offTopic
+      ? corpus
+      : corpus.filter((d) => d.id !== 'bio');
   const found = (query: string) =>
     pool.filter((d) =>
       query.includes('tiltak')
@@ -280,6 +284,83 @@ describe('deep research goes deep, not wide', () => {
     expect(screened?.dropped).toEqual([
       { id: 'bio', title: 'Bioteknologiloven', reason: 'Annet tema.' },
     ]);
+  });
+
+  it('reads the most relevant documents instead of none when the screening rejects them all', async () => {
+    const retrieval = research({ reworded: 'råd om selvbetjening' });
+    const rejecting = (request: ChatRequest) =>
+      request.jsonSchema?.name === 'screening'
+        ? JSON.stringify({
+            verdicts: candidates(lastPrompt(request)).map(({ n }) => ({
+              n,
+              keep: false,
+              relevance: n / 10,
+              reason: 'Usikker.',
+            })),
+          })
+        : model(request);
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: scoped('report'),
+        models: fakeModels({ primary: [rejecting], cheap: [rejecting] }),
+        retrieval,
+      },
+      ask(),
+    );
+
+    expect(retrieval.read).toHaveLength(3);
+    expect(notices(out.events).find((n) => n.kind === 'screened')?.kept).toBe(3);
+    expect(textOf(out.result as Part[])).toContain('Evalueringene peker mot chat');
+  });
+
+  it('says plainly that the sources do not cover the question when no document is left, and never asks for excerpts', async () => {
+    const retrieval = research({ empty: true });
+    const uncovered = (request: ChatRequest) =>
+      lastPrompt(request).includes('No document in the sources is about the question')
+        ? 'Kildene dekker ikke dette.'
+        : model(request);
+    const models = fakeModels({ primary: [uncovered], cheap: [uncovered] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: scoped('report'),
+        models,
+        retrieval,
+      },
+      ask(),
+    );
+
+    const parts = out.result as Part[];
+    expect(textOf(parts)).toContain('Kildene dekker ikke dette.');
+    expect(parts[0]?.meta?.noAnswer).toBe(true);
+    expect(retrieval.read).toEqual([]);
+    expect(models.seen.some((s) => lastPrompt(s.request).includes('Write a report'))).toBe(false);
+  });
+
+  it('tells the report writer that the excerpts come from the search, never from the user', async () => {
+    const retrieval = research({ reworded: 'råd om selvbetjening' });
+    const models = fakeModels({ primary: [model], cheap: [model] });
+
+    await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: scoped('report'),
+        models,
+        retrieval,
+      },
+      ask(),
+    );
+
+    const written = models.seen.find((s) => lastPrompt(s.request).includes('Write a report'));
+    expect(lastPrompt(written?.request as ChatRequest)).toContain(
+      'never ask the user to send them',
+    );
   });
 
   it('the used count equals the documents the answer cites from', async () => {

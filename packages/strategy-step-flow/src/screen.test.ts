@@ -123,6 +123,137 @@ describe('screen@1', () => {
     expect(models.seen.map((s) => s.model)).toEqual(['cheap']);
   });
 
+  it('keeps the most relevant candidates when screening would drop them all and keepWhenNone is set', async () => {
+    const { output, events } = await screen(
+      { documents: [doc('a'), doc('b'), doc('c')], scope },
+      [
+        verdicts([
+          { n: 1, keep: false, relevance: 0.2, reason: 'Svak.' },
+          { n: 2, keep: false, relevance: 0.1, reason: 'Annet tema.' },
+          { n: 3, keep: false, relevance: 0.4, reason: 'Nevner temaet.' },
+        ]),
+      ],
+      { params: { keepWhenNone: 2 } },
+    );
+
+    expect(output.kept?.map((d) => d.id)).toEqual(['a', 'c']);
+    expect(output.dropped?.map((d) => d.doc.id)).toEqual(['b']);
+    expect(notices(events).find((n) => n.kind === 'screened')).toMatchObject({
+      kept: 2,
+      keptAnyway: ['c', 'a'],
+    });
+  });
+
+  it('keeps no extra candidate when screening keeps at least one', async () => {
+    const { output } = await screen(
+      { documents: [doc('a'), doc('b')], scope },
+      [
+        verdicts([
+          { n: 1, keep: true, relevance: 0.9, reason: 'Treffer.' },
+          { n: 2, keep: false, relevance: 0.4, reason: 'Annet tema.' },
+        ]),
+      ],
+      { params: { keepWhenNone: 3 } },
+    );
+
+    expect(output.kept?.map((d) => d.id)).toEqual(['a']);
+  });
+
+  it('can still drop every candidate when keepWhenNone is not set, as older editions do', async () => {
+    const { output } = await screen({ documents: [doc('a')], scope }, [
+      verdicts([{ n: 1, keep: false, relevance: 0.3, reason: 'Utenfor.' }]),
+    ]);
+
+    expect(output.kept).toEqual([]);
+  });
+
+  it('judges on the excerpts that name the scope term first, beyond 400 characters, when asked for more than one', async () => {
+    const long = `Kunstig intelligens i skatteforvaltningen. ${'Mer om modellene. '.repeat(40)}`;
+    const { models } = await screen(
+      {
+        documents: [doc('a')],
+        chunks: [
+          chunk('a1', { document: 'a', content: 'Innledning om året som gikk.' }),
+          chunk('a2', { document: 'a', content: long }),
+        ],
+        scope: { ...scope, term: 'kunstig intelligens' },
+      },
+      [verdicts([{ n: 1, keep: true, relevance: 1, reason: 'Treffer.' }])],
+      { params: { excerpts: 2, excerptChars: 1200 } },
+    );
+
+    const prompt = models.seen[0]?.request.messages.at(-1)?.content ?? '';
+    expect(prompt.indexOf('Kunstig intelligens')).toBeLessThan(prompt.indexOf('Innledning'));
+    expect(prompt).toContain(long.trim().slice(0, 600));
+  });
+
+  it('shows only the first 400 characters of the first excerpt by default, as older editions do', async () => {
+    const { models } = await screen(
+      {
+        documents: [doc('a')],
+        chunks: [
+          chunk('a1', { document: 'a', content: 'x'.repeat(500) }),
+          chunk('a2', { document: 'a', content: 'Kunstig intelligens.' }),
+        ],
+        scope: { ...scope, term: 'kunstig intelligens' },
+      },
+      [verdicts([{ n: 1, keep: true, relevance: 1, reason: 'Treffer.' }])],
+    );
+
+    const prompt = models.seen[0]?.request.messages.at(-1)?.content ?? '';
+    expect(prompt).toContain('x'.repeat(400));
+    expect(prompt).not.toContain('x'.repeat(401));
+    expect(prompt).not.toContain('Kunstig intelligens.');
+  });
+
+  it('merges versions of the same report before screening and keeps the newest', async () => {
+    const version = (id: string, publishedAt: string) => ({
+      id,
+      title: 'Årsrapport 2024',
+      publishedAt,
+      fields: { orgs_long: ['Skatteetaten'] },
+    });
+    const other = { id: 'c', title: 'Årsrapport 2024', fields: { orgs_long: ['Digdir'] } };
+    const { output, models, events } = await screen(
+      {
+        documents: [version('a', '2025-03-01'), version('b', '2025-06-01'), other],
+        chunks: [chunk('a1', { document: 'a', content: 'KI-piloter i Skatteetaten.' })],
+        scope,
+      },
+      [
+        verdicts([
+          { n: 1, keep: true, relevance: 0.9, reason: 'Om KI.' },
+          { n: 2, keep: true, relevance: 0.9, reason: 'Om KI.' },
+        ]),
+      ],
+      { params: { mergeVersionsBy: ['orgs_long'] } },
+    );
+
+    expect(output.kept?.map((d) => d.id)).toEqual(['b', 'c']);
+    expect(models.seen[0]?.request.messages.at(-1)?.content).toContain(
+      'KI-piloter i Skatteetaten.',
+    );
+    expect(notices(events).find((n) => n.kind === 'screened')).toMatchObject({
+      count: 2,
+      merged: [{ id: 'a', title: 'Årsrapport 2024', into: 'b' }],
+    });
+  });
+
+  it('never merges away a version the user added back', async () => {
+    const version = (id: string, publishedAt: string) => ({
+      id,
+      title: 'Årsrapport 2024',
+      publishedAt,
+    });
+    const { output } = await screen(
+      { documents: [version('a', '2025-03-01'), version('b', '2025-06-01')], scope, keep: ['a'] },
+      [verdicts([{ n: 1, keep: true, relevance: 1, reason: 'Treffer.' }])],
+      { params: { mergeVersionsBy: ['orgs_long'] } },
+    );
+
+    expect(output.kept?.map((d) => d.id)).toEqual(['a', 'b']);
+  });
+
   it('emits a progress notice with the dropped list and each reason', async () => {
     const { events } = await screen({ documents: [doc('a'), doc('b')], scope }, [
       verdicts([

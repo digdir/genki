@@ -1691,14 +1691,29 @@ export class RunMapper {
 
   private followUps(e: Event, ts: number, data: Data) {
     const questions = num(data.questions) ?? 0;
+    const failed = (Array.isArray(data.failed) ? data.failed : []).map((f): [string, string] => [
+      str(record(f).model) ?? '',
+      str(record(f).error) ?? '',
+    ]);
+    if (failed.length) this.warn(t('steps.warnFollowUps'));
     this.add({
       id: `e${e.seq}`,
       type: 'note',
       title: t('steps.followUpsTitle'),
       summary:
-        questions > 0 ? t('steps.followUps', { count: questions }) : t('steps.followUpsNone'),
+        questions > 0
+          ? t('steps.followUps', { count: questions })
+          : failed.length
+            ? t('steps.followUpsFailed')
+            : t('steps.followUpsNone'),
       at: this.offset(ts),
-      blocks: [],
+      blocks: failed.length ? [{ kind: 'error', items: failed }] : [],
+      ...(failed.length
+        ? {
+            state: questions > 0 ? ('partial' as const) : ('failed' as const),
+            warning: true as const,
+          }
+        : {}),
       ...this.rawOf(data),
     });
   }
