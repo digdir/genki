@@ -600,6 +600,7 @@ describe('rate limits and quota', () => {
       .filter((file) => file.endsWith('.ts'))
       .map((file) => `apps/api/src/composition/${file}`);
     expect(composition).toContain('apps/api/src/composition/index.ts');
+    expect(composition).toContain('apps/api/src/composition/mount/user.ts');
     const entryPoints = [
       'apps/api/src/composition.ts',
       ...composition,

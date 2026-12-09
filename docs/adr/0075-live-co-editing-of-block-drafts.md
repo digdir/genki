@@ -42,7 +42,7 @@ A block's working draft (genki#1127) is changed by ops addressed by node id (`se
 
 - A person with manage-services gets the draft as a stream: `apps/api/src/live-drafts/live-drafts.test.ts` "streams the draft to a person with manage-services, starting with who is here"
 - Another organisation gets 404: `apps/api/src/live-drafts/live-drafts.test.ts` "answers 404 to someone in another organisation, and to a block published by another"
-- Streams a person are limited: `apps/api/src/live-drafts/live-drafts.test.ts` "refuses a person more streams than the limit with a problem type"
+- The streams one person may hold are limited: `apps/api/src/live-drafts/live-drafts.test.ts` "refuses a person more streams than the limit with a problem type"
 - A proposal needs a change reason: `apps/api/src/live-drafts/live-drafts.test.ts` "takes a proposal only with a change reason and shows it to everyone on the draft"
 - A committed revision reaches every stream: `apps/api/src/live-drafts/live-drafts.test.ts` "delivers a committed draft revision to every stream once it is announced"
 - Conflicts are per node: `apps/api/src/live-drafts/co-editing.test.ts` "refuses as a conflict a proposal based on revision N that changes a field another person edited after N"
