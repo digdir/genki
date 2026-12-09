@@ -1,7 +1,11 @@
 import { SettingError } from '@genai/composition';
 import {
   ConversionRefused,
+  filePartsOf,
+  partsFailureOf,
   readDoclingOutput,
+  type FileParts,
+  type FilePartsLimits,
   type DoclingOptions,
   type DocumentConverter,
 } from '@genai/ingest';
@@ -56,10 +60,12 @@ export interface UploadConvertDeps {
   now?: () => number;
   /**
    * The parts of a PDF Docling read (`docling-parts` 3, with the PDF's layout), kept beside the
-   * upload so a file too big for the prompt is cut by its sections (ADR 0077, #1170 Q20). A file
-   * the text layer or mammoth read has none.
+   * upload so a file too big for the prompt is cut by its sections (ADR 0077, #1170 Q20). Every
+   * other format's parts are picked by `filePartsOf` (#1524); a PDF the text layer read has none.
    */
   parts?: (output: Uint8Array, bytes: Uint8Array) => Promise<ConversionUnit[] | undefined>;
+  /** The size limits a file's parts are made within: `docxPartsMaxBytes` and `htmlPartsMaxBytes` when left out. */
+  partsLimits?: FilePartsLimits;
   /**
    * A PDF's own Title from its metadata, kept beside the upload so the intake names the file by it
    * when it is a real one (#1377 Q4). Never logged: a title can name a person (ADR 0077).
@@ -250,15 +256,24 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
           'application/json',
         );
       }
-      // Written before the reading: a question that finds the reading finds the parts too.
-      const units =
-        output && deps.parts
-          ? await deps.parts(output, stored.body).catch(() => undefined)
-          : undefined;
-      if (units)
+      // Written before the reading: a question that finds the reading finds the parts too. A file
+      // whose parts fail is cut from its reading as before.
+      const parts =
+        'refused' in reading
+          ? undefined
+          : await partsOfUpload(deps, { bytes: stored.body, output }, (reason) =>
+              deps.log?.('an upload is cut without its parts', { tenant, reason }),
+            );
+      if (parts)
         await deps.blobs.put(
           { tenant, path: `${folder}/${uploadPartsName}` },
-          new TextEncoder().encode(JSON.stringify({ derivation: 'docling-parts', units })),
+          new TextEncoder().encode(
+            JSON.stringify({
+              derivation: parts.derivation.name,
+              version: parts.derivation.version,
+              units: parts.units,
+            }),
+          ),
           'application/json',
         );
       // Written before the reading too, and only for a PDF that gave text: its name is read with it.
@@ -298,6 +313,32 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
     },
     { concurrency: deps.concurrency },
   ) as QueueWork;
+
+/**
+ * A file's parts, as a dataset's file gets them (#1524): picked by `filePartsOf` from its bytes, a
+ * PDF's from Docling's output when Docling read it. Undefined when the file gets none; a failure is
+ * told by its reason only and gives none, so the file is cut from its reading as before.
+ */
+export const partsOfUpload = async (
+  deps: Pick<UploadConvertDeps, 'parts' | 'partsLimits'>,
+  file: { bytes: Uint8Array; mediaType?: string; output?: Uint8Array | undefined },
+  failed: (reason: string) => void,
+): Promise<FileParts | undefined> => {
+  const { output } = file;
+  const pdf = deps.parts;
+  try {
+    return await filePartsOf(
+      { bytes: file.bytes, ...(file.mediaType ? { mediaType: file.mediaType } : {}) },
+      {
+        ...deps.partsLimits,
+        ...(output && pdf ? { pdf: () => pdf(output, file.bytes) } : {}),
+      },
+    );
+  } catch (error) {
+    failed(partsFailureOf(error));
+    return undefined;
+  }
+};
 
 /** The file's reading, or undefined when the attempt was stopped before it was read. Kept documents read through it too. */
 export const readUpload = async (

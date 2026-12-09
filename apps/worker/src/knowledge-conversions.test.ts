@@ -4967,6 +4967,7 @@ describe('parts chunking (issue 635)', () => {
         { converter: 'docling', derivation: 'docling-parts', version: 1 },
         { converter: 'text-layer', derivation: 'text-layer-parts', version: 1 },
         { converter: 'html', derivation: 'html-parts', version: 1 },
+        { converter: 'markdown', derivation: 'markdown-parts', version: 1 },
       ],
     });
   }, 60_000);
@@ -5227,7 +5228,7 @@ describe('HTML parts (issue 1306)', () => {
     expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
   }, 60_000);
 
-  it('an HTML file whose parts are refused is chunked with the heading split from its text', async () => {
+  it('an HTML file whose parts are refused is cut from the markdown parts of its text', async () => {
     await clearConvertJobs();
     const s = await htmlScenario({ htmlPartsMaxBytes: 100 });
     const bytes = page(randomBytes(6).toString('hex'));
@@ -5242,7 +5243,11 @@ describe('HTML parts (issue 1306)', () => {
     const written = await sectionChunks(s.generation);
     expect(written.map((c) => c.text).join('\n')).toContain('Første versjon om ansvar.');
     expect(written.every((c) => c.conversion === null)).toBe(true);
-    expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
+    // Read as text, its markdown is cut by its headings where the recipe names markdown-parts (#1524).
+    expect(written.map((c) => c.heading_path.slice(1))).toContainEqual(['Ansvar']);
+    const report = (await runRecords.find(run))?.report;
+    expect(report).toMatchObject({ 'parts.markdown-parts': 1 });
+    expect(report).not.toHaveProperty('fallback.header-based');
   }, 60_000);
 
   it('an HTML file listed before gets parts in a new parts generation, with no change in its bytes', async () => {

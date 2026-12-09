@@ -89,6 +89,12 @@ export const docxPartsDerivation: Derivation = { name: 'docx-parts', version: 1 
 export const docxConverter = { converter: 'docx', version: '1', settings: {} } as const;
 
 /**
+ * `markdown-parts` 1: markdown text's parts, one unit for the whole text, its ATX and setext
+ * headings the heading path, made in memory where the text is read and never stored (issue 1524).
+ */
+export const markdownPartsDerivation: Derivation = { name: 'markdown-parts', version: 1 };
+
+/**
  * The derivations stored as parts, a unit a row, beside the pages derivations (ADR 0055). Storing
  * one ends only the waits on parts, which a pipeline with a parts chunking makes (issue 635).
  */

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { documentPiecesOf, type DocumentConverter } from '@genai/ingest';
 import { keptFolder, MemoryKeptDocuments } from '@genai/jobs';
-import { InMemoryBlobStore } from '@genai/port-blob';
+import { docxBodyBytes, InMemoryBlobStore } from '@genai/port-blob';
 import type { ConversionPart, ConversionUnit } from '@genai/port-knowledge';
 import { readKeptDocument, type KeptChunkWriter, type KeptReadDeps } from './kept-documents.js';
 import { readUpload } from './upload-convert.js';
@@ -13,6 +13,23 @@ const signal = new AbortController().signal;
 const pdfBytes = new TextEncoder().encode('%PDF-1.7 kari');
 const docxBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x01]);
 const doclingOutput = new TextEncoder().encode('{"docling":"output"}');
+/** A Word file whose headings carry their outline level, as Word's heading styles give it. */
+const veileder = docxBodyBytes(
+  [
+    [1, 'Ansvar'],
+    [0, 'Den behandlingsansvarlige.'],
+    [2, 'Behandling'],
+    [0, 'Formålet.'],
+    [1, 'Kontakt'],
+    [0, 'Skriv til oss.'],
+  ]
+    .map(([level, text]) =>
+      level
+        ? `<w:p><w:pPr><w:outlineLvl w:val="${Number(level) - 1}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
+        : `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`,
+    )
+    .join(''),
+);
 
 interface Spec {
   /** A heading's level; a part without one is body text. */
@@ -254,24 +271,21 @@ describe('how a kept document is cut (#1309)', () => {
     );
   });
 
-  it('a kept file whose read gives parts is cut by section from them, whatever its format', async () => {
+  it('a Word file kept in Mine dokumenter is cut by section from docx-parts', async () => {
     const { read } = await setup({
-      name: 'Notat.docx',
+      name: 'Veileder.docx',
       mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      bytes: docxBytes,
-      // A Word reader that gives its own output, as Word's parts will (#1277).
-      read: async (_bytes, _deadline, _signal, onOutput) => {
-        onOutput?.(doclingOutput);
-        return { pages: [{ text: 'flat text' }], skipped: { pages: [], images: 0 } };
-      },
-      parts: doclingParts(budget),
+      bytes: veileder,
+      // Mammoth's flat reading: the cut comes from Word's own parts, not from it.
+      pages: ['Ansvar Den behandlingsansvarlige. Behandling Formålet. Kontakt Skriv til oss.'],
     });
 
     const chunks = await read();
 
-    expect(chunks.map((c) => topLine(c.text))).toEqual([
-      '1 Innledning',
-      '3 Økonomi > 3.2 Driftsutgifter',
+    expect(chunks.map((c) => [c.headingPath, c.text])).toEqual([
+      [['Ansvar'], 'Ansvar\n\nAnsvar\n\nDen behandlingsansvarlige.'],
+      [['Ansvar', 'Behandling'], 'Ansvar > Behandling\n\nBehandling\n\nFormålet.'],
+      [['Kontakt'], 'Kontakt\n\nKontakt\n\nSkriv til oss.'],
     ]);
   });
 
@@ -318,10 +332,28 @@ describe('how a kept document is cut (#1309)', () => {
     expect((await store.find(tenant, id))?.status).toBe('ready');
   });
 
-  it('a kept Markdown file is decoded and cut at its headings', async () => {
+  it('a kept .md document is cut by section from markdown-parts', async () => {
     const { read } = await setup({
       name: 'Notat.md',
       mediaType: 'text/markdown',
+      bytes: new TextEncoder().encode(
+        'Innledning\n==========\n\nKort om året.\n\n## Økonomi\n\n```\n# ikke en overskrift\n```',
+      ),
+    });
+
+    expect((await read()).map((c) => [c.headingPath, c.text])).toEqual([
+      [['Innledning'], 'Innledning\n\nInnledning\n\nKort om året.'],
+      [
+        ['Innledning', 'Økonomi'],
+        'Innledning > Økonomi\n\nØkonomi\n\n```\n# ikke en overskrift\n```',
+      ],
+    ]);
+  });
+
+  it('a kept text file with no parts of its own is cut at its headings', async () => {
+    const { read } = await setup({
+      name: 'Notat.txt',
+      mediaType: 'text/plain',
       bytes: new TextEncoder().encode(
         '# Innledning\n\nKort om året.\n\n# Økonomi\n\nDriftsresultatet var 42 millioner.',
       ),

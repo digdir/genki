@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { EmbeddingPort } from '@genai/port-embedding';
-import { GenerationBusy } from '@genai/port-knowledge';
+import { GenerationBusy, markdownPartsDerivation } from '@genai/port-knowledge';
 import type {
   DocumentRecords,
   IndexChunk,
@@ -15,7 +15,13 @@ import type {
   RunCounts,
   RunPlan,
 } from '@genai/port-knowledge';
-import { chunkDocument, type Chunk, type ChunkDocumentConfig } from './chunk-document.js';
+import {
+  chunkDocument,
+  readsMarkdownParts,
+  type Chunk,
+  type ChunkDocumentConfig,
+} from './chunk-document.js';
+import { markdownParts } from './markdown-parts.js';
 import { placeChunks, placePartsChunks, type PlacedPartsChunk } from './chunk-places.js';
 import { partsSectionChunks } from './parts-section.js';
 import { partsUnitChunks } from './parts-unit.js';
@@ -356,14 +362,22 @@ const writeRecord = async (
   await stored(options, record, { document: written });
   options.onStored?.(
     written.chunks.length,
-    parts ? (document.files ?? []).flatMap((file) => file.parts?.derivation ?? []) : undefined,
+    parts
+      ? [
+          ...(document.files ?? []).flatMap((file) => file.parts?.derivation ?? []),
+          ...Array<string>(parts.fromMarkdown).fill(markdownPartsDerivation.name),
+        ]
+      : undefined,
     parts && parts.fellBack > 0 ? parts.fellBack : undefined,
   );
   return 'stored';
 };
 
-/** Where a chunk of a parts chunking comes from: a file's parts, or a text its fallback chunked. */
-type MixedPlace = PlacedPartsChunk | { text: number };
+/**
+ * Where a chunk of a parts chunking comes from: a file's parts, or a text its fallback chunked,
+ * with the heading path of the markdown parts it was cut from (issue 1524).
+ */
+type MixedPlace = PlacedPartsChunk | { text: number; headingPath?: string[]; contextLine?: true };
 
 /**
  * Places the chunks of a parts chunking: those from parts by their parts, those of its fallback by
@@ -401,7 +415,19 @@ const placeMixed = (
       const at = placed[i];
       const next = fromParts(at) ? fromPartsQueue.shift() : at && fromText.get(at.text)?.shift();
       if (!next) throw new Error(`chunk ${chunk.id} was not placed`);
-      return next;
+      if (!at || fromParts(at) || !at.headingPath) return next;
+      // A chunk of markdown parts is searched and cited by its heading path, as a file's parts are.
+      const contextLine = at.contextLine
+        ? [doc.title?.trim(), ...at.headingPath]
+            .filter((t) => t !== undefined && t !== '')
+            .join(' > ')
+        : '';
+      // Its text carries no heading metadata, so placing it by its lines gave it no heading path.
+      return {
+        ...next,
+        ...(at.headingPath.length > 0 ? { headingPath: at.headingPath } : {}),
+        ...(contextLine ? { contextLine } : {}),
+      };
     }),
   };
 };
@@ -432,6 +458,8 @@ const partsChunksOf = (
   const chunks: Chunk[] = [];
   const placed: MixedPlace[] = [];
   let fellBack = 0;
+  let fromMarkdown = 0;
+  const markdown = readsMarkdownParts(config);
   const add = (chunk: Omit<Chunk, 'chunk_id' | 'chunk_index'>, at: MixedPlace) => {
     chunks.push({
       ...chunk,
@@ -465,6 +493,26 @@ const partsChunksOf = (
     if (!config.fallback)
       throw new IndexFault('no_stored_parts', 'a parts chunking read a file with no stored parts');
     if (text.trim() === '') return;
+    // A text read without a file, a Parquet row's or an `.md` file's, is cut from its markdown
+    // parts, made here and never stored, when the recipe names them (issue 1524).
+    if (!file && markdown) {
+      fromMarkdown += 1;
+      for (const chunk of chunker(markdownParts(text), strategy))
+        add(
+          {
+            content_markdown: chunk.text,
+            doc_num: document.docNum,
+            content_length: chunk.text.length,
+            ...(document.location ? { [document.location.key]: document.location.value } : {}),
+          },
+          {
+            text: index,
+            headingPath: chunk.headingPath,
+            ...(chunk.contextLine ? { contextLine: true as const } : {}),
+          },
+        );
+      return;
+    }
     fellBack += 1;
     for (const chunk of chunkDocument(document.docNum, [text], headings, document.location))
       add(chunk, { text: index });
@@ -475,6 +523,7 @@ const partsChunksOf = (
     phrases: [],
     placed,
     fellBack,
+    fromMarkdown,
   };
 };
 

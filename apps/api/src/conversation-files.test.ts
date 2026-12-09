@@ -871,6 +871,40 @@ describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
     ]);
   });
 
+  it('a too-big .md file sent in a chat is cut by section from markdown-parts', () => {
+    const text = [
+      'Veileder',
+      '========',
+      '',
+      'Innledning.',
+      '',
+      '## Ansvar',
+      '',
+      '```',
+      '# ikke en overskrift',
+      '```',
+      '',
+      '## Kontakt',
+      '',
+      'Skriv til oss.',
+    ].join('\n');
+    const file = (mediaType: string) => ({
+      name: 'veileder.md',
+      mediaType,
+      parts: [{ mime: mediaType, body: { kind: 'text' as const, text } }],
+    });
+
+    const { pieces } = conversationPiecesOf(file('text/markdown'));
+
+    expect(pieces.map((p) => [p.headingPath, p.text.split('\n\n')[0]])).toEqual([
+      [['Veileder'], 'veileder.md > Veileder'],
+      [['Veileder', 'Ansvar'], 'veileder.md > Veileder > Ansvar'],
+      [['Veileder', 'Kontakt'], 'veileder.md > Veileder > Kontakt'],
+    ]);
+    // Plain text has no parts of its own: it is cut at its headings as before.
+    expect(conversationPiecesOf(file('text/plain')).pieces[0]?.headingPath).toBeUndefined();
+  });
+
   it("a page longer than a piece is split, so no piece's text passes 4,000 characters after its file line", () => {
     const long = 'Driftsresultatet var 42 millioner kroner i året. '.repeat(170);
     const page = {
