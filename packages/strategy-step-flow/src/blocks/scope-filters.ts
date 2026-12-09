@@ -103,15 +103,47 @@ const namesOf = (value: string) => {
   return new Set([whole, ...nameParts(whole)].map(fold));
 };
 
+const endings = ['ens', 'ets', 'en', 'et', 'e', 'a', 's'];
+
+export const stemOf = (word: string) => {
+  const ending = endings.find((e) => word.endsWith(e) && word.length - e.length >= 3);
+  return ending ? word.slice(0, -ending.length) : word;
+};
+
+const minPhraseStem = 6;
+
+const sameName = (value: string, known: string) => {
+  const asked = fold(value.trim());
+  const name = fold(known.trim());
+  if (!asked || !name) return false;
+  if (name.startsWith(`${asked} `) || name.endsWith(` ${asked}`)) return true;
+  const words = wordsOf(asked);
+  if (words.length !== 1) return false;
+  const stem = stemOf(words[0] as string);
+  const own = wordsOf(name);
+  if (own.length === 1) return stemOf(own[0] as string) === stem;
+  return stem.length >= minPhraseStem && own.some((w) => stemOf(w) === stem);
+};
+
 const matchOne = (value: string, known: string[]) => {
   const asked = namesOf(value);
   const same = known.filter((k) => [...namesOf(k)].some((n) => asked.has(n)));
   if (same.length > 0) return same;
   const words = new Set(wordsOf(value));
-  return [
+  const loose = [
     ...namedTypes(value, known),
     ...known.filter((k) => fold(k.trim()).length < 4 && words.has(fold(k.trim()))),
   ];
+  if (loose.length > 0) return loose;
+  return known.filter((k) => sameName(value, k));
+};
+
+export const mentions = (text: string, value: string) => {
+  const stems = new Set(wordsOf(text).map(stemOf));
+  const asked = wordsOf(value)
+    .map(stemOf)
+    .filter((w) => w.length >= 3);
+  return asked.length > 0 && asked.every((w) => stems.has(w));
 };
 
 export const matchValues = (asked: string[], known: string[]) => {
@@ -239,15 +271,20 @@ const lookupsOf = (
     ? [{ ...base, ...filters }]
     : organisationFields.map((field) => ({ ...base, ...filters, [field]: orgs }));
 
+export const scopeLookupGroups = (scoped: ScopeFilters, base: Record<string, unknown> = {}) => ({
+  primary: lookupsOf(scoped.filters, scoped.organisationFields, scoped.orgs, base),
+  wider: scoped.wider
+    ? lookupsOf(scoped.wider.filters, scoped.wider.organisationFields, scoped.orgs, base)
+    : [],
+});
+
 export const scopeLookups = (
   scoped: ScopeFilters,
   base: Record<string, unknown> = {},
-): Record<string, unknown>[] => [
-  ...lookupsOf(scoped.filters, scoped.organisationFields, scoped.orgs, base),
-  ...(scoped.wider
-    ? lookupsOf(scoped.wider.filters, scoped.wider.organisationFields, scoped.orgs, base)
-    : []),
-];
+): Record<string, unknown>[] => {
+  const groups = scopeLookupGroups(scoped, base);
+  return [...groups.primary, ...groups.wider];
+};
 
 const yearSpan =
   /(?:(?<![\p{L}\p{N}])(?:fra|from|i|in|mellom|between)\s+)?(?<![\p{L}\p{N}])(?:19|20)\d{2}(?:\s*(?:-|\u2013|til|to|og|and)\s*(?:19|20)\d{2})?(?![\p{L}\p{N}])/giu;

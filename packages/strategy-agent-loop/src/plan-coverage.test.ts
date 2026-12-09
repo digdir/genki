@@ -188,4 +188,17 @@ describe('planNote', () => {
     expect(scoped).not.toContain('Lærere');
     expect(planNote(plan)).not.toContain('×');
   });
+
+  it('a two-letter name such as «KI» counts as a term, so a text without it can still cover the question', () => {
+    const question = 'Hva brukes KI til, og hvilke tiltak eller piloter beskrives?';
+
+    expect(covers(question, 'Tiltakene omfatter piloter med kunstig intelligens.')).toBe(true);
+    expect(covers(question, 'KI-tiltak og piloter i etaten.')).toBe(true);
+    expect(covers(question, 'Sykefraværet gikk ned.')).toBe(false);
+  });
+
+  it('a genitive name such as «NAVs» is covered by a text that names NAV', () => {
+    expect(covers('Hva sier NAVs årsrapport om KI?', 'NAV tok i bruk KI i 2024.')).toBe(true);
+    expect(covers('Hva sier NAVs årsrapport om KI?', 'Skatteetaten tok i bruk KI.')).toBe(false);
+  });
 });
