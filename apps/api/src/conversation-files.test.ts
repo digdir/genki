@@ -10,6 +10,7 @@ import {
 import {
   conversationPiecesName,
   MemoryKeptDocuments,
+  uploadAskedName,
   uploadFolder,
   uploadPartsName,
   uploadReadingName,
@@ -643,6 +644,67 @@ describe('files for a conversation, searched when too big', () => {
 
     expect(await other.parts).toMatchObject({ searched: [] });
     expect((await other.searchedDocuments?.()) ?? []).toEqual([]);
+  });
+
+  it('a thread keeps its files across a publish, a variant switch and research mode, keyed by tenant and service', async () => {
+    const blobs = new InMemoryBlobStore();
+    const store = new MemoryKeptDocuments();
+    const intake = runtimeDocumentStore(
+      blobs,
+      {},
+      { store, serviceOf: async () => ({ budget: 30, searches: true }) },
+    );
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const first = await intake.store(
+      principal,
+      [
+        {
+          name: 'notat.txt',
+          mediaType: 'text/plain',
+          body: new TextEncoder().encode('Fristen er 1. mai.'),
+        },
+        {
+          name: 'arsrapport.txt',
+          mediaType: 'text/plain',
+          body: new TextEncoder().encode('Driftsresultatet var 42 millioner.'),
+        },
+      ],
+      `${digdir}/assistent/default`,
+      'samtale-1',
+    );
+    expect(await first.parts).toMatchObject({ searched: ['arsrapport'] });
+    await first.asked?.();
+
+    for (const capability of [
+      `${digdir}/assistent/default@2`,
+      `${digdir}/assistent/kort`,
+      `${digdir}/assistent/default.research@3`,
+    ]) {
+      const later = await intake.store(principal, [], capability, 'samtale-1');
+      expect(JSON.stringify(await later.parts)).toContain('Fristen er 1. mai.');
+      expect(await later.searchedDocuments?.()).toEqual([{ name: 'arsrapport', state: 'reading' }]);
+    }
+  });
+
+  it('a thread still reads a file kept before files were keyed by service, under its versioned folder', async () => {
+    const blobs = new InMemoryBlobStore();
+    const intake = runtimeDocumentStore(blobs);
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const legacy = `run-documents/${digdir}.assistent.default.2/conversations/c-samtale-1/u1`;
+    await blobs.put(
+      { tenant: digdir, path: `${legacy}/notat.txt` },
+      new TextEncoder().encode('Fristen er 1. mai.'),
+      'text/plain',
+    );
+    await blobs.put(
+      { tenant: digdir, path: `${legacy}/${uploadAskedName}` },
+      new TextEncoder().encode('{}'),
+      'application/json',
+    );
+
+    const later = await intake.store(principal, [], `${digdir}/assistent/default@2`, 'samtale-1');
+
+    expect(JSON.stringify(await later.parts)).toContain('Fristen er 1. mai.');
   });
 
   it("a question that is not asked keeps an earlier turn's file it found too big to read whole", async () => {

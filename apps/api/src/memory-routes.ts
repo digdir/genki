@@ -232,7 +232,7 @@ export const userMemoryRoutes = ({
 }: UserMemoryRoutesOptions) => {
   const app = new Hono();
 
-  const caller = async (c: Context) => {
+  const reader = async (c: Context) => {
     const found = await auth.authenticate(c.req.raw);
     if (!found) throw new HttpError(401, 'Unauthorized');
     const service = c.req.query('service')?.trim() ?? '';
@@ -245,12 +245,17 @@ export const userMemoryRoutes = ({
       : { ok: true, name: environmentOf(c.req.raw) };
     if (!place.ok) throw memoryOff();
     const setting = await settingOf(owner.tenant, service, place.name);
-    if (!setting) throw memoryOff();
     return {
       principal: found.principal,
       owner: { ...owner, service } satisfies MemoryOwner,
       setting,
     };
+  };
+
+  const caller = async (c: Context) => {
+    const who = await reader(c);
+    if (!who.setting) throw memoryOff();
+    return { ...who, setting: who.setting };
   };
 
   const record = (
@@ -268,15 +273,17 @@ export const userMemoryRoutes = ({
 
   app.get('/api/memory', async (c) => {
     try {
-      const { owner, setting } = await caller(c);
+      const { owner, setting } = await reader(c);
       const profile = await store.profile(owner);
-      const memories = setting.learn ? await store.list(owner) : [];
+      const memories = await store.list(owner);
+      if (!setting && memories.length === 0 && Object.keys(profile.about).length === 0)
+        throw memoryOff();
       return c.json({
         service: owner.service,
-        offers: { about: setting.about, learn: setting.learn },
-        about: setting.about ? profile.about : {},
-        remember: setting.learn && profile.remember,
-        retentionDays: setting.retentionDays,
+        offers: { about: setting?.about ?? false, learn: setting?.learn ?? false },
+        about: profile.about,
+        remember: (setting?.learn ?? false) && profile.remember,
+        retentionDays: setting?.retentionDays ?? defaultRetentionDays,
         memories: memories.map(publicMemory),
       });
     } catch (error) {
@@ -333,7 +340,7 @@ export const userMemoryRoutes = ({
 
   app.delete('/api/memory/:id', async (c) => {
     try {
-      const who = await caller(c);
+      const who = await reader(c);
       const id = c.req.param('id');
       if (!(await store.forget(who.owner, id))) throw notFound();
       await record(who, 'forgotten', { memory: id });
@@ -345,7 +352,7 @@ export const userMemoryRoutes = ({
 
   app.delete('/api/memory', async (c) => {
     try {
-      const who = await caller(c);
+      const who = await reader(c);
       const forgotten = await store.clear(who.owner);
       await record(who, 'cleared', { count: forgotten });
       return c.json({ success: true, forgotten });

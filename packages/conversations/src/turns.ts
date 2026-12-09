@@ -12,6 +12,7 @@ import type { UserProjectStore } from './projects.js';
 import {
   defaultTopic,
   type ConversationStore,
+  type Message,
   type MessageSource,
   type NewMessage,
   type Owner,
@@ -99,6 +100,22 @@ export const titleOf = (text: string) => {
   return line.length > maxTitle ? `${line.slice(0, maxTitle - 1).trimEnd()}…` : line;
 };
 
+const unanswered = (m: Message) => m.stopped === true || m.failure !== undefined;
+
+const answeredTurns = (branch: Message[]): PriorTurn[] => {
+  const dropped = new Set(branch.filter(unanswered).flatMap((m) => (m.task ? [m.task] : [])));
+  return branch.flatMap((m, at): PriorTurn[] => {
+    if (m.role !== 'user' && m.role !== 'assistant') return [];
+    if (m.text.trim() === '' || unanswered(m)) return [];
+    if (m.role === 'user') {
+      const next = branch[at + 1];
+      if (m.task ? dropped.has(m.task) : next && next.role !== 'user' && unanswered(next))
+        return [];
+    }
+    return [{ role: m.role, text: m.text }];
+  });
+};
+
 export const conversationTurns = (
   store: ConversationStore,
   callerOf: (request: Request) => Promise<ConversationCaller | undefined>,
@@ -115,6 +132,17 @@ export const conversationTurns = (
     if (!projects) return undefined;
     const project = (await store.get(owner, conversationId))?.project;
     return project ? projects.get(owner, project) : undefined;
+  };
+  const withQuestionParent = async (
+    owner: Owner,
+    conversationId: string,
+    message: NewMessage,
+  ): Promise<NewMessage> => {
+    if (message.role === 'user' || !message.task || message.parentId) return message;
+    const question = (await store.messages(owner, conversationId))?.find(
+      (m) => m.role === 'user' && m.task === message.task,
+    );
+    return question ? { ...message, parentId: question.id } : message;
   };
   const servedBy = new WeakMap<Request, { service: string; environment?: string }>();
   const learnFrom = async (
@@ -199,21 +227,18 @@ export const conversationTurns = (
         ...(context ? { context } : {}),
         ...(project?.goal ? { instructions: project.goal } : {}),
         ...(project ? { project: project.id } : {}),
-        history: activeBranch(messages).flatMap((m): PriorTurn[] =>
-          (m.role === 'user' || m.role === 'assistant') &&
-          m.text.trim() !== '' &&
-          !m.stopped &&
-          !m.failure
-            ? [{ role: m.role, text: m.text }]
-            : [],
-        ),
+        history: thread?.agentId === agentId ? answeredTurns(activeBranch(messages)) : [],
       };
     },
     append: async (request, conversationId, message) => {
       const caller = await callerOf(request);
       const found = caller && turnOwner(caller, request);
       if (!found) return;
-      await store.append(found.owner, conversationId, message);
+      await store.append(
+        found.owner,
+        conversationId,
+        await withQuestionParent(found.owner, conversationId, message),
+      );
       const served = servedBy.get(request);
       if (
         memory &&

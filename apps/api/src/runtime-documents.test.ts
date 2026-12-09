@@ -313,9 +313,7 @@ describe('documents an employee attaches to a question', () => {
     expect(JSON.stringify(model.seen.at(-1)?.body)).toContain('Fristen er 1. mars.');
     const stored = await blobs.list(digdir, runDocumentsFolder);
     expect(stored).toHaveLength(1);
-    expect(stored[0]?.path).toMatch(
-      /^run-documents\/991825827\.klarsprak\.[^/]+\/[^/]+\/brev\.md$/,
-    );
+    expect(stored[0]?.path).toMatch(/^run-documents\/991825827\.klarsprak\/[^/]+\/brev\.md$/);
     expect(await blobs.list('987654321', runDocumentsFolder)).toEqual([]);
   });
 

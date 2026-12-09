@@ -111,43 +111,53 @@ export class PostgresUserMemoryStore implements UserMemoryStore {
   }
 
   add(owner: MemoryOwner, input: NewUserMemory) {
+    return withTenant(this.pool, owner.tenant, (client) => this.#insert(client, owner, input));
+  }
+
+  learn(owner: MemoryOwner, input: NewUserMemory) {
     return withTenant(this.pool, owner.tenant, async (client) => {
-      const id = nanoId();
-      const at = this.now();
-      const key = await this.#key(client, owner, true);
-      const body: LearntBody = {
-        text: input.text,
-        ...(input.thread ? { thread: input.thread } : {}),
-        ...(input.task ? { task: input.task } : {}),
-      };
-      await client.query(
-        `insert into user_memory (id, tenant, service, owner_hash, project_id, kind, created, updated, last_used, body)
-         values ($1, $2, $3, $4, $5, 'learnt', $6, $6, $6, $7)`,
-        [
-          id,
-          owner.tenant,
-          owner.service,
-          hashOwner(owner),
-          input.project ?? null,
-          at,
-          seal(
-            key,
-            Buffer.from(JSON.stringify(body)),
-            aad({ tenant: owner.tenant, id, kind: 'learnt' }),
-          ),
-        ],
-      );
-      const memory: UserMemory = {
-        id,
-        service: owner.service,
-        ...body,
-        ...(input.project ? { project: input.project } : {}),
-        created: at,
-        updated: at,
-        lastUsed: at,
-      };
-      return memory;
+      const about = await this.#about(client, owner, true);
+      if (!about || !(await this.#profileOf(client, about)).remember) return undefined;
+      return this.#insert(client, owner, input);
     });
+  }
+
+  async #insert(client: PoolClient, owner: MemoryOwner, input: NewUserMemory): Promise<UserMemory> {
+    const id = nanoId();
+    const at = this.now();
+    const key = await this.#key(client, owner, true);
+    const body: LearntBody = {
+      text: input.text,
+      ...(input.thread ? { thread: input.thread } : {}),
+      ...(input.task ? { task: input.task } : {}),
+    };
+    await client.query(
+      `insert into user_memory (id, tenant, service, owner_hash, project_id, kind, created, updated, last_used, body)
+         values ($1, $2, $3, $4, $5, 'learnt', $6, $6, $6, $7)`,
+      [
+        id,
+        owner.tenant,
+        owner.service,
+        hashOwner(owner),
+        input.project ?? null,
+        at,
+        seal(
+          key,
+          Buffer.from(JSON.stringify(body)),
+          aad({ tenant: owner.tenant, id, kind: 'learnt' }),
+        ),
+      ],
+    );
+    const memory: UserMemory = {
+      id,
+      service: owner.service,
+      ...body,
+      ...(input.project ? { project: input.project } : {}),
+      created: at,
+      updated: at,
+      lastUsed: at,
+    };
+    return memory;
   }
 
   update(owner: MemoryOwner, id: string, text: string) {
@@ -190,6 +200,7 @@ export class PostgresUserMemoryStore implements UserMemoryStore {
   async clear(owner: MemoryOwner) {
     const hash = hashOwner(owner);
     const count = await withTenant(this.pool, owner.tenant, async (client) => {
+      await this.#about(client, owner, true);
       const result = await client.query(
         `delete from user_memory where tenant = $1 and service = $2 and owner_hash = $3
          and kind = 'learnt'`,

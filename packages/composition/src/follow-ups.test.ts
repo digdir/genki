@@ -119,6 +119,53 @@ const run = async (
 describe('suggested follow-up questions', () => {
   afterEach(() => vi.useRealTimers());
 
+  it('asks for follow-ups in the language the answer is written in, by name', async () => {
+    const english = (): Part[] => [
+      {
+        mime: 'text/plain',
+        body: {
+          kind: 'text',
+          text: 'The waiting time on the phone went down in 2024, and it was the lowest of the decade.',
+        },
+      },
+    ];
+    const { asked } = await run(strategy(english()), {
+      content: '{"questions": ["What was the waiting time in 2023?", "How was it measured?"]}',
+    });
+
+    expect(JSON.stringify(asked[0]?.request.messages)).toContain(
+      'Write every question in English.',
+    );
+  });
+
+  it('drops follow-ups written in another language than the answer', () => {
+    const answerText =
+      'The waiting time on the phone went down in 2024, and it was the lowest of the decade.';
+
+    expect(
+      parseFollowUps(
+        '{"questions": ["Hva var ventetiden i 2023 og hvordan ble den målt?", "What was the waiting time in 2023?", "How was it measured over the year?"]}',
+        'x',
+        answerText,
+      ),
+    ).toEqual(['What was the waiting time in 2023?', 'How was it measured over the year?']);
+    expect(
+      parseFollowUps(
+        '{"questions": ["What was the waiting time in 2023 and how was it measured?", "Hva var ventetiden i 2023 og hvordan ble den målt?"]}',
+        'x',
+        answerText,
+      ),
+    ).toEqual([]);
+  });
+
+  it('tells the follow-up model never to ask what the answer already says', async () => {
+    const { asked } = await run(strategy(answer()));
+
+    expect(asked[0]?.request.messages[0]?.content).toContain(
+      'Never ask for something the answer already says',
+    );
+  });
+
   it('adds the follow-up questions to the answer when the owner turned them on and the caller asked', async () => {
     const { result } = await run(strategy(answer()));
 
