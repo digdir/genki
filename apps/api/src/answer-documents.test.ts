@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { checkContent, docxType, pdfType } from '@genai/adapter-openai';
-import type { Principal } from '@genai/contracts';
+import type { Figure, Principal, ResearchPlan } from '@genai/contracts';
 import { InMemoryConversationStore, userKey, type NewMessage } from '@genai/conversations';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { MemoryKeptDocuments, type KeptJob } from '@genai/jobs';
@@ -12,6 +12,7 @@ import { createAdmin } from './admin.js';
 import {
   answerDocumentOf,
   answerFileName,
+  answerMarkdown,
   answerRenderMax,
   type AnswerReference,
   referenceText,
@@ -47,6 +48,9 @@ const words: AnswerWords = {
   sources: 'Kilder',
   page: (page) => `s. ${page}`,
   untitled: 'Svar',
+  figure: (n) => `Figur ${n}`,
+  extracted: 'Hentet ut av KI fra kildene.',
+  locale: 'nb',
 };
 
 const report: NewMessage = {
@@ -93,6 +97,58 @@ const found = (text = report.text): FoundAnswer => ({
 });
 
 const converter = createLocalConverter();
+
+const table: Figure = {
+  title: { nb: 'Funn per dokument', en: 'Findings per document' },
+  origin: 'extracted',
+  table: {
+    columns: [
+      { key: 'document', label: { nb: 'Dokument', en: 'Document' } },
+      { key: 'use', label: { nb: 'Bruksområder for KI', en: 'AI use cases' } },
+    ],
+    rows: [
+      { document: 'Statsbudsjettet 2025', use: 'Chatbot | maskinlæring' },
+      { document: 'Kommuneproposisjonen', use: 'Generativ KI' },
+    ],
+    cites: { '0': { use: ['c2', 'c1'] }, '1': { use: ['c2'] } },
+  },
+  source: { cite: { nb: 'Kilde: 2 dokumenter.', en: 'Source: 2 documents.' } },
+};
+
+const researchText = [
+  'Kommunene bruker KI på flere måter (figur 1).',
+  '',
+  'Bruken øker fra år til år [1].',
+].join('\n');
+
+const research = (text = researchText, figures: Figure[] = [table]): FoundAnswer => {
+  const base = found(text);
+  return { ...base, message: { ...base.message, figures } };
+};
+
+const plan: ResearchPlan = {
+  questions: ['Hvilke KI-løsninger omtaler kommunene?', 'Hvilke planer beskrives?'],
+  scope: { years: [2024] },
+  format: 'table',
+  depth: 'thorough',
+  research: {
+    question: 'Hva sier kommunene om bruk av kunstig intelligens?',
+    brief: 'Svaret må oppsummere hva kommunene sier om kunstig intelligens.',
+    include: [],
+    exclude: [],
+    subQuestions: [],
+    filters: {},
+    format: 'answer-table',
+    estimate: { kr: 5, seconds: 195 },
+  },
+};
+
+const planned = [
+  'Start planen',
+  'Hva sier kommunene om bruk av kunstig intelligens?',
+  '- Hvilke KI-løsninger omtaler kommunene?',
+  '- Hvilke planer beskrives?',
+].join('\n');
 
 describe('an answer as a document', () => {
   it('takes its title from the first heading and drops that heading from the text', () => {
@@ -298,6 +354,73 @@ describe('an answer as a document', () => {
     );
   });
 
+  it("draws a research table after the paragraph that names it, with each cell's citations", () => {
+    const markdown = answerMarkdown(answerDocumentOf(research(), words), words);
+    const lines = markdown.split('\n');
+    const named = lines.indexOf('Kommunene bruker KI på flere måter (figur 1).');
+    expect(lines.slice(named + 1, named + 8)).toEqual([
+      '',
+      '**Figur 1** Funn per dokument',
+      '',
+      '| Dokument | Bruksområder for KI |',
+      '| --- | --- |',
+      '| Statsbudsjettet 2025 | Chatbot \\| maskinlæring [1, 2] |',
+      '| Kommuneproposisjonen | Generativ KI [2] |',
+    ]);
+    expect(lines[named + 9]).toBe('Kilde: 2 dokumenter. Hentet ut av KI fra kildene.');
+    expect(markdown.indexOf('Bruken øker')).toBeGreaterThan(markdown.indexOf('Generativ KI'));
+  });
+
+  it('reads a research table back as one table, a pipe in a cell kept in that cell', () => {
+    const blocks = blocksOf(answerDocumentOf(research(), words).body);
+    expect(blocks.map((b) => b.kind)).toEqual([
+      'paragraph',
+      'paragraph',
+      'table',
+      'paragraph',
+      'paragraph',
+    ]);
+    const rows = blocks[2]?.kind === 'table' ? blocks[2].rows : [];
+    expect(rows.map((row) => row.length)).toEqual([2, 2, 2]);
+    expect(rows[1]?.[1]).toEqual([
+      { text: 'Chatbot | maskinlæring ' },
+      { text: '1,2', note: true },
+    ]);
+  });
+
+  it('draws a figure the text never names at the end of the answer', () => {
+    const body = answerDocumentOf(research('Kort svar.\n\nMer tekst.'), words).body;
+    expect(body.indexOf('Mer tekst.')).toBeLessThan(body.indexOf('**Figur 1**'));
+  });
+
+  it('never draws a figure inside a code block', () => {
+    const text = 'Se figur 1:\n```\nlinje\n\nfigur 1\n```\nEtter koden.';
+    const blocks = blocksOf(answerDocumentOf(research(text), words).body);
+    expect(blocks.filter((b) => b.kind === 'code')).toHaveLength(1);
+    expect(blocks.some((b) => b.kind === 'table')).toBe(true);
+  });
+
+  it('writes the figure title and column names in English for an English reader', () => {
+    const english = { ...words, figure: (n: number) => `Figure ${n}`, locale: 'en' as const };
+    const markdown = answerMarkdown(answerDocumentOf(research(), english), english);
+    expect(markdown).toContain('**Figure 1** Findings per document');
+    expect(markdown).toContain('| Document | AI use cases |');
+  });
+
+  it('the Word file keeps the research table and its cell citations', async () => {
+    const bytes = answerDocx(answerDocumentOf(research(), words), words);
+    const read = (await converter.convert({ name: 'svar.docx', bytes })).pages.join('\n');
+    for (const text of ['Figur 1', 'Bruksområder for KI', 'maskinlæring [1,2]', 'Generativ KI'])
+      expect(read).toContain(text);
+  });
+
+  it('the PDF keeps the research table and its cell citations', async () => {
+    const bytes = answerPdf(answerDocumentOf(research(), words), words);
+    const read = (await converter.convert({ name: 'svar.pdf', bytes })).pages.join('\n');
+    for (const text of ['Figur 1', 'Bruksområder', 'maskinlæring', '[1,2]', 'Generativ KI'])
+      expect(read).toContain(text);
+  });
+
   it('writes a letter the PDF fonts lack as its base letter, or a question mark', () => {
     expect(winAnsiBytes('æøå ő 中')).toEqual([0xe6, 0xf8, 0xe5, 0x20, 0x6f, 0x20, 0x3f]);
   });
@@ -369,13 +492,36 @@ const boot = async (options: { lockdown?: boolean } = {}) => {
     await conversations.append(owner, thread.id, { ...report, text });
     return thread.id;
   };
+  const researchThreadOf = async (as: string, asked: ResearchPlan = plan) => {
+    const principal = principals[as] as Principal;
+    const owner = { tenant: principal.tenant ?? '', user: userKey(principal) };
+    const thread = await conversations.create(owner, { agentId: 'assistent', userId: 'x' });
+    for (const message of [
+      { role: 'user', task: 'plan-1', text: 'Hva sier kommunene om KI?' },
+      { role: 'assistant', task: 'plan-1', text: 'Forslag til plan.', plan: asked },
+      { role: 'user', task: 'run-1', text: planned },
+      { ...report, text: researchText, figures: [table] },
+    ])
+      await conversations.append(owner, thread.id, message);
+    return thread.id;
+  };
   const projectOf = async (as: string) =>
     (
       (await (
         await call('/api/projects', as, { body: { name: 'Utredning', goal: 'Svar kort.' } })
       ).json()) as { project: { id: string } }
     ).project.id;
-  return { app, store, blobs, reads, call, threadOf, projectOf, audit: () => admin.audit(digdir) };
+  return {
+    app,
+    store,
+    blobs,
+    reads,
+    call,
+    threadOf,
+    researchThreadOf,
+    projectOf,
+    audit: () => admin.audit(digdir),
+  };
 };
 
 describe('saving an answer in a project', () => {
@@ -401,6 +547,21 @@ describe('saving an answer in a project', () => {
     expect(text).toContain(
       '- [1] Statsbudsjettet 2025, s. 12 (2025). <https://www.regjeringen.no/budsjett>',
     );
+  });
+
+  it('a saved research answer keeps its table and its title from the research question', async () => {
+    const b = await boot();
+    const project = await b.projectOf('kari');
+    const conversation = await b.researchThreadOf('kari');
+    const res = await b.call(`/api/projects/${project}/documents/answers`, 'kari', {
+      body: { conversation, task: 'run-1' },
+    });
+    const saved = (await res.json()) as { id: string; name: string };
+    expect(saved.name).toBe('Hva sier kommunene om bruk av kunstig intelligens.md');
+    const file = await b.call(`/api/projects/${project}/documents/${saved.id}/file`, 'kari');
+    const text = await file.text();
+    expect(text).toContain('# Hva sier kommunene om bruk av kunstig intelligens?');
+    expect(text).toContain('| Kommuneproposisjonen | Generativ KI [2] |');
   });
 
   it("refuses to save into another user's project as if it did not exist", async () => {
@@ -529,6 +690,57 @@ describe('downloading an answer', () => {
         `filename*=UTF-8''Tilskudd%20til%20kommunene.${format}`,
       );
       expect(res.headers.get('content-disposition')?.startsWith('attachment;')).toBe(true);
+    }
+  });
+
+  it('titles and names a planned research answer by the research question, never the plan text', async () => {
+    const b = await boot();
+    const conversation = await b.researchThreadOf('kari');
+    for (const format of ['docx', 'pdf', 'md'] as const) {
+      const res = await b.call(
+        `/api/conversations/${conversation}/answers/run-1/document?format=${format}`,
+        'kari',
+      );
+      expect(res.headers.get('content-disposition'), format).toContain(
+        `filename*=UTF-8''${encodeURIComponent(`Hva sier kommunene om bruk av kunstig intelligens.${format}`)}`,
+      );
+      if (format === 'md') {
+        const text = await res.text();
+        expect(text.startsWith('# Hva sier kommunene om bruk av kunstig intelligens?\n')).toBe(
+          true,
+        );
+        expect(text).not.toContain('Start planen');
+      }
+    }
+  });
+
+  it("titles a planned answer by the user's own question when the plan has no research brief", async () => {
+    const b = await boot();
+    const conversation = await b.researchThreadOf('kari', {
+      questions: plan.questions,
+      scope: plan.scope,
+      format: plan.format,
+      depth: plan.depth,
+    });
+    const res = await b.call(
+      `/api/conversations/${conversation}/answers/run-1/document?format=md`,
+      'kari',
+    );
+    expect((await res.text()).startsWith('# Hva sier kommunene om KI?\n')).toBe(true);
+  });
+
+  it('downloads a research answer with its table in Word, PDF and Markdown', async () => {
+    const b = await boot();
+    const conversation = await b.researchThreadOf('kari');
+    for (const format of ['docx', 'pdf', 'md'] as const) {
+      const res = await b.call(
+        `/api/conversations/${conversation}/answers/run-1/document?format=${format}`,
+        'kari',
+      );
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const read = (await converter.convert({ name: `svar.${format}`, bytes })).pages.join('\n');
+      expect(read, format).toContain('Generativ KI');
+      expect(read, format).toContain('Funn per dokument');
     }
   });
 

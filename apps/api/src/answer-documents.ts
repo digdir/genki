@@ -18,7 +18,7 @@ import {
 } from './answer-document.js';
 import { answerDocx } from './answer-docx.js';
 import { answerPdf } from './answer-pdf.js';
-import { t } from './i18n/index.js';
+import { requestLocale, t } from './i18n/index.js';
 
 export const answerDocumentType = 'urn:genai:problem:answer-document';
 
@@ -26,6 +26,9 @@ export const answerWords = (): AnswerWords => ({
   sources: t('answerDocuments.sources'),
   page: (page) => t('answerDocuments.page', { page }),
   untitled: t('answerDocuments.untitled'),
+  figure: (n) => t('answerDocuments.figure', { n }),
+  extracted: t('answerDocuments.extracted'),
+  locale: requestLocale() === 'en' ? 'en' : 'nb',
 });
 
 export const answerFormats = {
@@ -79,10 +82,10 @@ export const answerDocumentRoutes = ({
         });
       const answer = await answerIn(conversations, owner, c.req.param('id'), c.req.param('task'));
       if (!answer) return problem(404, t('problems.answerNotFound'), { code: 'answer_not_found' });
-      if (format !== 'md' && answer.message.text.length > answerRenderMax)
-        return problem(413, t('problems.answerTooLong'), { code: 'answer_too_long' });
       const words = answerWords();
       const document = answerDocumentOf(answer, words, title);
+      if (format !== 'md' && document.body.length > answerRenderMax)
+        return problem(413, t('problems.answerTooLong'), { code: 'answer_too_long' });
       const { mediaType, render } = answerFormats[format];
       const body = render(document, words);
       return c.body(new Uint8Array(body), 200, {

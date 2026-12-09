@@ -895,7 +895,7 @@ export const frontendRoutes: RouteConfig[] = [
     path: '/api/conversations/{id}/answers/{task}/document',
     summary: 'Download one answer of a conversation as Word, PDF or Markdown, with its sources',
     description:
-      "The answer is the finished one the run `task` gave in the caller's own conversation. The title is `title` when given, else the answer's first heading, else the thread's name or the question. Footnotes stay as written, and the sources follow as a list with page and year. Every error is a problem of type `urn:genai:problem:answer-document`, and its `code` says which.",
+      "The answer is the finished one the run `task` gave in the caller's own conversation. The title is `title` when given, else the answer's first heading, else the thread's name or the question; for a planned research run, the question the plan was made for. Footnotes stay as written, each figure follows as a table with its cells' footnotes after the paragraph that names it, and the sources follow as a list with page and year. Every error is a problem of type `urn:genai:problem:answer-document`, and its `code` says which.",
     request: {
       params: z.object({ id: z.string(), task: z.string() }),
       query: z.object({
@@ -921,7 +921,9 @@ export const frontendRoutes: RouteConfig[] = [
       404: frontendProblem(
         "answer_not_found: no finished answer of that run in your own conversation; another user's answers the same",
       ),
-      413: frontendProblem('answer_too_long: an answer over 200 000 characters is made only as md'),
+      413: frontendProblem(
+        'answer_too_long: an answer over 200 000 characters with its figures is made only as md',
+      ),
     },
   }),
   createRoute({
