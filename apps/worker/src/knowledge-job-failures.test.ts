@@ -11,6 +11,7 @@ import {
 import {
   CellarListingIncomplete,
   CellarQueryRefused,
+  CellarRecordRefused,
   CellarUnavailable,
   ConversionRefused,
   DocumentTooLargeError,
@@ -309,6 +310,18 @@ describe('the reason a knowledge job failed (issue 1486)', () => {
   it('a CELLAR query refusal logs the reason cellar_query_refused', () => {
     const refused = new CellarQueryRefused('cellar:subjects:REG', 0, 400, 'Error SP030: bad');
     expect(failureFields(index, refused)).toMatchObject({ reason: 'cellar_query_refused' });
+  });
+
+  it('a refused cellar record logs the reason cellar_record_refused and the field that is wrong, never its value', () => {
+    const refused = markStep(new CellarRecordRefused('its celex is not a CELEX number'), 'fetch');
+    const line = failureFields(index, refused);
+    expect(line).toEqual({
+      step: 'fetch',
+      error: 'CellarRecordRefused',
+      reason: 'cellar_record_refused',
+      detail: 'its celex is not a CELEX number',
+    });
+    expect(JSON.stringify(line)).not.toContain('record is not a cellar document');
   });
 
   it('an unknown error logs only its name and code, with the step other', () => {

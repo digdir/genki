@@ -2010,6 +2010,10 @@ export class RunMapper {
   }
 
   private timeBudget(e: Event, ts: number, data: Data) {
+    if (data.stopped === 'model-call' && this.turn?.state === 'running') {
+      this.turn.summary = t('steps.timeBudgetStopped');
+      this.close(this.turn, ts);
+    }
     this.enter('answer');
     const seconds = num(data.seconds) ?? '?';
     const skipped = [

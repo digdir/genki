@@ -317,6 +317,28 @@ describe('agent retrieval factory', () => {
     expect(found.chunks.find((c) => c.chunkId === 'c1')?.documentType).toBe('Tildelingsbrev');
   });
 
+  it("a retrieved chunk takes its document's type from the field the retrieval config names when document_type is missing", async () => {
+    const s = stub([], {
+      c1: { document_type: 'Tildelingsbrev', type: 'Årsrapport' },
+      c2: { type: ['Evaluering'] },
+      c3: { type: 'Statusrapport' },
+    });
+    const agent = createAgentRetrieval({
+      knowledge: s.knowledge,
+      config: { documentTypeField: 'type' },
+    });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['årsverk'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.documentType])).toEqual([
+      ['c1', 'Tildelingsbrev'],
+      ['c2', 'Evaluering'],
+      ['c3', 'Statusrapport'],
+    ]);
+    expect(found.chunks.find((c) => c.chunkId === 'c3')?.documentType).toBe('Statusrapport');
+  });
+
   it("a retrieved chunk carries its document's publisher, several joined with a comma", async () => {
     const s = stub([], {
       c1: {
