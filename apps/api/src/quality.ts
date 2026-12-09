@@ -19,7 +19,8 @@ import { enterTenant, refusedRight } from './access.js';
 import { actorNames } from './actor-names.js';
 import { actorOf, AdminRefused, refusedBy, routeOnly } from './admin.js';
 import type { LeaseOptions } from './background-lease.js';
-import { VersionConflict, type ConfigEntry } from './config-store.js';
+import { platformScope, VersionConflict, type ConfigEntry } from './config-store.js';
+import { withGenerationRead, type GenerationRead } from '@genai/composition';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { storedSystemReason } from './system-reasons.js';
 import { runFinishedType } from './tenant-run-cancel.js';
@@ -646,12 +647,85 @@ export const createQualityModule =
           return c.json(caseView(testCase.parse(added)), 201);
         });
 
+        /**
+         * The candidate an eval run reads in place of a dataset's active generation: an engine
+         * switch's, once it is ready, for someone who manages the datasets of the organisation that
+         * owns the dataset (ADR 0042: a service reads a candidate only in an eval run).
+         */
+        const switchRead = async (
+          c: Context,
+          named: string,
+        ): Promise<{ read: GenerationRead } | { response: Response }> => {
+          const at = named.lastIndexOf(':');
+          const item = at > 0 ? deps.catalog.get('dataset', named.slice(0, at)) : undefined;
+          const n = named.slice(at + 1);
+          const notFound = () =>
+            problem(c, 404, 'Fant ikke søkemotorbyttet', [
+              { path: 'engineSwitch', message: `no engine switch ${named}` },
+            ]);
+          if (!item || !/^\d+$/.test(n)) return { response: notFound() };
+          const owner = item.scope === platformScope ? deps.platformTenant : item.scope;
+          const principal = await mountDeps.authenticate(c.req.raw);
+          const acting = principal && mountDeps.access(principal, owner, c.req.raw);
+          const lacking = acting
+            ? refusedRight(c, acting, owner, 'manage-datasets')
+            : problem(c, 403, 'Ikke tillatt', [
+                { path: 'engineSwitch', message: `only ${owner} manages ${item.id}` },
+              ]);
+          if (lacking) return { response: lacking };
+          const short = item.id.startsWith(`${item.scope}/`)
+            ? item.id.slice(item.scope.length + 1)
+            : item.id;
+          const entry = (
+            await deps.configEntries.history('engine-switch', item.scope, `${short}:${n}`)
+          ).at(-1);
+          const spec = (entry && !entry.deleted ? entry.spec : undefined) as
+            | {
+                dataset?: string;
+                to?: string;
+                state?: string;
+                generation?: string;
+                embedding?: GenerationRead['embedding'];
+                options?: Record<string, unknown>;
+              }
+            | undefined;
+          if (!spec || spec.dataset !== item.id || !spec.generation || !spec.to)
+            return { response: notFound() };
+          if (spec.state !== 'ready')
+            return {
+              response: problem(c, 409, 'Søkemotorbyttet er ikke klart til å sammenlignes', [
+                { path: 'engineSwitch', message: `the engine switch is ${spec.state}, not ready` },
+              ]),
+            };
+          const embedding = spec.embedding ?? (item.spec.embedding as GenerationRead['embedding']);
+          return {
+            read: {
+              dataset: item.id,
+              endpoint: spec.to,
+              generation: spec.generation,
+              ...(embedding ? { embedding } : {}),
+              ...(spec.options ? { options: spec.options } : {}),
+            },
+          };
+        };
+
         app.post('/tenants/:tenant/services/:id/eval-runs', async (c) => {
           const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const { tenant, principal } = guard;
           const service = param(c, 'id');
           const data = await body(c);
+          if (data.engineSwitch !== undefined && !text(data.engineSwitch))
+            return problem(c, 400, 'Ugyldig forespørsel', [
+              {
+                path: 'engineSwitch',
+                message: 'engineSwitch names a switch as <dataset>:<number>',
+              },
+            ]);
+          const switched = data.engineSwitch
+            ? await switchRead(c, text(data.engineSwitch) as string)
+            : undefined;
+          if (switched && 'response' in switched) return switched.response;
           const setId = text(data.testSet);
           if (!setId)
             return problem(c, 400, 'Ugyldig forespørsel', [
@@ -723,15 +797,22 @@ export const createQualityModule =
               { path: 'testSet', message: 'no cases to run' },
             ]);
           try {
+            const runner = trial ? withCandidateTrial(principal) : principal;
             const started = await evals.startRun(
-              trial ? withCandidateTrial(principal) : principal,
+              switched ? withGenerationRead(runner, switched.read) : runner,
               tenant,
               service,
               set,
               subject,
               split,
               only,
-              { trace: data.trace === true },
+              {
+                trace: data.trace === true,
+                // The data it read, so a compare with a run of the active generation says so.
+                ...(switched
+                  ? { data: `${switched.read.dataset}@${switched.read.generation}` }
+                  : {}),
+              },
             );
             background(started.done);
             return c.json({ id: started.run.id }, 202);

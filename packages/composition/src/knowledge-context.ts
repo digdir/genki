@@ -38,6 +38,8 @@ const withinContext = (port: KnowledgePort, ctx: PortContext): KnowledgePort => 
  */
 export interface GenerationRead {
   dataset: string;
+  /** The endpoint the generation is on, such as an engine switch's; the dataset's own when left out. */
+  endpoint?: string;
   generation: string;
   embedding?: DatasetEmbedding;
   options?: Record<string, unknown>;
@@ -86,7 +88,8 @@ export class ContextualKnowledgeRouter extends KnowledgeRouter {
   override open(ref: Ref, ctx: PortContext): KnowledgePort {
     const id = this.resolve(ref.id) ?? ref.id;
     const read = generationReadsOf(ctx.principal).find((r) => r.dataset === id);
-    const endpoint = read && this.datasetConfigs().find((d) => d.config.id === id)?.endpoint;
+    const endpoint =
+      read && (read.endpoint ?? this.datasetConfigs().find((d) => d.config.id === id)?.endpoint);
     if (read && endpoint)
       return this.openAt(ref, endpoint, ctx, {
         generation: read.generation,

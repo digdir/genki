@@ -1260,7 +1260,7 @@ export const serviceEval = (
     subject: Subject,
     split?: CaseSplit,
     only?: string[],
-    options: { trace?: boolean } = {},
+    options: { trace?: boolean; data?: string } = {},
   ) => {
     if (!deps.evalCapability) throw new Error('the platform has no eval capability');
     // Locked cases never leave the platform, so a run of them alone sends nothing anywhere.
@@ -1343,7 +1343,8 @@ export const serviceEval = (
       endedAt: startedAt,
       provenance: {
         commit: deps.appVersion ?? 'dev',
-        data: 'live',
+        // What the service read: the live catalog, or a candidate generation it was granted.
+        data: options.data ?? 'live',
         servedModels: [],
         judges: [],
         services: [],

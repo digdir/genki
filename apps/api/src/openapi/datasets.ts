@@ -642,6 +642,10 @@ const EngineSwitch = z
     state: z.enum(switchStates),
     reason: z.string().optional(),
     embedding: Embedding.optional(),
+    chunking: z.record(z.string(), z.unknown()).optional().openapi({
+      description:
+        "A rebuild on the dataset's own endpoint on the knowledge database: the chunking its new generation is filled with",
+    }),
     estimate: z.object({ costNok: Range, durationMinutes: Range }),
     progress: z.object({
       percent: z.number(),
@@ -779,6 +783,12 @@ const StartSwitch = z
     method: SwitchMethod,
     embedding: Embedding.optional(),
     options: z.record(z.string(), z.unknown()).optional(),
+    chunking: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe(
+        "A pipeline's chunking: rebuilds the dataset in a new generation on its own endpoint on the knowledge database, by reingest. Activating saves it on the dataset's pipelines; rolling back saves the earlier one again",
+      ),
     documents: z
       .array(z.string())
       .min(1)
