@@ -42,7 +42,7 @@ The plan described identity three ways, called the key ceiling a floor, and kept
 - X-User-Id scopes conversations per end user: `apps/api/src/frontend-contract.test.ts` "keeps /v1 conversations per X-User-Id so each end user lists only their own"
 - Test-runner keys need their grant: `apps/api/src/internal-services.test.ts` "cannot be run by an API key without the test-runner grant"
 - An issuer at the default takes ML-DSA only with a published key: `packages/identity/src/signing-algorithms.test.ts` "an issuer left at the default accepts ML-DSA-65 and -87 only with a key its JWKS publishes"
-- Deployed environments set the algorithms and the switch without a code change: `scripts/signing-algorithms-infra.test.ts` "passes each setting to the API under its own name, and the binder and recorder ones only while those are on"
+- Deployed environments set the algorithms and the switch without a code change: `scripts/signing-algorithms-infra.test.ts` "deploy.yml passes the signature algorithm variables to the template"
 - Retired classical signatures refuse RS256: `packages/identity/src/signing-algorithms.test.ts` "an issuer with classical signatures retired rejects an RS256 token"
 - ML-DSA by configuration: `packages/identity/src/signing-algorithms.test.ts` "an issuer configured for ML-DSA-65 verifies an ML-DSA-65 token from the mock"
 - No algorithm outside the allowlist: `packages/identity/src/signing-algorithms.test.ts` "rejects a token whose header alg is outside the allowlist even when the key would verify it"
