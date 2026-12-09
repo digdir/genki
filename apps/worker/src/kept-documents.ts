@@ -121,9 +121,7 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
     });
     return;
   }
-  // Cut by section from the file's parts, picked as a dataset's file's are and made in memory,
-  // kept nowhere (#1309, #1524); a file without them, or whose parts fail, is cut from its pages.
-  // The failure's reason only: an error's message may quote the document.
+  // Parts picked as a dataset's file's are, kept nowhere; none means cut from pages (#1524).
   const units = (
     await partsOfUpload(
       deps,

@@ -1,9 +1,4 @@
-/**
- * Which conversion parts a file gets, and the parts themselves, picked by the file's bytes (ADR
- * 0055, "Formats", issue 1524). One function for every path that reads a file: the knowledge
- * convert job, files sent in a chat, kept documents («Mine dokumenter») and the API's cutter of a
- * too-big chat file, so a format given parts later gets them on every path at once.
- */
+/** The one picker of a file's conversion parts, by its bytes, for every path (ADR 0055, #1524). */
 import {
   docxPartsDerivation,
   doclingPartsHeadersDerivation,
@@ -50,11 +45,7 @@ const isHtml = (bytes: Uint8Array) => {
 
 const markdownTypes = new Set(['text/markdown', 'text/x-markdown']);
 
-/**
- * The format a file's parts are made as, by its bytes: a PDF, a zip (a Word file; a zip that is no
- * Word file gets none when read), an HTML page. Markdown cannot be told from plain text by its
- * bytes, so text is markdown only when its media type says so. Undefined for every other file.
- */
+/** A file's parts format by its bytes; markdown only by its media type, which bytes cannot show. */
 export const partsFormatOf = (bytes: Uint8Array, mediaType?: string): PartsFormat | undefined => {
   if (looksLikePdf(bytes)) return 'pdf';
   if (isZip(bytes)) return 'docx';
@@ -83,14 +74,7 @@ export class PartsRefused extends Error {
   }
 }
 
-/**
- * A file's parts, picked by `partsFormatOf`: Word's own XML (`docx-parts` 1), an HTML page's
- * (`html-parts` 1), markdown's (`markdown-parts` 1), and a PDF's from Docling's output when the
- * reader gave one (`pdf`, as `docling-parts` 3 with the PDF's layout). Undefined for a file of no
- * such format, or a PDF without Docling's output. Throws when the parts fail, `PartsRefused` for a
- * file past its format's limit: the caller cuts the file as before and logs the error's name only,
- * since a message can quote the file.
- */
+/** A file's parts as `partsFormatOf` picks them, or undefined; throws when they fail or are too large. */
 export const filePartsOf = async (
   file: { bytes: Uint8Array; mediaType?: string },
   options: FilePartsLimits & {
@@ -116,10 +100,7 @@ export const filePartsOf = async (
   return { derivation, units: format === 'html' ? htmlParts(text) : markdownParts(text) };
 };
 
-/**
- * Why a file's parts were not made, for a log line: a refusal's reason (`too_large`,
- * `conversion_failed`), else the error's name. Never its message, which can quote the file.
- */
+/** Why parts were not made, for a log: a refusal's reason or the error's name, never its message. */
 export const partsFailureOf = (error: unknown): string =>
   error instanceof Error
     ? 'reason' in error && typeof error.reason === 'string'

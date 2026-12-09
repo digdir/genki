@@ -1,10 +1,4 @@
-/**
- * Parts from markdown text, derivation `markdown-parts` 1 (ADR 0055, "Formats", issue 1524): a
- * Parquet row's text, an `.md` file's, or any text read without parts of its own. The whole text is
- * one unit. A heading is an ATX line (`## Ansvar`) or a setext title (a paragraph underlined with
- * `===` or `---`); a heading inside a fenced code block is body text. A text with no heading is one
- * part per block, under no heading path. Made in memory where the text is read, never stored.
- */
+/** Parts from markdown text, derivation `markdown-parts` 1 (ADR 0055, "Formats", #1524). */
 import type { ConversionPart, ConversionUnit, PartKind } from '@genai/port-knowledge';
 import { codePointLength } from '@genai/port-knowledge';
 
@@ -137,12 +131,7 @@ const blocksOf = (text: string): Block[] => {
   return blocks.filter((block) => block.text.trim() !== '');
 };
 
-/**
- * Markdown text's parts as ADR 0055 stores them: one `section` unit, a part per heading, paragraph
- * or fenced code block, each part's `native` its first line (`line:12`). A heading's level is its
- * `#` count, or 1 and 2 for `===` and `---`; the heading path holds the headings above a part.
- * Empty text gives no unit. Offsets count code points over the parts joined by a blank line.
- */
+/** One `section` unit: a part per ATX or setext heading, paragraph or fenced code block. */
 export const markdownParts = (text: string): ConversionUnit[] => {
   const blocks = blocksOf(text);
   if (blocks.length === 0) return [];

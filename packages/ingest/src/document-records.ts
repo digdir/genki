@@ -373,10 +373,7 @@ const writeRecord = async (
   return 'stored';
 };
 
-/**
- * Where a chunk of a parts chunking comes from: a file's parts, or a text its fallback chunked,
- * with the heading path of the markdown parts it was cut from (issue 1524).
- */
+/** A chunk's source: a file's parts, or a text, with its markdown parts' heading path (#1524). */
 type MixedPlace = PlacedPartsChunk | { text: number; headingPath?: string[]; contextLine?: true };
 
 /**
@@ -493,8 +490,7 @@ const partsChunksOf = (
     if (!config.fallback)
       throw new IndexFault('no_stored_parts', 'a parts chunking read a file with no stored parts');
     if (text.trim() === '') return;
-    // A text read without a file, a Parquet row's or an `.md` file's, is cut from its markdown
-    // parts, made here and never stored, when the recipe names them (issue 1524).
+    // A text without a file, such as a Parquet row, is cut from its markdown parts (#1524).
     if (!file && markdown) {
       fromMarkdown += 1;
       for (const chunk of chunker(markdownParts(text), strategy))

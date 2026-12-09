@@ -88,10 +88,7 @@ export const docxPartsDerivation: Derivation = { name: 'docx-parts', version: 1 
 /** The converter a Word file's parts are stored under: the derivation reads the file's own bytes. */
 export const docxConverter = { converter: 'docx', version: '1', settings: {} } as const;
 
-/**
- * `markdown-parts` 1: markdown text's parts, one unit for the whole text, its ATX and setext
- * headings the heading path, made in memory where the text is read and never stored (issue 1524).
- */
+/** `markdown-parts` 1: markdown text's parts, one unit, made in memory and never stored (#1524). */
 export const markdownPartsDerivation: Derivation = { name: 'markdown-parts', version: 1 };
 
 /**

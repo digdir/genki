@@ -28,11 +28,7 @@ export interface ChunkDocumentConfig {
    * reads no file without parts.
    */
   fallback?: 'header-based';
-  /**
-   * The parts derivations a generation's kept recipe reads, in the order it accepts them (issue
-   * 635). A recipe that names `markdown-parts` cuts a text read without a file by its markdown
-   * headings (issue 1524); one kept before keeps the heading split.
-   */
+  /** The parts derivations a kept recipe reads; `markdown-parts` cuts a text without a file (#1524). */
   reads?: readonly { converter: string; derivation: string; version: number }[];
 }
 

@@ -242,8 +242,7 @@ export const conversationPiecesOf = (
         ]
       : [],
   );
-  // A text file the API read itself has no parts kept by the worker: markdown gets its own, picked
-  // as every other path picks a file's parts (#1524).
+  // Markdown the API read itself gets its own parts, picked as on every path (#1524).
   const text = texts.map((t) => t.text).join('\n\n');
   const own =
     units ??

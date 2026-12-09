@@ -58,11 +58,7 @@ export interface UploadConvertDeps {
   /** The end of the wait kept for the text layer when Docling is too slow: 20 seconds. */
   textLayerMs?: number;
   now?: () => number;
-  /**
-   * The parts of a PDF Docling read (`docling-parts` 3, with the PDF's layout), kept beside the
-   * upload so a file too big for the prompt is cut by its sections (ADR 0077, #1170 Q20). Every
-   * other format's parts are picked by `filePartsOf` (#1524); a PDF the text layer read has none.
-   */
+  /** A Docling-read PDF's `docling-parts` 3; other formats' parts come from `filePartsOf` (#1524). */
   parts?: (output: Uint8Array, bytes: Uint8Array) => Promise<ConversionUnit[] | undefined>;
   /** The size limits a file's parts are made within: `docxPartsMaxBytes` and `htmlPartsMaxBytes` when left out. */
   partsLimits?: FilePartsLimits;
@@ -256,8 +252,7 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
           'application/json',
         );
       }
-      // Written before the reading: a question that finds the reading finds the parts too. A file
-      // whose parts fail is cut from its reading as before.
+      // Written before the reading, so a question that finds the reading finds the parts too.
       const parts =
         'refused' in reading
           ? undefined
@@ -314,11 +309,7 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
     { concurrency: deps.concurrency },
   ) as QueueWork;
 
-/**
- * A file's parts, as a dataset's file gets them (#1524): picked by `filePartsOf` from its bytes, a
- * PDF's from Docling's output when Docling read it. Undefined when the file gets none; a failure is
- * told by its reason only and gives none, so the file is cut from its reading as before.
- */
+/** A file's parts as a dataset's file gets them, or none, a failure told by its reason only (#1524). */
 export const partsOfUpload = async (
   deps: Pick<UploadConvertDeps, 'parts' | 'partsLimits'>,
   file: { bytes: Uint8Array; mediaType?: string; output?: Uint8Array | undefined },
