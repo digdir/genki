@@ -23,12 +23,14 @@ import './advanced.css';
 import { TechniqueAdvanced, useServiceUsesTechnique } from '../techniques/ServiceTechnique';
 import { wayName } from './way-name';
 import { LanguageTexts } from './setup-instructions';
+import { ExamplesEditor, MemoryItem } from './advanced-items';
 
 const itemLabels: Record<V3MenuItem, PlainKey> = {
   how: 'v3Advanced.itemHow',
   instructions: 'v3Advanced.itemInstructions',
   tools: 'v3Advanced.itemTools',
   variants: 'v3Advanced.itemVariants',
+  memory: 'v3Advanced.itemMemory',
   limits: 'v3Advanced.itemLimits',
   channels: 'v3Advanced.itemChannels',
   environments: 'v3Advanced.itemEnvironments',
@@ -41,6 +43,7 @@ const itemLeads: Partial<Record<V3MenuItem, PlainKey>> = {
   instructions: 'v3Advanced.leadInstructions',
   tools: 'v3Advanced.leadTools',
   variants: 'v3Advanced.leadVariants',
+  memory: 'v3Advanced.leadMemory',
   limits: 'v3Advanced.leadLimits',
   channels: 'v3Advanced.leadChannels',
   app: 'v3Advanced.leadApp',
@@ -123,7 +126,7 @@ const HowItem = () => {
         )
       }
     >
-      {rec && !wayMatches ? <RecommendedSetup rec={rec} wayOnly /> : null}
+      {rec && !wayMatches ? <RecommendedSetup rec={rec} /> : null}
       <div className="v3-adv-how">{body}</div>
     </V3Section>
   );
@@ -159,6 +162,11 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
         ) : current === 'instructions' ? (
           <V3Section title={t(itemLabels[current])} lead={lead ? t(lead) : undefined}>
             <LanguageTexts />
+            <ExamplesEditor />
+          </V3Section>
+        ) : current === 'memory' ? (
+          <V3Section title={t(itemLabels[current])} lead={lead ? t(lead) : undefined}>
+            <MemoryItem />
           </V3Section>
         ) : current === 'environments' ? (
           <div className="v3-adv-environments">

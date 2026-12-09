@@ -86,6 +86,7 @@ export interface LanguageInstructionPanelProps {
   fullPrompt?: boolean;
   textLabel?: string;
   textHelp?: string;
+  rows?: number;
   /** Draw only the service's own text, without the inherited house style it cannot change. */
   part?: 'all' | 'text';
 }
@@ -101,6 +102,7 @@ export const LanguageInstructionPanel = ({
   fullPrompt: offerFullPrompt = true,
   textLabel,
   textHelp,
+  rows = 5,
   part = 'all',
 }: LanguageInstructionPanelProps) => {
   const t = useT();
@@ -260,7 +262,7 @@ export const LanguageInstructionPanel = ({
           <Field.Description>{textHelp ?? t('languageTabs.serviceTextHelp')}</Field.Description>
           <Textarea
             id={`service-text-${l}`}
-            rows={5}
+            rows={rows}
             value={serviceTexts[l] ?? ''}
             readOnly={readOnly}
             onChange={(e) => {

@@ -40,6 +40,30 @@ files:
   - apps/api/src/block-drafts.ts
   - apps/api/src/main.ts
   - apps/api/src/composition.ts
+  - apps/api/src/composition/assembly.ts
+  - apps/api/src/composition/callers.ts
+  - apps/api/src/composition/capabilities.ts
+  - apps/api/src/composition/console.ts
+  - apps/api/src/composition/conversations.ts
+  - apps/api/src/composition/extensions.ts
+  - apps/api/src/composition/gates.ts
+  - apps/api/src/composition/hosting.ts
+  - apps/api/src/composition/index.ts
+  - apps/api/src/composition/ingestion.ts
+  - apps/api/src/composition/input.ts
+  - apps/api/src/composition/later.ts
+  - apps/api/src/composition/modules.ts
+  - apps/api/src/composition/mount.ts
+  - apps/api/src/composition/mount/admin.ts
+  - apps/api/src/composition/mount/protocols.ts
+  - apps/api/src/composition/mount/user.ts
+  - apps/api/src/composition/platform.ts
+  - apps/api/src/composition/publishing.ts
+  - apps/api/src/composition/resolver.ts
+  - apps/api/src/composition/runtime.ts
+  - apps/api/src/composition/stores.ts
+  - apps/api/src/composition/tracing.ts
+  - apps/api/src/composition/usage.ts
   - apps/api/src/app.ts
   - apps/api/src/routes/portal-routes.ts
   - apps/api/src/routes/console-routes.ts
@@ -126,7 +150,7 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/stores.ts
       imports: '@genai/composition'
   - to: hooks
     label: Manages hooks over the shared hook runtime
@@ -154,7 +178,7 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/input.ts
       imports: '@genai/providers-pgvector'
   - to: providers-pgboss
     label: Sends knowledge jobs to the platform server, as genai_runtime
@@ -168,14 +192,14 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/ingestion.ts
       imports: '@genai/providers-parquet'
   - to: providers-postgres-source
     label: Composes the read-only database source reader
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/ingestion.ts
       imports: '@genai/providers-postgres-source'
   - to: ingest
     label: Runs ingestion through the writer router
@@ -189,35 +213,35 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/mount/protocols.ts
       imports: '@genai/adapter-mcp'
   - to: adapter-a2a
     label: Composes A2A adapter
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/mount/protocols.ts
       imports: '@genai/adapter-a2a'
   - to: adapter-openai
     label: Composes OpenAI /v1 adapter
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/mount/protocols.ts
       imports: '@genai/adapter-openai'
   - to: adapter-rest
     label: Composes REST datasets & facets
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/mount/protocols.ts
       imports: '@genai/adapter-rest'
   - to: conversations
     label: Composes Conversations
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/conversations.ts
       imports: '@genai/conversations'
   - to: block-import
     label: Turns a design's HTML into a proposed Block
@@ -245,7 +269,7 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/tracing.ts
       imports: '@genai/eval'
   - to: guardrails
     label: Composes Guardrails
@@ -259,14 +283,14 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/hosting.ts
       imports: '@genai/identity'
   - to: jobs
     label: Composes Jobs & triggers
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/tracing.ts
       imports: '@genai/jobs'
   - to: kernel
     label: Composes Kernel + contracts
@@ -280,21 +304,21 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/input.ts
       imports: '@genai/port-blob'
   - to: port-knowledge
     label: Composes Knowledge port
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/input.ts
       imports: '@genai/port-knowledge'
   - to: port-model
     label: Composes Model port
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/mount/protocols.ts
       imports: '@genai/port-model'
   - to: port-rerank
     label: Composes Rerank port
@@ -322,7 +346,7 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/console.ts
       imports: '@genai/providers-anthropic'
   - to: providers-documents
     label: Composes the local document converter
@@ -343,28 +367,28 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/console.ts
       imports: '@genai/providers-a2a-client'
   - to: providers-openapi-tools
     label: Composes OpenAPI tools
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/console.ts
       imports: '@genai/providers-openapi-tools'
   - to: providers-mcp-client
     label: Composes MCP client
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/stores.ts
       imports: '@genai/providers-mcp-client'
   - to: providers-openai
     label: Composes the OpenAI adapter
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/console.ts
       imports: '@genai/providers-openai'
   - to: providers-postgres
     label: Composes Postgres stores
@@ -378,7 +402,7 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/runtime.ts
       imports: '@genai/strategy-builder'
   - to: strategy-rag
     label: Schema labels for the RAG strategy parameters
@@ -399,7 +423,7 @@ edges:
     kind: call
     target: call
     witness:
-      file: apps/api/src/composition.ts
+      file: apps/api/src/composition/publishing.ts
       imports: '@genai/strategy-step-flow'
   - to: retrieval
     label: Fixed-query retrieval and planner diagnostics

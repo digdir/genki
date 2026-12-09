@@ -120,7 +120,6 @@ const Meta = ({ text: shown, before: other }: { text: string; before: string | u
   return (
     <>
       <span className="v3-setup-instr-meta">
-        <span>{t('v3Setup.chars', { count: shown.length })}</span>
         {lines ? (
           <Button
             variant="tertiary"
@@ -162,6 +161,7 @@ const usePanel = (own = false, part: 'all' | 'text' = 'text') => {
         ? {
             textLabel: t('v3Setup.instructionsOwnText'),
             textHelp: t('v3Setup.instructionsOwnDesc'),
+            rows: 4,
           }
         : {})}
     />
@@ -338,13 +338,7 @@ const OwnInstructions = () => {
   );
 };
 
-export const InstructionsSection = ({
-  onBig,
-  classic = false,
-}: {
-  onBig: () => void;
-  classic?: boolean;
-}) => {
+export const InstructionsSection = ({ onBig }: { onBig: () => void }) => {
   const t = useT();
   const historyShown = useHistoryShown();
   const { definition, readOnly, routeId, edition } = useServiceV3();
@@ -366,7 +360,7 @@ export const InstructionsSection = ({
       question={t('v3Setup.instructionsAsk')}
       improve={!fixed}
     >
-      {recipe && !classic ? (
+      {recipe ? (
         <OwnInstructions />
       ) : note ? (
         <Paragraph data-size="sm">
@@ -390,7 +384,7 @@ export const InstructionsSection = ({
         <Textarea
           className="v3-setup-instr"
           aria-label={t('v3Setup.instructionsTitle')}
-          rows={8}
+          rows={4}
           value={text}
           onChange={(e) => set(e.target.value)}
         />

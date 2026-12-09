@@ -655,39 +655,17 @@ textarea.v3-setup-instr-big {
   margin-inline-start: 0;
 }
 
-.v3-setup-examples {
+.v3-setup-io-panel {
   display: grid;
-  gap: var(--ds-size-3);
-  justify-items: start;
-}
-
-.v3-setup-example {
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
   gap: var(--ds-size-2);
-  align-items: end;
-  width: 100%;
-}
-
-@container v3-main (max-width: 560px) {
-  .v3-setup-example {
-    grid-template-columns: 1fr;
-  }
-}
-
-.v3-setup-run-models {
-  display: grid;
-  gap: var(--ds-size-4);
   margin-block-start: var(--ds-size-3);
+  padding: var(--ds-size-3);
+  border-radius: var(--ds-border-radius-md);
+  background: var(--ds-color-neutral-background-tinted);
 }
 
-.v3-setup-run-group {
-  display: grid;
-  gap: var(--ds-size-2);
-}
-
-.v3-setup-draft-row {
-  margin: 0;
+.v3-setup-catalog-list > .v3-setup-catalog-integration {
+  display: block;
 }
 
 .v3-setup-languages {

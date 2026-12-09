@@ -360,7 +360,7 @@ describe('a published service in v3', { timeout: 30_000 }, () => {
     expect(within(row).getByRole('radio', { name: 'Testutgave' })).toBeTruthy();
   });
 
-  it('Brukere and Risiko show for a published service', async () => {
+  it('Brukere and Risiko leave Oppsett for a published service too', async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On);
     const about = await waitFor(
       () => {
@@ -370,9 +370,9 @@ describe('a published service in v3', { timeout: 30_000 }, () => {
       },
       { timeout: 15_000 },
     );
-    expect(within(about).getByText('Brukere')).toBeTruthy();
-    expect(within(about).getByText('Risiko')).toBeTruthy();
-    expect(within(about).getAllByRole('button', { name: /^Endre/ }).length).toBeGreaterThan(0);
+    expect(within(about).queryByText('Brukere')).toBeNull();
+    expect(within(about).queryByText('Risiko')).toBeNull();
+    expect(within(about).getByRole('button', { name: 'Endre Språk' })).toBeTruthy();
   });
 
   it('Kvalitet shows once the service is published', async () => {

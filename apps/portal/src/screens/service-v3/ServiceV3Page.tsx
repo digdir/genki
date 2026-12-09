@@ -62,35 +62,38 @@ const useGateNames = (base: ServiceV3Base): ChangeNames => {
   };
 };
 
-const setupSections = new Set(['purpose', 'sources', 'model', 'tools', 'how', 'risk']);
+const setupSections = new Set(['purpose', 'sources', 'model', 'tools', 'how']);
 
 export const changeHref = (id: string, c: DraftChange) =>
   c.topic === 'gate'
     ? requirementsHref(id, 'test')
     : c.area === 'quality'
       ? v3Href(id, 'quality')
-      : c.topic === 'design'
+      : c.topic === 'design' || c.topic === 'files' || c.subject === 'uploads'
         ? v3Href(id, 'interface')
-        : c.topic === 'purpose'
+        : c.topic === 'purpose' || c.topic === 'audience'
           ? v3Href(id, 'setup', 'test', '/publish')
           : c.topic === 'languages'
             ? v3Href(id, 'setup', 'test', `/${setupAnchor('purpose')}`)
-            : c.topic === 'instructions' || c.topic === 'examples'
-              ? v3Href(id, 'setup', 'test', '/instructions')
-              : c.topic === 'guard' && c.subject === 'language'
-                ? v3Href(id, 'setup', 'test', '/language')
-                : c.topic === 'sourceRule' || c.area === 'guards'
-                  ? v3Href(id, 'advanced', 'test', '/config')
-                  : setupSections.has(c.area)
-                    ? v3Href(id, 'setup', 'test', `/${setupAnchor(c.area)}`)
-                    : c.area === 'other'
-                      ? v3Href(id, 'setup')
-                      : v3Href(
-                          id,
-                          'advanced',
-                          'test',
-                          `/${c.area === 'input' || c.area === 'result' ? 'how' : c.area}`,
-                        );
+            : c.topic === 'examples'
+              ? v3Href(id, 'advanced', 'test', '/instructions')
+              : c.topic === 'memory'
+                ? v3Href(id, 'advanced', 'test', '/memory')
+                : c.area === 'input' || c.area === 'result'
+                  ? v3Href(id, 'setup', 'test', `/${setupAnchor('how')}`)
+                  : c.area === 'risk'
+                    ? v3Href(id, 'advanced', 'test', '/access')
+                    : c.topic === 'instructions'
+                      ? v3Href(id, 'setup', 'test', '/instructions')
+                      : c.topic === 'guard' && c.subject === 'language'
+                        ? v3Href(id, 'setup', 'test', '/language')
+                        : c.topic === 'sourceRule' || c.area === 'guards'
+                          ? v3Href(id, 'advanced', 'test', '/config')
+                          : setupSections.has(c.area)
+                            ? v3Href(id, 'setup', 'test', `/${setupAnchor(c.area)}`)
+                            : c.area === 'other'
+                              ? v3Href(id, 'setup')
+                              : v3Href(id, 'advanced', 'test', `/${c.area}`);
 
 const railChoices = new WeakMap<object, Map<string, boolean>>();
 
