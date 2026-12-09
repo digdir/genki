@@ -332,12 +332,7 @@ const grouped = (heading: string, paragraphs: string[]): Section[] => {
   }));
 };
 
-/**
- * A text without CELLAR's ids, read by its own headings, as CELLAR's older conversions write acts
- * adopted before about 2010: the preamble is the text before the first "Article N" heading, each
- * such heading starts an article and each "ANNEX" title an annex. The sections have no ids, since
- * EUR-Lex has no anchor to cite them by; a text with no Article heading has no articles.
- */
+/** An older text without CELLAR's ids, by its own Article and ANNEX headings (docs/curated-list-sources.md). */
 const ownHeadingSections = (root: Element) => {
   const blocks = blocksOf(root, outsideTheText);
   const first = blocks.findIndex(

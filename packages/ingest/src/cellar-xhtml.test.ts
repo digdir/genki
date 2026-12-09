@@ -86,8 +86,7 @@ const wine = {
   date: '1977-03-08',
 };
 
-// An act as CELLAR's 2015 converter wrote it (trimmed from 31977R0482, with an annex as 31980D0391
-// has one): no ids CELLAR names its parts by, only the Official Journal's classes.
+// An act as CELLAR's 2015 converter wrote it, with no ids (trimmed from 31977R0482 and 31980D0391).
 const oldAct = `<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><head><title>L_1977065EN.01000101.xml</title></head><body>
 <table><col width="10%"/><tbody><tr>

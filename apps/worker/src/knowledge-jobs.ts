@@ -113,7 +113,6 @@ const errorKind = (error: unknown) => {
     error: error instanceof Error ? error.name : typeof error,
     ...(typeof code === 'string' || typeof code === 'number' ? { code: String(code) } : {}),
     // Only genki's own detail and CELLAR's public refusal text: a library's detail can quote a row.
-    // A refused cellar record's detail names the wrong field in fixed text, never its value.
     ...((error instanceof KnowledgeJobFailed ||
       error instanceof CellarQueryRefused ||
       error instanceof CellarRecordRefused) &&

@@ -145,10 +145,7 @@ export interface CellarAccess {
 
 const sparqlEndpoint = 'https://publications.europa.eu/webapi/rdf/sparql';
 const cellarHost = 'publications.europa.eu';
-/**
- * A CELEX number as one URL path segment. encodeURIComponent leaves ( and ) as they are, and CELLAR
- * answers 404 to 32012D0281(01) but serves 32012D0281%2801%29; a / would split the segment.
- */
+/** A CELEX as one path segment, ( ) and / encoded: CELLAR answers 404 to 32012D0281(01). */
 const celexSegment = (celex: string) =>
   encodeURIComponent(celex).replace(
     /[()]/g,
@@ -480,12 +477,7 @@ const shortTitle = (title: string, max = 200) => {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 40))} …`;
 };
 
-/**
- * The version of the reader that writes a cellar record's text. It is in every record's listing
- * metadata, never its fields, so a reader that reads more acts than the one before reads every act
- * once more. The first reader stored none; 2 reads CELEX numbers with brackets or slashes and acts
- * without CELLAR's article ids (issue 1376).
- */
+/** The text reader's version, in every record's metadata: raising it reads every act once more. */
 export const cellarReaderVersion = 2;
 
 export const cellarDocumentId = (celex: string, part: CellarPart) =>
@@ -524,8 +516,7 @@ const documentsOf = (
   const listed = (record: CellarRecord): ListedDocument => ({
     id: cellarDocumentId(record.celex, record.part),
     record: { ...record },
-    // The whole record: a new version, a new amendment or a changed field is read again, and so is
-    // every record once when the reader changes.
+    // The whole record and the reader: a new version, amendment, field or reader is read again.
     metadata: { ...record, reader: cellarReaderVersion },
     files: [],
   });
@@ -987,10 +978,7 @@ export class CellarRecordRefused extends Error {
   }
 }
 
-/**
- * A CELEX number: sector 0-9 or E (EFTA), then letters, digits, brackets, dashes and slashes, as in
- * 11979H/DEC/KSG.
- */
+/** A CELEX number: sector 0-9 or E (EFTA), then letters, digits, brackets, dashes and slashes. */
 const celexNumber = /^[0-9E][0-9A-Z()/-]{4,40}$/;
 
 /** A record as the listing wrote it, refused when it is not one. */
