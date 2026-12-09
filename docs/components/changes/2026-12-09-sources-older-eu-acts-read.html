@@ -1,8 +1,11 @@
 <strong>9 December 2026:</strong> <a href="sources.html">Sources</a>:
-<code>digdir/eu-documents</code> now reads the EU acts it skipped: acts whose CELEX number has
-brackets or slashes, such as 32012D0281(01), and acts adopted before about 2010 whose text has no
-CELLAR ids, read by their own «Article N» headings. Such an older act's source links to its EUR-Lex
-page with no article anchor, since its text has no id to point at (<a
+<code>digdir/eu-documents</code> now reads EU acts it skipped: acts whose CELEX number has brackets
+or slashes, such as 32012D0281(01), and older acts whose text has no CELLAR ids, read by their own
+«Article N» headings; an agreement such an act concludes is a section of its own. Such an act's
+source links to its EUR-Lex page with no article anchor, since its text has no id to point at. A
+text with no «Article N» heading, such as 11985I/DEC/CEE/EUR, is still skipped. Every act is read
+once more, and the text of acts read before changes too: footnote markers no longer leave «()», and
+an act with article ids but no recital ids gets its preamble, so those chunks are embedded again (<a
   href="../curated-list-sources.md"
   >how the source works</a
 >, <a href="https://github.com/digdir/genki/issues/1376">genki#1376</a>).

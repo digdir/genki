@@ -302,10 +302,14 @@ const outsideTheText = [
   'hd-lg',
   'hd-ti',
   'hd-oj',
+  'hd-coll',
+  'hd-uniq',
   'oj-hd-date',
   'oj-hd-lg',
   'oj-hd-ti',
   'oj-hd-oj',
+  'oj-hd-coll',
+  'oj-hd-uniq',
   'final',
   'oj-final',
   'signatory',
@@ -332,36 +336,59 @@ const grouped = (heading: string, paragraphs: string[]): Section[] => {
   }));
 };
 
-/** An older text without CELLAR's ids, by its own Article and ANNEX headings (docs/curated-list-sources.md). */
+/**
+ * An older text without CELLAR's ids, by its own Article and ANNEX headings (docs/curated-list-sources.md).
+ * A title after the act's articles, such as an agreement it concludes, and an ANNEX heading each start a
+ * part, and an Article heading under a part carries the part's heading, so it is never read as the act's own.
+ */
 const ownHeadingSections = (root: Element) => {
   const blocks = blocksOf(root, outsideTheText);
   const first = blocks.findIndex(
     (b) => isClass(b, articleHeadingClasses) && articleHeading.test(b.text),
   );
   if (first < 0) return { preamble: [], articles: [] };
+  // What lies before the act's title is the page header, such as the Official Journal's flag.
+  const title = blocks.slice(0, first).findIndex((b) => isClass(b, titleClasses));
   const preamble = grouped(
     'Preamble',
-    blocks.slice(0, first).flatMap((b) => (isClass(b, titleClasses) ? [] : [b.text])),
+    blocks
+      .slice(Math.max(title, 0), first)
+      .flatMap((b) => (isClass(b, titleClasses) ? [] : [b.text])),
   );
-  const articles: (Section & { annex?: boolean; titled?: boolean })[] = [];
+  type Part = Section & { annex?: boolean; titled?: boolean; part?: boolean };
+  const articles: Part[] = [];
+  let part: Part | undefined;
   for (const block of blocks.slice(first)) {
     const current = articles.at(-1);
-    // An annex's own title right under its heading is its subtitle, even when it starts with ANNEX.
-    const subtitle = current?.annex && current.paragraphs.length === 0 && !current.titled;
+    const fresh = current !== undefined && current.paragraphs.length === 0;
     if (isClass(block, articleHeadingClasses) && articleHeading.test(block.text))
-      articles.push({ level: 2, heading: block.text, paragraphs: [] });
-    else if (subtitle && current && isClass(block, titleClasses)) {
+      articles.push({
+        level: 2,
+        heading: part ? `${part.heading}: ${block.text}` : block.text,
+        paragraphs: [],
+      });
+    // An annex's own title right under its heading is its subtitle, even when it starts with ANNEX.
+    else if (fresh && current.annex && !current.titled && isClass(block, titleClasses)) {
       current.heading = `${current.heading}: ${block.text}`;
       current.titled = true;
-    } else if (isClass(block, annexHeadingClasses) && annexHeading.test(block.text))
-      articles.push({ level: 2, heading: block.text, paragraphs: [], annex: true });
-    else if (
+    } else if (isClass(block, annexHeadingClasses) && annexHeading.test(block.text)) {
+      part = { level: 2, heading: block.text, paragraphs: [], annex: true };
+      articles.push(part);
+    } else if (isClass(block, titleClasses)) {
+      // A part's title may run over several lines: "COOPERATION AGREEMENT", "between … and Morocco".
+      if (fresh && current === part && !current.annex)
+        current.heading = `${current.heading} ${block.text}`;
+      else if (!(fresh && current === part)) {
+        part = { level: 2, heading: block.text, paragraphs: [], part: true };
+        articles.push(part);
+      }
+    } else if (
       isClass(block, ['oj-sti-art', 'sti-art', 'stitle-article-norm']) &&
-      current &&
-      current.paragraphs.length === 0
+      fresh &&
+      current !== part
     )
       current.heading = `${current.heading}: ${block.text}`;
-    else if (!isClass(block, titleClasses)) current?.paragraphs.push(block.text);
+    else current?.paragraphs.push(block.text);
   }
   return {
     preamble,
