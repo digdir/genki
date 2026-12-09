@@ -23,6 +23,9 @@ export const operations = defineNamespace({
   switchSameEngine: 'Datasettet bruker allerede denne søkemotoren.',
   switchCannotWrite: 'Plattformen kan ikke skrive til denne søkemotoren.',
   switchSharedStorage: 'Søkemotorene deler lagring. Velg en annen søkemotor.',
+  switchChunkingOwnEngine:
+    'En ny oppdeling bygges på nytt i datasettets egen søkemotor på kunnskapsdatabasen.',
+  switchChunkingByPipeline: 'En ny oppdeling bygges av datasettets innlesing, ikke ved kopiering.',
   switchMissingModel: 'Vektormodellen {model} er ikke satt opp på plattformen.',
   switchCopyNeedsSameModel:
     'Kopiering krever samme vektormodell. Nå brukes {current}, den nye søkemotoren bruker {wanted}. Les inn på nytt fra kilden.',

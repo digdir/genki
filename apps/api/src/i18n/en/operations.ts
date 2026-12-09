@@ -24,6 +24,9 @@ export const operations = {
   switchSameEngine: 'The dataset already uses this search engine.',
   switchCannotWrite: 'The platform cannot write to this search engine.',
   switchSharedStorage: 'The search engines share storage. Choose another search engine.',
+  switchChunkingOwnEngine:
+    "A new chunking is rebuilt on the dataset's own search engine on the knowledge database.",
+  switchChunkingByPipeline: "A new chunking is built by the dataset's pipeline, not by a copy.",
   switchMissingModel: 'The embedding model {model} is not set up on the platform.',
   switchCopyNeedsSameModel:
     'Copying needs the same embedding model. Now {current} is used, the new search engine uses {wanted}. Ingest again from the source.',
