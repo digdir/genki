@@ -212,7 +212,12 @@ const narrowedRun = () => {
   return [
     event(0, 'kernel.task.status', { status: 'queued' }),
     event(10, 'kernel.task.status', { status: 'running' }),
-    notice(20, { kind: 'technique', technique: 'deep-research@6', preset: 'standard' }),
+    notice(20, {
+      kind: 'technique',
+      technique: 'deep-research@6',
+      preset: 'standard',
+      default: true,
+    }),
     notice(30, {
       kind: 'step',
       step: 'by-scope',
@@ -232,6 +237,32 @@ const narrowedRun = () => {
     notice(420, { kind: 'step', step: 'by-scope', path: 'by-scope', status: 'done' }),
     event(500, 'kernel.result', [
       answer('Svar [1].'),
+      sources([{ chunkId: 'c1', document: 'd1', title: 'Rapport' }]),
+    ]),
+    event(510, 'kernel.task.status', { status: 'completed' }),
+  ];
+};
+
+const followUpsFailedRun = () => {
+  const { event, notice } = recording();
+  return [
+    event(0, 'kernel.task.status', { status: 'queued' }),
+    event(10, 'kernel.task.status', { status: 'running' }),
+    notice(
+      400,
+      {
+        stage: 'follow-ups',
+        model: 'mini',
+        questions: 0,
+        failed: [
+          { model: 'mini', error: 'overloaded' },
+          { model: 'opus', error: 'overloaded' },
+        ],
+      },
+      'audit',
+    ),
+    event(500, 'kernel.result', [
+      answer('Svar [1].', { citations: [{ chunkId: 'c1' }] }),
       sources([{ chunkId: 'c1', document: 'd1', title: 'Rapport' }]),
     ]),
     event(510, 'kernel.task.status', { status: 'completed' }),
@@ -258,6 +289,7 @@ const runs = {
   refused: { status: 'completed', events: refusedRun },
   narrowed: { status: 'completed', events: narrowedRun },
   declined: { status: 'completed', events: declinedRun },
+  followUpsFailed: { status: 'completed', events: followUpsFailedRun },
 } as const;
 
 const timelineOf = async (name: keyof typeof runs): Promise<TaskTimeline> => {
@@ -352,6 +384,16 @@ describe('a recorded run log read through the timeline and explain_run', () => {
 
     expect(text).toContain('Warning at "Garanti citations@1" (partial)');
     expect(text).toContain('No search: the agent answered without searching or reading');
+  });
+
+  it('explains a completed run whose follow-up models all failed as completed, with one warning', async () => {
+    const timeline = await timelineOf('followUpsFailed');
+    const text = await explained(timeline);
+
+    expect(text).not.toContain('Failed');
+    expect(text).toContain('Ny KA, completed');
+    expect(timeline.stats.warnings).toEqual(['En modell for oppfølgingsspørsmålene feilet.']);
+    expect(text).toContain('Warning at "Foreslo oppfølgingsspørsmål" (partial)');
   });
 
   it('keeps the follow-up step and lets it carry its own model call', async () => {

@@ -791,6 +791,25 @@ describe('run timeline of a technique', () => {
     });
   });
 
+  it('names the preset only when it is not the technique default', () => {
+    const run = (preset: Record<string, unknown>) =>
+      toTimeline(
+        task,
+        [
+          {
+            seq: 1,
+            ts: '2026-10-07T12:32:01.000Z',
+            type: 'kernel.notice',
+            data: { kind: 'technique', technique: 'deep-research@1', ...preset },
+          } as unknown as Event,
+        ],
+        at,
+      ).steps[0]?.summary;
+
+    expect(run({ preset: 'grundig' })).toBe('Forhåndsvalg: grundig');
+    expect(run({ preset: 'standard', default: true })).toBe('');
+  });
+
   it('says which technique ran without calling it research when the chat did not ask for it', () => {
     const timeline = toTimeline(task, techniqueRun('Søk etter dokumentene'), at);
 

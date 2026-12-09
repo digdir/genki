@@ -1180,7 +1180,9 @@ export const diagnose = (timeline: Timeline, attribution?: Attribution) => {
     );
   const failed =
     timeline.steps.find((s) => s.type === 'error' && s.state === 'failed') ??
-    timeline.steps.find((s) => s.state === 'failed');
+    (timeline.status === 'completed'
+      ? undefined
+      : timeline.steps.find((s) => s.state === 'failed'));
   if (timeline.status === 'failed' || (failed && !cancelled)) {
     const quoted = failed?.blocks.find((b) => b.kind === 'quote')?.text;
     const error =

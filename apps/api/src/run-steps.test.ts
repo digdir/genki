@@ -1223,7 +1223,7 @@ describe('the run mapper', () => {
     });
   });
 
-  it('shows a failed follow-up model as a warning step, with the error only for people with details', () => {
+  it('shows failed follow-up models as a partial warning step, never a failed one, with the error only for people with details', () => {
     seq = 0;
     const events = [
       notice(0, {
@@ -1240,7 +1240,7 @@ describe('the run mapper', () => {
     expect(run.steps[0]).toMatchObject({
       title: 'Foreslo oppfølgingsspørsmål',
       summary: 'Modellen feilet',
-      state: 'failed',
+      state: 'partial',
       warning: true,
       blocks: [{ kind: 'error', items: [['billig', 'model billig does not support reasoning']] }],
     });

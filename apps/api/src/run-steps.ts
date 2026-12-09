@@ -1682,7 +1682,7 @@ export class RunMapper {
                   : this.mode,
             })
           : '',
-        preset ? t('runs.techniquePreset', { preset }) : '',
+        preset && data.default !== true ? t('runs.techniquePreset', { preset }) : '',
       ]
         .filter(Boolean)
         .join('. '),
@@ -1875,12 +1875,7 @@ export class RunMapper {
         at: ms === undefined ? this.offset(ts) : Math.max(0, round(this.offset(ts) - ms / 1000)),
         ...(ms === undefined ? {} : { durationSeconds: round(ms / 1000) }),
         blocks: failed.length && this.details ? [{ kind: 'error', items: failed }] : [],
-        ...(failed.length
-          ? {
-              state: questions > 0 ? ('partial' as const) : ('failed' as const),
-              warning: true as const,
-            }
-          : {}),
+        ...(failed.length ? { state: 'partial' as const, warning: true as const } : {}),
         ...this.rawOf(data),
       },
       true,
