@@ -10,11 +10,7 @@ import { maskinportenClientsModule } from '../maskinporten-clients.js';
 import { bootPlatform, digdir } from '../testkit.js';
 import { describeGaps, gapsIn, type OpenApiDocument, type Schema } from './described-by.js';
 
-/**
- * Every tenant and operator GET, called with seeded data, must answer only what
- * its OpenAPI description lists: no undescribed field and no undescribed
- * status (#1492). /v1 has its own test in public-api.test.ts.
- */
+// Every tenant and operator GET answers only the fields and statuses its description lists (#1492).
 
 type Operation = {
   responses?: Record<string, { content?: Record<string, { schema?: Schema }> }>;
@@ -62,10 +58,7 @@ const urlOf = (path: string) => {
     .join('/');
 };
 
-/**
- * The routes the sweep cannot call with success yet, mostly because nothing is
- * seeded for them. A route that starts answering must come off this list.
- */
+// Routes the sweep cannot call with success yet; one that starts answering must come off.
 const uncallable: string[] = [
   'GET /operator/block-share-requests/{rid}', // 404 Not found
   'GET /operator/catalog/{kind}/{id}', // 404 Not found
@@ -101,9 +94,9 @@ const uncallable: string[] = [
   'GET /tenants/{tenant}/connectors/network', // 400 Invalid request
   'GET /tenants/{tenant}/connectors/{id}', // 404 Not found
   'GET /tenants/{tenant}/datasets/{dataset}/conversions', // 404 Not found
-  'GET /tenants/{tenant}/datasets/{dataset}/pipelines/{id}/estimate', // 409 Antallet dokumenter kan ikke anslås for denne kilden
-  'GET /tenants/{tenant}/datasets/{id}/documents/{doc}', // 422 Søkemotoren bak dokumentsamlingen kan ikke liste dokumentene
-  'GET /tenants/{tenant}/datasets/{id}/documents', // 422 Søkemotoren bak dokumentsamlingen kan ikke liste dokumentene
+  'GET /tenants/{tenant}/datasets/{dataset}/pipelines/{id}/estimate', // 409 no estimate for this source
+  'GET /tenants/{tenant}/datasets/{id}/documents/{doc}', // 422 the engine cannot list documents
+  'GET /tenants/{tenant}/datasets/{id}/documents', // 422 the engine cannot list documents
   'GET /tenants/{tenant}/datasets/{id}/engine-switches/estimate', // 400 velg en søkemotor
   'GET /tenants/{tenant}/datasets/{id}/engine-switches/{sid}', // 404 Not found
   'GET /tenants/{tenant}/datasets/{id}/uploads/{name}', // 404 Originalfilen er ikke tatt vare på

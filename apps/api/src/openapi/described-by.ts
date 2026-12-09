@@ -1,13 +1,4 @@
-/**
- * A small checker for tests: does an answer match the response schema the
- * served OpenAPI describes, with every object closed?
- *
- * The served document leaves most objects open (zod's default), so a field a
- * route returns but its description leaves out passes any validator that reads
- * the document as it is. This one refuses a property an object with
- * `properties` does not list, unless the object says `additionalProperties`.
- * Nothing served changes: objects are closed only here. See #1492.
- */
+// Test-only: checks an answer against the served OpenAPI with every object closed (#1492).
 
 export type Schema = { [key: string]: unknown };
 export interface OpenApiDocument {
