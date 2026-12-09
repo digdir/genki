@@ -45,10 +45,10 @@ describe('the steps of a technique run', () => {
     expect(screen.queryByRole('heading', { name: 'search' })).toBeNull();
   });
 
-  it('heads each agent-loop round with its round number, not the phase', () => {
+  it('heads each agent-loop round with its round number counted from one, not the phase', () => {
     render(
       <RunSteps
-        steps={[1, 2].map((n) =>
+        steps={[0, 1].map((n) =>
           step({
             id: `m${n}`,
             type: 'model',
