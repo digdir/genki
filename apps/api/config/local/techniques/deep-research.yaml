@@ -328,9 +328,9 @@ spec:
                 mergeVersionsBy: [orgs_long, type, concerned_years]
             - id: by-kept
               name: Sjekk at noe er igjen
-              switchOn: screened.kept.0.id ?? find.documents.0.id ?? ''
+              switchOn: screened.kept.length ?? find.documents.length ?? 0
               cases:
-                - when: ''
+                - when: 0
                   steps:
                     - id: uncovered
                       name: Si at kildene ikke dekker det

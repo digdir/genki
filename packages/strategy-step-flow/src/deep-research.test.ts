@@ -980,6 +980,42 @@ describe('deep-research progress', () => {
     expect(figuresOf(out.result as Part[])[0]?.table.rows).toHaveLength(2);
   });
 
+  it('answers that the sources do not cover it and reads nothing when screening keeps no document', async () => {
+    const rejecting = (request: ChatRequest) => {
+      if (request.jsonSchema?.name === 'screening')
+        return JSON.stringify({
+          verdicts: [1, 2].map((n) => ({ n, keep: false, relevance: 0.05, reason: 'Annet tema.' })),
+        });
+      if (lastPrompt(request).includes('No document in the sources is about the question'))
+        return 'Kildene dekker ikke dette.';
+      return scripted(() => true)(request);
+    };
+    const models = fakeModels({ primary: [rejecting], cheap: [rejecting] });
+    const withSubQuestions = {
+      plan: scopePlan(
+        { ...confirmed, subQuestions: ['Hva er målet?'] },
+        'thorough',
+      ) as ResearchPlan,
+    };
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: withSubQuestions,
+        models,
+        retrieval: retrievalOver(docs(2)),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    const parts = out.result as Part[];
+    expect(textOf(parts.slice(0, 1))).toBe('Kildene dekker ikke dette.');
+    expect(parts[0]?.meta?.noAnswer).toBe(true);
+    expect(figuresOf(parts)).toHaveLength(0);
+    expect(models.seen.some((s) => s.request.jsonSchema?.name === 'row')).toBe(false);
+  });
+
   it('runs without a plan when scoping the question fails', async () => {
     const failing = (request: ChatRequest) => {
       if (request.jsonSchema?.name === 'research_scope') throw new Error('down');

@@ -255,7 +255,7 @@ export const plannedRun = async (
   scope: Pick<ResearchScope, 'format' | 'subQuestions' | 'filters'>,
 ) => {
   const counted = await candidateCount(ctx, params, scope);
-  let limit = Math.min(counted ?? params.maxDocuments, params.maxDocuments);
+  let limit = Math.min(counted || params.maxDocuments, params.maxDocuments);
   let estimate = await estimateOf(ctx, params, scope, limit);
   const left = leftKr(ctx);
   if (left !== undefined && estimate.exact > left && limit > 0) {

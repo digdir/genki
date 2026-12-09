@@ -304,6 +304,18 @@ describe('scope@1', () => {
     expect(out.output?.limit).toBe(20);
   });
 
+  it('reads up to the most documents when the filters match none', async () => {
+    const retrieval = library([
+      evaluation('d', 2019),
+      { id: 'r', title: 'Rapport r', fields: { type: 'Rapport', concerned_years: [2023] } },
+    ]);
+
+    const out = await ask({ steering: { plan: edited() }, params: counted, retrieval });
+
+    expect(out.output?.scope?.estimate).toEqual({ kr: 8, seconds: 130 });
+    expect(out.output?.limit).toBe(20);
+  });
+
   it('reads fewer documents when the estimate would pass the kroner left in the run', async () => {
     const out = await ask({
       steering: { plan: edited() },
