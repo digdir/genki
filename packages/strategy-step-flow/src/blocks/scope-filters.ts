@@ -90,12 +90,17 @@ export const namedYears = (query: string, now: Date) => {
   return [...years].toSorted((a, b) => a - b);
 };
 
-const namePattern = /^(.+?)\s*\(([^()]+)\)$/u;
+const nameParts = (whole: string) => {
+  const open = whole.lastIndexOf('(');
+  if (open < 1 || !whole.endsWith(')')) return [];
+  const inner = whole.slice(open + 1, -1);
+  const outer = whole.slice(0, open).trimEnd();
+  return inner && outer && !/[()]/.test(inner) ? [outer, inner] : [];
+};
 
 const namesOf = (value: string) => {
   const whole = value.trim();
-  const parts = namePattern.exec(whole);
-  return new Set([whole, ...(parts ? [parts[1] ?? '', parts[2] ?? ''] : [])].map(fold));
+  return new Set([whole, ...nameParts(whole)].map(fold));
 };
 
 const matchOne = (value: string, known: string[]) => {
