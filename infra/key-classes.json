@@ -39,10 +39,10 @@
       "reason": "A new key gives everyone who signs in through the platform login a new subject, so their threads no longer match."
     },
     {
-      "name": "access-person-key-secret",
+      "pattern": "^access-person-key-secret(-[0-9]+)?$",
       "class": "hmac-key",
-      "rotation": "none",
-      "reason": "Every stored service limit points at hashes made with it; rotating needs a migration that re-hashes them."
+      "rotation": "manual",
+      "reason": "Add access-person-key-secret-<n> as a new version and deploy (infra/README.md, Tilgang people list); every stored service limit keeps matching under the old version and moves to the new id when saved, so keep the old secret until each limited service has been saved once."
     },
     {
       "name": "altinn-pdp-maskinporten-key",
