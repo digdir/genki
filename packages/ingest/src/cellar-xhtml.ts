@@ -336,11 +336,7 @@ const grouped = (heading: string, paragraphs: string[]): Section[] => {
   }));
 };
 
-/**
- * An older text without CELLAR's ids, by its own Article and ANNEX headings (docs/curated-list-sources.md).
- * A title after the act's articles, such as an agreement it concludes, and an ANNEX heading each start a
- * part, and an Article heading under a part carries the part's heading, so it is never read as the act's own.
- */
+/** An older text without CELLAR's ids, by its own headings and parts (docs/curated-list-sources.md). */
 const ownHeadingSections = (root: Element) => {
   const blocks = blocksOf(root, outsideTheText);
   const first = blocks.findIndex(
