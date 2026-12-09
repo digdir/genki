@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   adoptedActXhtml,
+  CellarTextRefused,
   commissionXhtml,
   consolidatedActXhtml,
   euCredit,
@@ -79,6 +80,74 @@ const h2s = (xhtml: string) =>
 
 const version = { celex: '02024R1689-20260727', date: '2026-07-27' };
 
+const wine = {
+  celex: '31977R0482',
+  title: '31977R0482 Council Regulation (EEC) No 482/77 concluding an Agreement with Morocco',
+  date: '1977-03-08',
+};
+
+// An act as CELLAR's 2015 converter wrote it (trimmed from 31977R0482, with an annex as 31980D0391
+// has one): no ids CELLAR names its parts by, only the Official Journal's classes.
+const oldAct = `<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>L_1977065EN.01000101.xml</title></head><body>
+<table><col width="10%"/><tbody><tr>
+  <td><p class="hd-date">11.3.1977</p></td><td><p class="hd-lg">EN</p></td>
+  <td><p class="hd-ti">Official Journal of the European Communities</p></td><td><p class="hd-oj">L 65/1</p></td>
+</tr></tbody></table>
+<hr class="separator"/>
+<p class="doc-ti" id="d1e39-1-1">COUNCIL REGULATION (EEC) No 482/77</p>
+<p class="doc-ti">of 8 March 1977</p>
+<p class="normal">THE COUNCIL OF THE EUROPEAN COMMUNITIES,</p>
+<p class="normal">Whereas the Cooperation Agreement was signed on 27 April 1976<a id="ntc1-E0001" href="#ntr1-E0001"> (<span class="super">1</span>)</a>;</p>
+<p class="normal">HAS ADOPTED THIS REGULATION:</p>
+<p id="d1e89-1-1" class="ti-art">Article 1</p>
+<p class="normal">The Agreement with the Kingdom of Morocco is hereby approved.</p>
+<p id="d1e99-1-1" class="ti-art">Article 2</p>
+<p class="normal">The President of the Council is authorized to designate the person empowered to sign.</p>
+<p id="d1e111-1-1" class="ti-art">Article 3</p>
+<p class="normal">This Regulation shall enter into force on the day following its publication.</p>
+<div class="final">
+  <p class="normal">This Regulation shall be binding in its entirety.</p>
+  <div class="signatory"><p class="signatory">D. OWEN</p></div>
+</div>
+<hr class="doc-sep"/>
+<p class="doc-ti" id="d1e32-28-1">ANNEX B. 3</p>
+<p class="doc-ti">ANNEX CONCERNING REIMPORTATION IN THE SAME STATE</p>
+<p class="normal">Goods exported may be reimported free of duties.</p>
+<hr class="note"/>
+<p class="note"><a id="ntr1-E0001" href="#ntc1-E0001">(<span class="super">1</span>)</a> OJ No L 141, 28. 5. 1976, p. 98.</p>
+</body></html>`;
+
+// A decision with one article, whose id is "art" alone and whose recitals have no ids (trimmed from 32007D0535).
+const soleArticle = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<div class="eli-container">
+  <div class="eli-main-title" id="tit_1"><p class="oj-doc-ti">COMMISSION DECISION of 10 July 2007</p></div>
+  <div class="eli-subdivision" id="pbl_1">
+    <p class="oj-normal">THE COMMISSION OF THE EUROPEAN COMMUNITIES,</p>
+    <p class="oj-normal">Whereas:</p>
+    <p class="oj-ti-grseq-1">A.   PROCEDURE</p>
+    <p class="oj-normal">The complaint was withdrawn on 2 May 2007.</p>
+  </div>
+  <div class="eli-subdivision" id="enc_1">
+    <div class="eli-subdivision" id="art">
+      <p class="oj-ti-art">Sole Article</p>
+      <p class="oj-normal">The anti-subsidy proceeding is hereby terminated.</p>
+    </div>
+  </div>
+</div></body></html>`;
+
+// A consolidated text as CELLAR's converter wrote it before article ids.
+const oldConsolidated = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<p class="disclaimer">This text is meant purely as a documentation tool.</p>
+<p class="title-doc-first">COUNCIL REGULATION (EEC) No 482/77</p>
+<p class="title-article-norm">Article 1</p>
+<p class="norm">The Agreement, as amended, is hereby approved.</p>
+<p class="title-article-norm">Article 2</p>
+<p class="norm">The amended rule applies.</p>
+<p class="title-annex-1">ANNEX</p>
+<p class="norm">The list of wines.</p>
+</body></html>`;
+
 describe('the XHTML a cellar source reads an act as', () => {
   it('an act is written with each recital block, article and annex as an h2 with its CELLAR id', () => {
     const xhtml = adoptedActXhtml(aiAct, ojAct);
@@ -138,6 +207,68 @@ describe('the XHTML a cellar source reads an act as', () => {
         '2026-12-04',
       ),
     ).toEqual(version);
+  });
+
+  it('an act whose text has no CELLAR article ids is read by its own Article headings', () => {
+    const xhtml = adoptedActXhtml(wine, oldAct);
+    expect(h2s(xhtml)).toEqual([
+      [undefined, 'Preamble'],
+      [undefined, 'Article 1'],
+      [undefined, 'Article 2'],
+      [undefined, 'Article 3'],
+      [undefined, 'ANNEX B. 3: ANNEX CONCERNING REIMPORTATION IN THE SAME STATE'],
+    ]);
+    expect(xhtml).toContain('<p>The Agreement with the Kingdom of Morocco is hereby approved.</p>');
+    expect(xhtml).toContain(
+      '<p>Whereas the Cooperation Agreement was signed on 27 April 1976;</p>',
+    );
+    expect(xhtml).toContain('<p>Goods exported may be reimported free of duties.</p>');
+    // The page header, the closing formula, the signature and the footnotes are not part of an article.
+    expect(xhtml).not.toMatch(/L 65\/1|binding in its entirety|D\. OWEN|OJ No L 141/);
+  });
+
+  it("a sole article with id art is read as the act's article", () => {
+    const xhtml = adoptedActXhtml({ ...wine, celex: '32007D0535' }, soleArticle);
+    expect(h2s(xhtml)).toEqual([
+      [undefined, 'Preamble'],
+      ['art', 'Sole Article'],
+    ]);
+    expect(xhtml).toContain('<p>The anti-subsidy proceeding is hereby terminated.</p>');
+    expect(xhtml).toContain('<p>The complaint was withdrawn on 2 May 2007.</p>');
+  });
+
+  it('a consolidated text without CELLAR article ids is read by its own Article headings', () => {
+    const xhtml = consolidatedActXhtml(
+      { ...wine, consolidated: { celex: '01977R0482-19900101', date: '1990-01-01' } },
+      oldConsolidated,
+    );
+    expect(h2s(xhtml)).toEqual([
+      [undefined, 'Article 1'],
+      [undefined, 'Article 2'],
+      [undefined, 'ANNEX'],
+    ]);
+    expect(xhtml).toContain('<p>The amended rule applies.</p>');
+    expect(xhtml).not.toContain('documentation tool');
+  });
+
+  it("an old amended act's recitals are read from the text before its first Article heading", () => {
+    const xhtml = recitalsXhtml(wine, oldAct);
+    expect(h2s(xhtml)).toEqual([[undefined, 'Preamble']]);
+    expect(xhtml).toContain(
+      '<p>Whereas the Cooperation Agreement was signed on 27 April 1976;</p>',
+    );
+    expect(xhtml).not.toContain('hereby approved');
+  });
+
+  it('a text with no Article heading is still refused as no_text', () => {
+    const noArticles = `<html><body><p class="doc-ti">NOTICE</p><p class="normal">Only a notice.</p></body></html>`;
+    expect(() => adoptedActXhtml(wine, noArticles)).toThrow(CellarTextRefused);
+    expect(() =>
+      consolidatedActXhtml(
+        { ...wine, consolidated: { celex: '01977R0482-19900101', date: '1990-01-01' } },
+        noArticles,
+      ),
+    ).toThrow(CellarTextRefused);
   });
 
   it("a Commission file's title page and contents are left out when it has sections of its own", () => {
