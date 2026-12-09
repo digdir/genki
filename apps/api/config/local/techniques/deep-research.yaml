@@ -84,20 +84,21 @@ spec:
       - id: standard
         title: { nb: Standard, en: Standard }
         default: true
-        settings: { maxDocuments: 20, perQuestion: 3 }
         models: { verifier: foundry-openai/gpt-5.4-mini }
         rounds: 2
-        budget: { kr: 8 }
+        budget: { kr: 8, seconds: 240 }
       - id: bred
         title: { nb: Bred, en: Broad }
         settings: { maxDocuments: 50, perQuestion: 8 }
         models: { verifier: foundry-openai/gpt-5.4-mini }
         rounds: 3
-        budget: { kr: 20 }
+        budget: { kr: 20, seconds: 285 }
   steps:
     - id: scope
       name: Avgrens spørsmålet
       block: scope@1
+      onError: use-default
+      default: { next: run }
       input:
         query: '{{input.query}}'
         history: '{{input.history}}'
@@ -107,7 +108,11 @@ spec:
         format: '{{settings.format}}'
         secondsPerQuestion: 5
         screening: true
+        typeField: type
+        yearField: concerned_years
+        organisationFields: [orgs_long, orgs_short]
     - id: by-scope
+      name: Undersøk dokumentene
       switchOn: scope.next
       cases:
         - when: plan
@@ -120,8 +125,9 @@ spec:
         - id: search
           name: Søk etter dokumentene
           block: retrieve@1
+          onError: stop
           input:
-            query: '{{scope.query}}'
+            query: '{{scope.query ?? input.query}}'
             history: '{{input.history}}'
             scope: '{{scope.scope}}'
           params:
@@ -133,7 +139,7 @@ spec:
           name: Ranger treffene
           block: rerank@1
           input:
-            query: '{{scope.query}}'
+            query: '{{scope.query ?? input.query}}'
             chunks: '{{search.chunks}}'
         - id: by-format
           name: Velg svarformen
@@ -144,20 +150,62 @@ spec:
                 - id: brief
                   name: Skriv svaret
                   block: synthesize@1
+                  onError: stop
                   input:
-                    query: '{{scope.query}}'
+                    query: '{{scope.query ?? input.query}}'
                     contextDocs: '{{ranked.contextDocs}}'
                   params:
                     answerLength: short
-                - id: short
-                  name: Svar
-                  block: answer@1
+                - id: brief-check
+                  name: Sjekk svaret mot kildene
+                  block: source-check@1
+                  onError: stop
                   input:
                     text: '{{brief.response}}'
                     chunks: '{{ranked.contextChunks}}'
-                    citations: '{{brief.citations}}'
-                  params:
-                    sources: cited
+                    query: '{{scope.query ?? input.query}}'
+                    citeBy: excerpt
+                - id: brief-said
+                  name: Svar
+                  switchOn: brief-check.outcome
+                  cases:
+                    - when: not-covered
+                      steps:
+                        - id: brief-uncovered
+                          name: Si at kildene ikke dekker det
+                          block: synthesize@1
+                          onError: stop
+                          input:
+                            query: '{{scope.query ?? input.query}}'
+                            contextDocs: []
+                          params:
+                            answerLength: short
+                            generationPrompt: >-
+                              No claim in the draft answer could be checked against the sources, so there is
+                              nothing to answer from. Say plainly, in one or two short sentences in the language
+                              of the question, that the sources do not cover it, and name what the question asks
+                              for that is missing. Never answer from your own knowledge, never ask the user to
+                              send anything, and never mention excerpts, lists or a search note.
+
+
+                              Question: {question}
+                        - id: brief-declined
+                          name: Svar
+                          block: answer@1
+                          input:
+                            text: '{{brief-uncovered.response}}'
+                            meta: { noAnswer: true }
+                  else:
+                    - id: short
+                      name: Svar
+                      block: answer@1
+                      input:
+                        text: '{{brief-check.text}}'
+                        chunks: '{{ranked.contextChunks}}'
+                        citations: '{{brief-check.citations}}'
+                        meta: { citeBy: excerpt }
+                      params:
+                        sources: cited
           else:
             - id: find
               name: Velg dokumentene
@@ -171,10 +219,10 @@ spec:
                       input:
                         chunks: '{{ranked.chunks}}'
                         detections: '{{search.attribution.detections}}'
-                        query: '{{scope.query}}'
+                        query: '{{scope.query ?? input.query}}'
                         scope: '{{search.scope}}'
                       params:
-                        limit: '{{settings.maxDocuments}}'
+                        limit: '{{scope.limit ?? settings.maxDocuments}}'
                         typeField: type
                         yearField: concerned_years
                         organisationFields: [orgs_long, orgs_short]
@@ -253,38 +301,43 @@ spec:
                   input:
                     chunks: '{{deeper.sources}}'
                     detections: '{{search.attribution.detections}}'
-                    query: '{{scope.query}}'
+                    query: '{{scope.query ?? input.query}}'
                     scope: '{{search.scope}}'
                   params:
-                    limit: '{{settings.maxDocuments}}'
+                    limit: '{{scope.limit ?? settings.maxDocuments}}'
                     typeField: type
                     yearField: concerned_years
                     organisationFields: [orgs_long, orgs_short]
             - id: screened
               name: Sil dokumentene
               block: screen@1
+              onError: use-default
+              default: { unscreened: true }
               input:
                 documents: '{{find.documents}}'
                 chunks: '{{deeper.sources ?? ranked.chunks}}'
+                searched: '{{ranked.chunks}}'
                 scope: '{{scope.scope}}'
-                query: '{{scope.query}}'
+                query: '{{scope.query ?? input.query}}'
                 keep: '{{input.keep}}'
               params:
                 excerpts: 3
                 excerptChars: 800
                 keepWhenNone: 3
+                keepWhenNoneFloor: 0.25
                 mergeVersionsBy: [orgs_long, type, concerned_years]
             - id: by-kept
               name: Sjekk at noe er igjen
-              switchOn: screened.kept.0.id ?? ''
+              switchOn: screened.kept.0.id ?? find.documents.0.id ?? ''
               cases:
                 - when: ''
                   steps:
                     - id: uncovered
                       name: Si at kildene ikke dekker det
                       block: synthesize@1
+                      onError: stop
                       input:
-                        query: '{{scope.query}}'
+                        query: '{{scope.query ?? input.query}}'
                         contextDocs: []
                       params:
                         answerLength: short
@@ -318,7 +371,7 @@ spec:
                           name: Les hvert dokument
                           onError: skip
                           forEach:
-                            in: screened.kept
+                            in: screened.kept ?? find.documents
                             as: doc
                             steps:
                               - id: part
@@ -326,7 +379,7 @@ spec:
                                 block: read-document@1
                                 input:
                                   document: '{{doc.id}}'
-                                  query: '{{scope.query}}'
+                                  query: '{{scope.query ?? input.query}}'
                                   about: '{{doc}}'
                                 params:
                                   topK: 6
@@ -335,7 +388,7 @@ spec:
                           name: Samle utdragene
                           block: rerank@1
                           input:
-                            query: '{{scope.query}}'
+                            query: '{{scope.query ?? input.query}}'
                             chunks: '{{reading.*.chunks}}'
                           params:
                             keepOrder: true
@@ -344,8 +397,9 @@ spec:
                         - id: report
                           name: Skriv rapporten
                           block: synthesize@1
+                          onError: stop
                           input:
-                            query: '{{scope.query}}'
+                            query: '{{scope.query ?? input.query}}'
                             contextDocs: '{{excerpts.contextDocs}}'
                           params:
                             answerLength: long
@@ -363,7 +417,7 @@ spec:
                               do not cover it.
 
 
-                              Search note: {{find.note}}
+                              Search note: {{find.note}} {{screened.note}}
 
 
                               Excerpts:
@@ -372,15 +426,56 @@ spec:
 
 
                               Question: {question}
-                        - id: written
-                          name: Svar
-                          block: answer@1
+                        - id: report-check
+                          name: Sjekk rapporten mot kildene
+                          block: source-check@1
+                          onError: stop
                           input:
                             text: '{{report.response}}'
                             chunks: '{{excerpts.contextChunks}}'
-                            citations: '{{report.citations}}'
-                          params:
-                            sources: cited
+                            query: '{{scope.query ?? input.query}}'
+                            citeBy: excerpt
+                        - id: report-said
+                          name: Svar
+                          switchOn: report-check.outcome
+                          cases:
+                            - when: not-covered
+                              steps:
+                                - id: report-uncovered
+                                  name: Si at kildene ikke dekker det
+                                  block: synthesize@1
+                                  onError: stop
+                                  input:
+                                    query: '{{scope.query ?? input.query}}'
+                                    contextDocs: []
+                                  params:
+                                    answerLength: short
+                                    generationPrompt: >-
+                                      No claim in the draft answer could be checked against the sources, so there is
+                                      nothing to answer from. Say plainly, in one or two short sentences in the language
+                                      of the question, that the sources do not cover it, and name what the question asks
+                                      for that is missing. Never answer from your own knowledge, never ask the user to
+                                      send anything, and never mention excerpts, lists or a search note.
+
+
+                                      Question: {question}
+                                - id: report-declined
+                                  name: Svar
+                                  block: answer@1
+                                  input:
+                                    text: '{{report-uncovered.response}}'
+                                    meta: { noAnswer: true }
+                          else:
+                            - id: written
+                              name: Svar
+                              block: answer@1
+                              input:
+                                text: '{{report-check.text}}'
+                                chunks: '{{excerpts.contextChunks}}'
+                                citations: '{{report-check.citations}}'
+                                meta: { citeBy: excerpt }
+                              params:
+                                sources: cited
                   else:
                     - id: propose
                       name: Velg kolonnene
@@ -391,6 +486,10 @@ spec:
                             - id: proposed
                               name: Foreslå kolonnene
                               block: extract@1
+                              onError: use-default
+                              default:
+                                columns:
+                                  - { nb: Hva dokumentet sier, en: What the document says }
                               input:
                                 prompt: >-
                                   Choose the columns of a table that answers the question below, one row per
@@ -399,7 +498,7 @@ spec:
                                   question gives, if it gives any.
 
 
-                                  Question: {{scope.query}}
+                                  Question: {{scope.query ?? input.query}}
                               params:
                                 name: columns
                                 temperature: 0
@@ -421,7 +520,7 @@ spec:
                       name: Les hvert dokument
                       onError: skip
                       forEach:
-                        in: screened.kept
+                        in: screened.kept ?? find.documents
                         as: doc
                         steps:
                           - id: read
@@ -429,7 +528,7 @@ spec:
                             block: read-document@1
                             input:
                               document: '{{doc.id}}'
-                              query: '{{scope.query}}'
+                              query: '{{scope.query ?? input.query}}'
                               about: '{{doc}}'
                             params:
                               topK: 8
@@ -445,7 +544,7 @@ spec:
                                 value empty when the excerpts do not say it.
 
 
-                                Question: {{scope.query}}
+                                Question: {{scope.query ?? input.query}}
                               chunks: '{{read.chunks}}'
                             params:
                               name: row
@@ -467,13 +566,13 @@ spec:
                               chunks: '{{read.chunks}}'
                               labels: '{{proposed.columns ?? settings.columns}}'
                               document: '{{doc.title}}'
-                              query: '{{scope.query}}'
+                              query: '{{scope.query ?? input.query}}'
                     - id: table
                       name: Sett opp tabellen
                       block: table@1
                       input:
                         items: '{{each}}'
-                        documents: '{{screened.kept}}'
+                        documents: '{{screened.kept ?? find.documents}}'
                         labels: '{{proposed.columns ?? settings.columns}}'
                         labelsEn: '{{settings.columnsEn}}'
                       params:
@@ -488,8 +587,10 @@ spec:
                     - id: summary
                       name: Skriv oppsummeringen
                       block: synthesize@1
+                      onError: use-default
+                      default: { response: '' }
                       input:
-                        query: '{{scope.query}}'
+                        query: '{{scope.query ?? input.query}}'
                         contextDocs: '{{table.contextDocs}}'
                       params:
                         answerLength: short
@@ -501,7 +602,7 @@ spec:
                           below is not empty, start with what it says.
 
 
-                          Search note: {{find.note}}
+                          Search note: {{find.note}} {{screened.note}}
 
 
                           Excerpts:
@@ -510,13 +611,23 @@ spec:
 
 
                           Question: {question}
+                    - id: summary-check
+                      name: Sjekk oppsummeringen mot kildene
+                      block: source-check@1
+                      onError: use-default
+                      default: { text: '', citations: [] }
+                      input:
+                        text: '{{summary.response}}'
+                        chunks: '{{table.chunks}}'
+                        query: '{{scope.query ?? input.query}}'
+                        citeBy: excerpt
                     - id: figure
                       name: Lag figuren
                       block: research-figure@1
                       input:
                         table: '{{table}}'
-                        text: '{{summary.response}}'
-                        citations: '{{summary.citations}}'
+                        text: '{{summary-check.text}}'
+                        citations: '{{summary-check.citations}}'
                     - id: answer
                       name: Svar
                       block: answer@1

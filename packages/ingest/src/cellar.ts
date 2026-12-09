@@ -145,7 +145,15 @@ export interface CellarAccess {
 
 const sparqlEndpoint = 'https://publications.europa.eu/webapi/rdf/sparql';
 const cellarHost = 'publications.europa.eu';
-const celexResource = (celex: string) => `https://${cellarHost}/resource/celex/${celex}`;
+/** A CELEX as one path segment, ( ) and / encoded: CELLAR answers 404 to 32012D0281(01). */
+const celexSegment = (celex: string) =>
+  encodeURIComponent(celex).replace(
+    /[()]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
+const celexResource = (celex: string) =>
+  `https://${cellarHost}/resource/celex/${celexSegment(celex)}`;
 const userAgent = 'genki-cellar-source';
 
 /** Attempts per request before it fails: CELLAR's SPARQL endpoint answers 502 for minutes at a time. */
@@ -469,6 +477,9 @@ const shortTitle = (title: string, max = 200) => {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 40))} …`;
 };
 
+/** The text reader's version, in every record's metadata: raising it reads every act once more. */
+export const cellarReaderVersion = 2;
+
 export const cellarDocumentId = (celex: string, part: CellarPart) =>
   documentId(part === 'recitals' ? `cellar:${celex}:recitals` : `cellar:${celex}`);
 
@@ -505,8 +516,8 @@ const documentsOf = (
   const listed = (record: CellarRecord): ListedDocument => ({
     id: cellarDocumentId(record.celex, record.part),
     record: { ...record },
-    // The whole record: a new version, a new amendment or a changed field is read again.
-    metadata: { ...record },
+    // The whole record and the reader: a new version, amendment, field or reader is read again.
+    metadata: { ...record, reader: cellarReaderVersion },
     files: [],
   });
   const whole = (title: string): CellarRecord => ({
@@ -967,8 +978,8 @@ export class CellarRecordRefused extends Error {
   }
 }
 
-/** A CELEX number: sector 0-9 or E (EFTA), then letters, digits, brackets and dashes. */
-const celexNumber = /^[0-9E][0-9A-Z()-]{4,40}$/;
+/** A CELEX number: sector 0-9 or E (EFTA), then letters, digits, brackets, dashes and slashes. */
+const celexNumber = /^[0-9E][0-9A-Z()/-]{4,40}$/;
 
 /** A record as the listing wrote it, refused when it is not one. */
 const cellarRecordOf = (record: Record<string, unknown>): CellarRecord => {
@@ -1011,7 +1022,8 @@ export const loadCellarDocument = async (
 ): Promise<SourceDocument> => {
   const record = cellarRecordOf(raw);
   const id = cellarDocumentId(record.celex, record.part);
-  const name = `${record.celex}${record.part === 'recitals' ? '-recitals' : ''}.xhtml`;
+  // A slash in a CELEX would read as a folder in the file's name.
+  const name = `${record.celex.replaceAll('/', '_')}${record.part === 'recitals' ? '-recitals' : ''}.xhtml`;
   const stored = {
     // The source's own fields last, so nothing in a text can replace them.
     ...record.fields,

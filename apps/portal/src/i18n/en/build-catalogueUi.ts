@@ -233,8 +233,9 @@ export const catalogueUi: Translation<typeof nb> = {
     excerptChars: 'How many characters of each excerpt the model sees when it screens.',
     keepWhenNone:
       'If screening would set aside every document, this many of the most relevant are kept.',
+    keepWhenNoneFloor: 'Those kept then must have at least this relevance.',
     mergeVersionsBy:
-      'Documents with the same title and the same values in these fields count as one, and the newest is read.',
+      'Documents with the same values in these fields and nearly the same title count as one, and the newest is read.',
     card: 'When the step shows the plan before the run.',
     maxDocuments: 'How many documents the estimate counts.',
     baseKr: 'Replaces the cost of planning and writing, otherwise priced from the model.',

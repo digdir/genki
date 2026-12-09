@@ -61,6 +61,7 @@ export const triggerRoutes: RouteConfig[] = withContentReasons([
       200: json(z.object({ data: z.array(Trigger) }), 'Triggers'),
       401: problem('Not signed in'),
       403: problem('Missing right'),
+      404: problem('Not a member of the tenant'),
     },
   }),
   createRoute({

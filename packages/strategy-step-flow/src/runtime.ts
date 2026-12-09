@@ -46,10 +46,16 @@ import {
   withSteering,
 } from '@genai/kernel';
 import { languageInstructionsConfig, untrustedData } from '@genai/port-model';
-import { covers, uncoveredNote, uncoveredQuestions } from '@genai/strategy-agent-loop';
+import {
+  covers,
+  questionLanguage,
+  uncoveredNote,
+  uncoveredQuestions,
+} from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import { isPause, type BlockRegistry, type FlowRuntimeConfig } from './blocks.js';
 import { StepFailure } from './blocks/model.js';
+import { SOURCES_MIME } from './blocks/retrieval.js';
 import { isTable, TABLE_MIME, tableCsv } from './blocks/table.js';
 import {
   evaluateCondition,
@@ -122,6 +128,10 @@ class Paused extends Error {}
 class BudgetExceeded extends Error {}
 
 export const defaultConcurrency = 4;
+
+export const tailShare = 0.25;
+
+type Stop = 'deadline' | 'budget';
 
 interface Item {
   index: number;
@@ -424,18 +434,35 @@ const questionsOf = (value: unknown): string[] =>
     ? value.filter((q): q is string => typeof q === 'string' && q.trim() !== '')
     : [];
 
-const languageOf = (config: FlowRuntimeConfig): 'nb' | 'en' => {
+const languageOf = (config: FlowRuntimeConfig, question: unknown): 'nb' | 'en' => {
   const languages = (config as { languages?: unknown }).languages;
-  return Array.isArray(languages) && languages[0] === 'en' ? 'en' : 'nb';
+  const fallback = Array.isArray(languages) && languages[0] === 'en' ? 'en' : 'nb';
+  const asked = typeof question === 'string' ? questionLanguage(question, fallback) : fallback;
+  return asked === 'en' ? 'en' : 'nb';
 };
+
+const declined = (result: Part[]) => result.some((p) => p.meta?.noAnswer === true);
+
+const citedTexts = (result: Part[]) =>
+  result.flatMap((p) => {
+    const sources =
+      p.mime === SOURCES_MIME && p.body.kind === 'json'
+        ? (p.body.json as { sources?: unknown }).sources
+        : [];
+    return Array.isArray(sources) ? sources.map(sourceText).filter(Boolean) : [];
+  });
 
 export const withGaps = (
   result: Part[],
   gaps: readonly string[],
   language: 'nb' | 'en',
 ): Part[] => {
+  if (declined(result)) return result;
   const text = result.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : [])).join('\n');
-  const unnamed = [...new Set(gaps)].filter((gap) => !text.includes(gap));
+  const cited = citedTexts(result);
+  const unnamed = [...new Set(gaps)].filter(
+    (gap) => !text.includes(gap) && !cited.some((source) => covers(gap, source)),
+  );
   return unnamed.length
     ? [...result, textPart(`${text.trim() ? '\n\n' : ''}${uncoveredNote(unnamed, language)}`)]
     : result;
@@ -488,9 +515,37 @@ class Runner {
     private readonly bounds: RunBounds = {},
   ) {
     this.started = services.now().getTime();
+    this.startLeft = capsKroner ? ctx.budget.remaining()?.costMicroNok : undefined;
   }
 
   private readonly started: number;
+
+  private readonly startLeft: number | undefined;
+
+  private itemGate() {
+    const leftAt = this.capsKroner ? this.leftMicroNok() : undefined;
+    let started = 0;
+    let longest = 0;
+    const admit = (): Stop | undefined => {
+      const seconds = this.bounds.seconds;
+      if (
+        seconds !== undefined &&
+        this.services.now().getTime() - this.started + longest > seconds * 1000 * (1 - tailShare)
+      )
+        return 'deadline';
+      const left = this.leftMicroNok();
+      if (this.capsKroner && started > 0 && leftAt !== undefined && left !== undefined) {
+        const each = (leftAt - left) / started;
+        if (left - each < (this.startLeft ?? 0) * tailShare) return 'budget';
+      }
+      started += 1;
+      return undefined;
+    };
+    const finished = (ms: number) => {
+      longest = Math.max(longest, ms);
+    };
+    return { admit, finished };
+  }
 
   private leftMicroNok(): number | undefined {
     return this.ctx.budget.remaining()?.costMicroNok;
@@ -550,7 +605,6 @@ class Runner {
   }
 
   private get concurrency() {
-    if (this.capsKroner) return 1;
     return this.strategy.concurrency ?? this.options.concurrency ?? defaultConcurrency;
   }
 
@@ -861,18 +915,51 @@ class Runner {
     const items = resolvePath(each.in, this.scope(frame));
     if (!Array.isArray(items)) throw new Error(`step ${step.id}: ${each.in} is not a list`);
     const scopes = items.map(() => ({ ...frame.steps }));
+    const gate = this.itemGate();
     const runItem = (i: number) =>
-      this.runItem(
+      this.admitted(
         step,
         { ...frame, steps: scopes[i] ?? {}, item: { index: i, count: items.length } },
         key,
         items[i],
         i,
+        gate,
       );
     const limit = this.runsTogether(each.steps) ? this.concurrency : 1;
     const outputs: unknown[] = yield* together(items.length, limit, runItem);
     Object.assign(frame.steps, scopes.at(-1));
     return { status: 'done', output: outputs };
+  }
+
+  private async *admitted(
+    step: FlowStep,
+    frame: Frame,
+    key: string,
+    item: unknown,
+    i: number,
+    gate: ReturnType<Runner['itemGate']>,
+  ): AsyncGenerator<Emitted, unknown> {
+    const stop = gate.admit();
+    if (stop) {
+      yield {
+        type: 'kernel.notice',
+        data: {
+          kind: 'step',
+          step: step.id,
+          ...(step.name ? { name: step.name } : {}),
+          path: `${key}#${i}`,
+          item: i,
+          items: frame.item?.count ?? 0,
+          status: 'skipped',
+          reason: stop,
+        },
+      };
+      return { skipped: true, code: stop };
+    }
+    const at = this.services.now().getTime();
+    const output: unknown = yield* this.runItem(step, frame, key, item, i);
+    gate.finished(this.services.now().getTime() - at);
+    return output;
   }
 
   private async *runItem(
@@ -1133,7 +1220,7 @@ const runnerOf = (options: StepFlowOptions) => {
       const parts = withGaps(
         withBlockParts(ownPart ? [] : resultParts(value), records),
         gaps,
-        languageOf(config),
+        languageOf(config, frame.input.query),
       );
       yield { type: 'kernel.result', data: withMedia(parts, progress, ctx.tenant) };
     } catch (error) {

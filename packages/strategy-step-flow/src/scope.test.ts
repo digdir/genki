@@ -11,7 +11,8 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { Block } from './blocks.js';
 import { builtinBlocks } from './builtins.js';
-import { fakeModels, run, steps, tenant, type Reply } from './harness.test-utils.js';
+import { fakeModels, run, steps, stubRetrieval, tenant, type Reply } from './harness.test-utils.js';
+import type { FlowDocument, FlowRetrieval } from './services.js';
 
 const echoBlock: Block<{ value?: unknown }, Record<string, never>> = {
   name: 'echo',
@@ -76,6 +77,8 @@ const ask = async (
     data?: Record<string, unknown>;
     prices?: Record<string, UnitPrices>;
     config?: Record<string, unknown>;
+    retrieval?: ReturnType<typeof stubRetrieval>;
+    budget?: { costMicroNok: number };
   } = {},
 ) => {
   const models = fakeModels(
@@ -90,6 +93,8 @@ const ask = async (
       blocks: builtinBlocks().register(echoBlock),
       ...(options.config ? { config: options.config } : {}),
       ...(options.steering ? { steering: options.steering } : {}),
+      ...(options.retrieval ? { retrieval: options.retrieval } : {}),
+      ...(options.budget ? { budget: options.budget } : {}),
     },
     { data: { query: question, history: [], ...options.data } },
   );
@@ -103,6 +108,7 @@ const ask = async (
             text?: string;
             query?: string;
             format?: string;
+            limit?: number;
           };
         };
       }
@@ -227,6 +233,86 @@ describe('scope@1', () => {
     expect(
       (deeper.plan?.research?.estimate.seconds ?? 0) - (base.plan?.research?.estimate.seconds ?? 0),
     ).toBe(2 * 5 + 4);
+  });
+
+  const library = (documents: FlowDocument[]) => {
+    const base = stubRetrieval([]);
+    const backend: FlowRetrieval = {
+      ...(base.factory(undefined, undefined) as FlowRetrieval),
+      facets: async (fields) =>
+        Object.fromEntries(
+          fields.map((f) => [
+            f,
+            [...new Set(documents.flatMap((d) => [d.fields?.[f] ?? []].flat().map(String)))].map(
+              (value) => ({ value, count: 1 }),
+            ),
+          ]),
+        ),
+      documents: async (query) =>
+        documents
+          .filter((d) =>
+            Object.entries(query.filters ?? {}).every(([field, wanted]) =>
+              (wanted as unknown[])
+                .map(String)
+                .some((w) => [d.fields?.[field] ?? []].flat().map(String).includes(w)),
+            ),
+          )
+          .slice(0, query.limit),
+    };
+    return { ...base, factory: () => backend };
+  };
+
+  const evaluation = (id: string, year: number): FlowDocument => ({
+    id,
+    title: `Evaluering ${id}`,
+    fields: { type: 'Evaluering', concerned_years: [year] },
+  });
+
+  const counted = {
+    maxDocuments: 20,
+    baseKr: 2,
+    krPerDocument: 0.3,
+    baseSeconds: 30,
+    secondsPerDocument: 5,
+    typeField: 'type',
+    yearField: 'concerned_years',
+  };
+
+  it('estimates for the documents the filters match, not for the most documents a run may read', async () => {
+    const retrieval = library([
+      evaluation('a', 2022),
+      evaluation('b', 2023),
+      evaluation('c', 2024),
+      evaluation('d', 2019),
+    ]);
+
+    const out = await ask({ steering: { plan: edited() }, params: counted, retrieval });
+
+    expect(out.output?.scope?.estimate).toEqual({ kr: 2.9, seconds: 45 });
+    expect(out.output?.limit).toBe(3);
+  });
+
+  it('estimates for the most documents when a filter names a value the dataset does not know', async () => {
+    const retrieval = library([evaluation('a', 2022)]);
+    const unknown = edited({
+      filters: { types: ['Ukjent type'], years: { from: 2022, to: 2024 } },
+    });
+
+    const out = await ask({ steering: { plan: unknown }, params: counted, retrieval });
+
+    expect(out.output?.scope?.estimate).toEqual({ kr: 8, seconds: 130 });
+    expect(out.output?.limit).toBe(20);
+  });
+
+  it('reads fewer documents when the estimate would pass the kroner left in the run', async () => {
+    const out = await ask({
+      steering: { plan: edited() },
+      params: { ...counted, maxDocuments: 40 },
+      budget: { costMicroNok: 5_000_000 },
+    });
+
+    expect(out.output?.limit).toBe(10);
+    expect(out.output?.scope?.estimate.kr).toBeLessThanOrEqual(5);
   });
 
   it('a term with two meanings asks the user to pick one, even when the card shows only for unclear questions', async () => {
