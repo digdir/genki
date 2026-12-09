@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   baselinePath,
   buildCbom,
+  json,
   probeImage,
   readCbom,
   renderedTable,
@@ -190,6 +191,26 @@ describe('the CBOM document', () => {
           },
     );
     expect(facts).toEqual({ image: 'reg/genai-apps@sha256:abc', openssl: '3.5.1' });
+  });
+
+  const nodeImage = (image: string) =>
+    probeImage(image, () => ({ status: 0, stdout: '{"node":"24.23.0","openssl":"3.5.4"}\n' }));
+
+  it('the image CBOM has the fields actions/attest needs to accept it as CycloneDX', () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'genki-cbom-')), 'cbom-api.json');
+    dirs.push(dirname(out));
+    const findings = scanFiles({ 'apps/api/src/a.ts': "createHash('sha256');\n" });
+    writeFileSync(out, json(buildCbom(findings, nodeImage('reg/genai-api@sha256:abc'))));
+    const written = JSON.parse(readFileSync(out, 'utf8')) as Record<string, unknown>;
+    expect(written.bomFormat).toBe('CycloneDX');
+    expect(written.specVersion).toBeTruthy();
+    expect(written.serialNumber).toMatch(/^urn:uuid:[0-9a-f-]{36}$/);
+  });
+
+  it('gives the same image and source the same serial number, and another image another one', () => {
+    const serial = (image: string) => buildCbom([], nodeImage(image)).serialNumber;
+    expect(serial('reg/genai-api@sha256:abc')).toBe(serial('reg/genai-api@sha256:abc'));
+    expect(serial('reg/genai-api@sha256:abc')).not.toBe(serial('reg/genai-api@sha256:def'));
   });
 
   it('marks classical public-key algorithms in the table', () => {

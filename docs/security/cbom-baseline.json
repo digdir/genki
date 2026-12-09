@@ -982,6 +982,12 @@
             "additionalContext": "node:crypto"
           },
           {
+            "location": "scripts/cbom.ts",
+            "line": 1313,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
             "location": "scripts/conversions-check.ts",
             "line": 12,
             "symbol": "createHash",
