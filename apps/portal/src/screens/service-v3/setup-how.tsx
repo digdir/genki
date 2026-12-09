@@ -7,6 +7,7 @@ import { flowOf } from '../../data/service-form';
 import { strategyFor } from '../../data/strategies';
 import type { StepBlockSchema } from '../../data/step-blocks';
 import type { Step } from '../../data/stepflows';
+import { useFlag } from '../../flags';
 import { useAsync } from '../../hooks';
 import { useT, type PlainKey } from '../../i18n';
 import { useServiceV3 } from './context';
@@ -101,6 +102,7 @@ const WayCard = ({
   const other = useOtherEdition();
   const kroner = useKr();
   const { id, routeId, definition, edition, readOnly } = useServiceV3();
+  const techniques = useFlag('techniques');
   const cost = useCostPerAnswer();
   const outputWord = useOutputWord();
   const s = definition.spec;
@@ -153,9 +155,11 @@ const WayCard = ({
         </span>
       }
       action={
-        <Button asChild variant="secondary" data-size="sm">
-          <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
-        </Button>
+        techniques ? (
+          <Button asChild variant="secondary" data-size="sm">
+            <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
+          </Button>
+        ) : undefined
       }
     />
   );

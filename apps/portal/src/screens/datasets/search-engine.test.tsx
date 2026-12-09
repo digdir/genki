@@ -8,7 +8,7 @@ import type { DatasetDetailView } from '../../api/datasets';
 import { exampleLiveDatasets } from '../../mock/datasets';
 
 const own = '999888777/veiledere';
-const kudos = `#/datasets/${encodeURIComponent(own)}?tab=source`;
+const kudos = `#/datasets/${encodeURIComponent(own)}/source`;
 const sharedByOther: DatasetDetailView = {
   id: 'statsbudsjett-2026',
   fullId: '999666555/statsbudsjett-2026',
@@ -22,7 +22,7 @@ const sharedByOther: DatasetDetailView = {
   lastExecution: null,
   nextRunAt: null,
 };
-const shared = `#/datasets/${encodeURIComponent(sharedByOther.fullId)}?tab=source`;
+const shared = `#/datasets/${encodeURIComponent(sharedByOther.fullId)}/source`;
 
 const fetchWith = (searchEngines: SearchEnginesMockOptions = {}) =>
   mockFetch(undefined, undefined, undefined, undefined, {

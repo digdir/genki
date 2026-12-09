@@ -11,7 +11,7 @@ import { MemorySwitch } from '../services/MemorySwitch';
 import { forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
 
-const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
+const v3On = { features: { flags: { tenant: {} } } };
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {

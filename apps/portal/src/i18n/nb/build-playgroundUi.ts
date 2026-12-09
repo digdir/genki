@@ -270,9 +270,7 @@ export const playgroundUi = {
     doneEditing: 'Ferdig',
     candidateName: '{name} (ikke sluppet)',
     sideRunning: 'Kjører oppsett {key}',
-    viewsLabel: 'Prøveområdet',
     tabFrontend: 'Frontend',
-    tabBackend: 'Backend',
     frontendLead:
       'Prøv utformingen av en tjeneste med de samme designelementene som i Utforming. Bare samtalen svarer på ordentlig, de andre designelementene viser eksempler.',
     frontendAddress: 'tjeneste.genki.no',

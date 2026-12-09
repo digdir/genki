@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApiClient } from '../../api';
 import { exampleUsage, mockFetch } from '../../mock';
 import { useRoute } from '../../hooks';
@@ -10,10 +10,8 @@ import { renderAt } from '../../test-utils';
 import type { ClientView } from '../../types';
 import { RunsTab } from '../log/RunsTab';
 import { draftOf, specOf } from './ClientForm';
-import { LogSection } from './LogSection';
 import { ServiceKeys } from './ServiceKeys';
 import { EnvironmentsSection } from './EnvironmentsSection';
-import { History } from './History';
 
 document.getAnimations ??= () => [];
 afterEach(cleanup);
@@ -274,126 +272,6 @@ describe('service environments in the portal', () => {
     expect(screen.getByRole('button', { name: 'Angre publisering (I bruk)' })).toBeTruthy();
   });
 
-  it('lists only the editions users have had, and marks the one in use', async () => {
-    const { api } = platform({
-      [`GET ${definitionPath}`]: history,
-      [`GET ${environmentsPath}`]: staged,
-    });
-    render(asManager(<History api={api} tenant={tenant} serviceId="klarsprak" />));
-
-    const table = await screen.findByRole('table', { name: 'Utgavene' });
-    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(2));
-    const [first, second] = within(table).getAllByRole('row');
-    expect(within(first as HTMLElement).getByText('Versjon 2')).toBeTruthy();
-    expect(within(first as HTMLElement).getByText('I bruk')).toBeTruthy();
-    expect(within(second as HTMLElement).queryByText('I bruk')).toBeNull();
-    expect(within(table).queryByText('Versjon 3')).toBeNull();
-  });
-
-  it('undoes publishing by moving the edition in use back, without publishing', async () => {
-    const { api, calls } = platform({
-      [`GET ${definitionPath}`]: history,
-      [`GET ${environmentsPath}`]: staged,
-      [`POST ${environmentsPath}/prod/rollback`]: staged,
-    });
-    render(asManager(<History api={api} tenant={tenant} serviceId="klarsprak" />));
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Angre publisering' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Angre publisering?' });
-    expect(
-      within(dialog).getByText(
-        /^Brukerne får utgaven fra .+ igjen\. Testutgaven beholder endringene\.$/,
-      ),
-    ).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Angre publisering' }));
-
-    await waitFor(() =>
-      expect(calls.some((c) => c.path === `${environmentsPath}/prod/rollback`)).toBe(true),
-    );
-    const rollback = calls.find((c) => c.path === `${environmentsPath}/prod/rollback`);
-    expect(rollback?.body).toEqual({ version: 1 });
-    expect(reasonOf(rollback)).toMatch(/^Angret publisering, tilbake til utgaven fra /);
-    expect(calls.some((c) => c.path === '/definitions')).toBe(false);
-  });
-
-  it('says when the address comes after undoing publishing', async () => {
-    const { api } = platform({
-      [`GET ${definitionPath}`]: history,
-      [`GET ${environmentsPath}`]: staged,
-      [`POST ${environmentsPath}/prod/rollback`]: () => ({
-        ...staged(),
-        address: {
-          outcome: 'assigned',
-          hostname: 'klarsprak.apps.genki.digdir.cloud',
-          state: 'binding',
-        },
-      }),
-    });
-    render(asManager(<History api={api} tenant={tenant} serviceId="klarsprak" />));
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Angre publisering' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Angre publisering?' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Angre publisering' }));
-
-    expect(
-      await screen.findByText(
-        'Tjenesten får adressen klarsprak.apps.genki.digdir.cloud om noen minutter.',
-      ),
-    ).toBeTruthy();
-  });
-
-  it('asks to undo publishing at once when opened from the header link', async () => {
-    const { api } = platform({
-      [`GET ${definitionPath}`]: history,
-      [`GET ${environmentsPath}`]: staged,
-    });
-    render(asManager(<History api={api} tenant={tenant} serviceId="klarsprak" askUndo />));
-
-    expect(await screen.findByRole('dialog', { name: 'Angre publisering?' })).toBeTruthy();
-  });
-
-  it('closes the undo link once the owner has answered it', async () => {
-    const { api } = platform({
-      [`GET ${definitionPath}`]: history,
-      [`GET ${environmentsPath}`]: staged,
-    });
-    const onAsked = vi.fn();
-    render(
-      asManager(
-        <History api={api} tenant={tenant} serviceId="klarsprak" askUndo onAsked={onAsked} />,
-      ),
-    );
-
-    const dialog = await screen.findByRole('dialog', { name: 'Angre publisering?' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Avbryt' }));
-    expect(onAsked).toHaveBeenCalledTimes(1);
-  });
-
-  it('offers neither undo nor restore while it cannot tell which edition users have', async () => {
-    const { api } = platform({
-      [`GET ${definitionPath}`]: history,
-    });
-    render(asManager(<History api={api} tenant={tenant} serviceId="klarsprak" askUndo />));
-
-    await screen.findByRole('table', { name: 'Utgavene' });
-    expect(screen.queryByRole('button', { name: 'Angre publisering' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Gjenopprett denne utgaven' })).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('offers neither undo nor restore to a member who may not manage services', async () => {
-    const { api } = platform({
-      [`GET ${definitionPath}`]: history,
-      [`GET ${environmentsPath}`]: staged,
-    });
-    render(<History api={api} tenant={tenant} serviceId="klarsprak" askUndo />);
-
-    await screen.findByRole('table', { name: 'Utgavene' });
-    expect(screen.queryByRole('button', { name: 'Angre publisering' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Gjenopprett denne utgaven' })).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
   it('says on the card who uses a test edition apart from its runs today, which may come from anyone', async () => {
     const { api } = platform({
       [`GET ${definitionPath}`]: history,
@@ -513,42 +391,6 @@ describe('service environments in the portal', () => {
     const list = await screen.findByRole('list', { name: 'Utgaver i bruk' });
     expect(within(list).getByText('Kjører utgave 2')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Angre publisering/ })).toBeNull();
-  });
-
-  it('filters the service run log by test edition or in use', async () => {
-    const run = (id: string, environment: string) => ({
-      id,
-      status: 'completed',
-      service: 'klarsprak',
-      capability: 'klarsprak',
-      environment,
-      excerpt: `Kjøring ${id}`,
-      createdAt: '2026-10-07T10:00:00Z',
-      endedAt: null,
-    });
-    const { api, calls } = platform({
-      [`GET ${environmentsPath}`]: staged,
-      [`GET /tenants/${tenant}/tasks`]: (call) =>
-        call.path.includes('environment=test')
-          ? { data: [run('t2', 'test')], total: 1 }
-          : { data: [run('t1', 'prod'), run('t2', 'test')], total: 2 },
-    });
-    render(<LogSection api={api} tenant={tenant} id="klarsprak" runId={undefined} live />);
-
-    expect(await screen.findByText('Kjøring t1')).toBeTruthy();
-    fireEvent.change(await screen.findByLabelText('Utgave'), {
-      target: { value: 'test' },
-    });
-
-    await waitFor(() => expect(screen.queryByText('Kjøring t1')).toBeNull());
-    expect(screen.getByText('Kjøring t2')).toBeTruthy();
-    expect((screen.getByLabelText('Utgave') as HTMLSelectElement).value).toBe('test');
-    const asked = calls
-      .filter((c) => c.path.includes('/tasks?'))
-      .map((c) => new URL(c.path, 'http://portal').searchParams);
-    expect(
-      asked.some((q) => q.get('service') === 'klarsprak' && q.get('environment') === 'test'),
-    ).toBe(true);
   });
 
   it('filters the run log by test edition or in use only once a service is chosen', async () => {

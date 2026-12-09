@@ -28,7 +28,7 @@ const agentWithSources = definitionWith('agent-loop');
 const recipeWithSources = definitionWith('step-flow');
 
 const withRuns = (runs: PlaygroundRunRequest[]) => ({
-  features: { flags: { tenant: { serviceV3: true as const } }, playground: { runs } },
+  features: { flags: { tenant: {} }, playground: { runs } },
 });
 
 beforeEach(() => {
@@ -39,19 +39,19 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const rail = async () =>
-  screen.findByRole('complementary', { name: /^(Prøv og Spør|Assistent)$/ }, { timeout: 10000 });
+const shownRail = async () =>
+  screen.findByRole('complementary', { name: 'Assistent' }, { timeout: 10000 });
 const openRail = async () => {
   const opener = await waitFor(
     () =>
-      screen.queryByRole('complementary', { name: /^(Prøv og Spør|Assistent)$/ }) ??
-      screen.queryByRole('button', { name: 'Prøv tjenesten eller få hjelp' }) ??
-      screen.getByRole('button', { name: 'Prøv og spør' }),
+      screen.queryByRole('complementary', { name: 'Assistent' }) ??
+      screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }),
     { timeout: 10000 },
   );
   if (opener.tagName !== 'ASIDE') fireEvent.click(opener);
-  return rail();
+  return shownRail();
 };
+const rail = openRail;
 const questionChips = async () => {
   const region = await within(await rail()).findByRole(
     'region',
@@ -1277,19 +1277,11 @@ describe('Åpne i Prøveområdet', () => {
     );
   });
 
-  it('shows the link in Prøv only with serviceV4 on', { timeout: 30000 }, async () => {
-    await renderLive('#/services/rapportassistenten/setup', {
-      features: { flags: { tenant: { serviceV4: true as const } } },
-    });
+  it('links Prøv to Prøveområdet', { timeout: 30000 }, async () => {
+    await renderLive('#/services/rapportassistenten/setup', withRuns([]));
     const link = await within(await openRail()).findByRole('link', {
       name: 'Åpne i Prøveområdet',
     });
     expect(link.getAttribute('href')).toBe('#/playground?service=rapportassistenten&edition=test');
-    cleanup();
-    tryStore.clear();
-    await renderLive('#/services/rapportassistenten/setup', withRuns([]));
-    expect(
-      within(await openRail()).queryByRole('link', { name: 'Åpne i Prøveområdet' }),
-    ).toBeNull();
   });
 });

@@ -66,6 +66,6 @@ Turned down:
 ## Verified by
 
 - The model section offers a model per operation kind: `apps/portal/src/screens/services/operation-models.test.tsx` "the model section offers a model for each kind the flow calls, among the models that offer it"
-- Step types are their own kind: `apps/portal/src/screens/buildingblocks.test.tsx` "lists step types as their own type and opens them as building blocks"
+- Step types are their own kind: `apps/portal/src/screens/buildingblocks.test.tsx` "opens a step type as a building block under Stegtyper, with no link to the step-flow editor"
 - A connection is edited in place: `apps/api/src/operator-models.test.ts` "a connection is edited in place, keeping its discovery rules when the edit names none"
-- Integrasjoner is current on the step-flow page: `apps/portal/src/shell.test.tsx` "marks Integrasjoner, not Tjenester, as the current menu item on the step-flow page"
+- The step-flow page marks no main menu item, as Integrasjoner is under «For utviklere»: `apps/portal/src/shell.test.tsx` "marks no main menu item, not Tjenester, on the step-flow page under For utviklere"

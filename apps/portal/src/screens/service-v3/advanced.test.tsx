@@ -50,7 +50,7 @@ const postFlow: DefinitionWithHistory = {
   versions: [flowVersion],
 };
 
-const flags = { flags: { tenant: { serviceV3: true as const } } };
+const flags = { flags: { tenant: {} } };
 
 const withFlow = { stepFlows: [postFlow], features: flags };
 
@@ -430,15 +430,12 @@ describe('Lagre som teknikk', () => {
     expect(step.params.agent).toMatchObject({ instructions: 'Svar kort.', maxIterations: 4 });
   });
 
-  it('a recipe saved for us is listed in Katalog as from us', async () => {
+  it('a technique saved for us opens on its own Katalog page', async () => {
     await openRecipeForm();
     fill();
     const find = await screen.findByRole('link', { name: 'Se den i Katalog' });
     window.location.hash = find.getAttribute('href') ?? '';
-    const card = (await screen.findByRole('heading', { name: 'Søk og svar' })).closest(
-      'li',
-    ) as HTMLElement;
-    expect(within(card).getByText(/^Fra oss/)).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Søk og svar' })).toBeTruthy();
   });
 
   it('never saves a recipe under the id of a shared recipe', async () => {
@@ -518,10 +515,9 @@ describe('Bruk i en tjeneste', () => {
       version: 2,
       name: 'Postruting',
     },
-    v3 = true,
   ) =>
     render(
-      <FlagsOn flags={v3 ? ['serviceV3'] : []}>
+      <FlagsOn flags={[]}>
         <RightsProvider value={['manage-services']}>
           <UseInService
             api={api}
@@ -672,19 +668,5 @@ describe('Bruk i en tjeneste', () => {
     fireEvent.click(connect);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(writes).toEqual([]);
-  });
-
-  it('with serviceV3 off, works as before: published services only, no way-of-working or error check', async () => {
-    const getDraft = vi.fn();
-    const base = withDraft();
-    const api = { ...base, quality: { ...base.quality, draft: getDraft } } as unknown as ApiClient;
-    useIn(api, 'rapportassistenten', brokenFlow, false);
-    const connect = await screen.findByRole('button', { name: 'Koble til tjenesten' });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(screen.queryByText(/Utkasttjeneste/)).toBeNull();
-    expect(screen.queryByText(/Teknikken endres/)).toBeNull();
-    expect(screen.queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
-    expect(connect.getAttribute('aria-disabled')).toBeNull();
-    expect(getDraft).not.toHaveBeenCalled();
   });
 });

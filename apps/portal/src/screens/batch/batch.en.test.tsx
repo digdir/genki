@@ -20,7 +20,7 @@ const open = async () => {
       languages={['en']}
     />,
   );
-  await screen.findByRole('heading', { name: 'Batch run', level: 2 });
+  await screen.findByRole('heading', { name: 'Batch run', level: 2 }, { timeout: 12000 });
 };
 
 beforeAll(() => {

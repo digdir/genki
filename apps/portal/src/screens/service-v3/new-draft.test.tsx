@@ -26,10 +26,10 @@ interface SavedDraft {
   };
 }
 
-const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
+const techniquesOn = { features: { flags: { tenant: { techniques: true as const } } } };
 
 const start = async (flagsHeld?: Promise<void>) => {
-  const base = mockFetch(undefined, undefined, undefined, undefined, v3On);
+  const base = mockFetch(undefined, undefined, undefined, undefined, techniquesOn);
   const saved: SavedDraft[] = [];
   const writes: string[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -311,6 +311,23 @@ describe('saving the recommended draft', () => {
     expect(JSON.stringify(saved[0]?.flow)).toContain('sammendrag@1');
   });
 
+  it('starts from the first ready technique only with techniques on', async () => {
+    const on = fakeApi(async () => []);
+    await save(on.api);
+    expect(JSON.stringify(on.saved[0]?.flow)).toContain('svar@1');
+    const off = fakeApi(async () => []);
+    await saveRecommendedDraft({
+      api: off.api,
+      tenant: 'kommune',
+      start: undefined,
+      locale: 'nb',
+      reason: 'ny',
+      techniques: false,
+      random: () => 0,
+    });
+    expect(JSON.stringify(off.saved[0]?.flow ?? null)).not.toContain('svar@1');
+  });
+
   it('a name another draft has counts as taken', async () => {
     const { api, saved } = fakeApi(async () => [{ id: 'utkast-1', name: 'Rolig Ugle' }]);
     await save(api);
@@ -341,7 +358,7 @@ describe('saving the recommended draft', () => {
 
 describe('a published service in v3', { timeout: 30_000 }, () => {
   it('the header shows the address and the edition in use', async () => {
-    const renderLiveUrls = renderLive('#/services/rapportassistenten/setup', v3On, (url, method) =>
+    const renderLiveUrls = renderLive('#/services/rapportassistenten/setup', {}, (url, method) =>
       method === 'GET' && /\/services\/rapportassistenten\/hostnames$/.test(url)
         ? Response.json({
             hostnames: [{ hostname: 'rapport.example.no', state: 'active', environment: 'prod' }],
@@ -361,7 +378,7 @@ describe('a published service in v3', { timeout: 30_000 }, () => {
   });
 
   it('Brukere and Risiko leave Oppsett for a published service too', async () => {
-    await renderLive('#/services/rapportassistenten/setup', v3On);
+    await renderLive('#/services/rapportassistenten/setup', {});
     const about = await waitFor(
       () => {
         const el = document.getElementById('omrade-purpose');
@@ -376,7 +393,7 @@ describe('a published service in v3', { timeout: 30_000 }, () => {
   });
 
   it('Kvalitet shows once the service is published', async () => {
-    await renderLive('#/services/rapportassistenten/setup', v3On);
+    await renderLive('#/services/rapportassistenten/setup', {});
     expect(await screen.findByRole('tab', { name: 'Kvalitet' }, { timeout: 15_000 })).toBeTruthy();
   });
 });

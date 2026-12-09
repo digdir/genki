@@ -546,11 +546,6 @@ textarea.v3-setup-instr-big {
   color: var(--ds-color-neutral-text-default);
 }
 
-.v3-setting-action {
-  display: flex;
-  align-items: center;
-}
-
 .v3-setting-editor,
 .v3-setting-foot,
 .v3-setting-details {
@@ -622,10 +617,6 @@ textarea.v3-setup-instr-big {
 @container v3-main (max-width: 560px) {
   .v3-setting-head {
     grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .v3-setting-action {
-    grid-column: 2;
   }
 
   .v3-setting-editor,

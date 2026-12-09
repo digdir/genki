@@ -1,6 +1,7 @@
 import { Button, Heading, Link, Tag } from '@digdir/designsystemet-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { flowOf } from '../../data/service-form';
+import { useFlag } from '../../flags';
 import { useT, type PlainKey } from '../../i18n';
 import { ConfigView } from './config-view';
 import { useServiceV3 } from './context';
@@ -53,6 +54,7 @@ const itemLeads: Partial<Record<V3MenuItem, PlainKey>> = {
 
 const HowItem = () => {
   const t = useT();
+  const techniques = useFlag('techniques');
   const { definition, routeId, edition, readOnly, id } = useServiceV3();
   const recommendation = useRecommendation();
   const rec = recommendation.status === 'ready' ? recommendation.data : undefined;
@@ -116,9 +118,11 @@ const HowItem = () => {
       action={
         readOnly ? undefined : (
           <>
-            <Button asChild variant="tertiary" data-size="sm">
-              <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
-            </Button>
+            {techniques ? (
+              <Button asChild variant="tertiary" data-size="sm">
+                <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
+              </Button>
+            ) : null}
             <Button variant="secondary" data-size="sm" onClick={openRecipeSave}>
               {t('v3Advanced.saveRecipe')}
             </Button>

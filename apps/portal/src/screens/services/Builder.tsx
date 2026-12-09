@@ -1,21 +1,6 @@
-import {
-  Alert,
-  Button,
-  Heading,
-  Link,
-  Paragraph,
-  Tabs,
-  TabsList,
-  TabsPanel,
-  TabsTab,
-} from '@digdir/designsystemet-react';
+import { Alert, Button, Heading, Link, Paragraph } from '@digdir/designsystemet-react';
 import { takesConversationFiles } from '@genai/definitions/uploads';
-import {
-  ExternalLinkIcon,
-  MenuElipsisHorizontalIcon,
-  PlayIcon,
-  TrashIcon,
-} from '@navikt/aksel-icons';
+import { MenuElipsisHorizontalIcon } from '@navikt/aksel-icons';
 import { Icon } from '../../components/Icon';
 import {
   useCallback,
@@ -28,7 +13,6 @@ import {
 } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import type { AssistantProposal } from '../../api/assistant';
-import { PlaygroundPanel } from '../../components/playground/PlaygroundPanel';
 import type { PublishInput } from '../../components/PublishSummary';
 import {
   assistantStates,
@@ -36,11 +20,8 @@ import {
   exampleAssistantTurn,
   exampleTemplate,
   type AssistantState,
-  batchRows,
   cards,
-  formatOre,
   jobs,
-  models,
   questions,
   slug,
   type ChangeCard,
@@ -66,14 +47,12 @@ import {
   datasetsOf,
   withDatasets,
   withServiceId,
-  examplesOf,
   flowOf,
   guardOn,
   withGuard,
   renameService,
   riskConfirmationFor,
   variantsOf,
-  withExamples,
   withPublicName,
   serviceFromTemplate,
   withConversationFiles,
@@ -83,21 +62,16 @@ import {
 } from '../../data/service-form';
 import { sharedInstructionsOf, withSharedInstructions } from '../../data/service-languages';
 import { useFormat, useLocale } from '@genai/i18n/react';
-import { actorLabel, formatDateTime, notPricedLabel } from '../../format';
+import { actorLabel } from '../../format';
 import { useT, type PlainKey } from '../../i18n';
-import { rightLabel, useRights, useUserName } from '../../Shell';
+import { useRights, useUserName } from '../../Shell';
 import { navigate, redirectFrom, useAsync, useNarrow, type Route } from '../../hooks';
 import { toYaml } from '../../yaml';
-import { AssistantPanel } from './AssistantPanel';
 import { ImproveInstructions } from './assistant/ImproveInstructions';
-import { SuggestedTests } from './assistant/SuggestedTests';
 import { proposalKey, useAssistant, type TurnEntry } from './assistant/useAssistant';
 import type { InputOptionLookup } from './InputFormEditor';
 import {
-  areaSummaries,
-  summaries as setupSummaries,
   datasetName,
-  modelWord,
   riskConfirmedFor,
   riskNeedsConfirming,
   SetupTab,
@@ -105,24 +79,16 @@ import {
   type SectionId,
   type ToolOption,
 } from './SetupTab';
-import {
-  newVariantsOf,
-  withVariantChoices,
-  type NewVariant,
-  type VariantChoice,
-} from './publish-choices';
-import { gateStopReason, gateStops } from '../quality/QualityOverview';
+import { newVariantsOf, withVariantChoices, type VariantChoice } from './publish-choices';
 import { productionEnvironment } from '../../api/environments';
 import { DraftBar, savedByOf, saverOf, type SaveState, type SavedBy } from './DraftBar';
 import { DiscardDialog } from './DiscardDialog';
 import { freeServiceId, newDraftId } from './draft-id';
 import { HandoverNotice } from './HandoverNotice';
-import { PublishDiff, type TestWarning } from './PublishDiff';
-import { SetupForm, type AreaFact } from './setup-form';
 import { areaLabelKeys, changeLabel, changeText, type ChangeNames } from './setup-change-text';
 import { draftChecks } from './setup-checks';
 import { areaOfPath, draftChanges as diffDraft, setupAreas, type SetupArea } from './setup-diff';
-import { initialTestState, scoreText, testKind, type TestState } from './testState';
+import { initialTestState, scoreText, testKind } from './testState';
 import {
   latestRunFact,
   type DraftConflict,
@@ -132,8 +98,7 @@ import {
 import { setAt } from '../../definition-path';
 import { checkFlowInputs } from '../../data/flow-inputs';
 import { hasOperationSteps, operationKindsIn } from '../../data/step-operations';
-import { PublishedTest } from '../service/PublishedTest';
-import { addressNote, ServiceAddress } from '../service/ServiceAddress';
+import { ServiceAddress } from '../service/ServiceAddress';
 import { AppLogin } from '../AppLogin';
 import '../access.css';
 import { useServiceAddress } from '../service/service-address';
@@ -148,46 +113,23 @@ import {
 } from '../service/Channels';
 import { ServicePageContext } from '../service/context';
 import { GuardrailRules } from '../service/GuardrailRules';
-import { LogSection } from '../service/LogSection';
-import { OverviewSection } from '../service/OverviewSection';
-import { QualitySection } from '../service/QualitySection';
-import { BatchSection } from '../batch/BatchSection';
-import {
-  advancedItemOf,
-  advancedItems,
-  availableSections,
-  editionPath,
-  editionView,
-  servicePath,
-  serviceTabs,
-  subSections,
-  switchPaths,
-  tabLabels,
-  tabOf,
-  type Edition,
-  type ServiceSection,
-} from '../service/sections';
-import { ServiceHeader } from '../service/ServiceHeader';
+import { advancedItems, servicePath, type Edition, type ServiceSection } from '../service/sections';
 import { ArchivedBanner, ServiceLifecycle } from '../service/ServiceLifecycle';
 import { lifecycleChanged, useServiceLifecycle } from '../service/lifecycle';
 import { useDraftChanges } from '../service/draft-events';
-import { ServiceNav, ServiceSubNav } from '../service/ServiceNav';
 import { SettingsSection } from '../service/SettingsSection';
 import { StrategyPanel } from '../service/StrategyPanel';
-import { History } from '../service/History';
 import { problemErrors } from '../service/definition';
 import { describeProblem, publishDraft, type PublishProblem } from '../service/publish';
 import { addDatasetParam } from '../datasets/model';
-import { EnvironmentsSection } from '../service/EnvironmentsSection';
 import { LanguageInstructionTabs } from './LanguageInstructionTabs';
 import { isAssistantLayout, type AssistantLayout } from '@genai/ui-blocks/builder';
-import { AdvancedTab } from './AdvancedTab';
-import { ConfirmedTag, FirstPublish, type Left } from './FirstPublish';
+import { type Left } from './FirstPublish';
 import { InterfaceTab } from './blocks/InterfaceTab';
 import type { KeptDocumentsChange } from './blocks/BlocksPanel';
 import type { PinActions } from './blocks/FromDesign';
-import { LayoutTransfer } from './blocks/LayoutTransfer';
 import { draftLayoutOf, shownLayoutOf, withPinsOf } from './blocks/layoutStore';
+import { LayoutJsonAction } from './blocks/LayoutTransfer';
 import { TryViewKeeper } from './blocks/TryViewKeeper';
 import { UnmaskedInputConsent } from './UnmaskedInputConsent';
 import {
@@ -198,7 +140,6 @@ import {
   withUnmaskedInput,
 } from '../../data/unmasked-input';
 import type { PublishedDefinition, PublishResult, UnmaskedInputUse } from '../../types';
-import { useFlag } from '../../flags';
 import { ServiceV3Page, type ServiceV3Base } from '../service-v3/ServiceV3Page';
 import { TestEditionMenu } from '../service-v3/Frame';
 import { catalogName, v3Changes } from '../service-v3/design-changes';
@@ -280,10 +221,8 @@ interface Props {
   route: Route;
   section: ServiceSection;
   detail?: string | undefined;
-  pane: 'assistent' | 'tjeneste' | undefined;
   openPublish: boolean;
   edition?: Edition;
-  inUseEdition?: PublishedDefinition;
   onPublished?: () => void;
 }
 
@@ -363,7 +302,6 @@ const archivedSections: ServiceSection[] = ['overview', 'quality', 'versions', '
 class ShownRefusal extends Error {}
 
 // New services whose Publiser was pressed this page session; the publish page remounts the Builder.
-const publishTriedFor = new Set<string>();
 
 const closeMenuOf = (item: Element | null): HTMLElement | null => {
   const menu = item?.closest<HTMLElement>('[popover]');
@@ -385,10 +323,8 @@ export const Builder = ({
   route,
   section: routeSection,
   detail,
-  pane: initialPane,
   openPublish,
   edition = 'test',
-  inUseEdition,
   onPublished,
 }: Props) => {
   const t = useT();
@@ -401,10 +337,13 @@ export const Builder = ({
   const tRef = useRef(t);
   tRef.current = t;
   const narrow = useNarrow();
-  const v3 = useFlag('serviceV3');
-  const v3Moved = v3
-    ? v3Redirect(init.id === 'new' ? 'new' : init.id, routeSection, detail, edition)
-    : undefined;
+  const v3Moved = v3Redirect(
+    init.id === 'new' ? 'new' : init.id,
+    routeSection,
+    detail,
+    edition,
+    route.query,
+  );
   useEffect(() => {
     if (v3Moved) redirectFrom(route, `#${v3Moved}`);
   }, [v3Moved, route]);
@@ -466,14 +405,7 @@ export const Builder = ({
   const userName = useUserName();
   const { id, isNew } = init;
   const [service, setService] = useState(init.definition);
-  const [variantPicks, setVariantPicks] = useState<Record<string, VariantChoice>>({});
   const [frontends, setFrontends] = useState<string[]>();
-  // A new service's form lists what an area lacks only once the person has tried to publish (#995).
-  const [publishTried, setTried] = useState(() => publishTriedFor.has(id));
-  const setPublishTried = (tried: true) => {
-    publishTriedFor.add(id);
-    setTried(tried);
-  };
   const serviceRef = useRef(service);
   serviceRef.current = service;
   const [files, setFiles] = useState(init.files ?? {});
@@ -497,9 +429,7 @@ export const Builder = ({
   const savingRun = useRef<Promise<void>>(Promise.resolve());
   const draftBlocked = useRef(false);
   const [messages, setMessages] = useState(init.messages);
-  const [extra, setExtra] = useState(init.extraCards);
-  const [undone, setUndone] = useState<Record<string, boolean>>({});
-  const [saved, setSaved] = useState<Record<string, SpecPatch>>({});
+  const extra = init.extraCards;
   const [assisted, setAssisted] = useState<Record<string, AssistedChange>>({});
   const [adding, setAdding] = useState<{ key: string; blocks: readonly string[] }>();
   const clearAdding = useCallback(() => setAdding(undefined), []);
@@ -511,12 +441,6 @@ export const Builder = ({
   const readOnly = !rights.has('manage-services') || archived || showsInUse;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
-  const [done, setDone] = useState<Record<string, boolean>>({});
-  const [typing, setTyping] = useState(false);
-  const [composer, setComposer] = useState('');
-  const [pane, setPane] = useState<'assistent' | 'tjeneste'>(
-    initialPane ?? (section === 'setup' ? 'assistent' : 'tjeneste'),
-  );
   const [open, setOpen] = useState<Partial<Record<SectionId, boolean>>>(
     isNew
       ? { purpose: true }
@@ -526,8 +450,7 @@ export const Builder = ({
           ? { io: true }
           : { instructions: true },
   );
-  const [highlight, setHighlight] = useState('');
-  const [test, setTest] = useState<TestState>(() => initialTestState(init.definition));
+  const test = initialTestState(init.definition);
   const [evalRuns] = useAsync(
     async (signal) => (live && !isNew ? api.quality.runs(tenant, id, signal) : []),
     [api, tenant, id, live, isNew],
@@ -549,11 +472,9 @@ export const Builder = ({
   const riskOpen = riskNeedsConfirming(service.spec);
   const [versions, setVersions] = useState(init.versions);
   const [published, setPublished] = useState<Record<string, boolean>>({});
-  const [flash, setFlash] = useState('');
   const [publish, setPublish] = useState<'test' | 'prod' | null>(
     openPublish && edition !== 'inUse' ? 'prod' : null,
   );
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [savedAt, setSavedAt] = useState<string | undefined>(
     init.draftRevision ? init.opened?.at : undefined,
@@ -564,7 +485,6 @@ export const Builder = ({
   const selfActor = useRef<string | undefined>(undefined);
   const self = { actor: selfActor.current, name: userName };
   const [failedAt, setFailedAt] = useState<string>();
-  const [conflictDraft, setConflictDraft] = useState<ServiceDraft>();
   const [discarding, setDiscarding] = useState(false);
   const [discardedTo, setDiscardedTo] = useState<number>();
   const discardTrigger = useRef<HTMLElement | null>(null);
@@ -572,11 +492,6 @@ export const Builder = ({
   const wasDiscarding = useRef(false);
   const discardedNow = useRef(false);
   const [baseline, setBaseline] = useState<PublishedDefinition>();
-
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  const later = (fn: () => void, ms: number) => {
-    timers.current.push(setTimeout(fn, ms));
-  };
 
   const change = useCallback((next: (d: ServiceDefinition) => ServiceDefinition) => {
     if (readOnlyRef.current) return;
@@ -634,15 +549,12 @@ export const Builder = ({
   };
   const cardFor = (cid: string) => cards[cid] ?? extra[cid];
   const pushMsg = (m: ChatMessage) => setMessages((ms) => [...ms, m]);
-  const addCard = (cid: string, card: ChangeCard) => setExtra((x) => ({ ...x, [cid]: card }));
-  const split = !narrow;
-  const showPane = (p: 'assistent' | 'tjeneste') => !split && setPane(p);
 
   const sessionCards = messages.flatMap((m) => m.cards ?? []);
-  const assistedKeys = Object.keys(assisted).filter((k) => !published[k] && !undone[k]);
+  const assistedKeys = Object.keys(assisted).filter((k) => !published[k]);
   const changes = [
     ...sessionCards
-      .filter((cid) => !published[cid] && !undone[cid])
+      .filter((cid) => !published[cid])
       .map(cardFor)
       .filter((c): c is ChangeCard => !!c && !!c.undo)
       .map((c) => c.title),
@@ -651,7 +563,7 @@ export const Builder = ({
   const fromAi: Record<string, boolean> = {};
   sessionCards.forEach((cid) => {
     const c = cardFor(cid);
-    if (c?.undo && !undone[cid]) fromAi[c.section] = true;
+    if (c?.undo) fromAi[c.section] = true;
   });
   assistedKeys.forEach((k) => {
     const section = assisted[k]?.section;
@@ -659,11 +571,6 @@ export const Builder = ({
   });
 
   const go = (target: ServiceSection, rest = '') => navigate(servicePath(routeId, target, rest));
-  const goTab = (t: ServiceSection) => {
-    go(t);
-    if (t !== 'setup') showPane('tjeneste');
-  };
-
   useEffect(() => {
     if (!detail) window.scrollTo?.(0, 0);
   }, [section, detail]);
@@ -712,127 +619,6 @@ export const Builder = ({
     return () => clearTimeout(timer);
   }, [section, detail]);
 
-  const showCard = (cid: string) => {
-    const c = cardFor(cid) ?? assisted[cid];
-    if (!c) return;
-    showPane('tjeneste');
-    if (c.section === 'test') {
-      setTest((s) => ({ ...s, mode: 'batch' }));
-      go('test');
-      return;
-    }
-    const section = c.section as SectionId;
-    go('setup', `/${areaOfSection[section] ?? 'purpose'}`);
-    setOpen((o) => ({ ...o, [section]: true }));
-    setHighlight(section);
-    later(() => {
-      document
-        .getElementById(`sek-${section}`)
-        ?.querySelector('button')
-        ?.focus({ preventScroll: false });
-    }, 60);
-    later(() => setHighlight(''), 2600);
-  };
-
-  const toggleUndo = (cid: string) => {
-    const change = assisted[cid];
-    if (change) {
-      patch(undone[cid] ? change.after : change.before);
-      setUndone((u) => ({ ...u, [cid]: !u[cid] }));
-      return;
-    }
-    const c = cardFor(cid);
-    if (!c?.undo) return;
-    if (!undone[cid]) {
-      const p = c.undo(service);
-      const before = specKeysOf(service, p);
-      setSaved((s) => ({ ...s, [cid]: before }));
-      setUndone((u) => ({ ...u, [cid]: true }));
-      patch(p);
-    } else {
-      patch(saved[cid] ?? {});
-      setUndone((u) => ({ ...u, [cid]: false }));
-    }
-  };
-
-  const runBatch = (fromChat: boolean) => {
-    setTest((s) => ({ ...s, mode: 'batch', batch: { ...s.batch, running: true } }));
-    go('test');
-    showPane('tjeneste');
-    later(() => {
-      const spec = serviceRef.current.spec;
-      const snap = {
-        ocr: spec.input.ocr === true,
-        example: examplesOf(spec).some((e) => e.input.includes('1,2 mill')),
-        model: spec.model.primary,
-      };
-      const rows = batchRows(snap);
-      const ok = rows.filter((r) => r.ok).length;
-      const cost = rows.reduce((a, r) => a + r.ore, 0);
-      setTest((s) => ({ ...s, batch: { ran: true, running: false, snap } }));
-      if (fromChat) {
-        const cid = `c-batch-${Date.now()}`;
-        addCard(cid, {
-          title: 'Kjørte prøve på 10 filer',
-          detail: `${ok} ser riktige ut. Kostnad ${formatOre(cost)}.`,
-          section: 'test',
-          tag: 'Prøve',
-        });
-        pushMsg({
-          role: 'assistant',
-          text:
-            ok === 10
-              ? 'Alle 10 ser riktige ut nå. Søknad_2025_007 får riktig beløp, og den skannede søknaden blir lest. Merk gjerne noen resultater som bra, så kan de bli et testsett.'
-              : `Prøven er ferdig. ${ok} av 10 ser riktige ut.`,
-          cards: [cid],
-        });
-      }
-    }, 1500);
-  };
-
-  const action = (aid: string) => {
-    const nextDone = { ...done, [aid]: true };
-    setDone(nextDone);
-    if (aid === 'a-gotest') {
-      goTab('test');
-      return;
-    }
-    if (aid === 'a-rerun') {
-      runBatch(true);
-      return;
-    }
-    setTyping(true);
-    later(() => {
-      if (aid === 'a-example') {
-        patch((cur) =>
-          withExamples(cur.spec, [
-            ...examplesOf(cur.spec),
-            {
-              input: '«Vi søker om kr 1,2 mill. til nytt øvingslokale.»',
-              output: 'Omsøkt beløp: 1200000',
-            },
-          ]),
-        );
-        pushMsg({
-          role: 'assistant',
-          text: 'Lagt til. Eksempelet ligger under Instruksjoner.',
-          cards: ['c-example'],
-        });
-      }
-      if (aid === 'a-ocr') {
-        patch((cur) => ({ input: { ...cur.spec.input, ocr: true } }));
-        pushMsg({ role: 'assistant', text: 'Tekstgjenkjenning er slått på.', cards: ['c-ocr'] });
-      }
-      setTyping(false);
-      if (nextDone['a-example'] && nextDone['a-ocr'])
-        pushMsg({
-          role: 'assistant',
-          text: 'Begge endringene er gjort. Vil du kjøre prøven på nytt?',
-          actions: [['a-rerun', 'Kjør prøven på nytt']],
-        });
-    }, 700);
-  };
-
   const draftChanges = useDraftChanges(tenant, id);
   const firstOpen = useRef({ changes: draftChanges, draft: init.opened });
   const [remote] = useAsync(
@@ -870,14 +656,6 @@ export const Builder = ({
   const remoteDraft = remote.status === 'ready' ? remote.data?.draft : undefined;
   const remoteLatest = publishedLatest.status === 'ready' ? publishedLatest.data : undefined;
   const openConflicts = remote.status === 'ready' ? remote.data?.conflicts : undefined;
-  const [rebasedNotice, setRebasedNotice] = useState(init.rebasedTo);
-  const rebasedTo =
-    remote.status === 'ready' && remote.data && 'rebasedTo' in remote.data
-      ? (remote.data.rebasedTo ?? remoteLatest?.version)
-      : undefined;
-  useEffect(() => {
-    if (rebasedTo !== undefined) setRebasedNotice(rebasedTo);
-  }, [rebasedTo]);
   const [rebased, setRebased] = useState<{ base: number; latest: number }>();
   const draftBase = rebased?.base ?? remoteDraft?.baseVersion;
   const remoteLatestVersion = Math.max(
@@ -889,7 +667,6 @@ export const Builder = ({
   const canPublish = rights.has('manage-services');
   const canDelete = serverDraft && isNew && draftRevision > 0 && canPublish;
   const [deleting, setDeleting] = useState<'asking' | 'busy' | 'failed'>();
-  const edited = JSON.stringify(service) !== JSON.stringify(init.definition);
   const high = service.spec.riskClass === 'high';
   const [existingServices] = useAsync(
     async (signal) =>
@@ -915,7 +692,12 @@ export const Builder = ({
     change((d) =>
       applySpec(d, {
         riskConfirmation: risk
-          ? riskConfirmationFor(risk, riskReasons(high), new Date())
+          ? {
+              ...riskConfirmationFor(risk, riskReasons(high), new Date()),
+              ...(d.spec.riskConfirmation?.unmaskedInput
+                ? { unmaskedInput: d.spec.riskConfirmation.unmaskedInput }
+                : {}),
+            }
           : undefined,
       }),
     );
@@ -1014,15 +796,7 @@ export const Builder = ({
     } catch (error) {
       draftBlocked.current = error instanceof ApiError && error.status === 409;
       setSaveState(draftBlocked.current ? 'conflict' : 'failed');
-      if (draftBlocked.current && !isNew)
-        void api.quality.draft(tenant, id).then(setConflictDraft, () => undefined);
       setFailedAt(f.time(new Date()));
-      if (isNew)
-        setFlash(
-          draftBlocked.current
-            ? tRef.current('services.draftChangedElsewhere')
-            : tRef.current('services.draftSaveFailed'),
-        );
       return;
     } finally {
       saving.current = false;
@@ -1065,7 +839,7 @@ export const Builder = ({
     [api, tenant, id, draftBar, liveVersion?.version, pointerRound],
     { keepPreviousFor: id },
   );
-  const { address, known: addressKnown } = useServiceAddress(
+  const { address } = useServiceAddress(
     api,
     tenant,
     id,
@@ -1092,22 +866,13 @@ export const Builder = ({
     () => (inUseBase ? asServiceDefinition(inUseBase.definition) : undefined),
     [inUseBase],
   );
-  const discardTarget = !v3
-    ? liveVersion
-    : liveVersion && inUseVersion === liveVersion.version
+  const discardTarget =
+    liveVersion && inUseVersion === liveVersion.version
       ? liveVersion
       : olderInUse.status === 'ready' && olderInUse.data?.version === inUseVersion
         ? olderInUse.data
         : undefined;
   const productionHasApp = inUseDefinition?.spec.interface?.layout !== undefined;
-  // A published service whose address sources both answered without one.
-  const noAddress = productionHasApp && !address && addressKnown && !archived;
-  const addressOnPublish =
-    !productionHasApp &&
-    service.spec.interface?.layout !== undefined &&
-    !address &&
-    addressKnown &&
-    !archived;
   const fileKey = JSON.stringify([
     service.spec.input.accepts,
     takesConversationFiles(service.spec),
@@ -1146,12 +911,8 @@ export const Builder = ({
     [inUseDefinition, inUseBase, liveVersion, service, files, changeList],
   );
   const hasDraft = draftRevision > 0 || changeList.length > 0;
-  const canSend = hasDraft || unpublished.length > 0;
-  // A published service sets its risk and Sikkerhetsregler on the publish page, so it opens with nothing changed.
-  const canOpenPublish = canSend || !isNew;
   const listedChanges = unpublished.filter((c) => c.topic !== 'riskConfirmation');
-  const overviewPublished = inUseEdition ?? remoteLatest;
-  const [checks, retryChecks] = useAsync(
+  const [checks] = useAsync(
     (signal) =>
       serverDraft && draftRevision > 0
         ? draftChecks(api, tenant, id, signal)
@@ -1185,7 +946,7 @@ export const Builder = ({
   const applyProposal = (entry: TurnEntry, proposal: AssistantProposal) => {
     if (proposal.kind === 'interface' && proposal.blocks?.length) {
       setAdding({ key: proposalKey(entry.id, proposal.id), blocks: proposal.blocks });
-      goTab('interface');
+      go('interface');
       return;
     }
     if (!proposal.after) return;
@@ -1212,15 +973,13 @@ export const Builder = ({
     service: isNew ? 'new' : id,
     definition: () => definitionRef.current,
     onMessage: pushMsg,
-    // v3 writes a proposal only on «Bruk».
-    onApply: v3 ? () => undefined : applyProposal,
-    applyOnArrival: !v3,
+    onApply: () => undefined,
+    applyOnArrival: false,
   });
 
   const send = (text: string) => {
     const v = text.trim();
-    if (!v || typing || assistant.pending || assistant.streaming) return;
-    setComposer('');
+    if (!v || assistant.pending || assistant.streaming) return;
     void assistant.send(v);
   };
 
@@ -1233,12 +992,8 @@ export const Builder = ({
     if (tweak === 'avslatt') assistant.setAvailability({ kind: 'disabled' });
     if (tweak === 'forbedre-instruksjoner') {
       setOpen((o) => ({ ...o, instructions: true }));
-      setPane('tjeneste');
     }
-    if (tweak === 'testforslag') {
-      setPane('tjeneste');
-      go('test');
-    }
+    if (tweak === 'testforslag') go('test');
     if (turn) assistant.seed(assistantUserMessages[tweak], turn, definitionRef.current);
   }, [tweak]);
 
@@ -1267,23 +1022,6 @@ export const Builder = ({
     void assistant.send(init.autoSend);
   }, []);
 
-  const canApprove = (level: number) =>
-    level === 3
-      ? tweak !== 'plattform-3-uten-rett' && rights.has('register-building-blocks')
-      : rights.has('manage-services');
-
-  const decide = (
-    proposal: AssistantProposal,
-    action: 'approve' | 'reject' | 'send',
-    reason: string,
-  ) => {
-    const pid = proposal.storedProposalId ?? proposal.id;
-    return action === 'approve'
-      ? api.assistant.approveProposal(tenant, pid, reason)
-      : action === 'reject'
-        ? api.assistant.rejectProposal(tenant, pid, reason)
-        : api.assistant.sendProposalForApproval(tenant, pid, reason);
-  };
   const assistantOff = assistant.availability.kind !== 'ready';
   const improve = assistant.improve;
   const improveProps = {
@@ -1306,17 +1044,8 @@ export const Builder = ({
   };
   const improveSlot = <ImproveInstructions {...improveProps} />;
   const improveChip = readOnly ? null : <ImproveInstructions {...improveProps} look="chip" />;
-  const model =
-    modelCatalog?.find((m) => m.id === service.spec.model.primary) ??
-    modelFor(service.spec.model.primary, undefined, live);
-  const fallback = (modelCatalog ?? models).find((x) => x.id === service.spec.model.fallback);
-  const per1000 = Math.round(
-    (model?.ore ?? 0) * (service.spec.strategy.id === 'agent-loop' ? 3 : 1) * 10,
-  );
   const riskSet = !!service.spec.riskClass;
   const riskPassed = riskConfirmed && riskSet;
-  const riskKey = riskLabelKey[service.spec.riskClass ?? ''];
-  const riskLabel = riskKey ? t(riskKey) : undefined;
 
   const [problems, setProblems] = useState<{
     errors: PublishProblem[];
@@ -1479,12 +1208,6 @@ export const Builder = ({
     Object.fromEntries(unmaskedTypeList.map((m) => [m, unmaskedReasons[m] ?? ''])),
   );
   const invalid = validationErrors.length > 0;
-  const blockedBy =
-    check?.status === 'checking'
-      ? t('services.checkingDraft')
-      : invalid
-        ? t('services.publishLocked')
-        : undefined;
 
   const record = (n: number, mode: 'test' | 'prod', who: string, reason: string) => {
     const nv: VersionItem = {
@@ -1510,9 +1233,6 @@ export const Builder = ({
     sessionCards.forEach((cid) => (pub[cid] = true));
     setPublished(pub);
     setPublish(null);
-    setFlash(
-      tRef.current(mode === 'test' ? 'services.publishedTest' : 'services.published', { n }),
-    );
   };
 
   const doPublish = async ({
@@ -1608,9 +1328,7 @@ export const Builder = ({
       actorLabel(result.publishedBy, tRef.current, result.publishedByName),
       reason,
     );
-    const given = await giveUsers(result, reason);
-    const note = given === null ? undefined : addressNote(given ?? result.address, tRef.current);
-    if (note) setFlash((said) => (said ? `${said} ${note}` : note));
+    await giveUsers(result, reason);
     if (isNew && serverDraft) window.location.replace(`#${servicePath(result.id)}`);
   };
 
@@ -1639,7 +1357,6 @@ export const Builder = ({
           );
       return moved.address;
     } catch {
-      setFlash(tRef.current('edition.notGivenToUsers'));
       return null;
     } finally {
       setPointerRound((r) => r + 1);
@@ -1652,7 +1369,6 @@ export const Builder = ({
     const copy = applySpec(renamed(service, copyName), (d) =>
       withPublicName(d.spec, autoPublicName(copyName)),
     );
-    setFlash(tRef.current('serviceLifecycle.copying'));
     try {
       await api.quality.saveDraft(
         tenant,
@@ -1669,10 +1385,8 @@ export const Builder = ({
         tRef.current('serviceLifecycle.copyReason', { name: source }),
       );
     } catch {
-      setFlash(tRef.current('serviceLifecycle.copyFailed'));
       return;
     }
-    setFlash('');
     navigate(servicePath(copyId, 'setup'));
   };
 
@@ -1746,18 +1460,7 @@ export const Builder = ({
     setDiscardedTo(target.version);
   };
 
-  const testsetFact = hasTestSet ? scoreFact : t('services.testsetNotMade');
-  const suggestions =
-    testKind(id, service) === 'fields'
-      ? [t('services.suggestCost'), t('services.suggestRerun'), t('services.suggestPrivacy')]
-      : [t('services.suggestCost'), t('services.suggestShorter')];
   const name = service.metadata.name || t('services.newServiceName');
-  const sections = archived
-    ? availableSections({ isNew }).filter((s) => archivedSections.includes(s))
-    : availableSections({ isNew });
-  const tabs = serviceTabs(sections);
-  const nextTab = tabs[tabs.findIndex((each) => each.tab === tabOf(section)) + 1];
-  const withAssistant = !readOnly && ((section === 'setup' && !setupLayout) || section === 'test');
   const datasetNames =
     datasetOptions.status === 'ready'
       ? new Map(datasetOptions.data.map((x) => [x.id, x.name] as const))
@@ -1771,7 +1474,6 @@ export const Builder = ({
         ? toolOptions.data.find((o) => o.ref === ref)?.name
         : undefined) ?? ref,
   };
-  const publishedVersion = liveVersion?.version ?? current;
   const riskChecked = live && checkProblems.some((p) => areaOfPath(p.path) === 'risk');
   const riskProblem = riskOpen && !riskChecked ? t('serviceDraft.missingRisk') : undefined;
   const areaProblems = new Map<SetupArea, string[]>();
@@ -1781,116 +1483,13 @@ export const Builder = ({
       areaProblems.set(area, [...(areaProblems.get(area) ?? []), describeProblem(p, t).message]);
   }
   if (riskProblem) areaProblems.set('risk', [...(areaProblems.get('risk') ?? []), riskProblem]);
-  // A new service's form lists what an area lacks only once the person has tried to publish (#995).
-  const areaFacts = Object.fromEntries(
-    setupAreas.map((area): [SetupArea, AreaFact] => [
-      area,
-      { problems: publishTried ? (areaProblems.get(area) ?? []) : [] },
-    ]),
-  ) as Record<SetupArea, AreaFact>;
-  const modelChange = changeList.find((c) => c.topic === 'model');
   const inUseModel = draftBar ? inUseDefinition?.spec.model.primary : undefined;
   const publishHref = `#${servicePath(routeId, 'setup', '/publish')}`;
   const publishPage = draftBar && canPublish && section === 'setup' && detail === 'publish';
-  const variantTitle = (title: { nb: string; en: string } | undefined) =>
-    title ? (locale === 'en' ? title.en || title.nb : title.nb || title.en) : undefined;
-  const standardName =
-    variantTitle(variantsOf(service.spec)[0]?.title) ?? t('edition.variantStandard');
-  const variantName = (v: NewVariant) => variantTitle(v.title) ?? v.id;
-  const standardId = variantsOf(service.spec)[0]?.id;
-  const variantNames = (spec: ServiceDefinition['spec']) =>
-    variantsOf(spec)
-      .map((v) => {
-        const name =
-          variantTitle(v.title) ?? (v.id === standardId ? t('edition.variantStandard') : v.id);
-        return v.chat === false ? t('edition.variantHiddenName', { name }) : name;
-      })
-      .join(', ');
-  const editionSummary = (d: ServiceDefinition) => ({
-    ...areaSummaries(t, d, modelCatalog, datasetNames),
-    instructions: setupSummaries(t, d, modelCatalog, datasetNames).instructions,
-    variants: variantNames(d.spec),
-  });
   const comparedWith = inUseDefinition ?? publishedDefinition;
   const newVariants = publishPage ? newVariantsOf(comparedWith?.spec, service.spec) : [];
-  const variantChoices = Object.fromEntries(
-    newVariants.map((v) => [v.id, variantPicks[v.id] ?? v.choice]),
-  );
-  const chooseVariant = (id: string, choice: VariantChoice) =>
-    setVariantPicks((now) => ({
-      ...Object.fromEntries(
-        Object.entries(now).map(([other, picked]) => [
-          other,
-          choice === 'replaces' && picked === 'replaces' ? 'choosable' : picked,
-        ]),
-      ),
-      [id]: choice,
-    }));
-  const publishSummaries =
-    publishPage && comparedWith
-      ? {
-          before: editionSummary(withPromptFiles(comparedWith, inUseBase?.files ?? {})),
-          after: editionSummary(
-            withPromptFiles(withVariantChoices(service, variantChoices), files),
-          ),
-        }
-      : undefined;
-  const [gates] = useAsync(
-    async (signal) =>
-      publishPage
-        ? (await api.configList(`/tenants/${encodeURIComponent(tenant)}/gates`, signal)).data
-        : [],
-    [api, tenant, publishPage],
-  );
-  const listedGates = service.spec.evaluation?.gates ?? [];
-  const runsForGates =
-    evalRuns.status === 'ready' && Array.isArray(evalRuns.data) ? evalRuns.data : [];
-  const belowPoints =
-    gates.status === 'ready' && Array.isArray(gates.data)
-      ? gates.data
-          .filter((g) => g.mandatory || listedGates.includes(g.id))
-          .filter((g) => gateStops(g, runsForGates, inUseVersion ?? publishedVersion))
-          .map((g) => {
-            const reason = gateStopReason(t, f, g, runsForGates, inUseVersion ?? publishedVersion);
-            return reason.charAt(0).toLowerCase() + reason.slice(1);
-          })
-      : [];
-  const qualityBelow = belowPoints.length
-    ? t('edition.qualityBelow', { count: belowPoints.length, points: belowPoints.join('; ') })
-    : undefined;
-  const draftRuns =
-    evalRuns.status === 'ready' && Array.isArray(evalRuns.data)
-      ? evalRuns.data.filter(
-          (r) => r.version === 'draft' && draftRevision > 0 && r.draftRevision === draftRevision,
-        )
-      : [];
-  const testWarning: TestWarning =
-    hasTestSet && changeList.length && draftRuns.length === 0
-      ? modelChange
-        ? 'model'
-        : 'draft'
-      : undefined;
+  const variantChoices = Object.fromEntries(newVariants.map((v) => [v.id, v.choice]));
   const riskToConfirm = (riskOpen || riskChecked) && riskSet && !forbidden;
-  const blockingProblems = checkProblems.filter(
-    (p) => !(riskToConfirm && areaOfPath(p.path) === 'risk'),
-  );
-  const missingCount = blockingProblems.length + (riskProblem && !riskToConfirm ? 1 : 0);
-  const onlyProblem = blockingProblems[0];
-  const onlyArea = onlyProblem ? areaOfPath(onlyProblem.path) : undefined;
-  const missingText =
-    missingCount === 0
-      ? ''
-      : missingCount > 1
-        ? t('serviceDraft.missingMany', { count: missingCount })
-        : riskProblem && !onlyProblem
-          ? riskProblem
-          : t('serviceDraft.missingOne', {
-              section: onlyArea
-                ? t(areaLabelKeys[onlyArea])
-                : onlyProblem
-                  ? describeProblem(onlyProblem, t).section
-                  : '',
-            });
 
   useEffect(() => {
     if (!draftBar) return;
@@ -1899,9 +1498,6 @@ export const Builder = ({
   }, [draftBar, publishPage]);
   const firstPublishPage =
     !draftBar && !showsInUse && canPublish && section === 'setup' && detail === 'publish';
-  useEffect(() => {
-    if (publishPage || firstPublishPage) setPublishTried(true);
-  }, [publishPage, firstPublishPage]);
   useEffect(() => {
     if (draftBar) return;
     if (!firstPublishPage) {
@@ -1912,23 +1508,6 @@ export const Builder = ({
     if (serverDraft) void saveDraft();
   }, [draftBar, firstPublishPage]);
   const screenProps = { api, tenant, tenantName, route, live };
-  const latest = versions[0];
-  const shown =
-    remoteLatest && remoteLatest.version > (latest?.n ?? 0)
-      ? {
-          n: remoteLatest.version,
-          when: remoteLatest.publishedAt ? formatDateTime(remoteLatest.publishedAt, f) : '',
-        }
-      : latest;
-  const status: ServiceStatus = archived
-    ? 'Arkivert'
-    : lifecycle?.state === 'paused'
-      ? 'Satt på pause'
-      : init.status === 'Utkast' && versions.some((v) => v.state === 'I bruk')
-        ? 'I bruk'
-        : init.status === 'Utkast' && versions.some((v) => v.state === 'I test')
-          ? 'I test'
-          : init.status;
 
   const setup = (only: SectionId[], area?: SetupArea, showWebPage = true) => (
     <SetupTab
@@ -1949,7 +1528,7 @@ export const Builder = ({
       onRename={rename}
       open={open}
       onToggle={(sid) => setOpen((o) => ({ ...o, [sid]: !o[sid] }))}
-      highlight={highlight}
+      highlight=""
       fromAi={fromAi}
       prohibited={prohibited}
       onProhibited={(i) => {
@@ -2003,63 +1582,12 @@ export const Builder = ({
     />
   );
 
-  const assistantPanel = (
-    <AssistantPanel
-      messages={messages}
-      cardFor={cardFor}
-      undone={undone}
-      done={done}
-      applied={Object.fromEntries(Object.keys(assisted).map((k) => [k, true]))}
-      typing={typing}
-      composer={composer}
-      suggestions={suggestions}
-      userName={userName}
-      tenantName={tenantName}
-      assistant={assistant}
-      canApprove={canApprove}
-      onDecide={decide}
-      onComposer={setComposer}
-      onSend={send}
-      onShow={showCard}
-      onUndo={toggleUndo}
-      onAction={action}
-    />
-  );
-
-  const chatAssistantPanel = (
-    <AssistantPanel
-      chat
-      messages={messages}
-      cardFor={cardFor}
-      undone={undone}
-      done={done}
-      applied={Object.fromEntries(Object.keys(assisted).map((k) => [k, true]))}
-      typing={typing}
-      composer={composer}
-      suggestions={[]}
-      userName={userName}
-      tenantName={tenantName}
-      assistant={assistant}
-      canApprove={canApprove}
-      onDecide={decide}
-      onComposer={setComposer}
-      onSend={send}
-      onShow={showCard}
-      onUndo={toggleUndo}
-      onAction={action}
-    />
-  );
-
   const deleteQuestion =
     canDelete && deleting ? (
       <Alert data-color="danger" data-size="sm">
-        <Paragraph data-size="sm">
-          {t(v3 ? 'v3Frame.deleteTestQuestion' : 'services.deleteDraftQuestion', { name })}
-        </Paragraph>
+        <Paragraph data-size="sm">{t('v3Frame.deleteTestQuestion', { name })}</Paragraph>
         {deleting === 'failed' ? (
-          <Paragraph data-size="sm">
-            {t(v3 ? 'v3Frame.deleteTestFailed' : 'services.deleteDraftFailed')}
-          </Paragraph>
+          <Paragraph data-size="sm">{t('v3Frame.deleteTestFailed')}</Paragraph>
         ) : null}
         {deleting === 'busy' ? null : (
           <div className="actions">
@@ -2069,7 +1597,7 @@ export const Builder = ({
               data-size="sm"
               onClick={() => void deleteDraft()}
             >
-              {t(v3 ? 'v3Frame.deleteTest' : 'services.deleteDraft')}
+              {t('v3Frame.deleteTest')}
             </Button>
             <Button variant="secondary" data-size="sm" onClick={() => setDeleting(undefined)}>
               {t('common.cancel')}
@@ -2079,228 +1607,36 @@ export const Builder = ({
       </Alert>
     ) : null;
 
-  const body = (() => {
-    if (section === 'overview')
-      return (
-        <OverviewSection
-          api={api}
-          tenant={tenant}
-          id={id}
-          definition={service}
-          versions={versions}
-          tenantName={tenantName}
-          {...(overviewPublished ? { published: overviewPublished } : {})}
-        />
-      );
-    if (section === 'test')
-      return (
-        <div className="stack">
-          <SuggestedTests
-            state={assistant.tests}
-            off={assistantOff}
-            onSuggest={() => void assistant.suggestTests()}
-            onDecide={(cid, decision) => {
-              assistant.decideTest(cid, decision);
-              if (decision === 'accepted') setTest((t) => ({ ...t, testset: true }));
-            }}
-          />
-          {hasOperationSteps(pinnedFlow) ? (
-            <PublishedTest
-              api={api}
-              model={variantsOf(service.spec)[0]?.publicName || `${serviceId}__default`}
-              version={isNew ? undefined : shown?.n}
-            />
-          ) : null}
-          <PlaygroundPanel
-            layout="full"
-            context="service"
-            name={serviceId}
-            api={api}
-            tenant={tenant}
-            tenantName={tenantName}
-            serviceDraft={{ definition, files }}
-            timelinePanel
-          />
-        </div>
-      );
-    if (section === 'interface')
-      return (
-        <InterfaceTab
-          api={api}
-          tenant={tenant}
-          service={id}
-          definition={definition}
-          files={files}
-          narrow={narrow}
-          onLayout={readOnly ? undefined : writeLayout}
-          onConversationFiles={readOnly ? undefined : writeConversationFiles}
-          onKeptDocuments={readOnly ? undefined : writeKeptDocuments}
-          pins={!readOnly && serverDraft ? pinActions : undefined}
-          fullscreen={detail === 'preview'}
-          backHref={`#${servicePath(routeId, 'interface')}`}
-          adding={adding}
-          onAdded={clearAdding}
-          onFullscreen={() => go('interface', '/preview')}
-          onExitFullscreen={() => go('interface')}
-          published={!isNew}
-          readOnly={v3 && readOnly}
-          previewAddress={
-            v3
-              ? (host) =>
-                  showsInUse && host
-                    ? t('v3Frame.previewInUse', { address: host })
-                    : t(showsInUse ? 'v3Frame.editionInUse' : 'v3Frame.previewTest')
-              : undefined
-          }
-        />
-      );
-    if (section === 'advanced') {
-      const item = advancedItemOf(detail);
-      const shownLayout = shownLayoutOf(definition);
-      return (
-        <AdvancedTab id={routeId} current={item}>
-          {item === 'limits' ? (
-            <>
-              {isNew ? <Paragraph>{t('service.limitsAfterPublish')}</Paragraph> : null}
-              <SettingsSection
-                {...screenProps}
-                id={id}
-                readOnly={readOnly || isNew}
-                limits={{
-                  logMasked: guardOn(service.spec, 'pii-out-of-log'),
-                  own: service.spec.settings ?? {},
-                  onLogging: (masked) =>
-                    patch((cur) => withGuard(cur.spec, 'pii-out-of-log', masked)),
-                }}
-              />
-            </>
-          ) : item === 'json' ? (
-            shownLayout ? (
-              <LayoutTransfer layout={shownLayout} onPaste={writeLayout} titled={false} />
-            ) : (
-              <Paragraph>{t('builderBlocks.foreignText')}</Paragraph>
-            )
-          ) : item === 'yaml' ? (
-            <YamlTab
-              api={api}
-              generated={yaml}
-              onApply={(d) => replaceWith(asServiceDefinition(d))}
-            />
-          ) : item === 'channels' && !isNew ? (
-            <>
-              {detail?.split('/')[1] ? null : setup(setupSections, item, false)}
-              <ServiceChannels
-                api={api}
-                tenant={tenant}
-                service={id}
-                publicName={variantsOf(service.spec)[0]?.publicName ?? ''}
-                onFrontends={setFrontends}
-                frontend={detail?.split('/')[1]}
-                hasApp={productionHasApp}
-                listHref={`#${servicePath(routeId, 'advanced', '/channels')}`}
-                titled={false}
-              />
-            </>
-          ) : (
-            setup(setupSections, item)
-          )}
-        </AdvancedTab>
-      );
-    }
-    if (section === 'settings') return <SettingsSection {...screenProps} id={id} />;
-    if (section === 'quality') return <QualitySection {...screenProps} id={id} />;
-    if (section === 'batch')
-      return <BatchSection api={api} tenant={tenant} id={id} runId={detail} />;
-    if (section === 'log')
-      return <LogSection api={api} tenant={tenant} id={id} runId={detail} live={live} />;
-    if (section === 'environments')
-      return <EnvironmentsSection api={api} tenant={tenant} serviceId={id} />;
-    if (section === 'versions')
-      return (
-        <History
-          api={api}
-          tenant={tenant}
-          serviceId={id}
-          askUndo={route.query.get('undo') === '1'}
-          onAsked={() => {
-            window.location.hash = `#${servicePath(routeId, 'versions')}`;
-          }}
-          onChanged={onPublished}
-        />
-      );
-    if (setupLayout)
-      return (
-        <SetupForm
-          facts={areaFacts}
-          area={(a) => setup(setupSections, a)}
-          {...(readOnly ? {} : { assistant: chatAssistantPanel })}
-          footer={
-            <div className="stack">
-              <div className="stack-xs">
-                {isNew ? (
-                  <Paragraph data-size="sm" className="meta">
-                    {t('service.draftNote')}
-                  </Paragraph>
-                ) : null}
-                <Paragraph data-size="sm" className="meta">
-                  {t('setupList.savedNote')}
-                </Paragraph>
-              </div>
-              <div className="row-wrap spread">
-                {nextTab ? (
-                  <Button asChild variant="primary" data-size="sm">
-                    <a href={`#${editionPath(routeId, nextTab.target, edition)}`}>
-                      {t('service.continueTo', { tab: t(tabLabels[nextTab.tab]) })}
-                    </a>
-                  </Button>
-                ) : null}
-                {canDelete && !deleting ? (
-                  <Button
-                    variant="tertiary"
-                    data-color="danger"
-                    data-size="sm"
-                    onClick={() => setDeleting('asking')}
-                  >
-                    <Icon icon={TrashIcon} />
-                    {t('services.deleteDraft')}
-                  </Button>
-                ) : null}
-              </div>
-              {deleteQuestion}
-            </div>
-          }
-        />
-      );
-    return (
-      <div className="stack-sm">
-        {setup(setupSections)}
-        {isNew ? (
-          <Paragraph data-size="sm" className="meta">
-            {t('service.draftNote')}
-          </Paragraph>
-        ) : sections.includes('settings') ? (
-          <Paragraph data-size="sm">
-            <Link href={`#${servicePath(routeId, 'settings')}`}>{t('service.settingsLink')}</Link>
-          </Paragraph>
-        ) : null}
-      </div>
-    );
-  })();
-
-  const subNav = (
-    <ServiceSubNav id={routeId} sections={sections} current={section} api={api} tenant={tenant} />
-  );
+  const shownLayout = detail === 'preview' ? undefined : shownLayoutOf(definition);
   const content = (
-    <div className={`service-body service-${section}`}>
-      {subSections(tabOf(section), sections).length > 1 ? (
-        <div className="service-sub">
-          {subNav}
-          <div className="service-sub-body">{body}</div>
-        </div>
-      ) : (
-        body
-      )}
-    </div>
+    <>
+      {shownLayout ? <LayoutJsonAction layout={shownLayout} onPaste={writeLayout} /> : null}
+      <InterfaceTab
+        api={api}
+        tenant={tenant}
+        service={id}
+        definition={definition}
+        files={files}
+        narrow={narrow}
+        onLayout={readOnly ? undefined : writeLayout}
+        onConversationFiles={readOnly ? undefined : writeConversationFiles}
+        onKeptDocuments={readOnly ? undefined : writeKeptDocuments}
+        pins={!readOnly && serverDraft ? pinActions : undefined}
+        fullscreen={detail === 'preview'}
+        backHref={`#${servicePath(routeId, 'interface')}`}
+        adding={adding}
+        onAdded={clearAdding}
+        onFullscreen={() => go('interface', '/preview')}
+        onExitFullscreen={() => go('interface')}
+        published={!isNew}
+        readOnly={readOnly}
+        previewAddress={(host) =>
+          showsInUse && host
+            ? t('v3Frame.previewInUse', { address: host })
+            : t(showsInUse ? 'v3Frame.editionInUse' : 'v3Frame.previewTest')
+        }
+      />
+    </>
   );
 
   const invalidAlert = invalid ? (
@@ -2352,7 +1688,7 @@ export const Builder = ({
             </Link>
           </Paragraph>
         </Alert>
-      ) : problems && !(v3 && problems.refusedByGates && problems.errors.every(isGateProblem)) ? (
+      ) : problems && !(problems.refusedByGates && problems.errors.every(isGateProblem)) ? (
         <Alert data-color="danger" data-size="sm" role="alert">
           <Paragraph data-size="sm">
             {problems.refusedByGates
@@ -2396,273 +1732,6 @@ export const Builder = ({
     </>
   );
 
-  const view = editionView(section, edition);
-  const shownInUse =
-    inUseEdition ??
-    (olderInUse.status === 'ready' && olderInUse.data
-      ? olderInUse.data
-      : remoteLatest && (inUseVersion ?? remoteLatest.version) === remoteLatest.version
-        ? remoteLatest
-        : undefined);
-  const statusLine =
-    view === 'both' ? (
-      t('edition.bothStatus')
-    ) : view === 'inUse' ? (
-      shownInUse ? (
-        <>
-          {t('edition.inUseStatus', {
-            date: f.date(shownInUse.publishedAt, 'medium'),
-            who: actorLabel(shownInUse.publishedBy, t, shownInUse.publishedByName),
-          })}
-          {canPublish && !archived && shownInUse.version > 1 ? (
-            <>
-              {' '}
-              <Link href={`#${servicePath(routeId, 'versions', '?undo=1')}`}>
-                {t('edition.undo')}
-              </Link>
-            </>
-          ) : null}
-        </>
-      ) : null
-    ) : (
-      <>
-        {t('edition.testStatus')}
-        {!draftBar ? null : listedChanges.length && canPublish ? (
-          <>
-            {' '}
-            <Link href={publishHref}>
-              {t('edition.unpublished', { count: listedChanges.length })}
-            </Link>
-          </>
-        ) : listedChanges.length ? (
-          ` ${t('edition.unpublished', { count: listedChanges.length })}`
-        ) : (
-          ` ${t('edition.allPublished')}`
-        )}
-      </>
-    );
-
-  const page = (
-    <ServicePageContext.Provider value>
-      <div className="service-page">
-        <ServiceHeader
-          name={name}
-          view={view}
-          switchHrefs={isNew || archived ? undefined : switchPaths(routeId, section)}
-          status={statusLine}
-          lifecycle={status === 'Arkivert' || status === 'Satt på pause' ? status : undefined}
-          flash={flash}
-          actions={
-            <>
-              {canPublish && draftBar && !archived && view !== 'inUse' && missingText ? (
-                <span className="meta service-missing">{missingText}</span>
-              ) : null}
-              {canPublish && !isNew && lifecycle && !archived ? (
-                <ServiceLifecycle
-                  api={api}
-                  tenant={tenant}
-                  id={id}
-                  name={service.metadata.name || id}
-                  onChanged={() => {
-                    reloadLifecycle();
-                    onPublished?.();
-                  }}
-                  {...(live ? { onCopy: (name: string) => void copyService(name) } : {})}
-                />
-              ) : null}
-              {address && !archived ? (
-                <Button asChild variant="secondary" data-size="sm">
-                  <a href={address} target="_blank" rel="noopener noreferrer">
-                    {t('edition.openService')}
-                    <Icon icon={ExternalLinkIcon} />
-                    <span className="visually-hidden"> {t('edition.opensInNewTab')}</span>
-                  </a>
-                </Button>
-              ) : noAddress ? (
-                <Link
-                  className="meta service-no-address"
-                  href={`#${servicePath(routeId, 'setup', '/channels')}`}
-                >
-                  {t('edition.noAddress')}
-                </Link>
-              ) : addressOnPublish ? (
-                <span className="meta service-no-address">{t('edition.addressOnPublish')}</span>
-              ) : null}
-              <Button asChild variant="secondary" data-size="sm">
-                <a href={`#${servicePath(routeId, 'interface', '/preview')}`}>
-                  <Icon icon={PlayIcon} />
-                  {t('edition.testService')}
-                </a>
-              </Button>
-              {archived || view === 'inUse' ? null : !canPublish ? (
-                <Button
-                  variant="primary"
-                  data-size="sm"
-                  aria-disabled
-                  title={t('edition.ownersOnly')}
-                >
-                  {t('edition.publish')}
-                </Button>
-              ) : !draftBar &&
-                !isNew &&
-                current > 0 &&
-                !changes.length &&
-                draftRevision === 0 &&
-                !edited ? (
-                <span className="meta">{t('services.nothingToPublish')}</span>
-              ) : draftBar ? (
-                <Button
-                  variant="primary"
-                  data-size="sm"
-                  aria-disabled={!canOpenPublish || missingCount > 0 || undefined}
-                  onClick={() => {
-                    setPublishTried(true);
-                    if (canOpenPublish && missingCount === 0) go('setup', '/publish');
-                  }}
-                >
-                  {t('edition.publish')}
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  data-size="sm"
-                  onClick={() => {
-                    setPublishTried(true);
-                    go('setup', '/publish');
-                  }}
-                >
-                  {t('edition.publish')}
-                </Button>
-              )}
-            </>
-          }
-        />
-        <ServiceNav
-          id={routeId}
-          name={service.metadata.name}
-          sections={sections}
-          current={section}
-          edition={edition}
-          icons
-        />
-        {draftBar && !archived && (saveState === 'failed' || saveState === 'conflict') ? (
-          <DraftBar
-            state={saveState}
-            hasDraft={hasDraft}
-            failedAt={failedAt}
-            conflictBy={
-              conflictDraft
-                ? {
-                    saver: saverOf(savedByOf(conflictDraft), self),
-                    at: f.time(conflictDraft.at),
-                  }
-                : undefined
-            }
-            conflictDiff={
-              conflictDraft ? (
-                <ul className="discard-lost">
-                  {diffDraft(asServiceDefinition(conflictDraft.definition), service).map((c, i) => (
-                    <li key={`${c.topic}-${i}`}>
-                      <span className="meta">{changeLabel(t, c)}</span>
-                      <span>{changeText(t, c, changeNames)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : undefined
-            }
-            canEdit={!readOnly}
-            changesHref={publishHref}
-            onSave={() => void saveDraft()}
-            onDiscard={() => {
-              discardTrigger.current =
-                document.activeElement instanceof HTMLElement ? document.activeElement : null;
-              setDiscarding(true);
-            }}
-          />
-        ) : null}
-        {discardedTo !== undefined ? (
-          <Alert
-            ref={discardedAlert}
-            tabIndex={-1}
-            data-color="success"
-            data-size="sm"
-            role="status"
-          >
-            {t('serviceDraft.discarded', { n: discardedTo })}
-          </Alert>
-        ) : null}
-        {discarding && liveVersion ? (
-          <DiscardDialog
-            name={name}
-            version={liveVersion.version}
-            items={changeList.map((c) => ({
-              label: changeLabel(t, c),
-              text: changeText(t, c, changeNames),
-            }))}
-            savedAt={savedAt ? dayAndTime(savedAt) : undefined}
-            savedBy={saverOf(savedBy, self)}
-            detailsHref={publishHref}
-            onKeep={() => setDiscarding(false)}
-            onConfirm={discardDraft}
-          />
-        ) : null}
-        {archived && lifecycle ? (
-          <ArchivedBanner
-            api={api}
-            tenant={tenant}
-            id={id}
-            name={service.metadata.name || id}
-            lifecycle={lifecycle}
-            canRestore={rights.has('manage-services')}
-            onChanged={() => {
-              reloadLifecycle();
-              onPublished?.();
-            }}
-          />
-        ) : readOnly && !showsInUse ? (
-          <Alert data-color="info" data-size="sm">
-            <Heading level={2} data-size="2xs">
-              {t('servicesScreen.readOnlyTitle')}
-            </Heading>
-            <Paragraph data-size="sm">
-              {t('servicesScreen.readOnlyText', { right: rightLabel(t, 'manage-services') })}
-            </Paragraph>
-          </Alert>
-        ) : null}
-        {section === 'setup' ? <HandoverNotice draft={id} /> : null}
-        {rebasedNotice !== undefined ? (
-          <Alert data-color="success" data-size="sm">
-            {t('services.draftRebasedTo', { n: rebasedNotice })}
-          </Alert>
-        ) : null}
-        {openConflicts?.length ? (
-          <DraftOutdated
-            paths={openConflicts.map((c) => c.path)}
-            conflicts={openConflicts}
-            onRebase={rebaseDraft}
-            onResolve={resolveOpenConflicts}
-          />
-        ) : null}
-        {!withAssistant ? (
-          content
-        ) : split ? (
-          <div className="builder-split">
-            {assistantPanel}
-            <div className="builder-canvas">{content}</div>
-          </div>
-        ) : (
-          <Tabs value={pane} onChange={(v) => setPane(v as 'assistent' | 'tjeneste')}>
-            <TabsList aria-label={t('services.viewLabel')}>
-              <TabsTab value="assistent">{t('services.tabAssistant')}</TabsTab>
-              <TabsTab value="tjeneste">{t('services.tabService')}</TabsTab>
-            </TabsList>
-            <TabsPanel value="assistent">{pane === 'assistent' ? assistantPanel : null}</TabsPanel>
-            <TabsPanel value="tjeneste">{pane === 'tjeneste' ? content : null}</TabsPanel>
-          </Tabs>
-        )}
-      </div>
-    </ServicePageContext.Provider>
-  );
   const formAreas: SetupArea[] = ['purpose', 'sources', 'input', 'result', 'model'];
   const leftFor = (p: { path: string; message: string }, key: string): Left => {
     const area = areaOfPath(p.path);
@@ -2707,414 +1776,265 @@ export const Builder = ({
   ];
   // The draft checks and the schema check can name the same problem.
   const left = listed.filter((item, i) => listed.findIndex((x) => x.text === item.text) === i);
-  const freshPublish = (
-    <FirstPublish
-      title={t('services.publishTitle', {
-        name: service.metadata.name || t('services.publishFallbackName'),
-      })}
-      intro={current === 0 ? t('services.publishFirstInfo') : t('services.publishProdInfo')}
-      backHref={`#${servicePath(routeId, 'setup')}`}
-      left={left}
-      facts={[
-        { label: t('services.factTestset'), value: testsetFact },
-        {
-          label: t('services.factCost'),
-          value: live
-            ? notPricedLabel(t)
-            : per1000
-              ? t('services.factCostPer1000', { cost: per1000 })
-              : t('services.factNotCalculated'),
-        },
-        {
-          label: t('services.factResidency'),
-          value: fallback
-            ? t('services.residencyWithReserve', {
-                where: modelWord(t, model?.where ?? 'Norge'),
-                reserve: modelWord(t, fallback.where),
-              })
-            : modelWord(t, model?.where ?? 'Norge'),
-        },
-        {
-          label: t('services.factRisk'),
-          value: (
-            <span className="tag-row">
-              <ConfirmedTag confirmed={riskPassed} />
-              {riskLabel ?? t('services.riskNotSet')}
-            </span>
-          ),
-        },
-      ]}
-      riskConfirmed={riskPassed}
-      riskName={riskLabel ?? t('services.riskNotSet')}
-      risk={setup(setupSections, 'risk')}
-      guards={setup(setupSections, 'guards')}
-      problems={publishProblemsAfter}
-      apiCall={{
-        action: t('services.publishAction'),
-        method: 'POST',
-        path: '/definitions',
-        body: isNew
-          ? {
-              definition: withServiceId(publishable as unknown as ServiceDefinition, serviceId),
-              files,
-              newService: true,
-            }
-          : { definition: publishable, files },
-        right: rightLabel(t, 'manage-services'),
-      }}
-      canPublish={canPublish}
-      onPublish={async (reason) => {
-        try {
-          await doPublish({ reason, include: [] });
-        } catch (error) {
-          // The alert above the reason says why and what to do; the page's own failure text would repeat it.
-          if (error instanceof ShownRefusal) return;
-          throw error;
-        }
-        if (!(isNew && serverDraft)) go('setup');
-      }}
-    />
-  );
-  const firstPublishView = firstPublishPage ? (
-    <ServicePageContext.Provider value>
-      <div className="service-page">{freshPublish}</div>
-    </ServicePageContext.Provider>
-  ) : null;
-  const publishView =
-    publishPage && liveVersion && publishedDefinition ? (
-      <ServicePageContext.Provider value>
-        <div className="service-page">
-          <PublishDiff
-            name={name}
-            published={withPromptFiles(
-              inUseDefinition ?? publishedDefinition,
-              inUseBase?.files ?? {},
-            )}
-            draft={withPromptFiles(service, files)}
-            changes={listedChanges}
-            names={changeNames}
-            summaries={publishSummaries}
-            variants={newVariants}
-            choices={variantChoices}
-            onChoose={chooseVariant}
-            variantName={variantName}
-            standardName={standardName}
-            checks={checks}
-            onRetryChecks={retryChecks}
-            quality={
-              !hasTestSet
-                ? 'none'
-                : testWarning
-                  ? 'stale'
-                  : gates.status === 'error' || evalRuns.status === 'error'
-                    ? 'unknown'
-                    : gates.status === 'ready' && evalRuns.status === 'ready'
-                      ? 'met'
-                      : 'checking'
-            }
-            qualityBelow={qualityBelow}
-            testHref={`#${servicePath(routeId, 'quality')}`}
-            backHref={`#${servicePath(routeId, 'setup')}`}
-            canPublish={canPublish}
-            blocked={check?.status !== 'done' || invalid || missingCount > 0 || unmaskedMissing > 0}
-            blockedReason={
-              riskProblem && !riskToConfirm
-                ? riskProblem
-                : check?.status === 'done'
-                  ? blockedBy
-                  : t('services.checkingDraft')
-            }
-            risk={setup(setupSections, 'risk')}
-            guards={setup(setupSections, 'guards')}
-            riskLevel={
-              riskToConfirm && service.spec.riskClass
-                ? t(riskLabelKey[service.spec.riskClass] ?? 'setup.riskLimited')
-                : undefined
-            }
-            onPublish={async (reason, stampRisk) => {
-              await doPublish({ reason, include: [], stampRisk, variantChoices });
-              go('setup');
-            }}
-          >
-            {publishProblems}
-          </PublishDiff>
-        </div>
-      </ServicePageContext.Provider>
-    ) : null;
-  if (v3) {
-    const v3ChangeList = v3Changes(listedChanges, inUseDefinition ?? publishedDefinition, service);
-    const v3Base: ServiceV3Base = {
-      api,
-      tenant,
-      tenantName,
-      live: live === true,
-      id,
-      routeId,
-      isNew,
-      tab: v3TabOf(section),
-      detail,
-      edition,
-      readOnly,
-      canPublish,
-      definition: service,
-      files,
-      inUse: showsInUse ? service : (inUseDefinition ?? publishedDefinition),
-      inUseFiles: inUseBase?.files ?? liveVersion?.files ?? {},
-      inUseVersion: inUseVersion ?? liveVersion?.version,
-      draftRevision,
-      changes: v3ChangeList,
-      changeNames: {
-        ...changeNames,
-        model: (mid) =>
-          (catalog.status === 'ready' ? catalogName(catalog.data, mid) : undefined) ??
-          changeNames.model(mid),
-      },
-      checkProblems,
-      patch,
-      editFile,
-      removeFile,
-      rename,
-      replace: replaceWith,
-      modelCatalog,
-      datasets: datasetOptions.status === 'ready' ? datasetOptions.data : undefined,
-      tools: toolOptions.status === 'ready' ? toolOptions.data : undefined,
-      yaml,
-      assistant,
-      applyProposal,
-      logView: section === 'log' && detail === 'changes' ? 'changes' : 'answers',
-      isOpen: () => pageOpen.current,
-    };
-    const onPublishPage = section === 'setup' && detail === 'publish' && canPublish && !readOnly;
-    const legacyAdvanced = (item: V3AdvancedItem) =>
-      item === 'limits' ? (
-        <SettingsSection
-          {...screenProps}
-          id={id}
-          readOnly={readOnly || isNew}
-          limits={{
-            logMasked: guardOn(service.spec, 'pii-out-of-log'),
-            own: service.spec.settings ?? {},
-            onLogging: (masked) => patch((cur) => withGuard(cur.spec, 'pii-out-of-log', masked)),
-          }}
-        />
-      ) : item === 'channels' ? (
-        isNew ? null : (
-          <>
-            {detail?.split('/')[1] ? null : (
-              <ChannelChoices
-                spec={service.spec}
-                service={id}
-                patch={patch}
-                published={publishedDefinition !== undefined}
-                readOnly={readOnly}
-                frontends={frontends}
-              />
-            )}
-            <ServiceChannels
-              api={api}
-              tenant={tenant}
-              service={id}
-              publicName={variantsOf(service.spec)[0]?.publicName ?? ''}
-              onFrontends={setFrontends}
-              frontend={detail?.split('/')[1]}
-              hasApp={productionHasApp}
-              listHref={`#${servicePath(routeId, 'advanced', '/channels')}`}
-              titled={false}
-              edition={t('v3Frame.editionInUse')}
-              address={false}
-              channelsOn={endpointChannelsOn(service.spec)}
-              noSystemChannel={!systemChannelOn(service.spec)}
-            />
-          </>
-        )
-      ) : item === 'app' ? (
-        isNew ? (
-          <Paragraph>{t('v3Advanced.appNone')}</Paragraph>
-        ) : (
-          <>
-            {productionHasApp ? null : <Paragraph>{t('v3Advanced.appNone')}</Paragraph>}
-            <ServiceAddress
-              api={api}
-              tenant={tenant}
-              service={id}
-              hasApp={productionHasApp}
-              canManage={rights.has('manage-services') && !readOnly}
-              edition={t('v3Frame.editionInUse')}
-            />
-            <AppLogin api={api} tenant={tenant} service={id} onDirty={ignoreDirty} />
-          </>
-        )
-      ) : item === 'access' ? (
+  const v3ChangeList = v3Changes(listedChanges, inUseDefinition ?? publishedDefinition, service);
+  const v3Base: ServiceV3Base = {
+    api,
+    tenant,
+    tenantName,
+    live: live === true,
+    id,
+    routeId,
+    isNew,
+    tab: v3TabOf(section),
+    detail,
+    edition,
+    readOnly,
+    canPublish,
+    definition: service,
+    files,
+    inUse: showsInUse ? service : (inUseDefinition ?? publishedDefinition),
+    inUseFiles: inUseBase?.files ?? liveVersion?.files ?? {},
+    inUseVersion: inUseVersion ?? liveVersion?.version,
+    operationSteps: hasOperationSteps(pinnedFlow),
+    draftRevision,
+    changes: v3ChangeList,
+    changeNames: {
+      ...changeNames,
+      model: (mid) =>
+        (catalog.status === 'ready' ? catalogName(catalog.data, mid) : undefined) ??
+        changeNames.model(mid),
+    },
+    checkProblems,
+    patch,
+    editFile,
+    removeFile,
+    rename,
+    replace: replaceWith,
+    modelCatalog,
+    datasets: datasetOptions.status === 'ready' ? datasetOptions.data : undefined,
+    tools: toolOptions.status === 'ready' ? toolOptions.data : undefined,
+    yaml,
+    assistant,
+    applyProposal,
+    logView: section === 'log' && detail === 'changes' ? 'changes' : 'answers',
+    isOpen: () => pageOpen.current,
+  };
+  const onPublishPage = section === 'setup' && detail === 'publish' && canPublish && !readOnly;
+  const legacyAdvanced = (item: V3AdvancedItem) =>
+    item === 'limits' ? (
+      <SettingsSection
+        {...screenProps}
+        id={id}
+        readOnly={readOnly || isNew}
+        limits={{
+          logMasked: guardOn(service.spec, 'pii-out-of-log'),
+          own: service.spec.settings ?? {},
+          onLogging: (masked) => patch((cur) => withGuard(cur.spec, 'pii-out-of-log', masked)),
+        }}
+      />
+    ) : item === 'channels' ? (
+      isNew ? null : (
         <>
-          <ResidencyRequirement
-            need={residencyFix}
-            readOnly={readOnly}
-            onChange={residencyFix.onAllow}
-          />
-          {setup(setupSections, 'risk')}
-          {setup(setupSections, 'guards')}
-        </>
-      ) : item === 'config' ? (
-        <YamlTab api={api} generated={yaml} onApply={(d) => replaceWith(asServiceDefinition(d))} />
-      ) : (
-        setup(setupSections, item)
-      );
-    const v3Notices = (
-      <>
-        {draftBar && !archived && (saveState === 'failed' || saveState === 'conflict') ? (
-          <DraftBar
-            state={saveState}
-            hasDraft={hasDraft}
-            failedAt={failedAt}
-            canEdit={!readOnly}
-            changesHref={publishHref}
-            onSave={() => void saveDraft()}
-            onDiscard={() => setDiscarding(true)}
-          />
-        ) : null}
-        {discarding && discardTarget ? (
-          <DiscardDialog
-            name={name}
-            version={discardTarget.version}
-            items={[
-              ...new Map(
-                v3ChangeList.map((c) => {
-                  const item = { label: changeLabel(t, c), text: changeText(t, c, changeNames) };
-                  return [`${item.label}\n${item.text}`, item] as const;
-                }),
-              ).values(),
-            ]}
-            savedAt={savedAt ? dayAndTime(savedAt) : undefined}
-            savedBy={saverOf(savedBy, self)}
-            detailsHref={publishHref}
-            onKeep={() => setDiscarding(false)}
-            onConfirm={discardDraft}
-          />
-        ) : null}
-        {discardedTo !== undefined ? (
-          <Alert
-            ref={discardedAlert}
-            tabIndex={-1}
-            data-color="success"
-            data-size="sm"
-            role="status"
-          >
-            {t('serviceDraft.discarded', { n: discardedTo })}
-          </Alert>
-        ) : null}
-        {archived && lifecycle ? (
-          <ArchivedBanner
+          {detail?.split('/')[1] ? null : (
+            <ChannelChoices
+              spec={service.spec}
+              service={id}
+              patch={patch}
+              published={publishedDefinition !== undefined}
+              readOnly={readOnly}
+              frontends={frontends}
+            />
+          )}
+          <ServiceChannels
             api={api}
             tenant={tenant}
-            id={id}
-            name={service.metadata.name || id}
-            lifecycle={lifecycle}
-            canRestore={rights.has('manage-services')}
-            onChanged={() => {
-              reloadLifecycle();
-              onPublished?.();
-            }}
+            service={id}
+            publicName={variantsOf(service.spec)[0]?.publicName ?? ''}
+            onFrontends={setFrontends}
+            frontend={detail?.split('/')[1]}
+            hasApp={productionHasApp}
+            listHref={`#${servicePath(routeId, 'advanced', '/channels')}`}
+            titled={false}
+            edition={t('v3Frame.editionInUse')}
+            address={false}
+            channelsOn={endpointChannelsOn(service.spec)}
+            noSystemChannel={!systemChannelOn(service.spec)}
           />
-        ) : null}
-        {section === 'setup' ? <HandoverNotice draft={id} /> : null}
-        {openConflicts?.length ? (
-          <DraftOutdated
-            paths={openConflicts.map((c) => c.path)}
-            conflicts={openConflicts}
-            onRebase={rebaseDraft}
-            onResolve={resolveOpenConflicts}
+        </>
+      )
+    ) : item === 'app' ? (
+      isNew ? (
+        <Paragraph>{t('v3Advanced.appNone')}</Paragraph>
+      ) : (
+        <>
+          {productionHasApp ? null : <Paragraph>{t('v3Advanced.appNone')}</Paragraph>}
+          <ServiceAddress
+            api={api}
+            tenant={tenant}
+            service={id}
+            hasApp={productionHasApp}
+            canManage={rights.has('manage-services') && !readOnly}
+            edition={t('v3Frame.editionInUse')}
           />
-        ) : null}
-        {deleteQuestion}
+          <AppLogin api={api} tenant={tenant} service={id} onDirty={ignoreDirty} />
+        </>
+      )
+    ) : item === 'access' ? (
+      <>
+        <ResidencyRequirement
+          need={residencyFix}
+          readOnly={readOnly}
+          onChange={residencyFix.onAllow}
+        />
+        {setup(setupSections, 'risk')}
+        {setup(setupSections, 'guards')}
       </>
+    ) : item === 'config' ? (
+      <YamlTab api={api} generated={yaml} onApply={(d) => replaceWith(asServiceDefinition(d))} />
+    ) : (
+      setup(setupSections, item)
     );
-    const v3More =
-      canPublish && !isNew && lifecycle && !archived ? (
-        <ServiceLifecycle
+  const v3Notices = (
+    <>
+      {draftBar && !archived && (saveState === 'failed' || saveState === 'conflict') ? (
+        <DraftBar
+          state={saveState}
+          hasDraft={hasDraft}
+          failedAt={failedAt}
+          canEdit={!readOnly}
+          changesHref={publishHref}
+          onSave={() => void saveDraft()}
+          onDiscard={() => setDiscarding(true)}
+        />
+      ) : null}
+      {discarding && discardTarget ? (
+        <DiscardDialog
+          name={name}
+          version={discardTarget.version}
+          items={[
+            ...new Map(
+              v3ChangeList.map((c) => {
+                const item = { label: changeLabel(t, c), text: changeText(t, c, changeNames) };
+                return [`${item.label}\n${item.text}`, item] as const;
+              }),
+            ).values(),
+          ]}
+          savedAt={savedAt ? dayAndTime(savedAt) : undefined}
+          savedBy={saverOf(savedBy, self)}
+          detailsHref={publishHref}
+          onKeep={() => setDiscarding(false)}
+          onConfirm={discardDraft}
+        />
+      ) : null}
+      {discardedTo !== undefined ? (
+        <Alert ref={discardedAlert} tabIndex={-1} data-color="success" data-size="sm" role="status">
+          {t('serviceDraft.discarded', { n: discardedTo })}
+        </Alert>
+      ) : null}
+      {archived && lifecycle ? (
+        <ArchivedBanner
           api={api}
           tenant={tenant}
           id={id}
           name={service.metadata.name || id}
-          trigger={<Icon icon={MenuElipsisHorizontalIcon} />}
-          first={[
-            ...(address
-              ? [
-                  {
-                    key: 'open',
-                    label: t('v3Frame.openInUse'),
-                    onSelect: () => window.open(address, '_blank', 'noopener,noreferrer'),
-                  },
-                ]
-              : []),
-            ...(draftBar && !readOnly && discardTarget && v3ChangeList.length
-              ? [
-                  {
-                    key: 'discard',
-                    label: t('serviceDraft.discard'),
-                    onSelect: (event: MouseEvent<HTMLButtonElement>) => {
-                      discardTrigger.current = closeMenuOf(event.currentTarget);
-                      setDiscarding(true);
-                    },
-                  },
-                ]
-              : []),
-          ]}
+          lifecycle={lifecycle}
+          canRestore={rights.has('manage-services')}
           onChanged={() => {
             reloadLifecycle();
             onPublished?.();
           }}
-          {...(live ? { onCopy: (name: string) => void copyService(name) } : {})}
         />
-      ) : canDelete && !deleting ? (
-        <TestEditionMenu name={name} onDelete={() => setDeleting('asking')} />
-      ) : null;
-    const v3Publish = onPublishPage
-      ? {
-          blockers: left.map((l) => ({ key: l.key, text: l.text, href: l.href, gate: l.gate })),
-          checking: check?.status === 'checking' || (draftBar && check?.status !== 'done'),
-          problems: draftBar ? publishProblems : publishProblemsAfter,
-          refusedGates: refusedGateIds([...(problems?.errors ?? []), ...checkProblems]),
-          risk: riskToConfirm ? setup(setupSections, 'risk') : null,
-          riskLevel:
-            riskToConfirm && service.spec.riskClass
-              ? t(riskLabelKey[service.spec.riskClass] ?? 'setup.riskLimited')
-              : undefined,
-          firstPublish: !draftBar,
-          onPublish: async (reason: string, stampRisk: boolean) => {
-            try {
-              await doPublish({ reason, include: [], stampRisk, variantChoices });
-            } catch (error) {
-              if (error instanceof ShownRefusal) return;
-              throw error;
-            }
-            if (!(isNew && serverDraft)) go('setup');
-          },
-        }
-      : undefined;
-    return (
-      <TryViewKeeper>
-        <ResidencyFixProvider value={readOnly ? undefined : residencyFix}>
-          <ServicePageContext.Provider value>
-            <ServiceV3Page
-              key={routeId}
-              base={v3Base}
-              name={name}
-              notices={v3Notices}
-              interfaceTab={content}
-              legacyAdvanced={legacyAdvanced}
-              publish={v3Publish}
-              more={v3More}
-            />
-          </ServicePageContext.Provider>
-        </ResidencyFixProvider>
-      </TryViewKeeper>
-    );
-  }
-  // The «Grensesnitt» tab's try view goes on while the reader is on another tab of the page.
+      ) : null}
+      {section === 'setup' ? <HandoverNotice draft={id} /> : null}
+      {openConflicts?.length ? (
+        <DraftOutdated
+          paths={openConflicts.map((c) => c.path)}
+          conflicts={openConflicts}
+          onRebase={rebaseDraft}
+          onResolve={resolveOpenConflicts}
+        />
+      ) : null}
+      {deleteQuestion}
+    </>
+  );
+  const v3More =
+    canPublish && !isNew && lifecycle && !archived ? (
+      <ServiceLifecycle
+        api={api}
+        tenant={tenant}
+        id={id}
+        name={service.metadata.name || id}
+        trigger={<Icon icon={MenuElipsisHorizontalIcon} />}
+        first={[
+          ...(address
+            ? [
+                {
+                  key: 'open',
+                  label: t('v3Frame.openInUse'),
+                  onSelect: () => window.open(address, '_blank', 'noopener,noreferrer'),
+                },
+              ]
+            : []),
+          ...(draftBar && !readOnly && discardTarget && v3ChangeList.length
+            ? [
+                {
+                  key: 'discard',
+                  label: t('serviceDraft.discard'),
+                  onSelect: (event: MouseEvent<HTMLButtonElement>) => {
+                    discardTrigger.current = closeMenuOf(event.currentTarget);
+                    setDiscarding(true);
+                  },
+                },
+              ]
+            : []),
+        ]}
+        onChanged={() => {
+          reloadLifecycle();
+          onPublished?.();
+        }}
+        {...(live ? { onCopy: (name: string) => void copyService(name) } : {})}
+      />
+    ) : canDelete && !deleting ? (
+      <TestEditionMenu name={name} onDelete={() => setDeleting('asking')} />
+    ) : null;
+  const v3Publish = onPublishPage
+    ? {
+        blockers: left.map((l) => ({ key: l.key, text: l.text, href: l.href, gate: l.gate })),
+        checking: check?.status === 'checking' || (draftBar && check?.status !== 'done'),
+        problems: draftBar ? publishProblems : publishProblemsAfter,
+        refusedGates: refusedGateIds([...(problems?.errors ?? []), ...checkProblems]),
+        risk: riskToConfirm ? setup(setupSections, 'risk') : null,
+        riskLevel:
+          riskToConfirm && service.spec.riskClass
+            ? t(riskLabelKey[service.spec.riskClass] ?? 'setup.riskLimited')
+            : undefined,
+        firstPublish: !draftBar,
+        onPublish: async (reason: string, stampRisk: boolean) => {
+          try {
+            await doPublish({ reason, include: [], stampRisk, variantChoices });
+          } catch (error) {
+            if (error instanceof ShownRefusal) return;
+            throw error;
+          }
+          if (!(isNew && serverDraft)) go('setup');
+        },
+      }
+    : undefined;
   return (
     <TryViewKeeper>
       <ResidencyFixProvider value={readOnly ? undefined : residencyFix}>
-        {firstPublishView ?? publishView ?? page}
+        <ServicePageContext.Provider value>
+          <ServiceV3Page
+            key={routeId}
+            base={v3Base}
+            name={name}
+            notices={v3Notices}
+            interfaceTab={content}
+            legacyAdvanced={legacyAdvanced}
+            publish={v3Publish}
+            more={v3More}
+          />
+        </ServicePageContext.Provider>
       </ResidencyFixProvider>
     </TryViewKeeper>
   );

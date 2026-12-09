@@ -44,7 +44,7 @@ it('every setting group of the old service page has a place on the new service p
       auth={auth}
       fetch={mockFetch(undefined, undefined, undefined, undefined, {
         example: true,
-        features: { flags: { tenant: { serviceV4: true } } },
+        features: { flags: { tenant: {} } },
       })}
       live
     />,
@@ -81,7 +81,7 @@ it('every setting that left Oppsett has a page that shows it', async () => {
       auth={auth}
       fetch={mockFetch(undefined, undefined, undefined, undefined, {
         example: true,
-        features: { flags: { tenant: { serviceV4: true } } },
+        features: { flags: { tenant: {} } },
       })}
       live
     />,

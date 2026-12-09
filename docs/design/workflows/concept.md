@@ -1,6 +1,6 @@
 # Arbeidsmåter: a concept for workflows in Katalog
 
-Status: concept; the v3 screens that build on it are opt-in behind the `serviceV3` and catalogue v3 flags; KA keeps its pinned agent-loop until the user switches it.
+Status: concept; the service page and Katalog that build on it are the only version since 2026-12-09; KA keeps its pinned agent-loop until the user switches it.
 
 ## Problem
 

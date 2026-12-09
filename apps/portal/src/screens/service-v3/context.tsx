@@ -67,6 +67,7 @@ export interface ServiceV3Value {
   inUse: ServiceDefinition | undefined;
   inUseFiles: Record<string, string>;
   inUseVersion: number | undefined;
+  operationSteps?: boolean;
   draftRevision: number;
   changes: DraftChange[];
   changeNames: ChangeNames;

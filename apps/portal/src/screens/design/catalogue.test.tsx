@@ -102,13 +102,13 @@ describe('Block Studio’s catalogue at Utforming', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Utforming' })).toBeTruthy();
   });
 
-  it('stands after Tjenester in the menu', async () => {
+  it('stands after Prøveområde in the menu', async () => {
     await studioAt('#/design');
     const menu = await screen.findByRole('navigation', { name: 'Hovedmeny' });
     const links = within(menu)
       .getAllByRole('link')
       .map((a) => a.textContent?.trim());
-    expect(links.indexOf('Utforming')).toBe(links.indexOf('Tjenester') + 1);
+    expect(links.indexOf('Utforming')).toBe(links.indexOf('Prøveområde') + 1);
   });
 });
 

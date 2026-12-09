@@ -40,7 +40,7 @@ const reply = (draft: Record<string, unknown>): AssistantTurn => ({
 
 const setup = (runs: PlaygroundRunRequest[], turns: AssistantTurnRequest[], scripted = true) => ({
   features: {
-    flags: { tenant: { serviceV3: true as const } },
+    flags: { tenant: {} },
     playground: { runs },
     assistant: scripted ? { turns, reply } : { turns },
   },
@@ -55,7 +55,16 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const rail = async () => screen.findByRole('complementary', {}, { timeout: 10000 });
+const rail = async () => {
+  const opener = await waitFor(
+    () =>
+      screen.queryByRole('complementary') ??
+      screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }),
+    { timeout: 10000 },
+  );
+  if (opener.tagName !== 'ASIDE') fireEvent.click(opener);
+  return screen.findByRole('complementary', {}, { timeout: 10000 });
+};
 
 const instructionsOf = (run: PlaygroundRunRequest | undefined) =>
   (run?.setup.service?.definition as { spec: { strategy: { config: { instructions?: string } } } })
@@ -87,13 +96,7 @@ const tryOnce = async (runs: PlaygroundRunRequest[]) => {
 };
 
 const openAsk = async () => {
-  const opener = await waitFor(
-    () =>
-      screen.queryByRole('complementary') ?? screen.getByRole('button', { name: 'Prøv og spør' }),
-    { timeout: 10000 },
-  );
-  if (opener.tagName !== 'ASIDE') fireEvent.click(opener);
-  fireEvent.click(within(await rail()).getByRole('tab', { name: 'Byggeassistent' }));
+  fireEvent.click(within(await rail()).getByRole('tab', { name: 'Hjelp med oppsettet' }));
   return rail();
 };
 
@@ -186,7 +189,7 @@ describe('Spør', () => {
       const trial = await within(card).findByRole('region', { name: 'Med forslaget' });
       await waitFor(() => expect(trial.querySelector('.v3-run-meta')?.textContent).toMatch(/kr/u));
       expect(
-        within(await rail()).getByRole('tab', { name: 'Byggeassistent', selected: true }),
+        within(await rail()).getByRole('tab', { name: 'Hjelp med oppsettet', selected: true }),
       ).toBeTruthy();
       expect(within(card).getByRole('button', { name: 'Bruk' })).toBeTruthy();
       expect(await tryOnce(runs)).toBe(original);
@@ -251,7 +254,7 @@ describe('Spør', () => {
         '#/services/rapportassistenten/setup',
         {
           features: {
-            flags: { tenant: { serviceV3: true as const } },
+            flags: { tenant: {} },
             playground: { runs: [] },
             assistant: { turns: [], reply: withFlow },
           },

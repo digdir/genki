@@ -144,10 +144,7 @@ export const profile = defineNamespace({
   flagBlockStudio: 'Ny utforming',
   flagBlockStudioText: 'Lag egne designelementer til tjenestens app, med eller uten kode.',
   flagServiceV3: 'Ny tjenesteside',
-  flagServiceV3Text: 'Endre tjenesten og prøv den på samme side.',
   flagServiceV4: 'Ny Katalog og prøveområde',
-  flagServiceV4Text:
-    'Alt tjenester bygges av samles i Katalog, også dokumentsamlinger. Prøv modeller og tjenester side om side. Slår også på ny tjenesteside.',
   flagTechniques: 'Teknikker',
   flagTechniquesText:
     'Velg hvordan tjenesten jobber, for eksempel agent, dyp research eller sparring.',
@@ -158,7 +155,6 @@ export const profile = defineNamespace({
   flagOffForYou: 'Av for deg',
   flagOnForOrganisation: 'På for hele virksomheten',
   flagOn: 'På',
-  flagOnThrough: 'På med {name}',
   flagOff: 'Av',
   flagFailed: 'Endringen ble ikke lagret. Prøv igjen.',
 });

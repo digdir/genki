@@ -28,14 +28,14 @@ const openSkill = async (
   id: string,
   title: string,
   skills: SkillsMockOptions = {},
-  suffix = '',
+  suffix = '/setup',
 ) => {
   await renderAt(`${skillPath(id)}${suffix}`, fetchWith(skills));
   await screen.findByRole('heading', { level: 1, name: title });
 };
 
 const openWith = async (id: string, title: string, fetch: typeof globalThis.fetch) => {
-  await renderAt(skillPath(id), fetch);
+  await renderAt(`${skillPath(id)}/setup`, fetch);
   await screen.findByRole('heading', { level: 1, name: title });
 };
 
@@ -119,7 +119,9 @@ describe('Arbeidsinstruks under Katalog', () => {
   it('an old skill address is replaced by the address under Katalog', async () => {
     await renderAt('#/skills?id=klarsprak-i-brev&owner=991825827', fetchWith());
     await screen.findByRole('heading', { level: 1, name: 'Klarspråk i brev' });
-    expect(window.location.hash).toBe('#/building-blocks/skill/klarsprak-i-brev?owner=991825827');
+    expect(window.location.hash).toBe(
+      '#/building-blocks/skill/klarsprak-i-brev/setup?owner=991825827',
+    );
   });
 
   it('the old skill list address goes straight to the skills type page', async () => {
@@ -138,7 +140,7 @@ describe('Arbeidsinstruks under Katalog', () => {
     expect(screen.getByRole('button', { name: 'Publiser' })).toBeTruthy();
     const tabs = screen.getAllByRole('tab').map((t) => [t.textContent, t.getAttribute('href')]);
     expect(tabs).toEqual([
-      ['Detaljer', '#/building-blocks/skill/skrive-vedtaksbrev'],
+      ['Detaljer', '#/building-blocks/skill/skrive-vedtaksbrev/setup'],
       ['Testsett', '#/building-blocks/skill/skrive-vedtaksbrev/tests'],
       ['Bruk og deling', '#/building-blocks/skill/skrive-vedtaksbrev/sharing'],
       ['Historikk', '#/building-blocks/skill/skrive-vedtaksbrev/versions'],
@@ -172,7 +174,7 @@ describe('Arbeidsinstruks under Katalog', () => {
     const base = fetchWith();
     const fetch: typeof globalThis.fetch = (input, init) =>
       fail && /\/skills\/sortere-post$/.test(urlOf(input)) ? problem(500) : base(input, init);
-    await renderAt(skillPath('sortere-post'), fetch);
+    await renderAt(`${skillPath('sortere-post')}/setup`, fetch);
     const alert = await screen.findByRole('alert');
     expect(
       within(alert).getByRole('heading', { name: 'Vi fikk ikke hentet arbeidsinstruksen' }),
@@ -225,7 +227,7 @@ describe('Arbeidsinstruks under Katalog', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Forlate arbeidsinstruksen uten å lagre?',
     });
-    expect(window.location.hash).toBe('#/building-blocks/skill/sortere-post');
+    expect(window.location.hash).toBe('#/building-blocks/skill/sortere-post/setup');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Bli på siden' }));
     expect((screen.getByLabelText('Navn') as HTMLInputElement).value).toBe('Sortere post');
     fireEvent.click(away);
@@ -761,7 +763,7 @@ describe('Arbeidsinstruks under Katalog', () => {
   });
 
   it("a Digdir skill opens on the one block template, and Lag en kopi lands on the copy's editor", async () => {
-    await openSkill('klarsprak-i-brev', 'Klarspråk i brev', {}, '?owner=991825827');
+    await openSkill('klarsprak-i-brev', 'Klarspråk i brev', {}, '/setup?owner=991825827');
     expect(screen.getByRole('tab', { name: 'Om' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Tjenester' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Historikk' })).toBeTruthy();
@@ -770,7 +772,7 @@ describe('Arbeidsinstruks under Katalog', () => {
     expectAccessible();
     fireEvent.click(screen.getByRole('button', { name: 'Lag en kopi' }));
     await screen.findByRole('button', { name: 'Publiser' });
-    expect(window.location.hash).toBe('#/building-blocks/skill/klarsprak-i-brev');
+    expect(window.location.hash).toBe('#/building-blocks/skill/klarsprak-i-brev/setup');
     expect(screen.getByRole('heading', { level: 1, name: 'Klarspråk i brev' })).toBeTruthy();
   });
 
@@ -780,7 +782,7 @@ describe('Arbeidsinstruks under Katalog', () => {
       init?.method === 'POST' && urlOf(input).includes('/skills/klarsprak-i-brev/copy')
         ? problem(500)
         : base(input, init);
-    await renderAt(`${skillPath('klarsprak-i-brev')}?owner=991825827`, fetch);
+    await renderAt(`${skillPath('klarsprak-i-brev')}/setup?owner=991825827`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Klarspråk i brev' });
     fireEvent.click(screen.getByRole('button', { name: 'Lag en kopi' }));
     const alert = await screen.findByRole('alert');
@@ -793,7 +795,7 @@ describe('Arbeidsinstruks under Katalog', () => {
   });
 
   it('a skill another organisation shares keeps the read-only editor', async () => {
-    await openSkill('skrive-tilsynsrapport', 'Skrive tilsynsrapport', {}, '?owner=999666555');
+    await openSkill('skrive-tilsynsrapport', 'Skrive tilsynsrapport', {}, '/setup?owner=999666555');
     expect(
       (screen.getByRole('textbox', { name: 'Instruksjoner til modellen' }) as HTMLTextAreaElement)
         .readOnly,
@@ -832,7 +834,7 @@ describe('Arbeidsinstruks under Katalog', () => {
     await renderAt('#/building-blocks/in-use?type=skill', fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Ny arbeidsinstruks' }));
     await screen.findByRole('heading', { level: 1, name: 'Ny arbeidsinstruks' });
-    expect(window.location.hash).toBe('#/building-blocks/skill/ny-ferdighet');
+    expect(window.location.hash).toBe('#/building-blocks/skill/ny-ferdighet/setup');
     expect(screen.getByText('Ikke publisert')).toBeTruthy();
     expect(last('POST', '/tenants/999888777/skills')).toMatchObject({
       body: { id: 'ny-ferdighet', name: '' },

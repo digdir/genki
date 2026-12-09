@@ -7,7 +7,7 @@ import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
 import { kari, renderLive } from '../../test-utils';
 import { changedLines, headingsOf } from './setup-instructions';
-import { forgetChosenEditions } from './ServiceV3Page';
+import { changeHref, forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
 import { withMainLanguage } from './setup-language';
 import { exampleModels } from '../../mock';
@@ -15,7 +15,7 @@ import { formatKr } from '../../data/playground';
 import { agentAnswerTokens, judgeTokensFor, listCostPerAnswer } from '../../model-cost';
 import { catalogModelName, measuredByModel, modelRows, visibleRows } from './setup-models';
 
-const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
+const v3On = { features: { flags: { tenant: {} } } };
 
 const model = (id: string, extra: Partial<CatalogModel> = {}): CatalogModel => ({
   id,
@@ -60,6 +60,22 @@ const openSetup = async (
   await renderLive(hash, v3On, withCatalog(extra));
   return screen.findByRole('heading', { level: 2, name: 'Modell' }, { timeout: 15_000 });
 };
+
+const launcherRail = async () => {
+  const opener = await waitFor(
+    () =>
+      screen.queryByRole('complementary', { name: 'Assistent' }) ??
+      screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }),
+    { timeout: 15_000 },
+  );
+  if (opener.tagName !== 'ASIDE') fireEvent.click(opener);
+  return screen.findByRole('complementary', { name: 'Assistent' }, { timeout: 10_000 });
+};
+
+const publishCount = () =>
+  document.querySelector('.v3-head .ds-badge')?.getAttribute('data-count') ??
+  document.querySelector('.v3-head .ds-badge')?.textContent ??
+  '';
 
 const openPicker = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Bytt modell' }));
@@ -110,15 +126,12 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     expect(within(table).queryByText(/borealis-27b/)).toBeNull();
   });
 
-  it('saves a picked model to the testutgave, so the header counts a change', async () => {
+  it('saves a picked model to the testutgave, so the Publiser badge counts a change', async () => {
     await openSetup();
-    const status = () => document.querySelector('.v3-status-text')?.textContent ?? '';
-    await waitFor(() => expect(status()).not.toBe(''));
-    const before = status();
+    const before = Number(publishCount() || 0);
     const table = await openPicker();
     fireEvent.click(await within(table).findByRole('radio', { name: 'Velg GPT-4.1' }));
-    await waitFor(() => expect(status()).not.toBe(before));
-    expect(status()).toMatch(/endring(er)? ikke publisert/);
+    await waitFor(() => expect(Number(publishCount() || 0)).toBeGreaterThan(before));
     expect(
       (within(table).getByRole('radio', { name: 'Velg GPT-4.1' }) as HTMLInputElement).checked,
     ).toBe(true);
@@ -146,7 +159,8 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     await openSetup();
     const table = await openPicker();
     fireEvent.click(await within(table).findByRole('radio', { name: 'Velg GPT-4.1' }));
-    const compare = await screen.findByRole('switch', { name: 'Sammenlign med I bruk' });
+    const rail = await launcherRail();
+    const compare = await within(rail).findByRole('switch', { name: 'Sammenlign med I bruk' });
     expect((compare as HTMLInputElement).checked).toBe(false);
   });
 
@@ -173,10 +187,10 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('button', { name: /^Forbedre/ })).toBeNull();
   });
 
-  it('with serviceV4 on, the model card puts «Bytt modell» below its text, like the other cards', async () => {
+  it('the model card puts «Bytt modell» below its text, like the other cards', async () => {
     await renderLive(
       '#/services/rapportassistenten/setup',
-      { features: { flags: { tenant: { serviceV4: true as const } } } },
+      { features: { flags: { tenant: {} } } },
       withCatalog(),
     );
     const button = await screen.findByRole('button', { name: 'Bytt modell' }, { timeout: 15_000 });
@@ -406,54 +420,35 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
   });
 
   it('picking a model does not open the Prøv rail by itself', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
-    await renderLive('#/services/rapportassistenten/setup', v3On, withCatalog());
-    const rail = await screen.findByRole(
-      'complementary',
-      { name: 'Prøv og Spør' },
-      { timeout: 15_000 },
-    );
-    fireEvent.click(within(rail).getByRole('button', { name: 'Lukk' }));
+    await openSetup();
     const model = await section('Modell');
     const table = await openPicker();
     fireEvent.click(await within(table).findByRole('radio', { name: /GPT-4\.1/ }));
     expect(await within(model).findByText('Lagret i testutgaven')).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: 'Prøv og Spør' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Assistent' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' })).toBeTruthy();
   });
 
-  it('the rail is docked open beside Oppsett from 1280 px, with Prøv tjenesten and Byggeassistent', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
-    await renderLive('#/services/rapportassistenten/setup', v3On, withCatalog());
-    const rail = await screen.findByRole(
-      'complementary',
-      { name: 'Prøv og Spør' },
-      { timeout: 15_000 },
-    );
+  it('opens the rail from the launcher docked beside Oppsett, with Prøv tjenesten and Hjelp med oppsettet', async () => {
+    await openSetup();
+    expect(screen.queryByRole('complementary', { name: 'Assistent' })).toBeNull();
+    const rail = await launcherRail();
     expect(rail.closest('.v3-sheet')).toBeNull();
     expect(within(rail).getByRole('tab', { name: 'Prøv tjenesten' })).toBeTruthy();
-    expect(within(rail).getByRole('tab', { name: 'Byggeassistent' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Prøv og spør' }).getAttribute('aria-expanded')).toBe(
-      'true',
-    );
-    cleanup();
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1279 });
-    await renderLive('#/services/rapportassistenten/setup', v3On, withCatalog());
-    await section('Modell');
-    expect(screen.queryByRole('complementary', { name: 'Prøv og Spør' })).toBeNull();
+    expect(within(rail).getByRole('tab', { name: 'Hjelp med oppsettet' })).toBeTruthy();
+    expect(await section('Modell')).toBeTruthy();
   });
 
-  it('a section’s «Spør» opens Byggeassistent with that section as a chip in the input', async () => {
+  it('a section’s «Spør» opens Hjelp med oppsettet with that section as a chip in the input', async () => {
     await openSetup();
-    const rail = await screen.findByRole(
-      'complementary',
-      { name: 'Prøv og Spør' },
-      { timeout: 15_000 },
-    );
-    fireEvent.click(within(rail).getByRole('button', { name: 'Lukk' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Spør om Instruksjoner' }));
-    const opened = await screen.findByRole('complementary', { name: 'Prøv og Spør' });
+    const opened = await screen.findByRole(
+      'complementary',
+      { name: 'Assistent' },
+      { timeout: 10_000 },
+    );
     expect(
-      within(opened).getByRole('tab', { name: 'Byggeassistent', selected: true }),
+      within(opened).getByRole('tab', { name: 'Hjelp med oppsettet', selected: true }),
     ).toBeTruthy();
     const composer = await within(opened).findByRole('textbox', { name: 'Spørsmål om tjenesten' });
     const form = composer.closest('form') as HTMLElement;
@@ -461,25 +456,18 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
     await waitFor(() => expect(document.activeElement).toBe(composer));
   });
 
-  it('closing the docked rail is remembered on the next visit', async () => {
-    await renderLive('#/services/rapportassistenten/setup', v3On, withCatalog());
-    const rail = await screen.findByRole(
-      'complementary',
-      { name: 'Prøv og Spør' },
-      { timeout: 15_000 },
-    );
+  it('keeps the rail open or closed for the service when another tab is opened', async () => {
+    await openSetup();
+    await launcherRail();
+    window.location.hash = '#/services/rapportassistenten/quality';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await screen.findByRole('tab', { name: 'Kvalitet', selected: true }, { timeout: 10_000 });
+    const rail = await screen.findByRole('complementary', { name: 'Assistent' });
     fireEvent.click(within(rail).getByRole('button', { name: 'Lukk' }));
-    cleanup();
-    await renderLive('#/services/rapportassistenten/setup', v3On, withCatalog());
+    window.location.hash = '#/services/rapportassistenten/setup';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
     await section('Modell');
-    expect(screen.queryByRole('complementary', { name: 'Prøv og Spør' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Prøv og spør' }));
-    expect(await screen.findByRole('complementary', { name: 'Prøv og Spør' })).toBeTruthy();
-    cleanup();
-    await renderLive('#/services/rapportassistenten/setup', v3On, withCatalog());
-    expect(
-      await screen.findByRole('complementary', { name: 'Prøv og Spør' }, { timeout: 15_000 }),
-    ).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Assistent' })).toBeNull();
   });
 });
 
@@ -792,22 +780,6 @@ describe('Oppsett after the blind walkthroughs', { timeout: 30_000 }, () => {
     expect(within(found).queryByText(/^\+\d/)).toBeNull();
   });
 
-  it('the header lists how many instruction lines changed', async () => {
-    await openSetup();
-    const found = await section('Instruksjoner');
-    const box = within(found).getByRole('textbox', {
-      name: 'Instruksjoner',
-    }) as HTMLTextAreaElement;
-    fireEvent.change(box, { target: { value: `${box.value}\nEn ny linje.` } });
-    const trigger = await waitFor(() => {
-      const el = document.querySelector('.v3-status-button');
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
-    fireEvent.click(trigger);
-    expect(await screen.findByText(/^Instruksjonene er endret: 1 linje lagt til/)).toBeTruthy();
-  });
-
   it('an agent service shows no recipe change count on Teknikk', async () => {
     await openSetup();
     const how = await section('Teknikk');
@@ -933,25 +905,14 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
     expect(within(how).queryByRole('button', { name: /^Tilbakestill/ })).toBeNull();
     expect(how.querySelector('.v3-setup-row-icon')).toBeNull();
   });
-  it("«Bytt teknikk» opens Katalog's recipes for this service, and Grundighet stays on Oppsett", async () => {
+  it('offers «Bytt teknikk» only with techniques on, and Grundighet stays on Oppsett', async () => {
     await openSetup();
     const how = await section('Teknikk');
-    const change = within(how).getByRole('link', { name: 'Bytt teknikk' });
-    expect(change.getAttribute('href')).toBe(
-      '#/building-blocks?type=technique&service=rapportassistenten',
-    );
+    expect(within(how).queryByRole('link', { name: 'Bytt teknikk' })).toBeNull();
     expect(within(how).getByRole('link', { name: 'Åpne i Katalog' })).toBeTruthy();
     expect(await section('Grundighet')).toBeTruthy();
     expect(within(how).queryByText('Fremgangsmåte')).toBeNull();
     expect(within(how).queryByText('Faser')).toBeNull();
-
-    window.location.hash = change.getAttribute('href') ?? '';
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
-    expect(
-      await screen.findByText(/Du velger teknikk for Rapportassistenten/, undefined, {
-        timeout: 10_000,
-      }),
-    ).toBeTruthy();
   });
 
   it('Oppsett never shows the fallback model and answer variation', async () => {
@@ -962,26 +923,11 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
   });
 });
 
-describe('the header list of unpublished changes', { timeout: 30_000 }, () => {
-  it('links a quality-gate change to «Krav før publisering» in Kvalitet and drops the line about where the testutgave shows', async () => {
-    await renderLive('#/services/rapportassistenten/setup', {
-      features: { ...v3On.features, quality: { example: true } },
-    });
-    fireEvent.click(
-      await screen.findByRole(
-        'button',
-        { name: /endring(er)? ikke publisert/ },
-        { timeout: 12000 },
-      ),
-    );
-    const popover = document.querySelector('.v3-status-pop') as HTMLElement;
-    expect(popover.textContent).not.toMatch(/Du kan prøve testutgaven/);
-    const gates = within(popover).getAllByText(/^Krav før publisering: /);
-    expect(gates.length).toBeGreaterThan(0);
-    for (const gate of gates)
-      expect(gate.closest('a')?.getAttribute('href')).toBe(
-        '#/services/rapportassistenten/quality/krav',
-      );
+describe('links from an unpublished change', () => {
+  it('links a quality-gate change to «Krav før publisering» in Kvalitet', () => {
+    expect(
+      changeHref('rapportassistenten', { area: 'quality', topic: 'gate', kind: 'changed' }),
+    ).toBe('#/services/rapportassistenten/quality/krav');
   });
 });
 

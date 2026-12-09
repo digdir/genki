@@ -15,8 +15,7 @@ import {
 const maxClicks = 4;
 
 const flagsOf: Record<FlagState, Record<string, boolean>> = {
-  katalogOff: {},
-  katalogOn: { serviceV4: true },
+  katalogOn: {},
 };
 
 const nb = translator('nb');

@@ -97,32 +97,11 @@ describe('feature flags in the portal', () => {
     );
   });
 
-  it('offers the new service page under Nye funksjoner with its own name', async () => {
-    await renderAt('#/profile', withFlags({ tenant: { serviceV3: true } }));
-    const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
-    const item = (await within(region).findByRole('heading', { name: 'Ny tjenesteside' })).closest(
-      'li',
-    ) as HTMLElement;
-    expect(await within(item).findByText('På for hele virksomheten')).toBeTruthy();
-    expect(region.textContent).not.toMatch(/serviceV3/);
-  });
-
-  it('says the new Katalog also turns on the new service page', async () => {
+  it('no longer offers the new service page or the new Katalog under Nye funksjoner', async () => {
     await renderAt('#/profile', withFlags({}));
     const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
-    const item = (
-      await within(region).findByRole('heading', { name: 'Ny Katalog og prøveområde' })
-    ).closest('li') as HTMLElement;
-    expect(item.textContent).toMatch(/Slår også på ny tjenesteside/);
-  });
-
-  it('shows the new service page as on when the new Katalog turns it on', async () => {
-    await renderAt('#/profile', withFlags({ tenant: { serviceV4: true } }));
-    const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
-    const item = (await within(region).findByRole('heading', { name: 'Ny tjenesteside' })).closest(
-      'li',
-    ) as HTMLElement;
-    expect(await within(item).findByText('På med Ny Katalog og prøveområde')).toBeTruthy();
+    expect(within(region).queryByRole('heading', { name: 'Ny tjenesteside' })).toBeNull();
+    expect(within(region).queryByRole('heading', { name: 'Ny Katalog og prøveområde' })).toBeNull();
   });
 
   it('does not promise every member a switch for the whole organisation in the lead', async () => {

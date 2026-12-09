@@ -114,9 +114,6 @@ export const designNavItem: NavItem = {
   icon: PaletteIcon,
 };
 
-const withDesign = (items: readonly NavItem[]) =>
-  items.flatMap((item) => (item.path === '/services' ? [item, designNavItem] : [item]));
-
 const foldedIntoCatalogue = (proto: boolean): readonly string[] =>
   proto ? ['/shared-services', '/datasets', '/developer'] : ['/datasets', '/developer'];
 
@@ -249,6 +246,7 @@ const userMenuLinks: readonly (readonly [string, PlainKey])[] = [
   ['#/profile', 'shell.menuProfile'],
   ['#/onboarding', 'shell.menuOnboarding'],
   ['#/data-handling', 'shell.menuDataHandling'],
+  ['#/developer', 'shell.menuDevTools'],
 ];
 
 const moveFocus = (event: KeyboardEvent<HTMLElement>) => {
@@ -330,7 +328,6 @@ const NavLinks = ({
 }) => {
   const t = useT();
   const studio = useFlag('blockStudio');
-  const v4 = useFlag('serviceV4');
   const proto = useTechniquesPrototype();
   return (
     <div className="nav-groups">
@@ -345,12 +342,7 @@ const NavLinks = ({
               </span>
             ) : null}
             <ul className="nav-list" aria-labelledby={headingId}>
-              {(v4
-                ? catalogueNav(group.items, studio, proto)
-                : studio
-                  ? withDesign(group.items)
-                  : group.items
-              ).map((item: NavItem) => {
+              {catalogueNav(group.items, studio, proto).map((item: NavItem) => {
                 const active = isActive(path, item);
                 return (
                   <li key={item.path}>
@@ -392,7 +384,6 @@ export const Shell = ({
   children,
 }: ShellProps) => {
   const t = useT();
-  const v4 = useFlag('serviceV4');
   const narrow = useNarrow();
   const [open, setOpen] = useState<'user' | undefined>();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -597,10 +588,7 @@ export const Shell = ({
             </fieldset>
           ) : null}
           <ul className="user-menu-list" role="presentation">
-            {(v4
-              ? [...userMenuLinks, ['#/developer', 'shell.menuDevTools'] as const]
-              : userMenuLinks
-            ).map(([href, label]) => (
+            {userMenuLinks.map(([href, label]) => (
               <li key={href} role="presentation">
                 <a href={href} role="menuitem" tabIndex={-1} onClick={closeAll}>
                   {t(label)}

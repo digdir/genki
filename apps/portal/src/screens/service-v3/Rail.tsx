@@ -2,7 +2,6 @@ import { Button, Tabs, TabsList, TabsPanel, TabsTab } from '@digdir/designsystem
 import { ExpandIcon, ShrinkIcon, XMarkIcon } from '@navikt/aksel-icons';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
-import { useFlag } from '../../flags';
 import { useT } from '../../i18n';
 import type { RailPane } from './context';
 
@@ -92,7 +91,6 @@ export const Rail = ({
   drawer: ReactNode;
 }) => {
   const t = useT();
-  const v4 = useFlag('serviceV4');
   const sheet = useSheet();
   const [width, setWidth] = useState(storedRailWidth);
   const [sized, setSized] = useState(hasStoredWidth);
@@ -127,7 +125,7 @@ export const Rail = ({
       className="v3-rail"
       data-sheet={sheet || undefined}
       data-fill={sheet || sized || expanded ? undefined : true}
-      aria-label={t(v4 ? 'v3Frame.launcherLabel' : 'v3Frame.railLabel')}
+      aria-label={t('v3Frame.launcherLabel')}
       style={
         sheet
           ? undefined
@@ -173,7 +171,7 @@ export const Rail = ({
           <div className="v3-rail-top">
             <TabsList>
               {tryPane === undefined ? null : <TabsTab value="try">{t('v3Frame.paneTry')}</TabsTab>}
-              <TabsTab value="ask">{t(v4 ? 'v3Frame.paneHelp' : 'v3Frame.paneAsk')}</TabsTab>
+              <TabsTab value="ask">{t('v3Frame.paneHelp')}</TabsTab>
             </TabsList>
             {sheet ? null : (
               <Button
