@@ -430,6 +430,88 @@ describe('the stortinget source', () => {
     expect(listed.map((d) => d.record.id)).not.toContain('inns-202526-x/../y');
   });
 
+  it('listing a session keeps its capital-I innstillinger, with their ids in lowercase', async () => {
+    // Real ids Stortinget listed with a capital I on 9 Dec 2026, one from each session that has them.
+    const lists = defaultLists('2026-2027');
+    const capital = ['Inns-201213-002', 'Inns-201314-002', 'Inns-201415-002', 'Inns-201516-002'];
+    for (const id of capital) {
+      const session = `${id.slice(5, 9)}-20${id.slice(9, 11)}`;
+      lists[session]?.push(item(id, `Innst. 2 S (${session})`, ['XML']));
+    }
+    const { listed, error, complete } = await listAll({ lists });
+
+    expect(error).toBeUndefined();
+    expect(complete).toBe(true);
+    const ids = listed.map((d) => d.record.id);
+    for (const id of capital) {
+      expect(ids).toContain(id.toLowerCase());
+      expect(ids).not.toContain(id);
+      expect(byId(listed, id.toLowerCase()).record.fields).toMatchObject({
+        publication: id.toLowerCase(),
+      });
+    }
+  });
+
+  it('a capital-I id is fetched and linked by its lowercase spelling', async () => {
+    const lists = defaultLists('2026-2027');
+    lists['2015-2016']?.push(item('Inns-201516-002', 'Innst. 2 S (2015-2016)', ['XML']));
+    const copy = fakeCopy();
+    const links = await copy.caseLinks();
+    const { listed, listing, asked, error } = await listAll(
+      { lists },
+      {
+        ...copy,
+        caseLinks: async () => [
+          ...links,
+          {
+            caseId: 64312,
+            committee: 'Finanskomiteen',
+            urls: [
+              '//www.stortinget.no/no/Saker-og-publikasjoner/Publikasjoner/Innstillinger/Stortinget/2015-2016/Inns-201516-002/',
+            ],
+          },
+        ],
+      },
+    );
+    expect(error).toBeUndefined();
+
+    const inns = byId(listed, 'inns-201516-002');
+    expect(inns.record.fields).toMatchObject({ case_id: '64312', committee: 'Finanskomiteen' });
+    expect(inns.record.url).toBe(
+      'https://www.stortinget.no/no/Saker-og-publikasjoner/Publikasjoner/Innstillinger/Stortinget/2015-2016/inns-201516-002/',
+    );
+    const loaded = await listing.load(inns.record);
+    expect(loaded.skip).toBeUndefined();
+    expect(asked).toContain(
+      'https://data.stortinget.no/eksport/publikasjon?publikasjonid=inns-201516-002&format=xml',
+    );
+  });
+
+  it('a listed id is still checked against the innstilling id pattern after lowercasing', async () => {
+    const lists = defaultLists('2026-2027');
+    lists['2025-2026']?.push(item('Inns-202526-X/../Y', 'Not an innstilling id'));
+    const { listed, error } = await listAll({ lists });
+
+    expect(error).toBeUndefined();
+    const ids = listed.map((d) => String(d.record.id).toLowerCase());
+    expect(ids).not.toContain('inns-202526-x/../y');
+  });
+
+  it('an innstilling whose id Stortinget serves no text for, inns-201617-098l (2), is left out and the listing still completes', async () => {
+    const lists = defaultLists('2026-2027');
+    lists['2016-2017']?.push(
+      item('inns-201617-098l', 'Innst. 98 L (2016-2017)'),
+      item('inns-201617-098l (2)', 'Innst. 98 L (2016-2017)'),
+    );
+    const { listed, error, complete } = await listAll({ lists });
+
+    expect(error).toBeUndefined();
+    expect(complete).toBe(true);
+    const ids = listed.map((d) => d.record.id);
+    expect(ids).toContain('inns-201617-098l');
+    expect(ids).not.toContain('inns-201617-098l (2)');
+  });
+
   it('an innstilling links to its stortinget.no page and a question to its qnid page', async () => {
     const { listed, listing } = await listAll();
     const inns = byId(listed, 'inns-202526-081s');

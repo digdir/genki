@@ -159,18 +159,19 @@ const innstillingerOf = async (client: StortingetClient, session: string): Promi
   const list = isObject(answer) ? answer.publikasjoner_liste : undefined;
   if (
     !Array.isArray(list) ||
-    !list.every((x) => isObject(x) && typeof x.id === 'string' && /^inns-/.test(x.id))
+    !list.every((x) => isObject(x) && typeof x.id === 'string' && /^inns-/i.test(x.id))
   )
     throw new StortingetListingIncomplete(
       `the ${session} list of innstillinger has no publikasjoner_liste with ids: its layout changed`,
     );
-  // An id the index job could not read is left out: Stortinget has none such today.
+  // Lowercase, since 2012-2016 list some ids as Inns-…; inns-201617-098l (2) has no text and is left out.
   return (list as Json[])
-    .filter((x) => innstillingIdPattern.test(String(x.id)))
+    .map((x): Json & { id: string } => ({ ...x, id: String(x.id).toLowerCase() }))
+    .filter((x) => innstillingIdPattern.test(x.id))
     .map((x) => {
       const date = listedDay(x.tilgjengelig_dato);
       return {
-        id: String(x.id),
+        id: x.id,
         title: typeof x.tittel === 'string' ? x.tittel : String(x.id),
         formats: Array.isArray(x.publikasjonformat_liste)
           ? x.publikasjonformat_liste.map((f) => String(f).toUpperCase())
