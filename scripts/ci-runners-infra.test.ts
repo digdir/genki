@@ -188,4 +188,10 @@ describe.skipIf(!hasAz && !process.env.CI)('the CI runners in Azure', () => {
       "if: github.repository == 'digdir/genki' && github.ref == 'refs/heads/main'",
     );
   });
+
+  it('builds the image with only what AcrPush allows, never reading the registry through Azure Resource Manager', () => {
+    const workflow = read('.github/workflows/ci-runner-image.yml');
+    expect(workflow).not.toMatch(/az acr show/);
+    expect(workflow).toContain('echo "server=${ACR}.azurecr.io"');
+  });
 });

@@ -51,7 +51,7 @@ jobs:
         env:
           ACR: ${{ vars.CI_RUNNERS_ACR_NAME }}
         run: |
-          echo "server=$(az acr show --name "$ACR" --query loginServer -o tsv)" >> "$GITHUB_OUTPUT"
+          echo "server=${ACR}.azurecr.io" >> "$GITHUB_OUTPUT"
           az acr login --name "$ACR"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
