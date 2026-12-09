@@ -87,6 +87,7 @@ export const useUserMemory = (api: MemoryApi | undefined, service: string) => {
     setFailed('save');
     return refresh();
   };
+  const saved = () => setFailed((was) => (was === 'save' ? undefined : was));
 
   if (!api || !view) return undefined;
   return {
@@ -96,25 +97,25 @@ export const useUserMemory = (api: MemoryApi | undefined, service: string) => {
     changeAbout,
     setRemember: (remember: boolean) => {
       setView((was) => was && { ...was, remember });
-      void api.setRemember(service, remember).catch(unsaved);
+      void api.setRemember(service, remember).then(saved, unsaved);
     },
     edit: (id: string, text: string) => {
       setView(
         (was) =>
           was && { ...was, memories: was.memories.map((m) => (m.id === id ? { ...m, text } : m)) },
       );
-      void api.edit(service, id, text).catch(unsaved);
+      void api.edit(service, id, text).then(saved, unsaved);
     },
     forget: async (id: string) => {
       without(id);
-      await api.forget(service, id).catch(unsaved);
+      await api.forget(service, id).then(saved, unsaved);
     },
     forgetAll: () => {
       clearTimeout(pending.current);
       latest.current = {};
       setView((was) => was && { ...was, about: {}, memories: [] });
       // After a save already sent, so it cannot bring «Om deg» back.
-      void saving.current.then(() => api.forgetAll(service)).catch(unsaved);
+      void saving.current.then(() => api.forgetAll(service)).then(saved, unsaved);
     },
   };
 };

@@ -496,7 +496,7 @@
                 <tr>
                   <td><code>--genai-approach-mark-warning-color</code></td>
                   <td><code>--ds-color-warning-text-subtle</code></td>
-                  <td>the list: a warning step's icon</td>
+                  <td>a warning or stopped step's icon, and «stoppet»</td>
                 </tr>
                 <tr>
                   <td><code>--genai-approach-mark-failed-background</code></td>
@@ -506,7 +506,7 @@
                 <tr>
                   <td><code>--genai-approach-mark-failed-color</code></td>
                   <td><code>--ds-color-danger-text-subtle</code></td>
-                  <td>the list: a failed step's icon</td>
+                  <td>a failed step's icon, and «feilet»</td>
                 </tr>
                 <tr>
                   <td><code>--genai-approach-entry-gap</code></td>
@@ -667,10 +667,11 @@
               <li>
                 Each step is done, in progress, waiting, stopped, failed or a warning. The status is
                 always text: «· pågår», «· venter», «· stoppet» and «· feilet» are visible, «ferdig»
-                and «med avvik» are for screen readers, and the list variant marks a warning with a
-                warning icon. The step a stopped or failed run ended on says so, never «ferdig». The
-                step in progress has <code>aria-current="step"</code>. A step that waits shows only
-                its title.
+                and «med avvik» are for screen readers. A warning or stopped step has a warning icon
+                in the warning colour before its title, a failed step one in the danger colour, so
+                it stands apart from a normal step in every variant. The step a stopped or failed
+                run ended on says so, never «ferdig». The step in progress has
+                <code>aria-current="step"</code>. A step that waits shows only its title.
               </li>
               <li>
                 The hosted assistant shows what the run skipped or threw away as warning steps: a

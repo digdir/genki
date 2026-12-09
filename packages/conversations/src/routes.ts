@@ -139,6 +139,7 @@ const publicMessage = (m: Message, diagnostics: boolean) => ({
   ...(diagnostics && m.diagnostics !== undefined ? { diagnostics: m.diagnostics } : {}),
   ...(m.task === undefined ? {} : { task: m.task }),
   ...(m.stopped ? { stopped: true } : {}),
+  ...(m.noAnswer ? { noAnswer: true } : {}),
   ...(m.failure ? { failure: { code: m.failure.code } } : {}),
   ...(m.attachments?.length ? { attachments: m.attachments } : {}),
   ...(m.input ? { input: m.input } : {}),

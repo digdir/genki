@@ -203,6 +203,35 @@ describe('the approach card', () => {
   });
 });
 
+describe('a step that did not go as it should', () => {
+  const marked: ApproachStep[] = [
+    { id: 'understand', title: 'Forsto spørsmålet', status: 'done' },
+    { id: 'check', title: 'Hoppet over kontrollen, tiden var ute', status: 'warning' },
+    { id: 'write', title: 'Skrev svaret', status: 'stopped' },
+    { id: 'send', title: 'Sendte svaret', status: 'failed' },
+  ];
+  const flag = (title: string) => step(title).querySelector('.uib-approach-step-flag svg');
+
+  it.each([undefined, 'sections'] as const)(
+    'is drawn with the warning mark in front of its title, and a normal step is not (%s)',
+    (variant) => {
+      render(
+        <Approach
+          steps={marked}
+          working={false}
+          startedAt={started}
+          {...(variant ? { variant } : {})}
+        />,
+      );
+      expect(flag('Hoppet over kontrollen, tiden var ute')).toBeTruthy();
+      expect(flag('Skrev svaret')).toBeTruthy();
+      expect(flag('Sendte svaret')).toBeTruthy();
+      expect(flag('Forsto spørsmålet')).toBeNull();
+      expect(step('Hoppet over kontrollen, tiden var ute').dataset.status).toBe('warning');
+    },
+  );
+});
+
 describe('a run of the same step', () => {
   const run = (titles: string[], extra: Partial<ApproachStep>[] = []): ApproachStep[] =>
     titles.map((title, i) => ({ id: `s${i}`, title, status: 'done', ...extra[i] }));

@@ -187,6 +187,7 @@ export interface AskTurn {
   followUps?: string[];
   task?: string;
   stopped?: true;
+  noAnswer?: boolean;
   failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
@@ -2168,6 +2169,7 @@ export const assistantTurn = (parts: Part[], task: string): AskTurn => {
     ...figuresField(parts),
     ...planOfParts(parts),
     ...storedFollowUps(parts),
+    ...(noAnswerOf(parts) ? { noAnswer: true } : {}),
     chunks: sourcesOf(parts)
       .slice(0, 20)
       .map((r) => ({

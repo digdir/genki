@@ -127,6 +127,13 @@ const StatusMark = ({ status }: { status: ApproachStatus }) =>
     <XMarkOctagonIcon />
   ) : null;
 
+const Flag = ({ status }: { status: ApproachStatus }) =>
+  status === 'warning' || status === 'stopped' || status === 'failed' ? (
+    <span className="uib-approach-step-flag" aria-hidden="true">
+      <StatusMark status={status} />
+    </span>
+  ) : null;
+
 /** How long a line took, «2,4 s», with the duration in ISO 8601 for the machine. */
 const StepTime = ({ ms, lead = '' }: { ms: number; lead?: string }) => {
   const t = useT();
@@ -382,6 +389,7 @@ export const Approach = ({
                       data-status={step.status}
                       aria-current={step.status === 'active' ? 'step' : undefined}
                     >
+                      <Flag status={step.status} />
                       <span className="uib-approach-step-title">
                         {line.count > 1
                           ? t('approach.repeated', { title: step.title, count: line.count })
@@ -466,6 +474,7 @@ export const Approach = ({
                     data-status={step.status}
                     aria-current={step.status === 'active' ? 'step' : undefined}
                   >
+                    <Flag status={step.status} />
                     <span className="uib-approach-step-title">{titleOf(line, t)}</span>
                     {line.duration !== undefined && step.status !== 'waiting' ? (
                       <StepTime ms={line.duration} lead=" · " />

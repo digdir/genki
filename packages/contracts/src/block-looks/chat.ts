@@ -434,6 +434,7 @@ export const chatLook = {
     'answer.readingSeconds': ['names', 'seconds'],
     'answer.aborted': [],
     'answer.abortedBeforeAnswer': [],
+    'answer.abortedUnchecked': [],
     'answer.failed': [],
     'answer.assistant': [],
     'answer.modelTitle': [],
