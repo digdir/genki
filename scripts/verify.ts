@@ -84,6 +84,10 @@ export const readStamp = (root: string): string | undefined => {
 export const writeStamp = (root: string, tree: string, base?: string) =>
   writeFileSync(stampPath(root), `${base ? `${tree} ${base}` : tree}\n`);
 
+// A base given with --base need not be the merge base, so a rebase cannot be replayed from it.
+export const stampBase = (options: { base?: string }, base: string): string | undefined =>
+  options.base ? undefined : base;
+
 // Fresh for the stamped tree, or for the stamped change replayed cleanly on a later base.
 export const stampFresh = (
   stamp: string | undefined,
@@ -197,13 +201,25 @@ const folderOf = (segments: string[], topLevel: Set<string>): string | undefined
 
 const unplaced = Symbol('unplaced');
 
-// The directory a quoted path names; `unplaced` when it reaches a place no directory stands for.
+const fromDirname = /^\$\{import\.meta\.dirname\}\//;
+const fromVariable = /^\$\{[^}]*\}\//;
+
+// The directory (or root file) a quoted path names; `unplaced` when it reaches a place no directory stands for.
 const namedFolder = (
   testPath: string,
   literal: string,
   topLevel: Set<string>,
+  rootFiles: Set<string>,
 ): string | typeof unplaced | undefined => {
-  if (/\s/.test(literal) || literal.startsWith('$')) return undefined;
+  if (/\s/.test(literal)) return undefined;
+  if (fromDirname.test(literal))
+    return namedFolder(testPath, literal.replace(fromDirname, './'), topLevel, rootFiles);
+  if (fromVariable.test(literal)) {
+    const rest = literal.replace(fromVariable, '');
+    if (rest.split('/').includes('..')) return unplaced;
+    return folderOf(rest.split('/'), topLevel);
+  }
+  if (literal.startsWith('$')) return undefined;
   if (/^\.\.?\//.test(literal)) {
     const resolved = posix.normalize(posix.join(posix.dirname(testPath), literal));
     if (resolved === '.' || /^(\.\.\/)*\.\.$/.test(resolved)) return undefined;
@@ -212,7 +228,8 @@ const namedFolder = (
     const fromRoot = folderOf(literal.replace(/^(\.\.?\/)+/, '').split('/'), topLevel);
     return fromRoot ?? unplaced;
   }
-  if (!literal.includes('/') && !topLevel.has(literal)) return undefined;
+  if (!literal.includes('/'))
+    return rootFiles.has(literal) ? literal : folderOf([literal], topLevel);
   return folderOf(literal.split('/'), topLevel);
 };
 
@@ -224,10 +241,18 @@ const placeBicep = (path: string, source: string): DiskTest => {
 };
 
 // A test reads its own app, package or example (or its top-level directory) and the folders it names.
-export const placeTest = (path: string, source: string, topLevel: string[]): DiskTest => {
+export const placeTest = (
+  path: string,
+  source: string,
+  topLevel: string[],
+  rootFiles: string[] = [],
+): DiskTest => {
   if (startsBicep.test(source)) return placeBicep(path, source);
   const top = new Set(topLevel);
-  const named = [...source.matchAll(quoted)].map((match) => namedFolder(path, match[2] ?? '', top));
+  const files = new Set(rootFiles);
+  const named = [...source.matchAll(quoted)].map((match) =>
+    namedFolder(path, match[2] ?? '', top, files),
+  );
   if (named.includes(unplaced)) return { path };
   const own = folderOf(path.split('/'), new Set([...top, path.split('/')[0] ?? '']));
   const reads = named.filter((folder): folder is string => typeof folder === 'string');
@@ -237,15 +262,23 @@ export const placeTest = (path: string, source: string, topLevel: string[]): Dis
 const topLevelDirectories = (root: string) =>
   git(root, ['ls-tree', '-d', '--name-only', 'HEAD']).split('\n').filter(Boolean);
 
+const topLevelFiles = (root: string) => {
+  const directories = new Set(topLevelDirectories(root));
+  return git(root, ['ls-tree', '--name-only', 'HEAD'])
+    .split('\n')
+    .filter((name) => name && !directories.has(name));
+};
+
 export const diskTests = (root: string): DiskTest[] => {
   const topLevel = topLevelDirectories(root);
+  const rootFiles = topLevelFiles(root);
   return git(root, ['ls-files', '-z', '--', '*.test.ts', '*.test.tsx'])
     .split('\0')
     .filter((path) => testRoots.test(path) && existsSync(join(root, path)))
     .flatMap((path) => {
       const source = readFileSync(join(root, path), 'utf8');
       return readsFromDisk.test(source) || startsBicep.test(source)
-        ? [placeTest(path, source, topLevel)]
+        ? [placeTest(path, source, topLevel, rootFiles)]
         : [];
     });
 };
@@ -260,7 +293,7 @@ export const diskTestsToRun = (tests: DiskTest[], changed: string[], all: boolea
         all ||
         !reads ||
         runsEveryDiskTest(changed) ||
-        changed.some((path) => reads.some((dir) => path.startsWith(`${dir}/`))),
+        changed.some((path) => reads.some((dir) => path === dir || path.startsWith(`${dir}/`))),
     )
     .map(({ path }) => path);
 
@@ -567,7 +600,7 @@ const main = () => {
     );
 
   if (workingTree(root) !== tree) fail('the working tree changed while verify ran; run it again.');
-  writeStamp(root, tree, base);
+  writeStamp(root, tree, stampBase(options, base));
   const note = rerunNote(passedOnRerun);
   if (note) console.log(`\n${note}`);
   console.log(`\nverify green ${tree}`);

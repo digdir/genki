@@ -22,6 +22,7 @@ import {
   rerunsEverything,
   runTests,
   settleTests,
+  stampBase,
   stampFresh,
   testReporter,
   verifySteps,
@@ -158,9 +159,13 @@ describe('the verify stamp', () => {
   it('writes the stamp with the tree and the base it was verified against', () => {
     const dir = repo();
     const base = sh(dir, 'rev-parse', 'HEAD');
-    writeStamp(dir, workingTree(dir), base);
+    writeStamp(dir, workingTree(dir), stampBase({}, base));
     expect(readStamp(dir)).toBe(`${workingTree(dir)} ${base}`);
     expect(stampFresh(readStamp(dir), workingTree(dir))).toBe(true);
+  });
+
+  it('writes only the tree when verify ran against a --base given by hand', () => {
+    expect(stampBase({ base: 'abc123' }, 'abc123')).toBeUndefined();
   });
 
   it('lives in the git directory, not in the working tree', () => {
@@ -463,6 +468,51 @@ describe('the tests that read files from disk', () => {
       'scripts/all-infra.test.ts',
       'apps/api/src/portal-copy.test.ts',
     ]);
+  });
+
+  it('reads a path built from import.meta.dirname as one relative to the test', () => {
+    const keepSpec = placeTest(
+      'apps/api/src/openapi/keep-spec.test.ts',
+      'readFileSync(`${import.meta.dirname}/../../../../docs/api/openapi-v1.json`);',
+      topLevel,
+    );
+    expect(keepSpec.reads).toEqual(['apps/api', 'docs']);
+    expect(diskTestsToRun([keepSpec], ['docs/api/openapi-v1.json'], false)).toHaveLength(1);
+    const blockSpec = placeTest(
+      'packages/definitions/src/block-spec.test.ts',
+      'readdirSync(`${import.meta.dirname}/../../../apps/api/config/local/blocks`);',
+      topLevel,
+    );
+    expect(
+      diskTestsToRun([blockSpec], ['apps/api/config/local/blocks/x.yaml'], false),
+    ).toHaveLength(1);
+  });
+
+  it('runs a test that climbs out of a directory built from a variable on every change', () => {
+    const looks = placeTest(
+      'packages/ui-blocks/src/looks/looks.test.ts',
+      'readFileSync(`${src}/../../../node_modules/@digdir/designsystemet-css/dist/src/base.css`);',
+      topLevel,
+    );
+    expect(looks.reads).toBeUndefined();
+    const url = placeTest(
+      'apps/api/src/x.test.ts',
+      'readFileSync(join(import.meta.dirname, "x.json"));\nfetch(`${base}/api/services`);',
+      topLevel,
+    );
+    expect(url.reads).toEqual(['apps/api']);
+  });
+
+  it('runs a test that names a root file when that file changes', () => {
+    const readsDockerfile = placeTest(
+      'scripts/docs-bundle.test.ts',
+      "readFileSync(join(root, 'Dockerfile'), 'utf8');\nreadFileSync(join(root, 'compose.yaml'));",
+      topLevel,
+      ['Dockerfile', 'compose.yaml', 'package.json'],
+    );
+    for (const path of ['Dockerfile', 'compose.yaml'])
+      expect(diskTestsToRun([readsDockerfile], [path], false), path).toHaveLength(1);
+    expect(diskTestsToRun([readsDockerfile], ['README.md'], false)).toHaveLength(0);
   });
 
   it('runs every file-reading test after a package.json, vitest config or workflow change, and with --all', () => {
