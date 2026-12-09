@@ -138,3 +138,81 @@ describe('a step of a tool with its own data (#758)', () => {
     ]);
   });
 });
+
+describe('what the run skipped, threw away or cut, and how it ended', () => {
+  const search: StepFrame = { stage: 'tool', tool: 'search', event: 'tool/call' };
+  const write: StepFrame = { stage: 'tool', tool: 'generate_response', event: 'tool/call' };
+  const ran = (more: StepFrame[], extra: { ended?: 'stopped' | 'failed' } = {}, working = false) =>
+    stepsOf({ frames: [search, ...more], startedAt: 0, finishedAt: 1, ...extra }, working);
+
+  it('shows a check skipped for time as a warning line, and a loop out of time as its own', () => {
+    expect(
+      ran([write, { stage: 'time-budget', reason: 'finalize', skipped: ['verifier'] }]).at(-1),
+    ).toMatchObject({ title: 'Hoppet over kontrollen, tiden var ute', status: 'warning' });
+    expect(ran([{ stage: 'time-budget', reason: 'loop' }]).at(-1)).toMatchObject({
+      title: 'Tiden gikk ut',
+      status: 'warning',
+    });
+    expect(ran([{ stage: 'time-budget' }]).at(-1)?.title).toBe('Tiden gikk ut');
+  });
+
+  it('shows removed claims, a discarded draft and a cut answer, but not a renumbering', () => {
+    const titles = ran([
+      write,
+      { stage: 'answer-discarded', reason: 'unsupported-claims' },
+      { stage: 'answer-discarded', reason: 'renumbered' },
+      { stage: 'answer-discarded' },
+      { stage: 'answer-discarded', iteration: 2 },
+      { stage: 'answer-discarded', reason: 'not-covered' },
+      { stage: 'answer-truncated', maxTokens: 4000 },
+    ]).map((step) => [step.title, step.status]);
+    expect(titles).toEqual([
+      ['Lette etter steder som handler om spørsmålet', 'done'],
+      ['Skrev svaret', 'done'],
+      ['Fjernet påstander kildene ikke støtter', 'warning'],
+      ['Forkastet et utkast', 'warning'],
+      ['Forkastet et utkast', 'warning'],
+      ['Svaret ble kuttet', 'warning'],
+    ]);
+  });
+
+  it('marks a read that found nothing as a warning, and does not count its passages as read', () => {
+    const steps = ran([
+      { stage: 'tool', tool: 'read_chunks', event: 'tool/call' },
+      {
+        event: 'agent/turn-completed',
+        'tool-calls': [
+          {
+            tool: 'read_chunks',
+            args: { chunk_ids: ['a', 'b'] },
+            'result-summary': 'There is nothing to read around chunk "a": its document is gone.',
+          },
+          { tool: 'read_chunks', args: { chunk_ids: ['c'] }, 'result-summary': '[R1] Tekst' },
+        ],
+      },
+    ]);
+    expect(steps.at(-1)).toMatchObject({
+      excerptsRead: 1,
+      status: 'warning',
+      description: 'Noe kunne ikke leses',
+    });
+  });
+
+  it('marks the step a stopped or failed run ended on as stopped or failed, not done', () => {
+    expect(ran([write], { ended: 'stopped' }).map((step) => step.status)).toEqual([
+      'done',
+      'stopped',
+    ]);
+    expect(ran([write], { ended: 'failed' }).at(-1)?.status).toBe('failed');
+    expect(ran([write]).at(-1)?.status).toBe('done');
+  });
+
+  it('says a stopped step is stopped in the card', () => {
+    render(
+      <Approach steps={ran([write], { ended: 'stopped' })} working={false} startedAt={0} open />,
+    );
+    expect(document.querySelector('.uib-approach-steps')?.textContent).toContain(
+      'Skrev svaret · stoppet',
+    );
+  });
+});

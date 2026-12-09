@@ -244,6 +244,7 @@ describe('definitions from git', () => {
     createDefinitionSourcesModule([source])({
       definitions: store,
       plugins,
+      catalog: { datasetDrift: async () => [] },
     } as unknown as ModuleDeps).mount(app, {
       authenticate: async (request: Request) =>
         people[request.headers.get('authorization')?.slice(7) ?? ''],

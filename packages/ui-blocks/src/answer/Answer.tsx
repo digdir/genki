@@ -675,7 +675,11 @@ export const Answer = ({
         ) : null}
         {aborted ? (
           <Paragraph data-size="sm" variant="long" className="uib-answer-stopped">
-            {empty ? t('answer.abortedBeforeAnswer') : t('answer.aborted')}
+            {empty
+              ? t('answer.abortedBeforeAnswer')
+              : checking
+                ? t('answer.abortedUnchecked')
+                : t('answer.aborted')}
           </Paragraph>
         ) : null}
         {/* In the page while the answer comes, so a failure that ends it is announced: an alert

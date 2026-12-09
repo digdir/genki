@@ -2061,9 +2061,12 @@
         },
         "fallback": {
           "type": "string"
+        },
+        "cut": {
+          "type": "boolean"
         }
       },
-      "required": ["text", "chunks", "sources", "citeBy", "fallback"],
+      "required": ["text", "chunks", "sources", "citeBy", "fallback", "cut"],
       "additionalProperties": {}
     }
   },
@@ -3260,6 +3263,9 @@
               "type": "null"
             }
           ]
+        },
+        "cut": {
+          "type": ["boolean", "null"]
         }
       },
       "required": ["text"],

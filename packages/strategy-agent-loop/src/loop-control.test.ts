@@ -118,6 +118,34 @@ describe('gates in the agent loop', () => {
     expect(out.text).toBe('Andre [1].');
   });
 
+  it('a cited draft is never replaced by a clarifying question', async () => {
+    const out = await run({
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['x'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+            () => result('', [call('generate_response', { query: 'x' })]),
+            () => result('', [call('generate_response', { query: 'x' })]),
+          ],
+          read: [() => readSignal('gap-remaining')],
+          sufficiency: [
+            () =>
+              decision('insufficient', 'ask-clarification', {
+                clarification_question: 'Hvilken ordning mener du?',
+                options: ['A', 'B'],
+              }),
+          ],
+          synth: [() => 'Første [1].', () => 'Andre [1].'],
+        },
+      },
+    });
+
+    expect(out.clarification).toBeUndefined();
+    expect(out.text).toBe('Andre [1].');
+    expect(out.sources.length).toBeGreaterThan(0);
+  });
+
   it('a judge that is unsure lets the draft stand', async () => {
     const out = await run({
       scripts: {

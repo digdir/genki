@@ -8,6 +8,7 @@ import {
   partialPolicies,
   segmentAnswer,
   stripPageMarkers,
+  truncatedNotes,
   verdictBatches,
   verifiedAnswer,
   verifierRequest,
@@ -24,6 +25,7 @@ const checkInput = z.looseObject({
   chunks: z.array(chunkSchema).nullish(),
   query: z.string().nullish(),
   citeBy: z.enum(['document', 'excerpt']).nullish(),
+  cut: z.boolean().nullish(),
 });
 
 const checkParams = z.strictObject({
@@ -39,6 +41,32 @@ const asVerifier = (ctx: BlockContext): BlockContext => {
   return id && ctx.config.model
     ? { ...ctx, config: { ...ctx.config, model: { ...ctx.config.model, primary: id } } }
     : ctx;
+};
+
+const removedNotes = {
+  nb: {
+    one: 'Én påstand uten støtte i kildene er tatt ut av svaret.',
+    other: (count: number) => `${count} påstander uten støtte i kildene er tatt ut av svaret.`,
+  },
+  en: {
+    one: 'One claim without support in the sources was removed from the answer.',
+    other: (count: number) =>
+      `${count} claims without support in the sources were removed from the answer.`,
+  },
+};
+
+const languageOf = (ctx: BlockContext) => {
+  const languages = (ctx.config as { languages?: unknown }).languages;
+  return Array.isArray(languages) && languages[0] === 'en' ? 'en' : 'nb';
+};
+
+const notesOf = (ctx: BlockContext, removed: number, cut: boolean) => {
+  const language = languageOf(ctx);
+  const removedNote = removedNotes[language];
+  return [
+    ...(removed === 1 ? [removedNote.one] : removed > 1 ? [removedNote.other(removed)] : []),
+    ...(cut ? [truncatedNotes[language]] : []),
+  ];
 };
 
 const markedInOrder = (text: string, chunks: FlowChunk[], citeBy: 'document' | 'excerpt') => {
@@ -127,8 +155,21 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
       citations.map((c) => c.chunkId),
       { checked: checked.claims, supported: checked.claims - checked.removed },
     );
+    if (checked.removed > 0 && outcome !== 'not-covered')
+      yield {
+        type: 'kernel.notice',
+        data: {
+          stage: 'answer-discarded',
+          step: ctx.step,
+          reason: 'unsupported-claims',
+          removed: checked.removed,
+        },
+      };
+    const kept = shown?.text ?? checked.text;
+    const notes =
+      outcome === 'not-covered' ? [] : notesOf(ctx, checked.removed, input.cut === true);
     return {
-      text: outcome === 'not-covered' ? '' : (shown?.text ?? checked.text),
+      text: outcome === 'not-covered' ? '' : [kept, ...notes].filter(Boolean).join('\n\n'),
       ...(input.citeBy === 'excerpt' ? { meta: { citeBy: 'excerpt' } } : {}),
       outcome,
       citations,

@@ -953,6 +953,15 @@
             <h2>What we have learned</h2>
             <ul>
               <li>
+                On 9 December 2026 an audit found that a marker whose excerpt was missing from the
+                sources was left out of <code>markers</code> but stayed in the text as «[5]». In an
+                answer that cites by markers, an unlisted <code>[N]</code> no higher than its
+                highest listed marker is now drawn as nothing; a higher one stays text, as «Se punkt
+                [12]». A stopped answer that was being checked says «Du stoppet kontrollen, så
+                svaret er ikke sjekket mot kildene.», and the Kildeliste credits a lookup's data
+                also when it made no figure.
+              </li>
+              <li>
                 In one of eight Kunnskapsassistenten runs from 30 November 2026 the model wrote its
                 own superscript footnotes, ¹ to ²³, that led to no source. With
                 <code>strictAnswers</code> the strategy drops them before the citations are checked,

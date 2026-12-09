@@ -153,7 +153,7 @@ const known: Record<string, Record<string, string[]>> = {
     'scope-router.yaml': ['route'],
     'search-only.yaml': ['retrieve'],
     'simple-answer.yaml': ['answer-model'],
-    'sparring.yaml': ['route', 'rewrite', 'check', 'run', 'direct'],
+    'sparring.yaml': ['route', 'run', 'direct'],
     't-agent-rag.yaml': ['agent'],
     't-ai-overview.yaml': ['retrieve', 'synthesize'],
     't-altinn-docs-tuned.yaml': ['agent'],

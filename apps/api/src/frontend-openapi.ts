@@ -612,6 +612,12 @@ const StoredMessage = z
       .describe(
         'Assistant messages whose run was cancelled: `text` is what the run had made by then, without sources. A stopped answer is left out of the history later questions get.',
       ),
+    noAnswer: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Assistant messages where the service found no answer, as `no_answer` marked it when it streamed.',
+      ),
     failure: z
       .object({ code: z.string() })
       .optional()
