@@ -457,6 +457,8 @@ interface SwitchSpec {
   generation: string;
   embedding?: DatasetConfig['embedding'];
   options?: Record<string, unknown>;
+  /** A rebuild's chunking, which its runs fill the new generation with (issue 1237). */
+  chunking?: unknown;
   /** A copy's naming and named documents, decided at its start (#366). */
   copy?: { ids?: CopyIds; documents?: string[] };
 }
@@ -621,6 +623,10 @@ const knowledgeHandlers =
         switchDataset: async (run, signal) => {
           const spec = await switchOfRun(run);
           return spec && spec.dataset === run.dataset ? switchedDataset(spec, signal) : undefined;
+        },
+        switchChunking: async (run) => {
+          const spec = await switchOfRun(run);
+          return spec && spec.dataset === run.dataset ? spec.chunking : undefined;
         },
         generationExists: async (generation: string) =>
           Boolean(
