@@ -141,7 +141,7 @@ const Meta = ({ text: shown, before: other }: { text: string; before: string | u
   );
 };
 
-const usePanel = (own = false, part: 'all' | 'text' = 'text') => {
+const usePanel = (own = false, part: 'all' | 'text' = 'text', labelHidden = false) => {
   const t = useT();
   const { api, tenant, definition, patch, readOnly } = useServiceV3();
   const inherited = useInheritedHouseStyle(api, tenant);
@@ -161,6 +161,7 @@ const usePanel = (own = false, part: 'all' | 'text' = 'text') => {
         ? {
             textLabel: t('v3Setup.instructionsOwnText'),
             textHelp: t('v3Setup.instructionsOwnDesc'),
+            textLabelHidden: labelHidden,
             rows: 4,
           }
         : {})}
@@ -220,9 +221,9 @@ export const LanguageTexts = () => {
 const MainLanguageText = ({ foot }: { foot: (language: AnswerLanguage) => ReactNode }) => {
   const { definition } = useServiceV3();
   const language = languagesOf(definition.spec)[0] ?? 'nb';
-  const panel = usePanel(true);
+  const panel = usePanel(true, 'text', true);
   return (
-    <div className="v3-setup-languages">
+    <div className="v3-setup-languages v3-setup-own-text">
       {panel(language)}
       {foot(language)}
     </div>
@@ -299,24 +300,6 @@ const OwnInstructions = () => {
   const steps = useInstructionSteps();
   return (
     <>
-      {steps.map((step) =>
-        step.text ? (
-          <Details
-            key={step.id}
-            data-size="sm"
-            className="v3-setting-details v3-setup-instr-builtin"
-          >
-            <Details.Summary>
-              {t('v3Setup.instructionsBuiltIn', { name: step.name })}
-            </Details.Summary>
-            <Details.Content>
-              <div className="v3-setup-instr v3-setup-instr-read" tabIndex={0}>
-                {step.text}
-              </div>
-            </Details.Content>
-          </Details>
-        ) : null,
-      )}
       <MainLanguageText
         foot={(language) => (
           <div className="v3-setup-instr-foot">
@@ -334,6 +317,26 @@ const OwnInstructions = () => {
           </div>
         )}
       />
+      {steps.map((step) =>
+        step.text ? (
+          <Details
+            key={step.id}
+            data-size="sm"
+            className="v3-setting-details v3-setup-instr-builtin"
+          >
+            <Details.Summary>
+              {steps.length > 1
+                ? t('v3Setup.instructionsBuiltInNamed', { name: step.name })
+                : t('v3Setup.instructionsBuiltIn')}
+            </Details.Summary>
+            <Details.Content>
+              <div className="v3-setup-instr v3-setup-instr-read" tabIndex={0}>
+                {step.text}
+              </div>
+            </Details.Content>
+          </Details>
+        ) : null,
+      )}
     </>
   );
 };

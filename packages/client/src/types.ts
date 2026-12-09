@@ -56,6 +56,18 @@ export interface Source {
   excerpt?: string;
   version?: string;
   publishedAt?: string;
+  publisher?: string;
+  documentType?: string;
+  concernedYear?: number;
+  kind?: 'lookup';
+  credit?: SourceCredit;
+  own?: 'conversation' | 'kept';
+}
+
+export interface SourceCredit {
+  text: string;
+  licence?: string;
+  url?: string;
 }
 
 /** The words a marker rests on, found word for word in its excerpt's text (W3C TextQuoteSelector). */

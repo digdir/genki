@@ -489,6 +489,26 @@
                   <td>the list: the spinner (pinned)</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-approach-mark-warning-background</code></td>
+                  <td><code>--ds-color-warning-surface-tinted</code></td>
+                  <td>the list: a warning step's mark</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-warning-color</code></td>
+                  <td><code>--ds-color-warning-text-subtle</code></td>
+                  <td>the list: a warning step's icon</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-failed-background</code></td>
+                  <td><code>--ds-color-danger-surface-tinted</code></td>
+                  <td>the list: a failed step's mark</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-failed-color</code></td>
+                  <td><code>--ds-color-danger-text-subtle</code></td>
+                  <td>the list: a failed step's icon</td>
+                </tr>
+                <tr>
                   <td><code>--genai-approach-entry-gap</code></td>
                   <td><code>--ds-size-1</code></td>
                   <td>the list: between a step's title and its line</td>
@@ -580,6 +600,15 @@
                 <code>budget.answerSeconds</code>, which finishing steps were skipped.
               </li>
               <li>
+                <code>budget.seconds</code> stops the agent's model calls that are still waiting
+                when the time runs out: a model round ends as «Stoppet da tiden var brukt opp» and
+                the agent answers from what it read, and a check of what was read that has not come
+                back counts as no verdict, so an answer the model already wrote stands. Before this,
+                the limit was only checked between rounds: in a golden set run on 8 December 2026
+                with Borealis through the AI gateway, 6 of 45 runs waited on one model call or check
+                until the run's own limit of 300 seconds failed them, with no answer.
+              </li>
+              <li>
                 In the ka-agent-test smoke test on 9 December 2026, every sentence check read «0 av
                 N peker på setninger i kilden» on answers the agent wrote itself, where no sentence
                 can carry a quote, and «Svarutkast forkastet» showed on answers that were delivered
@@ -588,6 +617,14 @@
                 claims are «Påstander tatt ut». A verifier step that could not check the answer
                 lists why, for those who see the details. A guard step whose tokens add up from
                 several model calls, such as a verifier in batches, shows each call.
+              </li>
+              <li>
+                In the smoke test after the deploy of 9 December 2026, the agent wrote a cited draft
+                from two documents it had read, and the judge of the sources asked the user to
+                clarify instead. The draft was discarded and the answer was a question with no
+                sources. A judge that wants a clarification after a cited draft now gives the agent
+                its one repair pass, as a rejected cited draft already got, so the run ends with a
+                cited answer.
               </li>
               <li>
                 Hypothesis: A4 works best. It allows for the filter changing, and the placement
@@ -628,9 +665,20 @@
                 again in a row as one step, so it draws no count.
               </li>
               <li>
-                Each step is done, in progress or waiting. The status is always text: «· pågår» and
-                «· venter» are visible, «ferdig» is for screen readers. The step in progress has
-                <code>aria-current="step"</code>. A step that waits shows only its title.
+                Each step is done, in progress, waiting, stopped, failed or a warning. The status is
+                always text: «· pågår», «· venter», «· stoppet» and «· feilet» are visible, «ferdig»
+                and «med avvik» are for screen readers, and the list variant marks a warning with a
+                warning icon. The step a stopped or failed run ended on says so, never «ferdig». The
+                step in progress has <code>aria-current="step"</code>. A step that waits shows only
+                its title.
+              </li>
+              <li>
+                The hosted assistant shows what the run skipped or threw away as warning steps: a
+                check skipped for time («Hoppet over kontrollen, tiden var ute»), a loop out of time
+                («Tiden gikk ut»), claims taken out («Fjernet påstander kildene ikke støtter»), a
+                discarded draft («Forkastet et utkast») and a cut answer («Svaret ble kuttet»). A
+                renumbering of markers is not shown. A read that found nothing is a warning with
+                «Noe kunne ikke leses», and its passages are not counted as read.
               </li>
               <li>
                 One polite live region says «Steg 4 av 7: …» when the step in progress changes,
@@ -685,7 +733,16 @@
                 Avansert › Teknikk with the strategy's other settings. The Teknikk card's chips
                 («Spørsmål → Svar») open «Brukeren sender» and «Resultat» in the card; Modell's
                 «Detaljer» has «Reservemodell» with «Endre», and a service whose variants use
-                different models gets one line pointing to Avansert › Varianter.
+                different models gets one line pointing to Avansert › Varianter. The Teknikk card
+                names the technique by its recipe title in the reader's language («Svar kort med
+                kilder»), and has one «Bytt teknikk» that opens the technique chooser on the page;
+                where the chooser cannot bind the service, the same button goes to Katalog.
+              </li>
+              <li>
+                Oppsett has Kunnskap (document collections) and Verktøy (platform and integration
+                tools) as two sections, each with its own «Legg til fra Katalog». Instruksjoner
+                shows the service's own text right under the lead, with the technique's built-in
+                instruction folded away under «Kommer i tillegg til standardinstruksen».
               </li>
               <li>
                 When the agent asks for several searches or reads in one round, they run at once (at

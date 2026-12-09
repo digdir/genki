@@ -106,6 +106,10 @@ jobs:
         with:
           driver-opts: image=moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c
       - run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - if: steps.have.outputs.api == '' || steps.have.outputs.worker == '' || steps.have.outputs.apps == '' || steps.have.outputs.recorder == ''
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - if: steps.have.outputs.api == '' || steps.have.outputs.worker == '' || steps.have.outputs.apps == '' || steps.have.outputs.recorder == ''
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - id: api
         if: steps.have.outputs.api == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -121,6 +125,16 @@ jobs:
         with:
           subject-name: ${{ steps.registry.outputs.server }}/genai-api
           subject-digest: ${{ steps.api.outputs.digest }}
+      - if: steps.api.outputs.digest != ''
+        env:
+          IMAGE: ${{ steps.registry.outputs.server }}/genai-api@${{ steps.api.outputs.digest }}
+        run: node scripts/cbom.ts --image "$IMAGE" --out "$RUNNER_TEMP/cbom-api.json"
+      - if: steps.api.outputs.digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.registry.outputs.server }}/genai-api
+          subject-digest: ${{ steps.api.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/cbom-api.json
       - id: worker
         if: steps.have.outputs.worker == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -136,6 +150,16 @@ jobs:
         with:
           subject-name: ${{ steps.registry.outputs.server }}/genai-worker
           subject-digest: ${{ steps.worker.outputs.digest }}
+      - if: steps.worker.outputs.digest != ''
+        env:
+          IMAGE: ${{ steps.registry.outputs.server }}/genai-worker@${{ steps.worker.outputs.digest }}
+        run: node scripts/cbom.ts --image "$IMAGE" --out "$RUNNER_TEMP/cbom-worker.json"
+      - if: steps.worker.outputs.digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.registry.outputs.server }}/genai-worker
+          subject-digest: ${{ steps.worker.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/cbom-worker.json
       - id: apps
         if: steps.have.outputs.apps == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -151,6 +175,16 @@ jobs:
         with:
           subject-name: ${{ steps.registry.outputs.server }}/genai-apps
           subject-digest: ${{ steps.apps.outputs.digest }}
+      - if: steps.apps.outputs.digest != ''
+        env:
+          IMAGE: ${{ steps.registry.outputs.server }}/genai-apps@${{ steps.apps.outputs.digest }}
+        run: node scripts/cbom.ts --image "$IMAGE" --out "$RUNNER_TEMP/cbom-apps.json"
+      - if: steps.apps.outputs.digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.registry.outputs.server }}/genai-apps
+          subject-digest: ${{ steps.apps.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/cbom-apps.json
       - id: recorder
         if: steps.have.outputs.recorder == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -166,6 +200,16 @@ jobs:
         with:
           subject-name: ${{ steps.registry.outputs.server }}/genai-recorder
           subject-digest: ${{ steps.recorder.outputs.digest }}
+      - if: steps.recorder.outputs.digest != ''
+        env:
+          IMAGE: ${{ steps.registry.outputs.server }}/genai-recorder@${{ steps.recorder.outputs.digest }}
+        run: node scripts/cbom.ts --image "$IMAGE" --out "$RUNNER_TEMP/cbom-recorder.json"
+      - if: steps.recorder.outputs.digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.registry.outputs.server }}/genai-recorder
+          subject-digest: ${{ steps.recorder.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/cbom-recorder.json
       # The Docling server (docker/docling): the parser benchmark winner's Docling and Tesseract on Debian, packages locked.
       - id: docling
         if: steps.have.outputs.docling == ''

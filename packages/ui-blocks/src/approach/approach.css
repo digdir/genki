@@ -217,6 +217,19 @@
     color: var(--genai-approach-mark-pending-color, var(--ds-color-neutral-text-subtle));
   }
 
+  .uib-approach-list > li[data-status='warning'] > .uib-approach-mark {
+    background: var(
+      --genai-approach-mark-warning-background,
+      var(--ds-color-warning-surface-tinted)
+    );
+    color: var(--genai-approach-mark-warning-color, var(--ds-color-warning-text-subtle));
+  }
+
+  .uib-approach-list > li[data-status='failed'] > .uib-approach-mark {
+    background: var(--genai-approach-mark-failed-background, var(--ds-color-danger-surface-tinted));
+    color: var(--genai-approach-mark-failed-color, var(--ds-color-danger-text-subtle));
+  }
+
   .uib-approach-entry {
     display: flex;
     flex-direction: column;

@@ -66,6 +66,7 @@ export interface Turn {
   askedAt: number;
   /** The names of the files sent with the question (#1170). */
   attachments?: readonly string[] | undefined;
+  running?: boolean | undefined;
   /** The plan it started or the answer it rewrote, sent again when it is regenerated. */
   steering?: TurnSteering | undefined;
   mode?: string | false | undefined;
@@ -408,6 +409,10 @@ interface WireSource {
   kind?: string;
   /** The person's own file: «conversation» for one sent in this chat, «kept» for a kept one (#1377). */
   own?: unknown;
+  concerned_year?: unknown;
+  concernedYear?: unknown;
+  documentType?: string;
+  credit?: unknown;
 }
 
 interface ApiChunk {
@@ -438,6 +443,8 @@ interface ApiMessage {
   runState?: unknown;
   followUps?: unknown;
   stopped?: boolean;
+  noAnswer?: unknown;
+  no_answer?: unknown;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -446,6 +453,22 @@ const corpusOf = (tags: readonly string[]) =>
 
 const wholePage = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+
+const concernedYearField = (raw: unknown) =>
+  typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? { concernedYear: raw } : {};
+
+const creditField = (raw: unknown) => {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const { text, licence, url } = raw as Record<string, unknown>;
+  if (typeof text !== 'string' || !text.trim()) return {};
+  return {
+    credit: {
+      text: text.trim(),
+      ...(typeof licence === 'string' && licence.trim() ? { licence: licence.trim() } : {}),
+      ...(typeof url === 'string' && /^https?:\/\//i.test(url) ? { url } : {}),
+    },
+  };
+};
 
 /**
  * One source as the blocks take it. A title it lacks stays empty, for the blocks to name in the
@@ -458,7 +481,8 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
   const documentId = raw.documentId ?? raw.document_id;
   const publishedAt = raw.publishedAt ?? raw.published_at;
   const publisher = typeof raw.publisher === 'string' ? raw.publisher.trim() : undefined;
-  const documentType = typeof raw.document_type === 'string' ? raw.document_type.trim() : undefined;
+  const type = raw.documentType ?? raw.document_type;
+  const documentType = typeof type === 'string' ? type.trim() : undefined;
   const url = raw.url ?? (documentId ? documentLink(corpus, documentId) : undefined);
   const minted = (excerpt: number) => `minted:${documentId ?? `source-${at}`}:${excerpt}`;
   return {
@@ -471,6 +495,8 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
     ...(publisher ? { publisher } : {}),
     ...(documentType ? { documentType } : {}),
     ...(raw.kind === 'lookup' ? { kind: 'lookup' as const } : {}),
+    ...(raw.kind === 'lookup' ? creditField(raw.credit) : {}),
+    ...concernedYearField(raw.concernedYear ?? raw.concerned_year),
     ...(raw.own === 'conversation' || raw.own === 'kept' ? { own: raw.own } : {}),
     excerpts: (raw.excerpts ?? []).map((e, i) => {
       const text = e.text ?? '';
@@ -629,6 +655,7 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
     ...figuresField(message.figures),
     ...planField(message.plan),
     ...followUpsField(message.followUps),
+    ...(message.noAnswer === true || message.no_answer === true ? { noAnswer: true } : {}),
   };
   if (message.sources && message.sources.length > 0) {
     const sources = message.sources.map((s, at) => sourceFromWire(s, corpus, at));
@@ -662,14 +689,18 @@ const withoutRetriedAttempts = (messages: readonly ApiMessage[]): ApiMessage[] =
     const text = m.text.trim().replace(/\s+/g, ' ');
     return typeof refined === 'string' ? `${text}\u0000${refined}` : text;
   };
-  const lastAsked = new Map<string, number>();
-  messages.forEach((m, at) => {
-    if (m.role === 'user') lastAsked.set(question(m), at);
-  });
+  const asked = messages.flatMap((m, at) => (m.role === 'user' ? [at] : []));
+  const retried = new Set(
+    asked.filter((at, i) => {
+      const now = messages[at];
+      const next = messages[asked[i + 1] ?? -1];
+      return now !== undefined && next !== undefined && question(next) === question(now);
+    }),
+  );
   const kept: ApiMessage[] = [];
   let dropping = false;
   messages.forEach((m, at) => {
-    if (m.role === 'user') dropping = lastAsked.get(question(m)) !== at;
+    if (m.role === 'user') dropping = retried.has(at);
     if (!dropping) kept.push(m);
   });
   return kept;
@@ -1021,6 +1052,7 @@ export const createGenkiApi = ({
             askedAt: message.created,
             ...(attachments.length ? { attachments } : {}),
             ...(steering ? { steering } : {}),
+            ...(message.runState === 'running' ? { running: true } : {}),
             ...(message.runState === 'failed' || message.runState === 'cancelled'
               ? {
                   answer: {

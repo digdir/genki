@@ -94,9 +94,9 @@ afterEach(() => {
 });
 
 describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
-  it('orders the landing view as what the service does, its sources, how it works and its model', async () => {
+  it('orders the landing view as what the service does, its knowledge, its tools, how it works and its model', async () => {
     await openSetup();
-    const order = ['Om tjenesten', 'Instruksjoner', 'Kunnskap og verktøy', 'Teknikk', 'Modell'];
+    const order = ['Om tjenesten', 'Instruksjoner', 'Kunnskap', 'Verktøy', 'Teknikk', 'Modell'];
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent ?? '');
     expect(titles.filter((title) => order.includes(title))).toEqual(order);
   });
@@ -201,7 +201,8 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
   it('Oppsett keeps Katalog closed behind «Legg til fra Katalog» once the service has sources', async () => {
     await openSetup();
     expect(screen.queryByPlaceholderText('Søk i Katalog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til fra Katalog' }));
+    const knowledge = await section('Kunnskap');
+    fireEvent.click(within(knowledge).getByRole('button', { name: 'Legg til fra Katalog' }));
     const box = (await screen.findByPlaceholderText('Søk i Katalog')).closest(
       '.v3-setup-catalog',
     ) as HTMLElement;
@@ -213,14 +214,15 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     ).not.toHaveLength(0);
   });
 
-  it('names a Katalog integration tool by its short name and moves focus to the next item after «Legg til»', async () => {
+  it('names a Katalog integration tool under Verktøy by its short name and moves focus to the next item after «Legg til»', async () => {
     await openSetup();
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til fra Katalog' }));
+    const tools = await section('Verktøy');
+    fireEvent.click(within(tools).getByRole('button', { name: 'Legg til fra Katalog' }));
     const search = await screen.findByPlaceholderText('Søk i Katalog');
     const box = search.closest('.v3-setup-catalog') as HTMLElement;
     fireEvent.change(search, { target: { value: 'arkiv' } });
-    const tools = await within(box).findByRole('list', { name: 'Verktøy' });
-    fireEvent.click(within(tools).getByRole('button', { name: 'Legg til arkiv.sok' }));
+    const list = await within(box).findByRole('list', { name: 'Verktøy' });
+    fireEvent.click(within(list).getByRole('button', { name: 'Legg til arkiv.sok' }));
     await waitFor(() =>
       expect(document.activeElement?.getAttribute('aria-label')).toBe('Legg til arkiv.hent'),
     );
@@ -244,11 +246,9 @@ describe('asking about a section of Oppsett', { timeout: 20_000 }, () => {
       { timeout: 15_000 },
     );
     const before = (instructions as HTMLTextAreaElement).value;
-    fireEvent.click(screen.getByRole('button', { name: 'Spør om Kunnskap og verktøy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Spør om Kunnskap' }));
     const composer = await screen.findByRole('textbox', { name: 'Spørsmål om tjenesten' });
-    expect(composer.getAttribute('placeholder')).toBe(
-      'Hvilken kunnskap eller hvilke verktøy mangler tjenesten?',
-    );
+    expect(composer.getAttribute('placeholder')).toBe('Hvilken kunnskap mangler tjenesten?');
     expect((composer as HTMLTextAreaElement).value).toBe('');
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(asked).toEqual([]);
@@ -337,7 +337,7 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
     const how = await section('Teknikk');
     await waitFor(() => expect(wayCardTag(how)).toBe('Anbefalt'));
     expect(markerOf(how)).toBe('');
-    for (const name of ['Instruksjoner', 'Kunnskap og verktøy', 'Om tjenesten'])
+    for (const name of ['Instruksjoner', 'Kunnskap', 'Verktøy', 'Om tjenesten'])
       expect(markerOf(await section(name))).toBe('');
     expect(screen.queryByText('Endret fra anbefalt')).toBeNull();
   });

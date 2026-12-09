@@ -100,6 +100,11 @@ describe('the sources block', () => {
     expect(screen.getByText(/Publisert 1\. mars 2022/)).toBeTruthy();
   });
 
+  it('says which year a document concerns beside when it was published', () => {
+    render(<Sources sources={[{ ...nkom, concernedYear: 2021 }]} corpus="Kudos" />);
+    expect(screen.getByText(/Gjelder 2021 · Publisert 1\. mars 2022/)).toBeTruthy();
+  });
+
   it('names each document by its title and never by a number', () => {
     draw({ citations: cite('kudos::2021-2') });
     const heading = screen.getByRole('heading', { level: 3, name: nkom.title });

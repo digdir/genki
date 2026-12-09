@@ -38,6 +38,7 @@ const saveDelayMs = 600;
 /** The reader's memory in the service, kept on screen and saved as they change it. */
 export const useUserMemory = (api: MemoryApi | undefined, service: string) => {
   const [view, setView] = useState<MemoryView>();
+  const [failed, setFailed] = useState<'save' | 'load'>();
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef<AboutYouFields>({});
   const saving = useRef<Promise<unknown>>(Promise.resolve());
@@ -48,14 +49,16 @@ export const useUserMemory = (api: MemoryApi | undefined, service: string) => {
       const given = await api.load(service);
       const loaded = given?.offers && Array.isArray(given.memories) ? given : undefined;
       setView(loaded);
+      setFailed((was) => (was === 'load' ? undefined : was));
       if (loaded) latest.current = loaded.about;
     } catch {
-      setView(undefined);
+      setFailed('load');
     }
   }, [api, service]);
 
   useEffect(() => {
     setView(undefined);
+    setFailed(undefined);
     void refresh();
     return () => clearTimeout(pending.current);
   }, [refresh]);
@@ -68,7 +71,10 @@ export const useUserMemory = (api: MemoryApi | undefined, service: string) => {
       setView((was) => was && { ...was, about: next });
       clearTimeout(pending.current);
       pending.current = setTimeout(() => {
-        saving.current = api.saveAbout(service, next).catch(() => undefined);
+        saving.current = api.saveAbout(service, next).then(
+          () => setFailed(undefined),
+          () => setFailed('save'),
+        );
       }, at);
     },
     [api, service],
@@ -77,32 +83,38 @@ export const useUserMemory = (api: MemoryApi | undefined, service: string) => {
   const without = (id: string) =>
     setView((was) => was && { ...was, memories: was.memories.filter((m) => m.id !== id) });
 
+  const unsaved = () => {
+    setFailed('save');
+    return refresh();
+  };
+
   if (!api || !view) return undefined;
   return {
     ...view,
+    failed,
     refresh,
     changeAbout,
     setRemember: (remember: boolean) => {
       setView((was) => was && { ...was, remember });
-      void api.setRemember(service, remember).catch(() => refresh());
+      void api.setRemember(service, remember).catch(unsaved);
     },
     edit: (id: string, text: string) => {
       setView(
         (was) =>
           was && { ...was, memories: was.memories.map((m) => (m.id === id ? { ...m, text } : m)) },
       );
-      void api.edit(service, id, text).catch(() => refresh());
+      void api.edit(service, id, text).catch(unsaved);
     },
     forget: async (id: string) => {
       without(id);
-      await api.forget(service, id).catch(() => refresh());
+      await api.forget(service, id).catch(unsaved);
     },
     forgetAll: () => {
       clearTimeout(pending.current);
       latest.current = {};
       setView((was) => was && { ...was, about: {}, memories: [] });
       // After a save already sent, so it cannot bring «Om deg» back.
-      void saving.current.then(() => api.forgetAll(service)).catch(() => refresh());
+      void saving.current.then(() => api.forgetAll(service)).catch(unsaved);
     },
   };
 };

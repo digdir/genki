@@ -26,7 +26,7 @@ import {
   type SetupNotice,
 } from './setup-parts';
 import { LanguageSetting } from './setup-language';
-import { SourcesSection } from './setup-sources';
+import { SourcesSection, ToolsSection } from './setup-sources';
 import { V3Layout } from './layout';
 import './setup.css';
 import { setupAreaOf } from './tabs';
@@ -143,6 +143,7 @@ export const SetupV3 = () => {
             }}
           />
           <SourcesSection />
+          <ToolsSection />
           <HowSection
             schema={schema}
             marker={markerFor('how', rec)}

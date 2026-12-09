@@ -68,6 +68,22 @@ export const approachLook = {
       type: 'textColor',
       default: 'color.neutral.text-subtle',
     },
+    '--genai-approach-mark-warning-background': {
+      type: 'surfaceColor',
+      default: 'color.warning.surface-tinted',
+    },
+    '--genai-approach-mark-warning-color': {
+      type: 'textColor',
+      default: 'color.warning.text-subtle',
+    },
+    '--genai-approach-mark-failed-background': {
+      type: 'surfaceColor',
+      default: 'color.danger.surface-tinted',
+    },
+    '--genai-approach-mark-failed-color': {
+      type: 'textColor',
+      default: 'color.danger.text-subtle',
+    },
     '--genai-approach-mark-radius': { type: 'radius', default: 'radius.full' },
     '--genai-approach-mark-size': { type: 'size', default: 'size.6' },
     '--genai-approach-note-color': { type: 'textColor', default: 'color.accent.text-default' },
