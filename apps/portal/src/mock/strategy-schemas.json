@@ -670,6 +670,89 @@
           "x-widget": "text",
           "x-right": "manage-services"
         },
+        "readBeforeDecline": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Les før avslag",
+            "en": "Read before declining"
+          },
+          "x-help": {
+            "nb": "Avslår agenten uten å ha lest noe, bes den lese de beste treffene først.",
+            "en": "When the agent declines without reading anything, it is asked to read the best hits first."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
+        "declineNote": {
+          "type": "object",
+          "properties": {
+            "searched": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "x-label": {
+                "nb": "Hva det ble søkt etter",
+                "en": "What was searched for"
+              },
+              "x-help": {
+                "nb": "{queries} blir søkene.",
+                "en": "{queries} becomes the searches."
+              },
+              "x-widget": "text"
+            },
+            "closest": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "x-label": {
+                "nb": "Det nærmeste som finnes",
+                "en": "The closest there is"
+              },
+              "x-help": {
+                "nb": "{documents} blir dokumentene som ble lest.",
+                "en": "{documents} becomes the documents that were read."
+              },
+              "x-widget": "text"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Tillegg til avslaget",
+            "en": "Added to a decline"
+          },
+          "x-help": {
+            "nb": "Legges etter svaret når kildene ikke dekker spørsmålet.",
+            "en": "Comes after the answer when the sources do not cover the question."
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
+        },
+        "gapCitations": {
+          "type": "string",
+          "enum": ["writer", "judge", "pages"],
+          "x-label": {
+            "nb": "Kildehenvisninger der de mangler",
+            "en": "Citations where they are missing"
+          },
+          "x-enumLabels": {
+            "writer": {
+              "nb": "Med svarmodellen",
+              "en": "With the answer model"
+            },
+            "judge": {
+              "nb": "Med modellen for egenvurdering",
+              "en": "With the self-check model"
+            },
+            "pages": {
+              "nb": "Bare ut fra sidetall",
+              "en": "From page numbers only"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
         "instructionsInAnswer": {
           "type": "boolean",
           "x-label": {

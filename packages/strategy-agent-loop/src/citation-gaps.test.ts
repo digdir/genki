@@ -79,6 +79,46 @@ describe('citing every factual block of an excerpt answer', () => {
     expect(gapNotice(out)).toMatchObject({ uncited: 0, cited: 4 });
   });
 
+  it('counts the paragraphs the gap call cited, so the run log can say what the call did', async () => {
+    const out = await answer(storeOf(sick, turnover, budget, waiting), [partly, fully]);
+
+    expect(gapNotice(out)).toMatchObject({ filled: 3, uncited: 0 });
+  });
+
+  it('makes no gap call when gapCitations is pages, and still counts the gaps', async () => {
+    const config = byExcerpt();
+    const out = await answer(storeOf(sick, turnover, budget, waiting), [partly, fully], {
+      config: { ...config, strategy: { ...config.strategy, gapCitations: 'pages' } },
+    });
+
+    expect(synths(out)).toHaveLength(1);
+    expect(out.text).toBe(partly);
+    expect(gapNotice(out)).toMatchObject({ uncited: 3 });
+    expect(gapNotice(out)?.filled).toBeUndefined();
+  });
+
+  it('asks the judge model, not the answer model, for the gap call when gapCitations is judge', async () => {
+    const config = byExcerpt();
+    const out = await run({
+      retrieval: retrieval({}, storeOf(sick, turnover, budget, waiting)).impl,
+      config: {
+        ...config,
+        strategy: { ...config.strategy, gapCitations: 'judge' },
+        model: { ...config.model, roles: { judge: 'fallback' } },
+      },
+      scripts: {
+        primary: { loop: readThem(['c1', 'c2', 'c3', 'c4']), synth: [() => partly] },
+        fallback: { loop: [], synth: [() => fully] },
+      },
+    });
+
+    expect(out.seen.filter((s) => s.kind === 'synth').map((s) => s.model)).toEqual([
+      'primary',
+      'fallback',
+    ]);
+    expect(out.text).toBe(fully);
+  });
+
   it('gives «(s. 25)» the [N] of the one read excerpt of a cited document that covers page 25, and puts the page after it', async () => {
     const out = await answer(storeOf(sick, turnover), [
       'Sykefraværet var 5,1 prosent [1].\n\nTurnover var 8 prosent (s. 25).',

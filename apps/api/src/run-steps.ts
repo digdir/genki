@@ -276,6 +276,7 @@ const counted = (
     | 'steps.documents'
     | 'steps.sources'
     | 'steps.uncitedBlocks'
+    | 'steps.gapsFilled'
     | 'steps.adjustedDeadMarkers',
   n: number,
 ) => t(key, { count: n });
@@ -770,7 +771,7 @@ export class RunMapper {
         if (cost) this.charge(host, cost);
       }
       const end = step.at + (step.durationSeconds ?? 0);
-      const modelBlocks = host.blocks.filter((b) => b.usage);
+      const modelBlocks = this.pendingUsage.flatMap((s) => s.blocks.filter((b) => b.usage));
       Object.assign(host, step, {
         id: host.id,
         blocks: [...step.blocks, ...modelBlocks],
@@ -1808,6 +1809,9 @@ export class RunMapper {
     const claims = num(data.claims) ?? 0;
     const removed = num(data.removed) ?? 0;
     const checked = num(data.checked) ?? claims;
+    const errors = (Array.isArray(data.errors) ? data.errors : []).filter(
+      (m): m is string => typeof m === 'string',
+    );
     const summary =
       data.degraded === true
         ? t('steps.verifierUnchecked')
@@ -1839,6 +1843,9 @@ export class RunMapper {
           ...(gaps.length
             ? [{ kind: 'list' as const, label: t('steps.verifierGaps'), items: gaps }]
             : []),
+          ...(this.details && errors.length
+            ? [{ kind: 'list' as const, label: t('steps.verifierErrors'), items: errors }]
+            : []),
         ],
         ...(data.outcome === 'answer' ? {} : { warning: true }),
         ...this.rawOf(data),
@@ -1852,8 +1859,13 @@ export class RunMapper {
     const cited = num(data.cited) ?? 0;
     const claims = num(data.claims);
     const uncitedBlocks = num(data.uncited) ?? 0;
+    const located = num(data.located) ?? 0;
+    const filled = num(data.filled) ?? 0;
     const summary = [
-      cited ? t('steps.sentenceLocated', { located: num(data.located) ?? 0, cited }) : '',
+      cited && (located > 0 || (num(data.missed) ?? 0) > 0)
+        ? t('steps.sentenceLocated', { located, cited })
+        : '',
+      filled ? counted('steps.gapsFilled', filled) : '',
       claims
         ? t('steps.uncitedClaims', { uncited: num(data.uncitedClaims) ?? 0, claims })
         : uncitedBlocks
@@ -1924,6 +1936,22 @@ export class RunMapper {
     });
   }
 
+  private trimmed(e: Event, ts: number, data: Data) {
+    const text = t('steps.trimmedUnsupported');
+    this.warn(text);
+    this.out.push({ kind: 'retract', reason: 'discarded' });
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.trimmedTitle'),
+      summary: text,
+      at: this.offset(ts),
+      warning: true,
+      blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
   private discarded(e: Event, ts: number, data: Data) {
     this.enter('answer');
     // Renumbered markers and markers added to uncited blocks (#1051) keep the answer's words.
@@ -1937,18 +1965,17 @@ export class RunMapper {
     if (data.reason === 'dead-markers')
       return this.adjusted(e, ts, data, counted('steps.adjustedDeadMarkers', num(data.count) ?? 0));
     if (data.reason === 'no-answer') return this.adjusted(e, ts, data, t('steps.adjustedNoAnswer'));
+    if (data.reason === 'unsupported-claims') return this.trimmed(e, ts, data);
     const text =
       data.reason === 'uncited'
         ? t('steps.discardedUncited')
         : data.reason === 'beyond-decline'
           ? t('steps.discardedBeyondDecline')
-          : data.reason === 'unsupported-claims'
-            ? t('steps.discardedUnsupported')
-            : data.reason === 'not-covered'
-              ? t('steps.discardedNotCovered')
-              : data.reason === undefined
-                ? t('steps.discardedGate')
-                : t('steps.discardedOther');
+          : data.reason === 'not-covered'
+            ? t('steps.discardedNotCovered')
+            : data.reason === undefined
+              ? t('steps.discardedGate')
+              : t('steps.discardedOther');
     this.warn(text);
     this.out.push({ kind: 'retract', reason: 'discarded' });
     this.add({

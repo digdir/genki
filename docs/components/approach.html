@@ -580,6 +580,16 @@
                 <code>budget.answerSeconds</code>, which finishing steps were skipped.
               </li>
               <li>
+                In the ka-agent-test smoke test on 9 December 2026, every sentence check read «0 av
+                N peker på setninger i kilden» on answers the agent wrote itself, where no sentence
+                can carry a quote, and «Svarutkast forkastet» showed on answers that were delivered
+                with a few claims taken out. The sentence check now leaves that share out when no
+                sentence carried a quote and says how many paragraphs the gap call cited; trimmed
+                claims are «Påstander tatt ut». A verifier step that could not check the answer
+                lists why, for those who see the details. A guard step whose tokens add up from
+                several model calls, such as a verifier in batches, shows each call.
+              </li>
+              <li>
                 Hypothesis: A4 works best. It allows for the filter changing, and the placement
                 feels natural.
               </li>

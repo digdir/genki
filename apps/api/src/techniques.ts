@@ -192,6 +192,62 @@ const grantedModels = (spec: ServiceDefinition['spec'], variant: Variant) =>
     ].filter((m): m is string => typeof m === 'string' && m.length > 0),
   );
 
+type Binding = ReturnType<typeof bindingsOf>[number];
+type Compiled = Extract<ReturnType<typeof compileTechnique>, { ok: true }>['value'];
+
+const presetModelsOf = (compiled: Compiled, own: Record<string, unknown>) =>
+  new Set(
+    Object.entries(compiled.preset.models ?? {}).flatMap(([role, model]) =>
+      role in own ? [] : [model],
+    ),
+  );
+
+const refusedPresetModels = (
+  spec: ServiceDefinition['spec'],
+  binding: Binding,
+  fromPreset: Set<string>,
+) =>
+  [...fromPreset].filter((model) =>
+    (binding.variants.length ? binding.variants : ['default']).some(
+      (v) => !grantedModels(spec, v).has(model),
+    ),
+  );
+
+const presetRefusals = (binding: Binding, compiled: Compiled, refused: string[]) =>
+  refused.map((model) => ({
+    path: `${binding.path}.preset`,
+    message: t('techniques.presetModelNotGranted', { model, preset: compiled.preset.id }),
+  }));
+
+export const ungrantedPresetModels = async (
+  deps: Pick<ModuleDeps, 'definitions' | 'platformTenant'>,
+  definition: unknown,
+): Promise<ValidationError[]> => {
+  const d = definition as ServiceDefinition;
+  if (d?.kind !== 'Service' || !d.spec?.model) return [];
+  const problems: ValidationError[] = [];
+  for (const binding of bindingsOf(d.spec)) {
+    const { id, version } = splitRef(binding.flow);
+    if (version === undefined) continue;
+    const stored =
+      (await deps.definitions.get('StepFlow', d.metadata.tenant, id, version)) ??
+      (await deps.definitions.get('StepFlow', deps.platformTenant, id, version));
+    const flow = stored?.definition as StepFlowDefinition | undefined;
+    if (!flow || flow.kind !== 'StepFlow' || !isTechnique(flow)) continue;
+    const compiled = compileTechnique(
+      flow,
+      binding.config.preset as string | undefined,
+      binding.config.fills as Record<string, string> | undefined,
+      bindingOverridesOf(binding.config),
+    );
+    if (!compiled.ok) continue;
+    const own = bindingOverridesOf(binding.config).models ?? {};
+    const refused = refusedPresetModels(d.spec, binding, presetModelsOf(compiled.value, own));
+    problems.push(...presetRefusals(binding, compiled.value, refused));
+  }
+  return problems;
+};
+
 export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
   const writes = serialized();
   const platform = deps.platformTenant;
@@ -995,24 +1051,9 @@ export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
             }),
           });
       }
-      const fromPreset = new Set(
-        Object.entries(compiled.value.preset.models ?? {}).flatMap(([role, model]) =>
-          role in own ? [] : [model],
-        ),
-      );
-      const refused = [...fromPreset].filter((model) =>
-        (binding.variants.length ? binding.variants : ['default']).some(
-          (v) => !grantedModels(d.spec, v).has(model),
-        ),
-      );
-      for (const model of refused)
-        problems.push({
-          path: `${binding.path}.preset`,
-          message: t('techniques.presetModelNotGranted', {
-            model,
-            preset: compiled.value.preset.id,
-          }),
-        });
+      const fromPreset = presetModelsOf(compiled.value, own);
+      const refused = refusedPresetModels(d.spec, binding, fromPreset);
+      problems.push(...presetRefusals(binding, compiled.value, refused));
       for (const model of fromPreset) {
         if (refused.includes(model)) continue;
         const residency = deps.models.describe().find((m) => m.id === model)?.residency ?? 'global';

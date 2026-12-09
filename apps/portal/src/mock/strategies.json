@@ -222,6 +222,7 @@
             "vocabulary",
             "context",
             "noToolCallRetry",
+            "readBeforeDecline",
             "stopRule"
           ],
           "instructions": "promptSections.reasoning",
@@ -286,7 +287,9 @@
             "citeBy",
             "sources",
             "strictAnswers",
-            "noAnswerText"
+            "noAnswerText",
+            "declineNote",
+            "gapCitations"
           ],
           "instructions": "generationPrompt",
           "models": [

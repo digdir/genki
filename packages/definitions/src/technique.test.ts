@@ -165,6 +165,11 @@ describe('techniques', () => {
       temperature: 0.3,
       synthesisMaxTokens: 12000,
       noAnswerText: 'Kildene i Kudos dekker ikke dette.',
+      readBeforeDecline: true,
+      declineNote: {
+        searched: 'Jeg søkte etter {queries}.',
+        closest: 'Det nærmeste Kudos har, er {documents}.',
+      },
       instructionsInAnswer: true,
       vocabulary: kaVocabulary(),
       citeBy: 'excerpt',
@@ -208,6 +213,30 @@ describe('techniques', () => {
       budget: { reads: 20, seconds: 150, searches: 30, readChars: 90000 },
     });
     expect(compiled(technique('ka-agent'), 'recommended').models).toBeUndefined();
+  });
+
+  it("ka-agent «Rimelige kontroller» runs on KA's instructions and vocabulary and cites gaps on its judge model", () => {
+    const cheap = compiled(technique('ka-agent'), 'low-cost-checks').agents.research;
+    const recommended = compiled(technique('ka-agent'), 'recommended').agents.research;
+
+    expect(cheap?.instructions).toBe(recommended?.instructions);
+    expect(cheap?.vocabulary).toEqual(kaVocabulary());
+    expect(cheap).toMatchObject({ gapCitations: 'judge', readBeforeDecline: true });
+    expect(recommended?.gapCitations).toBeUndefined();
+  });
+
+  it('ka-agent reads before it declines in every preset but the one that runs as today', () => {
+    for (const preset of [
+      'recommended',
+      'recommended-whole-run',
+      'low-cost-checks',
+      'recommended-ledger',
+    ])
+      expect(compiled(technique('ka-agent'), preset).agents.research?.readBeforeDecline).toBe(true);
+    const today = compiled(technique('ka-agent'), 'today').agents.research;
+    expect(today?.readBeforeDecline).toBeUndefined();
+    expect(today?.declineNote).toBeUndefined();
+    expect(today?.gapCitations).toBeUndefined();
     expect(compiled(technique('ka-agent'), 'recommended').fills.stopRule).toBe('model-answers@1');
   });
 

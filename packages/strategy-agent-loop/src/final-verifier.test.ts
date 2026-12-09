@@ -210,6 +210,20 @@ describe('final verification', () => {
     );
   });
 
+  it('keeps why the verifier failed in its notice, so an unchecked answer is never silent', async () => {
+    const out = await run({
+      config: {
+        ...finalConfig(),
+        model: { ...baseConfig.model, roles: { verifier: 'not-granted' } },
+      },
+      scripts: { primary: { loop: researched(), synth: [() => twoClaims] } },
+    });
+
+    const notice = verifierNotice(out.notices);
+    expect(notice).toMatchObject({ outcome: 'partial', degraded: true });
+    expect(notice?.errors).toEqual([expect.stringContaining('not-granted')]);
+  });
+
   it('a long answer with 40 claims is checked in full', async () => {
     const answer = Array.from(
       { length: 40 },

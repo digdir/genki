@@ -885,6 +885,26 @@ describe('the run mapper', () => {
     expect(mapper.steps.some((s) => s.title === 'Ukjent hendelse')).toBe(false);
   });
 
+  it('leaves out the located share when no sentence carried a quote, so an answer the agent wrote does not read as a failed check', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, {
+        stage: 'sentence-citations',
+        located: 0,
+        missed: 0,
+        cited: 5,
+        uncited: 1,
+        filled: 3,
+        claims: 20,
+        uncitedClaims: 5,
+      }),
+    ]).steps;
+
+    expect(steps[0]?.summary).toBe(
+      'La til kildehenvisninger i 3 avsnitt · 5 av 20 setninger uten kildehenvisning',
+    );
+  });
+
   it('shows the paragraphs without a citation when a run from before the sentence count has only those', () => {
     seq = 0;
     const steps = mapRun([
@@ -1031,7 +1051,11 @@ describe('the run mapper', () => {
 
     expect(mapper.steps.map((s) => [s.title, s.summary, s.warning])).toEqual([
       ['Kontrollerte svaret mot kildene', 'Delvis svar: noe mangler eller ble tatt ut', true],
-      ['Svarutkast forkastet', 'Påstander uten støtte i kildene ble tatt ut av svaret.', true],
+      [
+        'Påstander tatt ut',
+        'Påstander uten støtte i kildene ble tatt ut. Resten av svaret ble levert.',
+        true,
+      ],
     ]);
     expect(mapper.steps[0]?.blocks).toEqual([
       {
@@ -1062,6 +1086,59 @@ describe('the run mapper', () => {
     expect(mapper.steps.map((s) => [s.summary, s.warning])).toEqual([
       ['Svaret kunne ikke kontrolleres', true],
     ]);
+  });
+
+  it('calls claims the verifier trimmed removed with the rest delivered, not a discarded draft', () => {
+    const mapper = new RunMapper({ details: true });
+    mapper.push(notice(0, { stage: 'answer-discarded', reason: 'unsupported-claims' }));
+
+    expect(mapper.steps[0]?.title).toBe('Påstander tatt ut');
+    expect(mapper.steps[0]?.summary).toContain('levert');
+  });
+
+  it('shows why a verifier could not check the answer to those who see the details', () => {
+    const failed = notice(0, {
+      stage: 'verifier',
+      outcome: 'partial',
+      called: true,
+      claims: 0,
+      removed: 0,
+      gaps: [],
+      degraded: true,
+      errors: ['model ai-gateway/x is not granted to this service'],
+    });
+    const detailed = new RunMapper({ details: true });
+    detailed.push(failed);
+    const plain = new RunMapper({ details: false });
+    plain.push(failed);
+
+    expect(detailed.steps[0]?.blocks).toContainEqual({
+      kind: 'list',
+      label: 'Feil',
+      items: ['model ai-gateway/x is not granted to this service'],
+    });
+    expect(plain.steps[0]?.blocks).toEqual([]);
+  });
+
+  it('shows every model call a guard step adds its tokens up from', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, { stage: 'gate', status: 'sufficient' }),
+      usage(1000, 11477, 135),
+      usage(1100, 15000, 730),
+      notice(1200, {
+        stage: 'verifier',
+        outcome: 'answer',
+        called: true,
+        claims: 3,
+        removed: 0,
+        gaps: [],
+      }),
+    ].flatMap((e) => mapper.push(e));
+
+    const step = mapper.steps.find((s) => s.title === 'Kontrollerte svaret mot kildene');
+    expect(step?.tokens).toBe(11477 + 135 + 15000 + 730);
+    expect(step?.blocks.filter((b) => b.usage)).toHaveLength(2);
   });
 
   it('shows a verifier cut short with how many claims it checked', () => {
