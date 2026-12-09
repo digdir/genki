@@ -41,7 +41,6 @@ type Sources = ReturnType<typeof useRecommendationSources>;
 
 export const useFillFromRecipe = (state: Sources) => {
   const { patch, readOnly, isNew } = useServiceV3();
-  const { locale } = useLocale();
   const done = useRef(false);
   useEffect(() => {
     const [path = '', query = ''] = window.location.hash.split('?');
@@ -52,12 +51,11 @@ export const useFillFromRecipe = (state: Sources) => {
     done.current = true;
     const data = applies && state.status === 'ready' ? state.data : undefined;
     const recipe = data?.recipes.find((r) => r.id === wanted);
-    if (data && recipe)
-      patch(fillFromRecipe(recipe, data.template, recipe.summary[locale] || recipe.summary.nb));
+    if (data && recipe) patch(fillFromRecipe(recipe, data.template));
     params.delete('from-recipe');
     const rest = params.toString();
     window.location.replace(`${path}${rest ? `?${rest}` : ''}`);
-  }, [state, patch, readOnly, isNew, locale]);
+  }, [state, patch, readOnly, isNew]);
 };
 
 export const useRecommendationFrom = (state: Sources): AsyncState<Recommendation | undefined> => {

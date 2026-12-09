@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Recipe } from '../../api/recipes';
-import { firstReadyRecipe } from './recommended';
+import { applySpec, asServiceDefinition } from '../../data/service-definition';
+import { languageInstructionsOf, withLanguageInstruction } from '../../data/service-languages';
+import { serviceTemplate } from '../../mock';
+import { applyProposal } from '../catalogue/test-edition';
+import { fillFromRecipe, firstReadyRecipe } from './recommended';
+import { recommendedDraft } from './recommended-draft';
 
 const recipe = (id: string, origin: Recipe['origin'], needsChoice: boolean): Recipe => ({
   ref: `${id}@1`,
@@ -25,5 +30,64 @@ describe('firstReadyRecipe', () => {
     expect(firstReadyRecipe([sharedChoice, ownReady])).toBe(ownReady);
     expect(firstReadyRecipe([sharedChoice])).toBe(sharedChoice);
     expect(firstReadyRecipe([])).toBeUndefined();
+  });
+});
+
+const plainService = (instructions: string) =>
+  applySpec(asServiceDefinition(serviceTemplate('t')), (d) => ({
+    strategy: { ...d.spec.strategy, config: { ...d.spec.strategy.config, instructions } },
+  }));
+
+const newService = (from: Recipe) =>
+  recommendedDraft({
+    tenant: 't',
+    template: serviceTemplate('t'),
+    recipe: from,
+    name: 'Rolig Rev',
+  });
+
+describe("an owner's instructions", () => {
+  const first = recipe('svar', 'shared', false);
+  const second = recipe('agent', 'shared', false);
+
+  it('survive choosing a technique for a service that had its own text', () => {
+    const chosen = applySpec(plainService('Svar kort.'), fillFromRecipe(first, newService(first)));
+    expect(chosen.spec.strategy.config.flow).toBe('svar@1');
+    expect(chosen.spec.strategy.config.instructions).toBeUndefined();
+    expect(languageInstructionsOf(chosen.spec)).toEqual({ nb: 'Svar kort.', en: 'Svar kort.' });
+  });
+
+  it('survive switching from one technique to another', () => {
+    const written = applySpec(newService(first), (d) =>
+      withLanguageInstruction(d.spec, 'nb', 'Svar høflig.'),
+    );
+    const switched = applySpec(written, fillFromRecipe(second, written));
+    expect(switched.spec.strategy.config.flow).toBe('agent@1');
+    expect(languageInstructionsOf(switched.spec)).toEqual({ nb: 'Svar høflig.' });
+  });
+
+  it('survive choosing a technique from Katalog', () => {
+    const written = applySpec(newService(first), (d) =>
+      withLanguageInstruction(d.spec, 'nb', 'Svar høflig.'),
+    );
+    const switched = applySpec(written, (d) =>
+      applyProposal(d.spec, { kind: 'recipe', recipe: second }),
+    );
+    expect(languageInstructionsOf(switched.spec)).toEqual({ nb: 'Svar høflig.' });
+  });
+});
+
+describe('the purpose of a new service', () => {
+  it('a new service has no purpose until the owner sets one', () => {
+    const chosen = recipe('svar', 'shared', false);
+    const draft = newService(chosen);
+    expect(draft.spec.purpose).toBe('');
+    expect(applySpec(draft, fillFromRecipe(chosen, draft)).spec.purpose).toBe('');
+  });
+
+  it('choosing a technique keeps the purpose the owner wrote', () => {
+    const chosen = recipe('svar', 'shared', false);
+    const draft = applySpec(newService(chosen), { purpose: 'Svarer om ferie.' });
+    expect(applySpec(draft, fillFromRecipe(chosen, draft)).spec.purpose).toBe('Svarer om ferie.');
   });
 });

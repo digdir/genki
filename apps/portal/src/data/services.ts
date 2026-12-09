@@ -1044,6 +1044,18 @@ const draftInstructions = (draft: Record<string, unknown>) => {
   return typeof instructions === 'string' ? instructions : '';
 };
 
+const ownDraftInstructions = (draft: Record<string, unknown>) => {
+  const spec = asRecord(draft.spec);
+  const strategy = asRecord(spec.strategy);
+  const config = asRecord(strategy.config);
+  const main = Array.isArray(spec.languages) ? spec.languages[0] : undefined;
+  const instructions =
+    strategy.id === 'step-flow'
+      ? asRecord(config.languageInstructions)[typeof main === 'string' ? main : 'nb']
+      : config.instructions;
+  return typeof instructions === 'string' ? instructions : '';
+};
+
 const exampleUsage = { tokens: 2140, budgetLeftToday: 118400, dailyBudget: 200000 };
 
 const changeProposal = (
@@ -1326,7 +1338,7 @@ export const exampleAssistantTurn = (
       { proposals: [registryCheck(draft, 'prp_3k1', 'Flagger slettet og under avvikling.')] },
     );
   if (state === 'forbedre-instruksjoner') {
-    const before = draftInstructions(draft);
+    const before = ownDraftInstructions(draft);
     const meta = asRecord(draft.metadata);
     const after =
       meta.id === 'soknadsuttrekk'

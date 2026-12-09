@@ -1,4 +1,4 @@
-import type { ServiceSpec, SpecPatch } from './service-definition';
+import type { ServiceSpec, SpecPatch, StrategyRef } from './service-definition';
 
 export const answerLanguages = ['nb', 'nn', 'en'] as const;
 export type AnswerLanguage = (typeof answerLanguages)[number];
@@ -76,3 +76,42 @@ export const withHouseStyle = (
   const next = text === undefined ? settings : { ...settings, [houseStyleKey(l)]: text };
   return { settings: Object.keys(next).length ? next : undefined };
 };
+
+const joined = (...texts: (string | undefined)[]) =>
+  texts.filter((text) => !!text?.trim()).join('\n\n') || undefined;
+
+export const keepOwnInstructions = (spec: ServiceSpec, next: StrategyRef): StrategyRef => {
+  const shared = sharedInstructionsOf(spec);
+  const byLanguage = instructionsByLanguageOf(spec);
+  const own = languageInstructionsOf(spec);
+  if (next.id !== 'step-flow') {
+    const instructions = spec.strategy.config.instructions;
+    const kept = {
+      ...(instructions !== undefined ? { instructions } : {}),
+      ...(Object.keys(own).length ? { languageInstructions: own } : {}),
+    };
+    return { ...next, config: { ...next.config, ...kept } };
+  }
+  const languages = languagesOf(spec);
+  const texts = Object.fromEntries(
+    answerLanguages.flatMap((l) => {
+      const text = joined(byLanguage[l] ?? (languages.includes(l) ? shared : ''), own[l]);
+      return text ? [[l, text]] : [];
+    }),
+  );
+  return Object.keys(texts).length
+    ? { ...next, config: { ...next.config, languageInstructions: texts } }
+    : next;
+};
+
+const mainLanguageOf = (spec: ServiceSpec) => languagesOf(spec)[0] ?? 'nb';
+
+export const ownInstructionsOf = (spec: ServiceSpec) =>
+  spec.strategy.id === 'step-flow'
+    ? (languageInstructionsOf(spec)[mainLanguageOf(spec)] ?? '')
+    : sharedInstructionsOf(spec);
+
+export const withOwnInstructions = (spec: ServiceSpec, text: string): SpecPatch =>
+  spec.strategy.id === 'step-flow'
+    ? withLanguageInstruction(spec, mainLanguageOf(spec), text || undefined)
+    : withSharedInstructions(spec, text);

@@ -1,5 +1,6 @@
 import { Button, Card, Heading } from '@digdir/designsystemet-react';
 import { useState } from 'react';
+import { keepOwnInstructions } from '../../data/service-languages';
 import { useFlag } from '../../flags';
 import { BindingOverrides } from './BindingOverrides';
 import { useServiceV3 } from '../service-v3/context';
@@ -55,7 +56,8 @@ const useBindTechnique = () => {
           )
         : picked;
     if (!own) throw new Error(`no technique ${picked.id}`);
-    patch({ strategy: bindingOf(own, own.presets.some((p) => p.id === preset) ? preset : '') });
+    const binding = bindingOf(own, own.presets.some((p) => p.id === preset) ? preset : '');
+    patch((cur) => ({ strategy: keepOwnInstructions(cur.spec, binding) }));
   };
 };
 
