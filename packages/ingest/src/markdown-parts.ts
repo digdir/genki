@@ -74,11 +74,18 @@ const closes = (line: string, fence: { char: string; length: number }) => {
 /** A list item's first line: `-`, `*` or `+`, or 1 to 9 digits and `.` or `)`, then a space or the end. */
 const isListItem = (line: string) => /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line);
 
+/** A list item that may end an open paragraph, as CommonMark says: a bullet with text, or an item numbered 1. */
+const interrupts = (line: string) => /^ {0,3}(?:[-*+]|0{0,8}1[.)])[ \t]+\S/.test(line);
+
 const isThematicBreak = (line: string) => /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line);
 
-/** The lines YAML front matter takes at the start of a text: from a `---` line to the next `---` or `...`. */
+/**
+ * The lines YAML front matter takes at the start of a text: from a `---` line, followed at once by a
+ * `key:` line, to the next `---` or `...`. A `---` with anything else under it is a rule.
+ */
 const frontMatterOf = (lines: string[]) => {
   if (lines[0]?.replace(/^\uFEFF/, '').trimEnd() !== '---') return 0;
+  if (!/^[\w-]+\s*:/.test(lines[1] ?? '')) return 0;
   const end = lines.findIndex((line, i) => i > 0 && /^(?:---|\.\.\.)\s*$/.test(line));
   return end === -1 ? 0 : end + 1;
 };
@@ -130,7 +137,7 @@ const blocksOf = (text: string): Block[] => {
       flush();
       continue;
     }
-    if (isListItem(line) && !list) {
+    if (isListItem(line) && !list && (paragraph.length === 0 || interrupts(line))) {
       flush();
       list = true;
     }

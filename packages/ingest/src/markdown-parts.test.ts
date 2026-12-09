@@ -91,6 +91,22 @@ describe('markdownParts', () => {
     ]);
   });
 
+  it('a text that opens with a rule keeps its text, since only YAML is front matter', () => {
+    const parts = partsOf('---\n\n# Veileder\n\nFørste avsnitt.\n\n---\n\n## Neste\n\nTekst.');
+    expect(parts.map((p) => p.text)).toEqual(['Veileder', 'Første avsnitt.', 'Neste', 'Tekst.']);
+  });
+
+  it('a wrapped line that starts with a year, or an empty bullet, does not end a paragraph', () => {
+    expect(partsOf('Tilskuddet ble innført i\n2024. Det gjelder alle.').map((p) => p.text)).toEqual(
+      ['Tilskuddet ble innført i\n2024. Det gjelder alle.'],
+    );
+    expect(partsOf('Første linje\n-\nTredje').map((p) => p.kind)).toEqual([
+      'section_header',
+      'text',
+    ]);
+    expect(partsOf('Intro.\n1. en\n2. to').map((p) => p.text)).toEqual(['Intro.', '1. en\n2. to']);
+  });
+
   it('skips YAML front matter at the start, so its last line is no heading', () => {
     const parts = partsOf('---\ntitle: Veileder\n---\n\nTekst.\n\n---\n\nMer.');
     expect(parts.map((p) => [p.kind, p.text, p.headingPath])).toEqual([
