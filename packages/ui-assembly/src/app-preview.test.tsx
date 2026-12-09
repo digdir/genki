@@ -3,7 +3,13 @@ import type { StreamEvent } from '@genai/client';
 import { fromTemplate } from '@genai/ui-blocks';
 import { cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HttpError, NotAsked, type AssistantApi } from './api.js';
+import {
+  DocumentUploadError,
+  FilterTooLarge,
+  HttpError,
+  NotAsked,
+  type AssistantApi,
+} from './api.js';
 import {
   appPreviewOf,
   appPreviewProperty,
@@ -147,6 +153,18 @@ describe('the preview mode of a service’s app', () => {
     expect(appPreviewOf(windowOf({ frame: offering({ ...bridge, version: 2 }) }))).toBeUndefined();
     expect(appPreviewOf(windowOf({ frame: offering(() => bridge) }))).toBeUndefined();
   });
+
+  it('reads a bridge from a page loaded before it offered its filter and upload errors', () => {
+    const older = {
+      HttpError: bridge.errors.HttpError,
+      NotAsked: bridge.errors.NotAsked,
+      TypeError: bridge.errors.TypeError,
+    };
+    const earlier = { ...bridge, errors: older };
+    expect(appPreviewOf(windowOf({ frame: offering(earlier) }))).toBe(earlier);
+    const wrong = { ...bridge, errors: { ...older, FilterTooLarge: 'not a class' } };
+    expect(appPreviewOf(windowOf({ frame: offering(wrong) }))).toBeUndefined();
+  });
 });
 
 // The framing page's error classes, as they are to a frame: other classes with the same shape.
@@ -161,10 +179,22 @@ class TheirHttpError extends Error {
 }
 class TheirNotAsked extends Error {}
 class TheirTypeError extends TypeError {}
+class TheirFilterTooLarge extends Error {
+  constructor(readonly field: string) {
+    super(field);
+  }
+}
+class TheirDocumentUploadError extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+  }
+}
 const theirs = {
   HttpError: TheirHttpError as unknown as typeof HttpError,
   NotAsked: TheirNotAsked as unknown as typeof NotAsked,
   TypeError: TheirTypeError as unknown as TypeErrorConstructor,
+  FilterTooLarge: TheirFilterTooLarge as unknown as typeof FilterTooLarge,
+  DocumentUploadError: TheirDocumentUploadError as unknown as typeof DocumentUploadError,
 };
 
 describe('the framing page’s api, in the frame', () => {
@@ -203,6 +233,26 @@ describe('the framing page’s api, in the frame', () => {
     expect(refused).toMatchObject({ message: 'Spørsmålet ble avvist' });
     await expect(own.projects.load()).rejects.toBeInstanceOf(HttpError);
     await expect(own.other()).rejects.toBeInstanceOf(RangeError);
+  });
+
+  it('makes a filter with too many values and a refused upload the frame’s own, so the reader is told why', async () => {
+    const their = {
+      loadFacets: async () => {
+        throw new TheirFilterTooLarge('type');
+      },
+      documents: {
+        upload: async () => {
+          throw new TheirDocumentUploadError('too_large');
+        },
+      },
+    };
+    const own = inOwnRealm(their, theirs);
+    const tooLarge = await own.loadFacets().catch((error: unknown) => error);
+    expect(tooLarge).toBeInstanceOf(FilterTooLarge);
+    expect(tooLarge).toMatchObject({ field: 'type' });
+    const refused = await own.documents.upload().catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(DocumentUploadError);
+    expect(refused).toMatchObject({ reason: 'too_large' });
   });
 
   it('streams what the page’s api says, and passes an api of its own realm through untouched', async () => {

@@ -2,7 +2,14 @@ import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import type { Locale } from '@genai/i18n';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
 import type { Decorations } from '@genai/ui-blocks/seasonal';
-import { HttpError, NotAsked, type AssistantApi, type ProjectsApi } from './api.js';
+import {
+  DocumentUploadError,
+  FilterTooLarge,
+  HttpError,
+  NotAsked,
+  type AssistantApi,
+  type ProjectsApi,
+} from './api.js';
 import type { ShellSizes } from './Assistant.js';
 import type { RefBlocks } from './registry.js';
 
@@ -49,6 +56,9 @@ export interface AppPreviewBridge {
     HttpError: typeof HttpError;
     NotAsked: typeof NotAsked;
     TypeError: TypeErrorConstructor;
+    /** Optional, so a page loaded before these were added still frames the app. */
+    FilterTooLarge?: typeof FilterTooLarge | undefined;
+    DocumentUploadError?: typeof DocumentUploadError | undefined;
   };
 }
 
@@ -82,7 +92,7 @@ export const createAppPreviewBridge = (
         kept = id;
         heard?.(id);
       },
-      errors: { HttpError, NotAsked, TypeError },
+      errors: { HttpError, NotAsked, TypeError, FilterTooLarge, DocumentUploadError },
     },
     show: (next) => {
       if (next === shown) return;
@@ -112,7 +122,10 @@ const isBridge = (value: unknown): value is AppPreviewBridge => {
     typeof bridge.threadChanged === 'function' &&
     typeof bridge.errors?.HttpError === 'function' &&
     typeof bridge.errors.NotAsked === 'function' &&
-    typeof bridge.errors.TypeError === 'function'
+    typeof bridge.errors.TypeError === 'function' &&
+    [bridge.errors.FilterTooLarge, bridge.errors.DocumentUploadError].every(
+      (made) => made === undefined || typeof made === 'function',
+    )
   );
 };
 
@@ -186,6 +199,10 @@ export const inOwnRealm = <A extends object>(api: A, errors: AppPreviewBridge['e
     if (error instanceof errors.HttpError)
       return new HttpError(error.status, error.message, error.code);
     if (error instanceof errors.TypeError) return new TypeError(error.message);
+    if (errors.FilterTooLarge && error instanceof errors.FilterTooLarge)
+      return new FilterTooLarge(error.field);
+    if (errors.DocumentUploadError && error instanceof errors.DocumentUploadError)
+      return new DocumentUploadError(error.reason);
     return error;
   };
   return ownCalls(api, own, 1) as A;
