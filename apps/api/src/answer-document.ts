@@ -1,4 +1,4 @@
-import type { Figure, FigureText } from '@genai/contracts';
+import { planOf, type Figure, type FigureText } from '@genai/contracts';
 import {
   defaultTopic,
   type ConversationStore,
@@ -58,6 +58,42 @@ export const answerRenderMax = 200_000;
 
 export const answerTableLimits = { columns: 30, cells: 5000 } as const;
 
+const refinedTask = (asked: Message | undefined) => {
+  const refine = asked?.input?.refine;
+  const of = refine && typeof refine === 'object' ? (refine as { of?: unknown }).of : undefined;
+  return typeof of === 'string' && of.trim() ? of.trim() : undefined;
+};
+
+const questionOf = (
+  messages: Message[],
+  task: string,
+  seen: Set<string> = new Set(),
+): string | undefined => {
+  const asked = messages.find((m) => m.role === 'user' && m.task === task);
+  const refined = refinedTask(asked);
+  if (refined && !seen.has(refined)) {
+    const original = questionOf(messages, refined, seen.add(task));
+    if (original) return original;
+  }
+  const before = asked?.parentId
+    ? messages.find((m) => m.id === asked.parentId)
+    : asked && messages[messages.indexOf(asked) - 1];
+  const planned =
+    before?.role === 'assistant' && before.plan && asked && /^- \S/m.test(asked.text)
+      ? before
+      : undefined;
+  const sent = planned ? undefined : planOf(asked?.input?.plan);
+  return (
+    planned?.plan?.research?.question?.trim() ||
+    (planned &&
+      messages.find((m) => m.role === 'user' && m.task !== undefined && m.task === planned.task)
+        ?.text) ||
+    sent?.research?.question?.trim() ||
+    sent?.questions[0]?.trim() ||
+    asked?.text
+  )?.trim();
+};
+
 export const answerIn = async (
   store: ConversationStore,
   owner: Owner,
@@ -71,21 +107,7 @@ export const answerIn = async (
     (m) => m.role === 'assistant' && m.task === task && !m.stopped && !m.failure,
   );
   if (!message?.text.trim()) return undefined;
-  const asked = messages.find((m) => m.role === 'user' && m.task === task);
-  const before = asked?.parentId
-    ? messages.find((m) => m.id === asked.parentId)
-    : asked && messages[messages.indexOf(asked) - 1];
-  const planned =
-    before?.role === 'assistant' && before.plan && asked && /^- \S/m.test(asked.text)
-      ? before
-      : undefined;
-  const question = (
-    planned?.plan?.research?.question?.trim() ||
-    (planned &&
-      messages.find((m) => m.role === 'user' && m.task !== undefined && m.task === planned.task)
-        ?.text) ||
-    asked?.text
-  )?.trim();
+  const question = questionOf(messages, task);
   return { message, topic: thread.topic, ...(question ? { question } : {}) };
 };
 

@@ -1,0 +1,39 @@
+name: key age
+
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: key-age
+  cancel-in-progress: false
+
+jobs:
+  age:
+    if: github.repository == 'digdir/genki'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    steps:
+      - name: Refuse to run anywhere but main
+        if: github.ref != 'refs/heads/main'
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_KEY_AGE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_REVIEW_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Open, update or close one issue per Key Vault secret past its class age
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/key-age.ts

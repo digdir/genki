@@ -60,7 +60,7 @@ export const LanguageSetting = ({ mainLanguage = true }: { mainLanguage?: boolea
         : name;
   };
   const editor = (
-    <div className="stack-sm">
+    <div className={mainLanguage ? 'stack-sm v3-setup-language-editor' : 'stack-sm'}>
       {mainLanguage ? (
         <Fieldset data-size="sm">
           <Fieldset.Legend>{t('v3Setup.languageTitle')}</Fieldset.Legend>

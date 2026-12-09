@@ -1,5 +1,4 @@
 0002-paradigm-neutral-kernel.md
-0005-definition-store-authority.md
 0006-configuration-layers.md
 0007-paradigm-neutral-service-definition.md
 0010-admin-operations-and-audit.md

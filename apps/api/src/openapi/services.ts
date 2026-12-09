@@ -1581,6 +1581,17 @@ const DriftItem = z.object({
   differences: z.array(z.string()).optional(),
 });
 
+const DatasetDriftItem = z.object({
+  id: z.string(),
+  state: z.enum(['in-sync', 'drifted', 'removed']),
+  published: z
+    .object({ version: z.number().int(), by: z.string(), at: z.string(), reason: z.string() })
+    .optional(),
+  differences: z
+    .array(z.object({ field: z.string(), git: z.unknown(), live: z.unknown() }))
+    .optional(),
+});
+
 export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
@@ -3583,7 +3594,8 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/operator/definitions/drift',
-    summary: 'Compare the definitions in git with what is published. Operators only',
+    summary:
+      'Compare the definitions and the datasets in git with what is published. Operators only',
     responses: {
       200: json(
         z.object({
@@ -3594,6 +3606,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
           ),
           items: z.array(DriftItem),
           unreadable: z.array(z.object({ file: z.string(), error: z.string() })),
+          datasets: z.array(DatasetDriftItem),
         }),
         'Drift report',
       ),

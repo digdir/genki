@@ -1,6 +1,7 @@
 import {
   planFrom,
   planOf,
+  type Figure,
   type Part,
   type ResearchPlan,
   type ResearchScope,
@@ -23,6 +24,7 @@ export interface RefineRequest {
 export interface CitedAnswer {
   text: string;
   sources: StoredSource[];
+  figures?: Figure[];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -107,13 +109,17 @@ const linkOf = (excerpt: SourceExcerpt) => {
 const sameType = (scope: string) => (type: string | undefined) =>
   type?.trim().toLocaleLowerCase('nb') === scope.trim().toLocaleLowerCase('nb');
 
+const pageNote = String.raw`(?: \((?:s\.|side|p\.) [^)]{1,40}\))?`;
+
+const marker = new RegExp(String.raw` ?\[(\d{1,3})\](?!\()${pageNote}`, 'g');
+
 /** What refine@1 reads: the earlier answer and the excerpts it cited, from the caller's own thread. */
 export const refineInput = (earlier: CitedAnswer, refine: RefineRequest) => {
   const citeBy = citesExcerpts(earlier.sources) ? 'excerpt' : 'document';
   const kept = (source: StoredSource) =>
     refine.ask !== 'scope' || !refine.scope || sameType(refine.scope)(source.document_type);
   const chunks = earlier.sources.flatMap((source, s) =>
-    !kept(source)
+    earlier.figures?.length || !kept(source)
       ? []
       : source.excerpts.map((excerpt, e) => ({
           marker: firstMarker(excerpt.markers),
@@ -132,6 +138,13 @@ export const refineInput = (earlier: CitedAnswer, refine: RefineRequest) => {
             ...(source.document_type ? { documentType: source.document_type } : {}),
             ...(source.publisher ? { publisher: source.publisher } : {}),
             ...(source.published_at ? { publishedAt: source.published_at } : {}),
+            ...(source.version ? { version: source.version } : {}),
+            ...(source.concerned_year === undefined
+              ? {}
+              : { concernedYear: source.concerned_year }),
+            ...(source.kind ? { kind: source.kind } : {}),
+            ...(source.credit ? { credit: source.credit } : {}),
+            ...(source.own ? { own: source.own } : {}),
           },
         })),
   );
@@ -149,7 +162,7 @@ export const refineInput = (earlier: CitedAnswer, refine: RefineRequest) => {
     ask: refine.ask,
     ...(refine.scope ? { scope: refine.scope } : {}),
     citeBy,
-    text: earlier.text.replace(/ ?\[(\d{1,3})\](?!\()/g, (whole, n: string) => {
+    text: earlier.text.replace(marker, (whole, n: string) => {
       const next = shown.get(Number(n));
       return next === undefined ? '' : whole.replace(`[${n}]`, `[${next}]`);
     }),
