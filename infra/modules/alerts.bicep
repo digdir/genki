@@ -423,7 +423,7 @@ var secretExpiryAlerts = [
   }
 ]
 
-resource secretExpiry 'Microsoft.EventGrid/systemTopics/eventSubscriptions@2025-02-15' = [for alert in secretExpiryAlerts: if (!empty(keyVaultName) && alert.severity <= mailMaxSeverity) {
+resource secretExpiry 'Microsoft.EventGrid/systemTopics/eventSubscriptions@2025-02-15' = [for alert in secretExpiryAlerts: if (!empty(keyVaultName)) {
   parent: vaultEvents
   name: alert.key
   properties: {
@@ -433,7 +433,7 @@ resource secretExpiry 'Microsoft.EventGrid/systemTopics/eventSubscriptions@2025-
       properties: {
         severity: 'Sev${alert.severity}'
         description: alert.description
-        actionGroups: [group.id]
+        actionGroups: alert.severity <= mailMaxSeverity ? [group.id] : []
       }
     }
     filter: {

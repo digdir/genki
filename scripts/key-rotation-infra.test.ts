@@ -66,11 +66,12 @@ describe.skipIf(!hasAz && !process.env.CI)('key expiry alerts and the key age re
     ]);
   });
 
-  it('mails an expiry alert only at a severity the environment mails, like every other alert', () => {
+  it('raises every expiry alert, and mails it only at a severity the environment mails, like every other alert', () => {
     const subscription = list(alerts.resources).find(
       (r) => r.type === 'Microsoft.EventGrid/systemTopics/eventSubscriptions',
     );
-    expect(text(subscription?.condition)).toContain("parameters('mailMaxSeverity')");
+    expect(text(subscription?.condition)).not.toContain("parameters('mailMaxSeverity')");
+    expect(text(subscription?.properties)).toContain("parameters('mailMaxSeverity')");
   });
 
   it("points the expiry alerts at genki's vault", () => {
