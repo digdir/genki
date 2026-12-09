@@ -11,7 +11,6 @@ import {
 import { useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import { statusColor, type JobId, type ServiceRow, type ServiceStatus } from '../../data/services';
-import { useFlag } from '../../flags';
 import { useT, type PlainKey } from '../../i18n';
 import { navigate, parseRoute } from '../../hooks';
 import { needsRight, useRights } from '../../Shell';
@@ -138,7 +137,6 @@ const ServiceRows = ({
   placeholder: ReactNode;
 }) => {
   const t = useT();
-  const v3 = useFlag('serviceV3');
   const [query, setQueryState] = useState(() => fromAddress().query);
   const [filter, setFilterState] = useState<Filter>(() => fromAddress().filter);
   const setQuery = (next: string) => {
@@ -215,7 +213,7 @@ const ServiceRows = ({
                     {t(jobKey[r.job])}
                   </Tag>
                 </dd>
-                <dt>{t(v3 ? 'v3Overview.startsFrom' : 'serviceList.start')}</dt>
+                <dt>{t('v3Overview.startsFrom')}</dt>
                 <dd className="tag-row">
                   {r.start.length
                     ? r.start.map((s) => (
@@ -238,9 +236,7 @@ const ServiceRows = ({
                 ) : (
                   <>
                     <span className="services-usage numeric">{r.usage}</span>
-                    <span className="meta">
-                      {t(v3 ? 'v3Overview.listPeriod' : 'serviceList.perWeek', { unit: r.unit })}
-                    </span>
+                    <span className="meta">{t('v3Overview.listPeriod', { unit: r.unit })}</span>
                   </>
                 )}
                 <span className="meta">{t('serviceList.changed', { when: r.when, by: r.by })}</span>

@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-12-06 (partly built; rewritten to a developer tools area, 2026-10-30; the menu, Integrasjoner at `/developer` and forwarding of old addresses built, 2026-11-03; what the step-flow library and model choice show in it, [ADR 0050](0050-building-blocks-are-made-where-they-are-found.md), 2026-11-05; the per-service Teknisk tab superseded by ADR 0051, 2026-12-06). Proposed 2026-10-20
 
-Superseded in part by [ADR 0051](0051-a-new-service-is-a-draft-on-the-server.md): a service's technical settings live under its Avansert tab, not a Teknisk tab of their own. The v3 service page has no Teknisk tab. With `serviceV4`, Integrasjoner leaves the main menu and is reached from the user menu, «For utviklere» (ADR 0083).
+Superseded in part by [ADR 0051](0051-a-new-service-is-a-draft-on-the-server.md): a service's technical settings live under its Avansert tab, not a Teknisk tab of their own. The service page has no Teknisk tab. Integrasjoner is not in the main menu; it is reached from the user menu, «For utviklere» (ADR 0083).
 
 ## Context
 
@@ -42,4 +42,4 @@ The first version of this record proposed a switch that added the technical part
 
 - The side menu groups the items in design order: `apps/portal/src/shell.test.tsx` "the side menu groups the items in design order and marks the current one with aria-current=page"
 - The old usage address forwards: `apps/portal/src/shell.test.tsx` "sends the old usage address on to Statistikk"
-- The step-flow page marks Integrasjoner as current: `apps/portal/src/shell.test.tsx` "marks Integrasjoner, not Tjenester, as the current menu item on the step-flow page"
+- The step-flow page marks no main menu item, as Integrasjoner is under «For utviklere»: `apps/portal/src/shell.test.tsx` "marks no main menu item, not Tjenester, on the step-flow page under For utviklere"

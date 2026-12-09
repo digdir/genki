@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { mockAnsattporten } from '../auth';
@@ -123,76 +123,6 @@ describe('buttons the person has no right for', () => {
   });
 });
 
-describe('cost estimate before a paid test set run', () => {
-  it('Kjør testsettet asks for confirmation with an estimate before starting a run', async () => {
-    const usage: UsageReport = {
-      from: '',
-      to: '',
-      priced: true,
-      totals: { inputTokens: 0, outputTokens: 0, requests: 4, runs: 4, costMicroNok: 2_000_000 },
-      daily: [],
-      byService: [
-        {
-          service: 'rapportassistenten',
-          usage: {
-            inputTokens: 0,
-            outputTokens: 0,
-            requests: 4,
-            runs: 4,
-            costMicroNok: 2_000_000,
-          },
-        },
-      ],
-      byModel: [],
-    };
-    const base = mockFetch(undefined, undefined, undefined, undefined, {
-      features: { quality: {} },
-    });
-    const calls = await renderAs(
-      '#/services/rapportassistenten/quality?view=testsets',
-      manager,
-      async (input, init) =>
-        urlOf(input).split('?')[0]?.endsWith('/usage')
-          ? new Response(JSON.stringify(usage), {
-              headers: { 'content-type': 'application/json' },
-            })
-          : base(input, init),
-    );
-    await screen.findByText('Hvor mange tilsyn hadde vi i 2025?');
-    fireEvent.click(screen.getByRole('button', { name: 'Kjør testsettet' }));
-
-    const confirm = (await screen.findByRole('heading', { name: /^Kjøre testsettet med \d+/ }))
-      .parentElement as HTMLElement;
-    expect(await within(confirm).findByText(/^Anslått kostnad: omtrent/)).toBeTruthy();
-    expect(within(confirm).getByText(/snittet per kjøring av tjenesten de siste 30 dagene/));
-    expect(calls.some((c) => c.startsWith('POST') && c.includes('/eval-runs'))).toBe(false);
-
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Start kjøringen' }));
-    await screen.findByRole('region', { name: 'Kjøringer av testsettet' });
-    expect(calls.some((c) => c.startsWith('POST') && c.includes('/eval-runs'))).toBe(true);
-  });
-});
-
-describe('Prøv on the v3 service page', () => {
-  afterEach(() => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
-  });
-
-  it('offers «Nytt» to save a testspørsmål to someone with manage-services', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
-    await renderAs(
-      '#/services/rapportassistenten/setup',
-      manager,
-      mockFetch(undefined, undefined, undefined, undefined, {
-        features: { quality: {}, flags: { tenant: { serviceV3: true } } },
-      }),
-    );
-    const rail = await screen.findByRole('complementary', { name: 'Prøv og Spør' });
-    await within(rail).findByText('Mine testspørsmål');
-    expect(within(rail).getByRole('button', { name: 'Nytt' })).toBeTruthy();
-  });
-});
-
 describe('rights in live mode', () => {
   const fromApi =
     (org: string, rights: string[]): typeof fetch =>
@@ -257,28 +187,5 @@ describe('the run log for someone who may only use services', () => {
     const calls = await renderAs('#/overview', userOnly);
     await screen.findByRole('heading', { name: 'Siste endringer' });
     expect(runLists(calls).filter((c) => !c.includes('actor=me'))).toEqual([]);
-  });
-});
-
-describe("a dataset's contents for someone who may only use services", () => {
-  it('the Innhold tab names the missing right and reads no documents', async () => {
-    const calls = await renderAs(
-      `#/datasets/${encodeURIComponent('999888777/nettsider')}`,
-      userOnly,
-    );
-    await screen.findByRole('heading', { level: 1, name: 'Nettsidene til Testetaten' });
-    expect(
-      await screen.findByText('Du trenger rettigheten «Administrere dokumentsamlinger».'),
-    ).toBeTruthy();
-    expect(calls.filter((c) => /\/(documents|uploads)(\/|\?|$)/.test(c))).toEqual([]);
-  });
-
-  it('the Innhold tab reads the documents for someone who manages services', async () => {
-    const calls = await renderAs(
-      `#/datasets/${encodeURIComponent('999888777/nettsider')}`,
-      manager,
-    );
-    await screen.findByRole('heading', { level: 1, name: 'Nettsidene til Testetaten' });
-    await waitFor(() => expect(calls.some((c) => c.includes('/documents'))).toBe(true));
   });
 });

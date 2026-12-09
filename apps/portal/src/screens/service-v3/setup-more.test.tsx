@@ -4,14 +4,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
-import { kari, renderLive } from '../../test-utils';
+import { kari } from '../../test-utils';
 import type { ServiceSpec } from '../../data/service-definition';
 import { CopyServiceDialog } from '../service/ServiceLifecycle';
 import { MemorySwitch } from '../services/MemorySwitch';
 import { forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
 
-const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
+const v3On = { features: { flags: { tenant: {} } } };
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
@@ -33,19 +33,10 @@ afterEach(() => {
   forgetSetupNotices();
 });
 
-const moreSection = async () =>
-  (
-    await screen.findByRole(
-      'heading',
-      { level: 2, name: 'Flere innstillinger' },
-      { timeout: 15_000 },
-    )
-  ).closest('section') as HTMLElement;
-
-const rowOf = (section: HTMLElement, label: string) =>
-  within(section)
-    .getByText(label, { selector: '.v3-setup-row-label' })
-    .closest('.v3-setup-row') as HTMLElement;
+const sectionOf = async (name: string) =>
+  (await screen.findByRole('heading', { level: 2, name }, { timeout: 15_000 })).closest(
+    'section',
+  ) as HTMLElement;
 
 const openService = async (
   id: string,
@@ -111,60 +102,102 @@ const lastSpec = (puts: string[]) =>
   (JSON.parse(puts.at(-1) ?? '{}') as { definition: { spec: Record<string, unknown> } }).definition
     .spec;
 
-describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
-  it('shows memory, files, input, result and fallback model with their current value, and leaves the answer language to Om tjenesten', async () => {
-    await renderLive('#/services/rapportassistenten/setup', v3On);
-    const more = await moreSection();
+describe('settings that left Oppsett', { timeout: 30_000 }, () => {
+  it('Oppsett has no «Flere innstillinger», Brukere, Risiko, file or kept-document rows, also for a published service', async () => {
+    await openService('publisert-enkel', 'agent-loop', { published: true });
+    const main = (await sectionOf('Modell')).closest('.v3-setup') as HTMLElement;
+    expect(within(main).queryByRole('heading', { name: 'Flere innstillinger' })).toBeNull();
     for (const label of [
+      'Brukere',
+      'Risiko',
       'Husk brukeren',
       'Filer i samtalen',
-      'Brukeren sender',
-      'Resultat',
-      'Reservemodell',
+      'Brukernes egne dokumenter',
+      'Dokumenter i prosjekter',
     ])
-      expect(rowOf(more, label)).toBeTruthy();
-    expect(within(more).queryByText('Språk på svaret')).toBeNull();
+      expect(
+        within(main).queryByText(label, { selector: '.v3-setup-row-label' }),
+        label,
+      ).toBeNull();
   });
 
-  it('a new draft shows each setting with its value and opens it without «Endre»', async () => {
-    await openService('nytt-utkast', 'agent-loop');
-    const more = await moreSection();
-    expect(within(more).getByText('Husk brukeren: Av')).toBeTruthy();
-    expect(within(more).queryAllByRole('button', { name: /^Endre/ })).toHaveLength(0);
-  });
-
-  it('turning on «Husk brukeren» saves spec.memory in the testutgave', async () => {
+  it('Avansert › Minne turns on «Husk brukeren» and saves spec.memory in the testutgave', async () => {
     const puts = await openService('husk-meg', 'agent-loop');
-    const more = await moreSection();
-    fireEvent.click(within(more).getByText('Husk brukeren: Av'));
-    fireEvent.click(within(more).getByRole('switch', { name: /Husk brukeren/ }));
+    await sectionOf('Modell');
+    window.location.hash = '#/services/husk-meg/advanced/memory';
+    fireEvent.click(
+      await screen.findByRole('switch', { name: /Husk brukeren/ }, { timeout: 15_000 }),
+    );
     await waitFor(() => expect(lastSpec(puts).memory).toEqual({}));
-    expect(within(more).getByText(/^Husk brukeren: På/)).toBeTruthy();
   });
 
-  it('offers files in the conversation for an agent service and saves uploads.conversation', async () => {
-    const puts = await openService('agent-filer', 'agent-loop');
-    const more = await moreSection();
-    fireEvent.click(within(more).getByText('Filer i samtalen: Av'));
-    fireEvent.click(within(more).getByRole('switch', { name: /Filer i samtalen/ }));
+  it('«Brukeren sender» opens from the input chip on the Teknikk card and saves the input choice', async () => {
+    const puts = await openService('inn-chip', 'agent-loop');
+    const how = await sectionOf('Teknikk');
+    fireEvent.click(within(how).getByRole('button', { name: 'Spørsmål' }));
+    expect(within(how).getByRole('heading', { level: 3, name: 'Brukeren sender' })).toBeTruthy();
+    fireEvent.click(within(how).getByRole('checkbox', { name: 'Filer (PDF, Word)' }));
     await waitFor(() =>
-      expect((lastSpec(puts).uploads as { conversation?: boolean }).conversation).toBe(true),
+      expect((lastSpec(puts).input as { accepts: string[] }).accepts).toContain('application/pdf'),
     );
   });
 
-  it('says why a remote agent cannot take files in the conversation, with nothing to change', async () => {
-    await openService('fjern-agent', 'remote-agent');
-    const more = await moreSection();
-    expect(within(more).getByText(/Ikke mulig: tjenesten svarer fra et annet system/)).toBeTruthy();
-    expect(within(more).queryByRole('switch', { name: /Filer i samtalen/ })).toBeNull();
+  it('«Resultat» opens from the output chip on the Teknikk card and saves the output kind', async () => {
+    const puts = await openService('ut-chip', 'agent-loop');
+    const how = await sectionOf('Teknikk');
+    fireEvent.click(within(how).getByRole('button', { name: 'Svar' }));
+    expect(within(how).getByRole('heading', { level: 3, name: 'Resultat' })).toBeTruthy();
+    fireEvent.click(within(how).getByRole('radio', { name: /^Dokument/ }));
+    await waitFor(() => expect((lastSpec(puts).output as { kind: string }).kind).toBe('document'));
+  });
+
+  it('Reservemodell is a row under the Modell card’s details and saves spec.model.fallback', async () => {
+    const puts = await openService('reserve', 'agent-loop', { published: true });
+    const model = await sectionOf('Modell');
+    fireEvent.click(within(model).getByRole('button', { name: 'Endre Reservemodell' }));
+    const select = within(model).getByRole('combobox', { name: 'Reservemodell' });
+    await waitFor(() => expect(select.querySelectorAll('option').length).toBeGreaterThan(1));
+    const option = select.querySelectorAll('option')[1] as HTMLOptionElement;
+    fireEvent.change(select, { target: { value: option.value } });
+    await waitFor(() =>
+      expect((lastSpec(puts).model as { fallback?: string }).fallback).toBe(option.value),
+    );
+  });
+
+  it('the Modell card names variants with other models in one line that points to Avansert › Varianter', async () => {
+    await openService('to-varianter', 'agent-loop', {
+      published: true,
+      spec: {
+        variants: [
+          { id: 'default', aliases: [], overrides: {} },
+          { id: 'ny', aliases: [], overrides: {}, model: 'foundry-openai/gpt-4.1' },
+        ],
+      },
+    });
+    const model = await sectionOf('Modell');
+    const link = await within(model).findByRole('link', { name: 'se Avansert › Varianter' });
+    expect(link.getAttribute('href')).toBe('#/services/to-varianter/advanced/variants');
+    expect(within(model).getByText(/^2 varianter bruker ulike modeller,/)).toBeTruthy();
+    expect(within(model).queryByText(/^Gjelder /)).toBeNull();
+  });
+
+  it('examples of a good result are on Avansert › Instruksjoner for a technique that takes them', async () => {
+    const puts = await openService('eksempler', 'single-call');
+    await sectionOf('Modell');
+    window.location.hash = '#/services/eksempler/advanced/instructions';
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Legg til eksempel' }, { timeout: 15_000 }),
+    );
+    await waitFor(() =>
+      expect(
+        (lastSpec(puts).strategy as { config: { examples?: unknown[] } }).config.examples,
+      ).toHaveLength(1),
+    );
   });
 
   it('a remote agent keeps the answer-language checkbox under Om tjenesten without main-language radios, and has no texts per language on Avansert › Instruksjoner', async () => {
     const puts = await openService('fjern-agent-sprak', 'remote-agent');
-    await moreSection();
-    const about = (await screen.findByRole('heading', { level: 2, name: 'Om tjenesten' })).closest(
-      'section',
-    ) as HTMLElement;
+    const about = await aboutSection();
     expect(within(about).queryByRole('group', { name: /^Språk/ })).toBeNull();
     expect(within(about).queryAllByRole('radio')).toHaveLength(0);
     fireEvent.click(
@@ -185,69 +218,42 @@ describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
     ).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Instruksjoner per språk' })).toBeNull();
   });
+});
 
-  it('Oppsett’s «Flere innstillinger» shows both switches beside «Filer i samtalen»', async () => {
-    await openService('egne-dok', 'agent-loop');
-    const more = await moreSection();
-    expect(within(more).getByText('Filer i samtalen: Av')).toBeTruthy();
-    expect(within(more).getByText('Brukernes egne dokumenter: Av')).toBeTruthy();
-    expect(within(more).getByText('Dokumenter i prosjekter: Av')).toBeTruthy();
+describe('the Katalog picker on Oppsett', { timeout: 30_000 }, () => {
+  it('starts open for an empty new service', async () => {
+    await openService('tom-ny', 'agent-loop');
+    const sources = await sectionOf('Kunnskap og verktøy');
+    expect(within(sources).getByPlaceholderText('Søk i Katalog')).toBeTruthy();
   });
 
-  it('either switch writes both fields and never keptTurns, in Oppsett', async () => {
-    const puts = await openService('prosjekt-dok', 'agent-loop', {
-      uploads: { keptTurns: 'visible' },
+  it('starts closed once the service has a source', async () => {
+    await openService('med-kilde', 'agent-loop', {
+      spec: { knowledge: { datasets: [{ dataset: 'veiledere' }], runtimeDocuments: false } },
     });
-    const more = await moreSection();
-    fireEvent.click(within(more).getByText('Dokumenter i prosjekter: Av'));
-    fireEvent.click(within(more).getByRole('switch', { name: /Dokumenter i prosjekter/ }));
-    await waitFor(() =>
-      expect(lastSpec(puts).uploads).toMatchObject({ kept: false, projectDocuments: true }),
-    );
-    expect(lastSpec(puts).uploads).toMatchObject({ keptTurns: 'visible' });
-    fireEvent.click(within(more).getByText('Brukernes egne dokumenter: Av'));
-    fireEvent.click(within(more).getByRole('switch', { name: /Brukernes egne dokumenter/ }));
-    await waitFor(() =>
-      expect(lastSpec(puts).uploads).toMatchObject({
-        kept: true,
-        projectDocuments: true,
-        keptTurns: 'visible',
-      }),
-    );
+    const sources = await sectionOf('Kunnskap og verktøy');
+    expect(within(sources).queryByPlaceholderText('Søk i Katalog')).toBeNull();
+    const add = within(sources).getByRole('button', { name: 'Legg til fra Katalog' });
+    expect(add.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(add);
+    expect(within(sources).getByPlaceholderText('Søk i Katalog')).toBeTruthy();
   });
 
-  it('Oppsett’s «I bruk» says the documents are off where the technique does not search', async () => {
-    await openService('enkelt-i-bruk', 'single-call', {
-      uploads: { kept: true, projectDocuments: true },
-      published: true,
+  it('shows integration tools only when searching, one row per integration named by short tool names', async () => {
+    await openService('verktoy-sok', 'agent-loop');
+    const sources = await sectionOf('Kunnskap og verktøy');
+    const box = within(sources)
+      .getByPlaceholderText('Søk i Katalog')
+      .closest('.v3-setup-catalog') as HTMLElement;
+    await within(box).findByRole('list', { name: 'Dokumentsamlinger' });
+    expect(within(box).queryByText('Arkivsøk, 2 verktøy')).toBeNull();
+    fireEvent.change(within(box).getByPlaceholderText('Søk i Katalog'), {
+      target: { value: 'arkiv' },
     });
-    const more = await moreSection();
-    for (const label of ['Brukernes egne dokumenter', 'Dokumenter i prosjekter']) {
-      const row = rowOf(more, label);
-      expect(row.textContent, label).toMatch(/^.+Av.*teknikken søker ikke/);
-      expect(within(row).queryByText(/^I bruk: /), label).toBeNull();
-    }
-  });
-
-  it('says why a service that does not search cannot keep documents, with nothing to change', async () => {
-    await openService('enkelt-kall', 'single-call');
-    const more = await moreSection();
-    expect(within(more).getByText(/Brukernes egne dokumenter: Av/)).toBeTruthy();
-    expect(within(more).queryByRole('switch', { name: /Brukernes egne dokumenter/ })).toBeNull();
-    expect(within(more).queryByRole('switch', { name: /Dokumenter i prosjekter/ })).toBeNull();
-  });
-
-  it('a chosen fallback model is saved as spec.model.fallback', async () => {
-    const puts = await openService('reserve', 'agent-loop');
-    const more = await moreSection();
-    fireEvent.click(within(more).getByText(/^Reservemodell:/));
-    const select = within(more).getByRole('combobox', { name: 'Reservemodell' });
-    await waitFor(() => expect(select.querySelectorAll('option').length).toBeGreaterThan(1));
-    const option = select.querySelectorAll('option')[1] as HTMLOptionElement;
-    fireEvent.change(select, { target: { value: option.value } });
-    await waitFor(() =>
-      expect((lastSpec(puts).model as { fallback?: string }).fallback).toBe(option.value),
-    );
+    const row = await within(box).findByText('Arkivsøk, 2 verktøy');
+    expect(row).toBeTruthy();
+    expect(within(box).getByText('arkiv.sok')).toBeTruthy();
+    expect(within(box).queryByText('Søk i saksarkivet')).toBeNull();
   });
 });
 
@@ -295,10 +301,14 @@ describe('«Lag en kopi»', () => {
   });
 });
 
-const aboutSection = async () =>
-  (
+const aboutSection = async () => {
+  const about = (
     await screen.findByRole('heading', { level: 2, name: 'Om tjenesten' }, { timeout: 15_000 })
   ).closest('section') as HTMLElement;
+  const edit = within(about).queryByRole('button', { name: 'Endre Språk' });
+  if (edit) fireEvent.click(edit);
+  return about;
+};
 
 const followBox = (about: HTMLElement) =>
   within(about).getByRole('checkbox', {
@@ -355,11 +365,16 @@ describe('the answer language on Oppsett', { timeout: 30_000 }, () => {
     expect(radioChecked(about, 'Bokmål')).toBe(false);
     expect(followBox(about).checked).toBe(false);
     window.location.hash = '#/services/fast-engelsk/setup?edition=in-use';
-    const row = (
-      await screen.findByText('Språk', { selector: '.v3-setup-row-label' }, { timeout: 15_000 })
-    ).closest('.v3-setup-row') as HTMLElement;
-    expect(row.textContent).toMatch(/English/);
-    expect(row.textContent).not.toMatch(/Bokmål/);
+    await waitFor(
+      () => {
+        const row = screen
+          .getByText('Språk', { selector: '.v3-setup-row-label' })
+          .closest('.v3-setup-row') as HTMLElement;
+        expect(row.textContent).toMatch(/English/);
+        expect(row.textContent).not.toMatch(/Bokmål/);
+      },
+      { timeout: 15_000 },
+    );
   });
 
   it('ticking and unticking the checkbox keeps the rest of the language guard', async () => {

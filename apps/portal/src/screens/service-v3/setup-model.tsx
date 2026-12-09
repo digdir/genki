@@ -1,9 +1,12 @@
 import {
   Button,
   Card,
+  Field,
+  Label,
   Link,
   Paragraph,
   Radio,
+  Select,
   Tag,
   ToggleGroup,
 } from '@digdir/designsystemet-react';
@@ -13,13 +16,15 @@ import { useState } from 'react';
 import type { CatalogModel } from '../../api/models';
 import type { EvalRun } from '../../api/quality';
 import { modelBlockHref, useModelText } from '../../components/model-text';
-import { withModel } from '../../data/service-form';
+import type { ServiceSpec } from '../../data/service-definition';
+import { withFallback, withModel } from '../../data/service-form';
 import { useAsync, type AsyncState } from '../../hooks';
 import { useT } from '../../i18n';
 import { useServiceV3 } from './context';
 import {
   SettingButton,
   SettingCard,
+  SetupRow,
   SetupSection,
   TypeTile,
   undoOf,
@@ -28,7 +33,9 @@ import {
   useOtherEdition,
   type SectionMarker,
 } from './setup-parts';
+import { v3Href } from './tabs';
 import {
+  catalogModelName,
   listEstimates,
   measuredByModel,
   modelKey,
@@ -103,47 +110,50 @@ const useRunModels = (): RunModels[] => {
   return runModelsOf(definition.spec, techniqueOf);
 };
 
-const RunModelsList = ({ groups }: { groups: RunModels[] }) => {
+const FallbackRow = ({ models, current }: { models: CatalogModel[]; current: string }) => {
   const t = useT();
-  const nameOf = useModelName();
-  const lang = t.locale === 'en' ? 'en' : 'nb';
-  const labelled = groups.length > 1;
+  const text = useModelText();
+  const { definition, inUse, patch, isNew, readOnly } = useServiceV3();
+  const s = definition.spec;
+  const fallbackText = (spec: ServiceSpec) =>
+    spec.model.fallback
+      ? (catalogModelName(spec.model.fallback, models) ?? spec.model.fallback)
+      : t('setup.noFallback');
+  const select = (
+    <Select
+      aria-label={t('v3Setup.fallbackRow')}
+      value={s.model.fallback ?? ''}
+      onChange={(e) => {
+        const next = e.target.value;
+        patch((cur) => withFallback(cur.spec, next));
+      }}
+    >
+      <Select.Option value="">{t('setup.noFallback')}</Select.Option>
+      {models
+        .filter((m) => m.id !== current && (m.available !== false || m.id === s.model.fallback))
+        .map((m) => (
+          <Select.Option key={m.id} value={m.id}>
+            {`${m.name ?? m.id} (${text.where(m.residency)})`}
+          </Select.Option>
+        ))}
+    </Select>
+  );
+  if (isNew && !readOnly)
+    return (
+      <Field>
+        <Label>{t('v3Setup.fallbackRow')}</Label>
+        {select}
+      </Field>
+    );
   return (
-    <div className="v3-setup-run-models">
-      {groups.map((group) => {
-        const writes = group.roles.some((r) => r.role === 'synthesis');
-        return (
-          <div key={group.variants.map((v) => v.id).join()} className="v3-setup-run-group">
-            {labelled ? (
-              <span className="v3-setting-tech-title">
-                {t('v3Setup.runVariants', {
-                  variants: group.variants.map((v) => v.title?.[lang] ?? v.id).join(', '),
-                })}
-              </span>
-            ) : null}
-            {group.technique ? (
-              <Paragraph data-size="sm" className="v3-setup-meta">
-                {t('v3Setup.runFromTechnique', {
-                  name: group.technique.name,
-                  preset: group.technique.preset.title?.[lang] ?? group.technique.preset.id,
-                })}
-              </Paragraph>
-            ) : null}
-            <dl className="v3-setting-dl">
-              {group.roles.map(({ role, model }) => (
-                <div key={role}>
-                  <dt>
-                    {role === 'primary'
-                      ? t(writes ? 'v3Setup.runOtherSteps' : 'v3Setup.runWrites')
-                      : t(roleKeys[role])}
-                  </dt>
-                  <dd>{nameOf(model)}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        );
-      })}
+    <div className="v3-setup-rows">
+      <SetupRow
+        rowKey="fallback"
+        label={t('v3Setup.fallbackRow')}
+        value={fallbackText(s)}
+        inUseValue={inUse ? fallbackText(inUse.spec) : undefined}
+        editor={select}
+      />
     </div>
   );
 };
@@ -340,12 +350,10 @@ export const ModelSection = ({
   catalog,
   runs,
   marker,
-  classic = false,
 }: {
   catalog: AsyncState<CatalogModel[]>;
   runs: EvalRun[];
   marker?: SectionMarker | undefined;
-  classic?: boolean;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -363,13 +371,28 @@ export const ModelSection = ({
     patch,
     readOnly,
     edition,
+    routeId,
   } = useServiceV3();
   const { isOpen, openIt, close } = useOpenRow('model');
+  const nameOf = useModelName();
   const runGroups = useRunModels();
   const runsOwn = runGroups[0];
   const fromTechnique = runsOwn?.primaryFromTechnique ? runsOwn.technique : undefined;
-  const runsShown =
-    runGroups.length > 1 || (runsOwn?.roles.length ?? 0) > 1 || fromTechnique !== undefined;
+  const lang = t.locale === 'en' ? 'en' : 'nb';
+  const roleRows =
+    runGroups.length === 1 && runsOwn && (runsOwn.roles.length > 1 || fromTechnique)
+      ? runsOwn.roles.map(({ role, model }) => ({
+          label:
+            role === 'primary'
+              ? t(
+                  runsOwn.roles.some((r) => r.role === 'synthesis')
+                    ? 'v3Setup.runOtherSteps'
+                    : 'v3Setup.runWrites',
+                )
+              : t(roleKeys[role]),
+          value: nameOf(model),
+        }))
+      : [];
   const runPrimary = runsOwn?.roles.find((r) => r.role === 'primary')?.model;
   const { notify } = useNotice();
   const current = (fromTechnique ? runPrimary : undefined) ?? definition.spec.model.primary;
@@ -395,7 +418,6 @@ export const ModelSection = ({
         : { status: 'ready', data: modelRows(catalog.data, current, gate, listPrices) }
       : catalog;
   const all = rows.status === 'ready' ? rows.data : [];
-  const nameOf = useModelName();
   const row = all.find((r) => r.key === modelKey(current));
   const residency =
     row?.residency ??
@@ -420,11 +442,8 @@ export const ModelSection = ({
   const inUseModel = inUse?.spec.model.primary;
   const other = useOtherEdition();
   const changed = other.shown && inUseModel && modelKey(inUseModel) !== modelKey(current);
-  const price = classic
-    ? own?.costPerAnswer != null
-      ? t('v3Setup.costPerAnswer', { cost: kroner(own.costPerAnswer) })
-      : ''
-    : own?.costPerAnswer != null
+  const price =
+    own?.costPerAnswer != null
       ? setSize && setSize !== own.cases
         ? t('v3Setup.costMeasuredOf', {
             cost: kroner(own.costPerAnswer),
@@ -481,6 +500,7 @@ export const ModelSection = ({
           explain={t('v3Setup.modelExplain')}
           facts={facts}
           details={[
+            ...roleRows,
             { label: t('v3Setup.detailModelId'), value: <code>{current}</code> },
             ...(model?.maker ? [{ label: t('v3Setup.detailMaker'), value: model.maker }] : []),
             ...(model?.operator
@@ -495,7 +515,23 @@ export const ModelSection = ({
               ? [{ label: t('v3Setup.detailResidency'), value: <code>{residency}</code> }]
               : []),
           ]}
-          detailsLink={<Link href={modelBlockHref(current)}>{t('v3Setup.aboutModel')}</Link>}
+          detailsLink={
+            <>
+              {runsOwn?.technique && runGroups.length === 1 ? (
+                <Paragraph data-size="sm" className="v3-setup-meta">
+                  {t('v3Setup.runFromTechnique', {
+                    name: runsOwn.technique.name,
+                    preset: runsOwn.technique.preset.title?.[lang] ?? runsOwn.technique.preset.id,
+                  })}
+                </Paragraph>
+              ) : null}
+              <FallbackRow
+                models={catalog.status === 'ready' ? catalog.data : []}
+                current={current}
+              />
+              <Link href={modelBlockHref(current)}>{t('v3Setup.aboutModel')}</Link>
+            </>
+          }
           action={
             fromTechnique ? (
               <Button asChild variant="secondary" data-size="sm">
@@ -507,7 +543,14 @@ export const ModelSection = ({
           }
         />
       )}
-      {runsShown && !isOpen ? <RunModelsList groups={runGroups} /> : null}
+      {runGroups.length > 1 && !isOpen ? (
+        <Paragraph data-size="sm" className="v3-setup-meta">
+          {t('v3Setup.runVariantsLine', { count: runGroups.length })}{' '}
+          <Link href={v3Href(routeId, 'advanced', edition, '/variants')}>
+            {t('v3Setup.runVariantsLink')}
+          </Link>
+        </Paragraph>
+      ) : null}
     </SetupSection>
   );
 };

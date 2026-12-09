@@ -12,7 +12,7 @@ import { catalogName, designChanges, v3Changes, withDesignChanges } from './desi
 import { refusedGateIds } from './publish-refusal';
 
 const v3On = {
-  features: { flags: { tenant: { serviceV3: true as const } }, quality: { example: true } },
+  features: { flags: { tenant: {} }, quality: { example: true } },
 };
 
 const json = (body: unknown) =>
@@ -75,9 +75,6 @@ const definitionWith = (layout: unknown) =>
       interface: { layout },
     },
   }) as unknown as ServiceDefinition;
-
-const statusButton = () =>
-  screen.findByRole('button', { name: /endring(er)? ikke publisert/ }, { timeout: 12000 });
 
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
@@ -189,19 +186,6 @@ describe('changes named in the words the page uses', () => {
 });
 
 describe('the edition on the v3 service page', () => {
-  it('the header lists each unpublished change by name', { timeout: 30000 }, async () => {
-    await renderLive('#/services/rapportassistenten/setup', v3On);
-    fireEvent.click(await statusButton());
-    const popover = document.querySelector('.v3-status-pop') as HTMLElement;
-    expect(within(popover).getByText('Instruksjonene er endret: 1 linje lagt til')).toBeTruthy();
-    expect(popover.textContent).not.toMatch(/\d+ endringer/);
-    expect(
-      within(popover)
-        .getByRole('link', { name: /Se hva Publiser endrer/, hidden: true })
-        .getAttribute('href'),
-    ).toBe('#/services/rapportassistenten/setup/publish');
-  });
-
   it(
     'a design element changed in Utforming is listed as unpublished and on the Publiser page',
     { timeout: 40000 },
@@ -217,13 +201,9 @@ describe('the edition on the v3 service page', () => {
         await screen.findByRole('group', { name: 'Venstre panel' }, { timeout: 12000 }),
       ).getByRole('switch', { name: 'Filter' });
       fireEvent.click(filter);
-      await waitFor(
-        () =>
-          expect(document.querySelector('.v3-status-list')?.textContent).toContain(
-            'Filter slått av',
-          ),
-        { timeout: 12000 },
-      );
+      await waitFor(() => expect(document.querySelector('.v3-head .ds-badge')).not.toBeNull(), {
+        timeout: 12000,
+      });
       const publish = screen.getByRole('link', { name: 'Publiser' });
       expect(publish.getAttribute('aria-describedby')).toBeTruthy();
 
@@ -297,7 +277,8 @@ describe('the edition on the v3 service page', () => {
       .map((link) => link.closest('li'))
       .find(Boolean) as HTMLElement;
     expect(within(item).getByText('I bruk')).toBeTruthy();
-    const rail = screen.getByRole('complementary', { name: 'Prøv og Spør' });
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }));
+    const rail = await screen.findByRole('complementary', { name: 'Assistent' });
     expect(within(rail).getByText('Testutgave')).toBeTruthy();
   });
 });

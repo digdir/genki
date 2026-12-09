@@ -2,10 +2,6 @@ import { defineNamespace } from '@genai/i18n';
 
 export const assistantUi = {
   assistant: defineNamespace({
-    title: 'Byggeassistent',
-    tagline: 'Foreslår, forklarer og tester. Publiserer aldri selv.',
-    assistantName: 'Assistenten',
-    typing: 'Assistenten skriver',
     changeTag: 'Endring',
     newFlows: 'Lager også arbeidsflyten {ids} og publiserer den i biblioteket.',
     interfaceBlocks: 'Slår på i utformingen: {names}.',
@@ -18,11 +14,6 @@ export const assistantUi = {
     redo: 'Gjør om',
     undoLabel: 'Angre: {title}',
     redoLabel: 'Gjør om: {title}',
-    actionDone: '{label} (gjort)',
-    chatWelcome:
-      'Hvis du vil kan jeg hjelpe med å fylle ut skjemaet til høyre. Bruk forslagsknappene eller spør hvis du lurer på noe.',
-    sidePlaceholder: 'Spør om noe …',
-    composerLabel: 'Skriv til assistenten',
     send: 'Send',
     bannerUnavailableTitle: 'Byggeassistenten er ikke tilgjengelig',
     bannerUnavailable:
@@ -179,7 +170,6 @@ export const assistantUi = {
     statusArchived: 'Arkivert',
     showing: 'Viser {shown} av {total} tjenester',
     job: 'Jobb',
-    start: 'Startes',
     model: 'Modell',
     jobAnswers: 'Svarer',
     jobDrafts: 'Lager utkast',
@@ -191,7 +181,6 @@ export const assistantUi = {
     jobTranscribes: 'Transkriberer',
     noStart: 'Ikke valgt ennå',
     noRunsYet: 'Ingen kjøringer ennå',
-    perWeek: '{unit} denne uken',
     changed: 'Endret {when} av {by}',
     noMatch: 'Ingen tjenester passer søket',
     reset: 'Nullstill søk og filter',

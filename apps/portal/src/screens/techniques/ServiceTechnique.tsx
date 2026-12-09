@@ -14,7 +14,8 @@ import {
   type Output,
   type Technique,
 } from './store';
-import { TechniqueChooser, TriggerOutput } from './TechniqueChooser';
+import { TechniqueChooser } from './TechniqueChooser';
+import { IoChips, useOutputWord } from '../service-v3/setup-io';
 import { TechniqueEditor } from './TechniqueEditor';
 import { useTx } from './text';
 import './techniques.css';
@@ -94,18 +95,13 @@ const sayKey: Record<Output, 'tech.sayAnswer'> = {
   system: 'tech.saySystem' as 'tech.sayAnswer',
 };
 
-export const useHowTitle = () => {
-  const { t } = useTx();
-  const { technique } = useServiceTechnique();
-  return technique?.trigger === 'question' ? t('tech.howAnswers') : t('tech.howWorks');
-};
-
 export const TechniqueHowCard = () => {
   const x = useTx();
   const { t, d } = x;
-  const { id, readOnly, tenantName } = useServiceV3();
+  const { id, readOnly, tenantName, definition } = useServiceV3();
   const { store, technique, preset } = useServiceTechnique();
   const bind = useBindTechnique();
+  const outputWord = useOutputWord();
   const [switching, setSwitching] = useState(false);
   if (!technique) return null;
   const total = totalOf(technique.steps, preset?.id ?? '', (y) => techniqueById(store, y));
@@ -116,7 +112,10 @@ export const TechniqueHowCard = () => {
           {t(sayKey[technique.output])} <strong>{d(technique.name)}</strong>
           {preset && technique.presets.length > 1 ? `, ${d(preset.name).toLowerCase()}` : ''}.
         </p>
-        <TriggerOutput t={technique} x={x} />
+        <IoChips
+          input={t(`tech.trigger_${technique.trigger}`)}
+          output={outputWord(definition.spec)}
+        />
         <span className="tq-muted">
           {t(technique.owner === 'digdir' ? 'tech.serviceDigdir' : 'tech.serviceOwn', {
             version: technique.version,

@@ -103,7 +103,7 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0080](0080-run-toolbox-for-own-engines.md) | Run toolbox for own engines and external blocks | Accepted, not built |
 | [0081](0081-a-project-goal-joins-the-answer-instructions.md) | A project's goal joins the answer instructions | Accepted, built |
 | [0082](0082-numbers-tools-over-synced-open-data.md) | Numbers tools over synced open data | Accepted, built for the state accounts, `state-accounts@1`, and for Stortinget's cases and written questions, `stortinget@1` |
-| [0083](0083-katalog-is-the-single-home-for-building-blocks.md) | Katalog is the single home for building blocks | Accepted, built behind `serviceV4` |
+| [0083](0083-katalog-is-the-single-home-for-building-blocks.md) | Katalog is the single home for building blocks | Accepted, built |
 | [0084](0084-techniques-are-step-flows-with-slots-and-presets.md) | Techniques are step flows with slots, presets and fixed guarantees | Proposed, partly built |
 | [0085](0085-figures-come-from-a-tools-data.md) | Figures under an answer come from a tool's data | Accepted, built for `state-organisation@1` and `state-accounts@1` |
 | [0086](0086-who-logs-in-to-a-hosted-app.md) | Who logs in to a hosted app | Accepted, built against the mock login and local fakes |

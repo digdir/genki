@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { sharedInstructionsOf } from '../../data/service-languages';
-import { useFlag } from '../../flags';
 import { navigate, useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { usePortalFormat } from '../../format';
@@ -30,7 +29,7 @@ import { gateName } from './quality-gates';
 import type { PublishSetup } from './publish-setup';
 import { QualityV3 } from './QualityV3';
 import { RecipeSaveDialog } from './recipe-save';
-import { Rail, railClosedByUser, rememberRailClosed, useSheet } from './Rail';
+import { Rail } from './Rail';
 import { RunDrawer } from './RunDrawer';
 import { instructionChangeSize } from './setup-instructions';
 import { SetupV3 } from './SetupV3';
@@ -62,35 +61,45 @@ const useGateNames = (base: ServiceV3Base): ChangeNames => {
   };
 };
 
-const setupSections = new Set(['purpose', 'sources', 'model', 'tools', 'how', 'risk']);
+const setupSections = new Set(['purpose', 'sources', 'model', 'tools', 'how']);
 
 export const changeHref = (id: string, c: DraftChange) =>
   c.topic === 'gate'
     ? requirementsHref(id, 'test')
     : c.area === 'quality'
       ? v3Href(id, 'quality')
-      : c.topic === 'design'
+      : c.topic === 'design' || c.topic === 'files' || c.subject === 'uploads'
         ? v3Href(id, 'interface')
-        : c.topic === 'purpose'
+        : c.topic === 'purpose' || c.topic === 'audience'
           ? v3Href(id, 'setup', 'test', '/publish')
           : c.topic === 'languages'
             ? v3Href(id, 'setup', 'test', `/${setupAnchor('purpose')}`)
-            : c.topic === 'instructions' || c.topic === 'examples'
-              ? v3Href(id, 'setup', 'test', '/instructions')
-              : c.topic === 'guard' && c.subject === 'language'
-                ? v3Href(id, 'setup', 'test', '/language')
-                : c.topic === 'sourceRule' || c.area === 'guards'
-                  ? v3Href(id, 'advanced', 'test', '/config')
-                  : setupSections.has(c.area)
-                    ? v3Href(id, 'setup', 'test', `/${setupAnchor(c.area)}`)
-                    : c.area === 'other'
-                      ? v3Href(id, 'setup')
-                      : v3Href(
-                          id,
-                          'advanced',
-                          'test',
-                          `/${c.area === 'input' || c.area === 'result' ? 'how' : c.area}`,
-                        );
+            : c.topic === 'examples'
+              ? v3Href(id, 'advanced', 'test', '/instructions')
+              : c.topic === 'memory'
+                ? v3Href(id, 'advanced', 'test', '/memory')
+                : c.area === 'input' || c.area === 'result'
+                  ? v3Href(id, 'setup', 'test', `/${setupAnchor('how')}`)
+                  : c.area === 'risk'
+                    ? v3Href(id, 'advanced', 'test', '/access')
+                    : c.topic === 'instructions'
+                      ? v3Href(id, 'setup', 'test', '/instructions')
+                      : c.topic === 'guard' && c.subject === 'language'
+                        ? v3Href(id, 'setup', 'test', '/language')
+                        : c.topic === 'sourceRule' || c.area === 'guards'
+                          ? v3Href(id, 'advanced', 'test', '/config')
+                          : setupSections.has(c.area)
+                            ? v3Href(id, 'setup', 'test', `/${setupAnchor(c.area)}`)
+                            : c.area === 'other'
+                              ? v3Href(id, 'setup')
+                              : v3Href(id, 'advanced', 'test', `/${c.area}`);
+
+export const openedFromLink = (tab: string, detail: string | undefined) =>
+  tab === 'log' && detail && detail !== 'changes'
+    ? { run: detail, try: false }
+    : tab === 'setup' && detail === 'try'
+      ? { run: undefined, try: true }
+      : undefined;
 
 const railChoices = new WeakMap<object, Map<string, boolean>>();
 
@@ -122,32 +131,19 @@ export const ServiceV3Page = ({
   more: ReactNode;
 }) => {
   const t = useT();
-  const v4 = useFlag('serviceV4');
-  const sheet = useSheet();
   const { routeId, edition, changes, readOnly, canPublish, isNew } = base;
   const published = v3Published(base);
   const tab = v3ShownTab(base.tab, published);
   const railChoice = railChoiceFor(base.api);
-  const [open, setRailOpen] = useState(
-    () =>
-      railChoice.get(routeId) ??
-      (!v4 &&
-        tab !== 'interface' &&
-        tab !== 'overview' &&
-        edition !== 'inUse' &&
-        !sheet &&
-        !publish &&
-        !railClosedByUser()),
-  );
+  const [open, setRailOpen] = useState(() => railChoice.get(routeId) ?? false);
   const setOpen = useCallback(
     (next: boolean | ((now: boolean) => boolean)) =>
       setRailOpen((now) => {
         const value = typeof next === 'function' ? next(now) : next;
         railChoice.set(routeId, value);
-        if (!sheet && !v4) rememberRailClosed(!value);
         return value;
       }),
-    [railChoice, routeId, sheet, v4],
+    [railChoice, routeId],
   );
   useEffect(() => {
     if (tab !== 'overview') chosenEdition.set(routeId, edition);
@@ -182,7 +178,7 @@ export const ServiceV3Page = ({
   const wasOpen = useRef(open);
   const openedByLauncher = useRef(false);
   useEffect(() => {
-    if (v4 && open) markLauncherIntroSeen();
+    if (open) markLauncherIntroSeen();
     if (wasOpen.current && !open) launcher.current?.focus();
     if (!wasOpen.current && open && openedByLauncher.current)
       document
@@ -191,7 +187,7 @@ export const ServiceV3Page = ({
         ?.focus();
     openedByLauncher.current = false;
     wasOpen.current = open;
-  }, [open, routeId, v4]);
+  }, [open, routeId]);
   const close = useCallback(() => setOpen(false), [setOpen]);
   const startImprove = base.assistant.startImprove;
   const definitionRef = useRef(base.definition);
@@ -238,6 +234,13 @@ export const ServiceV3Page = ({
       lastQuestion,
     ],
   );
+  const opened = openedFromLink(tab, base.detail);
+  useEffect(() => {
+    if (!opened) return;
+    if (opened.run) rail.showRun(opened.run);
+    else rail.show('try');
+    window.location.replace(v3Href(routeId, tab, edition));
+  }, [opened?.run, opened?.try]);
   const changeNames = useGateNames(base);
   const instructionSize = instructionChangeSize(t, base);
   const changeTexts = [
@@ -319,7 +322,7 @@ export const ServiceV3Page = ({
                     : undefined
             }
             more={more}
-            compact={v4}
+            compact
           />
         }
         tabs={
@@ -362,7 +365,7 @@ export const ServiceV3Page = ({
           />
         }
       />
-      {v4 && !open && !publish ? (
+      {!open && !publish ? (
         <AssistantLauncher
           ref={launcher}
           onOpen={() => {

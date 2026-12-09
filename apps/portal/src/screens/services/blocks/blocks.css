@@ -372,6 +372,11 @@
 }
 
 /* «Kopier oppsettet» and «Lim inn oppsett», under the templates or the blocks. */
+.blocks-transfer-menu {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .blocks-transfer {
   margin-top: var(--ds-size-8);
   padding-top: var(--ds-size-6);

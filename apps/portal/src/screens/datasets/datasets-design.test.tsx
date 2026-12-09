@@ -150,7 +150,7 @@ const docsTable = () => screen.findByRole('table', { name: 'Dokumenter' }, { tim
 describe('dataset Innhold tab', () => {
   it('lists one page of documents with title, type, source, chunks and status, and no columns the API does not give', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     const table = await docsTable();
     const row = within(table).getByRole('button', { name: 'Rundskriv 3-2026' }).closest('tr');
     expect(row?.textContent).toContain('Fagavdelingen · 2026');
@@ -273,7 +273,7 @@ describe('dataset Innhold tab', () => {
 
   it('hides the search and the sort when the engine cannot search or sort', async () => {
     const { fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await docsTable();
     expect(screen.queryByRole('searchbox', { name: 'Søk i titler' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Sorter etter' })).toBeNull();
@@ -281,7 +281,7 @@ describe('dataset Innhold tab', () => {
 
   it('offers only the sort keys the engine names', async () => {
     const { fetch } = recorded();
-    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}`, fetch);
+    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/content`, fetch);
     await docsTable();
     const sort = screen.getByRole('combobox', { name: 'Sorter etter' });
     expect(
@@ -301,7 +301,7 @@ describe('dataset Innhold tab', () => {
 
   it('counts each status in the status filter and lists the failed documents with their reason', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await docsTable();
     const status = screen.getByRole('combobox', { name: 'Status' });
     expect(
@@ -350,7 +350,7 @@ describe('dataset Innhold tab', () => {
         ],
       },
     });
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Lang veileder' }));
     const panel = await screen.findByRole('dialog', { name: 'Lang veileder' });
     expect(await within(panel).findByText('Bit 1 av 15 · side 1')).toBeTruthy();
@@ -381,7 +381,7 @@ describe('dataset Innhold tab', () => {
         ],
       },
     });
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Brev om tilskudd' }));
     const panel = await screen.findByRole('dialog', { name: 'Brev om tilskudd' });
     expect(await within(panel).findByText('Bit 1 av 1 · Søknad')).toBeTruthy();
@@ -403,7 +403,7 @@ describe('dataset Innhold tab', () => {
       (url) => url.includes('/documents?'),
       () => new Response(JSON.stringify(page), { headers: { 'content-type': 'application/json' } }),
     );
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await docsTable();
     expect(screen.getByRole('status').textContent).toBe('1-50 av omtrent 100 dokumenter');
     expect(screen.getByText('av omtrent 2')).toBeTruthy();
@@ -422,7 +422,7 @@ describe('dataset Innhold tab', () => {
         await new Promise<void>((resolve) => (release = resolve));
       return base(input, init);
     };
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await waitFor(
       () =>
         expect(
@@ -456,7 +456,7 @@ describe('dataset Innhold tab', () => {
 
   it('downloads the original of each chosen file', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     const table = await docsTable();
     fireEvent.click(within(table).getByRole('checkbox', { name: 'Velg Rundskriv 3-2026' }));
     fireEvent.click(within(table).getByRole('checkbox', { name: 'Velg Veileder for tilsyn' }));
@@ -481,7 +481,7 @@ describe('dataset Innhold tab', () => {
         ],
       },
     });
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     const table = await docsTable();
     fireEvent.click(
       within(table).getByRole('checkbox', { name: 'Velg alle opplastede filer på siden' }),
@@ -517,7 +517,7 @@ describe('dataset Innhold tab', () => {
 
   it('says a removed file is not ingested when the collection has no ingestion', async () => {
     const { calls, fetch } = recorded({ pipelines: { '999888777/veiledere': [] } });
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await removeAll();
 
     expect(
@@ -539,7 +539,7 @@ describe('dataset Innhold tab', () => {
         await held;
       return recordedFetch(input, init);
     };
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await removeAll();
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
     expect(writes(calls).some((w) => w.endsWith('/execute'))).toBe(false);
@@ -554,7 +554,7 @@ describe('dataset Innhold tab', () => {
 
   it('names the files it could not remove and keeps them chosen', async () => {
     const { fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     const table = await docsTable();
     fireEvent.click(within(table).getByRole('checkbox', { name: 'Velg Veileder for tilsyn' }));
     fireEvent.click(screen.getByRole('button', { name: 'Fjern fra dokumentsamlingen' }));
@@ -572,7 +572,7 @@ describe('dataset Innhold tab', () => {
 
   it('opens a document in a side panel with its facts, excerpt and the original file', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     const title = await screen.findByRole('button', { name: 'Veileder for søkere' });
     title.focus();
     fireEvent.click(title);
@@ -604,7 +604,7 @@ describe('dataset Innhold tab', () => {
       (url) => url.includes('/uploads/Veileder%20for%20s'),
       () => problem(404, { type: 'urn:genai:problem:original-not-kept' }),
     );
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Veileder for søkere' }));
     const panel = await screen.findByRole('dialog', { name: 'Veileder for søkere' });
     fireEvent.click(await within(panel).findByRole('button', { name: /Last ned originalfilen/ }));
@@ -618,7 +618,7 @@ describe('dataset Innhold tab', () => {
       (url) => url.includes('/uploads/Veileder%20for%20s'),
       () => problem(403, { type: 'urn:genai:problem:upload-people-only' }),
     );
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Veileder for søkere' }));
     const panel = await screen.findByRole('dialog', { name: 'Veileder for søkere' });
     fireEvent.click(await within(panel).findByRole('button', { name: /Last ned originalfilen/ }));
@@ -632,7 +632,7 @@ describe('dataset Innhold tab', () => {
       (url) => url.includes('/documents/veileder-tilsyn'),
       () => problem(404, { type: 'urn:genai:problem:dataset-document-not-found' }),
     );
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Veileder for tilsyn' }));
     const panel = await screen.findByRole('dialog', { name: 'Veileder for tilsyn' });
     expect(
@@ -642,7 +642,7 @@ describe('dataset Innhold tab', () => {
 
   it('offers no download for a document without an original file', async () => {
     const { fetch } = recorded();
-    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}`, fetch);
+    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Årsrapport 2025 Testetaten' }));
     const panel = await screen.findByRole('dialog', { name: 'Årsrapport 2025 Testetaten' });
     expect(within(panel).queryByRole('button', { name: /Last ned originalfilen/ })).toBeNull();
@@ -650,7 +650,7 @@ describe('dataset Innhold tab', () => {
 
   it('filters across all documents through the API with the value chosen, counted per value', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}`, fetch);
+    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/content`, fetch);
     await docsTable();
     expect(screen.getByRole('status').textContent).toMatch(/^1-2 av 48\s312 dokumenter$/);
     const type = screen.getByRole('combobox', { name: 'Dokumenttype' });
@@ -678,7 +678,7 @@ describe('dataset Innhold tab', () => {
         }),
     );
     await renderLive(
-      `#/datasets/${encodeURIComponent('digdir/kudos')}?filter.type=Årsrapport`,
+      `#/datasets/${encodeURIComponent('digdir/kudos')}/content?filter.type=Årsrapport`,
       fetch,
     );
     expect((await screen.findByRole('alert')).textContent).toContain(
@@ -688,7 +688,7 @@ describe('dataset Innhold tab', () => {
 
   it('says no document matches and resets from there', async () => {
     const { fetch } = recorded();
-    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}`, fetch);
+    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/content`, fetch);
     await docsTable();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Søk i titler' }), {
       target: { value: 'finnes-ikke' },
@@ -709,7 +709,7 @@ describe('dataset Innhold tab', () => {
       fail && urlOf(input).includes('/documents?')
         ? new Response(JSON.stringify({ title: 'Feil', status: 502 }), { status: 502 })
         : base(input, init);
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText('Vi fikk ikke hentet dokumentene')).toBeTruthy();
     expect(alert.textContent).toContain('Tjenestene finner fortsatt dokumentene');
@@ -725,7 +725,7 @@ describe('dataset Innhold tab', () => {
       ),
       documents: {},
     });
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     expect(await screen.findByRole('heading', { name: 'Ingen dokumenter ennå' })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Last opp filer' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Se innlesinger' }).getAttribute('href')).toBe(
@@ -737,7 +737,7 @@ describe('dataset Innhold tab', () => {
 describe('dataset header', () => {
   it('has Les inn på nytt and Last opp filer, and no Prøv or API call', async () => {
     const { fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });
     expect(screen.getByRole('button', { name: 'Les inn på nytt' })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Last opp filer' }).length).toBeGreaterThan(0);
@@ -796,7 +796,7 @@ describe('dataset header', () => {
 
   it('removing files in Innhold from a dataset on the knowledge database follows their push run', async () => {
     const { calls, fetch } = recorded({ pushes: ['999888777/veiledere'] });
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await removeAll();
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
     await waitFor(() =>
@@ -858,7 +858,7 @@ describe('dataset header', () => {
 
   it('fetches the uploaded files as the dataset opens, before Innstillinger is chosen', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });
     await waitFor(() =>
       expect(calls.some((c) => c.url.endsWith('/datasets/veiledere/uploads'))).toBe(true),
@@ -990,7 +990,9 @@ describe('new dataset from the design', () => {
     });
     fireEvent.click(screen.getByRole('radio', { name: 'Alle virksomheter på genki' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Saksarkivet' })).toBeTruthy();
+    await waitFor(() =>
+      expect(window.location.hash).toMatch(/^#\/building-blocks\/knowledge\/.*saksarkivet/),
+    );
     expect(writes(calls)).toEqual(['POST /tenants/999888777/datasets']);
     const post = calls.find((c) => c.method === 'POST');
     expect(post?.body).toEqual({
@@ -1076,7 +1078,9 @@ describe('new dataset from the design', () => {
       target: { value: 'Nettsidene skal kunne søkes i' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Lag dokumentsamlingen og les inn' }));
-    await screen.findByRole('heading', { level: 1, name: 'Nettsidene våre' });
+    await waitFor(() =>
+      expect(window.location.hash).toMatch(/^#\/building-blocks\/knowledge\/.*nettsidene-vare/),
+    );
     expect(writes(calls)).toEqual([
       'PUT /tenants/999888777/catalog/dataset/nettsidene-vare',
       'POST /tenants/999888777/datasets/nettsidene-vare/pipelines',
@@ -1131,19 +1135,6 @@ const endpointDataset: DatasetDetailView = {
 };
 
 describe("another organisation's dataset", () => {
-  it('shows its source and last run as unknown in the list, never as no source or never run', async () => {
-    const { fetch } = recorded({ datasets: [...exampleLiveDatasets, theirs] });
-    await renderLive('#/datasets', fetch);
-    const table = await screen.findByRole('table', { name: 'Dokumentsamlinger' });
-    const row = within(table)
-      .getByText('Interne sider hos Annenetaten')
-      .closest('tr') as HTMLElement;
-    expect(row.textContent).toContain('Delt med dere av en annen virksomhet');
-    expect(row.textContent).toContain('Ukjent');
-    expect(row.textContent).toContain('Klar');
-    expect(row.textContent).not.toMatch(/Ikke ennå|Ingen kilde|Ikke lest inn|Nettsted/);
-  });
-
   it('leaves the source and last run out of the detail header', async () => {
     const { fetch } = recorded({ datasets: [...exampleLiveDatasets, theirs] });
     await renderLive(
@@ -1171,7 +1162,7 @@ describe('dataset header and tabs', () => {
 
   it('orders the tabs Innhold, Innlesinger, Innstillinger, Brukes av', async () => {
     const { fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     const tabs = await screen.findByRole('tablist', { name: 'Dokumentsamlingen' });
     expect(
       within(tabs)
@@ -1182,7 +1173,7 @@ describe('dataset header and tabs', () => {
 
   it('shows the dataset description under the title', async () => {
     const { fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });
     const head = document.querySelector('.page-head') as HTMLElement;
     expect(
@@ -1194,7 +1185,7 @@ describe('dataset header and tabs', () => {
 describe('dataset documents, design details', () => {
   it('lists all statuses by default and offers Alle in the status filter', async () => {
     const { fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     const table = await docsTable();
     expect(screen.getByRole('combobox', { name: 'Status' })).toHaveProperty('value', 'all');
     expect(within(table).getByRole('button', { name: 'Skannet vedtak 2019.pdf' })).toBeTruthy();
@@ -1215,14 +1206,14 @@ describe('dataset documents, design details', () => {
 
   it('lets a keyboard user scroll the documents table', async () => {
     const { fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     await docsTable();
     expect(screen.getByRole('region', { name: 'Dokumenttabell' }).tabIndex).toBe(0);
   });
 
   it('puts the open document in the address and opens it from there', async () => {
     const { fetch } = recorded();
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Rundskriv 3-2026' }));
     await screen.findByRole('dialog', { name: 'Rundskriv 3-2026' });
     const address = window.location.hash;
@@ -1246,7 +1237,7 @@ describe('dataset documents, design details', () => {
         ],
       },
     });
-    await renderLive(veiledere, fetch);
+    await renderLive(`${veiledere}/content`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Budsjett' }));
     const panel = await screen.findByRole('dialog', { name: 'Budsjett' });
     expect(await within(panel).findByText('Budsjett 2026')).toBeTruthy();
@@ -1256,7 +1247,7 @@ describe('dataset documents, design details', () => {
 
   it('asks for every filter of a dataset in one facets call', async () => {
     const { calls, fetch } = recorded();
-    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}`, fetch);
+    await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/content`, fetch);
     await docsTable();
     await screen.findByRole('combobox', { name: 'Dokumenttype' });
     expect(calls.filter((c) => c.url.includes('/facets?'))).toHaveLength(1);
@@ -1270,21 +1261,6 @@ describe('dataset documents, design details', () => {
       'Gjelder år',
     ]);
     expect(facetLabel(t, 'case_handler')).toBe('Case handler');
-  });
-});
-
-describe('dataset list toolbar', () => {
-  it('shows the filters as pressed buttons and the search with a placeholder', async () => {
-    const { fetch } = recorded();
-    await renderLive('#/datasets', fetch);
-    await screen.findByRole('table', { name: 'Dokumentsamlinger' });
-    expect(screen.getByRole('button', { name: 'Alle', pressed: true })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Testetatens egne' }));
-    expect(screen.getByRole('button', { name: 'Testetatens egne', pressed: true })).toBeTruthy();
-    expect(screen.getByRole('searchbox', { name: 'Søk i dokumentsamlinger' })).toHaveProperty(
-      'placeholder',
-      'Søk i navn og kildetype',
-    );
   });
 });
 

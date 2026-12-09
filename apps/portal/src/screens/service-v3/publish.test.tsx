@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mockFetch } from '../../mock';
+import { exampleServices, mockFetch } from '../../mock';
 import { renderLive } from '../../test-utils';
 
 const v3On = {
-  features: { flags: { tenant: { serviceV3: true as const } }, quality: { example: true } },
+  features: { flags: { tenant: {} }, quality: { example: true } },
 };
 
 const json = (body: unknown) =>
@@ -133,57 +133,6 @@ describe('Publiser on the v3 service page', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Publiser' }).at(-1) as HTMLElement);
       expect(await screen.findByText(/først\.$/)).toBeTruthy();
       expect(urls.some((u) => /\/definitions$/.test(u))).toBe(false);
-    },
-  );
-});
-
-describe('today’s publish page', () => {
-  const exampleOnly = { features: { quality: { example: true } } };
-  const highGate = (url: string, method: string) =>
-    method === 'GET' && /\/tenants\/[^/]+\/gates$/.test(url)
-      ? json({
-          data: [
-            {
-              id: 'hoyt-krav',
-              scope: '999888777',
-              version: 1,
-              mandatory: true,
-              spec: {
-                id: 'hoyt-krav',
-                metric: 'judge.criteria',
-                kind: 'threshold',
-                threshold: 0.99,
-              },
-            },
-          ],
-        })
-      : undefined;
-
-  it(
-    'is as on main with serviceV3 off: a stale measurement beside a gate under its requirement still reads as today',
-    {
-      timeout: 30000,
-    },
-    async () => {
-      await renderLive(publishPage, exampleOnly, highGate);
-      expect(
-        await screen.findByText(/Under kravet på ett punkt/, undefined, { timeout: 12000 }),
-      ).toBeTruthy();
-      expect(screen.getByText(/Målt før siste endring\. Du kan publisere likevel\.$/)).toBeTruthy();
-    },
-  );
-
-  it(
-    'shows the gate refusal from the draft checks in plain words, never the raw gate error',
-    { timeout: 30000 },
-    async () => {
-      await renderLive(publishPage, exampleOnly);
-      expect(
-        await screen.findByText(/Kravene «.+» er ikke oppfylt/, undefined, { timeout: 12000 }),
-      ).toBeTruthy();
-      expect(document.querySelector('main')?.textContent).not.toMatch(
-        /evaluation gates|evalueringsportene/,
-      );
     },
   );
 });
@@ -355,4 +304,166 @@ describe('Publiser rules', () => {
       await screen.findByText('Alt under går ut samtidig.', undefined, { timeout: 12000 }),
     ).toBeTruthy();
   });
+});
+
+const publishedSpec = (exampleServices.find((x) => x.id === 'rapportassistenten')?.latest
+  .definition ?? {}) as { spec: Record<string, unknown> };
+
+const withDraft = (spec: Record<string, unknown>) => ({
+  features: {
+    flags: { tenant: {} },
+    quality: {
+      drafts: {
+        rapportassistenten: {
+          definition: { ...publishedSpec, spec: { ...publishedSpec.spec, ...spec } },
+        },
+      },
+    },
+  },
+});
+
+const checksSay =
+  (problems: { path: string; message: string }[], also?: (url: string) => Response | undefined) =>
+  (url: string, method: string) =>
+    method === 'GET' && /\/tenants\/[^/]+\/gates$/.test(url)
+      ? json({ data: [] })
+      : method === 'GET' && /\/services\/rapportassistenten\/draft\/checks$/.test(url)
+        ? json({
+            service: 'rapportassistenten',
+            revision: 1,
+            ready: problems.length === 0,
+            problems,
+          })
+        : method === 'GET'
+          ? also?.(url)
+          : undefined;
+
+const publishButton = () =>
+  screen.getAllByRole('button', { name: 'Publiser' }).at(-1) as HTMLElement;
+
+describe('Publiser and the risk confirmation', () => {
+  it(
+    'stamps the risk level confirmed with «Bekreft risikonivå» on publish, keeping the unmasked input',
+    { timeout: 30000 },
+    async () => {
+      const unmaskedInput = [{ mediaType: 'text/plain', reason: 'Innsendte skjemaer må leses' }];
+      const posted: unknown[] = [];
+      const answer = checksSay([]);
+      await renderLive(
+        publishPage,
+        withDraft({
+          riskClass: 'limited',
+          riskConfirmation: {
+            by: 'employee:ansattporten:kari',
+            at: '2026-11-10T09:30:00Z',
+            reasons: [],
+            riskClass: 'minimal',
+            unmaskedInput,
+          },
+        }),
+        (url, method, init) => {
+          if (method === 'POST' && /\/definitions$/.test(url))
+            posted.push(JSON.parse(String(init?.body)));
+          return answer(url, method);
+        },
+      );
+      const reason = (await screen.findByRole(
+        'textbox',
+        { name: 'Hvorfor publiserer du?' },
+        { timeout: 12000 },
+      )) as HTMLTextAreaElement;
+      fireEvent.change(reason, { target: { value: 'Retter oppsettet før bruk' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Bekreft risikonivå' }));
+      await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBeNull());
+      fireEvent.click(publishButton());
+      await waitFor(() => expect(posted).toHaveLength(1), { timeout: 12000 });
+      expect(posted[0]).toMatchObject({
+        definition: { spec: { riskConfirmation: { riskClass: 'limited', unmaskedInput } } },
+      });
+    },
+  );
+
+  it(
+    'lists an unconfirmed risk the check reports once, and «Bekreft risikonivå» answers it',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(
+        publishPage,
+        withDraft({ riskClass: 'high', riskConfirmation: undefined }),
+        checksSay([
+          {
+            path: 'spec.riskConfirmation',
+            message:
+              'risk class high must be confirmed by a person with the publish right before publishing',
+          },
+        ]),
+      );
+      const missing = (
+        await screen.findByRole(
+          'heading',
+          { name: 'Må fikses før publisering' },
+          { timeout: 12000 },
+        )
+      ).closest('section') as HTMLElement;
+      await waitFor(() => expect(within(missing).getAllByRole('listitem')).toHaveLength(1));
+      fireEvent.click(screen.getByRole('button', { name: 'Bekreft risikonivå' }));
+      await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBeNull());
+    },
+  );
+
+  it(
+    'keeps Publiser locked by a risk problem publishing cannot stamp',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(
+        publishPage,
+        withDraft({ riskClass: undefined, riskConfirmation: undefined }),
+        checksSay([{ path: 'spec.riskClass', message: 'Required' }]),
+      );
+      await screen.findByRole('heading', { name: 'Risiko og KI-forordningen' }, { timeout: 12000 });
+      await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBe('true'));
+    },
+  );
+});
+
+describe('what the publish page says is missing', () => {
+  it('shows the reason a check gives for a missing area', { timeout: 30000 }, async () => {
+    await renderLive(
+      publishPage,
+      withDraft({}),
+      checksSay([
+        {
+          path: 'spec.knowledge.datasets[0].dataset',
+          message:
+            'Dokumentsamlingen kudos lagres utenfor EU/EØS. Tjenesten krever at data behandles i EU/EØS.',
+        },
+      ]),
+    );
+    expect(
+      await screen.findByText(/Dokumentsamlingen kudos lagres utenfor EU\/EØS/, undefined, {
+        timeout: 12000,
+      }),
+    ).toBeTruthy();
+    await waitFor(() => expect(publishButton().getAttribute('aria-disabled')).toBe('true'));
+  });
+
+  it(
+    'shows a new model with the one in use and the one after publishing',
+    { timeout: 30000 },
+    async () => {
+      const model = publishedSpec.spec.model as Record<string, unknown>;
+      await renderLive(
+        publishPage,
+        withDraft({ model: { ...model, primary: 'foundry-openai/gpt-4.1' } }),
+        checksSay([]),
+      );
+      const after = await screen.findByText(
+        /gpt-4\.1/i,
+        { selector: 'strong' },
+        { timeout: 12000 },
+      );
+      const line = after.closest('li') as HTMLElement;
+      expect(within(line).getByLabelText('blir')).toBeTruthy();
+    },
+  );
 });

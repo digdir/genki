@@ -148,7 +148,7 @@ afterEach(() => {
 describe('techniques against the mock API client', { timeout: 20_000 }, () => {
   it('reads a technique through the API and copies it with a reason', async () => {
     vi.stubEnv('VITE_API', 'mock');
-    const { calls } = await open(techniquePath('agent'), { serviceV4: true, techniques: true });
+    const { calls } = await open(techniquePath('agent'), { techniques: true });
     await screen.findByRole('heading', { level: 1, name: 'Agent' }, { timeout: 10_000 });
     expect(calls.some((c) => /\/techniques\/agent\?owner=digdir$/.test(c.url))).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Flere valg for Agent' }));
@@ -163,7 +163,7 @@ describe('techniques against the mock API client', { timeout: 20_000 }, () => {
 
   it('serves Sparring as a Digdir technique, with its plan and rewrite steps', async () => {
     vi.stubEnv('VITE_API', 'mock');
-    const { calls } = await open(techniquePath('sparring'), { serviceV4: true, techniques: true });
+    const { calls } = await open(techniquePath('sparring'), { techniques: true });
     await screen.findByRole('heading', { level: 1, name: 'Sparring' }, { timeout: 10_000 });
     expect(calls.some((c) => /\/techniques\/sparring\?owner=digdir$/.test(c.url))).toBe(true);
     expect(screen.getAllByText('Vis en plan ved brede spørsmål').length).toBeGreaterThan(0);
@@ -182,7 +182,7 @@ describe('techniques against the mock API client', { timeout: 20_000 }, () => {
 
 describe('techniques against a real API', { timeout: 20_000 }, () => {
   it('actions without an endpoint are hidden against a real API', async () => {
-    await open(techniquePath('ka-svar'), { serviceV4: true, techniques: true }, kaSvar);
+    await open(techniquePath('ka-svar'), { techniques: true }, kaSvar);
     await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
     expect(screen.queryByRole('button', { name: 'Legg til steg' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Legg til steg før/ })).toBeNull();
@@ -191,19 +191,19 @@ describe('techniques against a real API', { timeout: 20_000 }, () => {
   });
 
   it('effect numbers show only from eval runs', async () => {
-    await open(techniquePath('ka-svar'), { serviceV4: true, techniques: true }, kaSvar);
+    await open(techniquePath('ka-svar'), { techniques: true }, kaSvar);
     await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
     expect(screen.queryByText(/\d+(,\d+)? kr/)).toBeNull();
     cleanup();
     resetTechniques();
     vi.stubEnv('VITE_API', 'mock');
-    await open(techniquePath('ka-svar'), { serviceV4: true, techniques: true });
+    await open(techniquePath('ka-svar'), { techniques: true });
     await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
     expect(screen.getAllByText(/\d+(,\d+)? kr/).length).toBeGreaterThan(0);
   });
 
   it('shows options the runtime cannot run yet as coming and never selectable', async () => {
-    await open(techniquePath('ka-svar'), { serviceV4: true, techniques: true }, kaSvar);
+    await open(techniquePath('ka-svar'), { techniques: true }, kaSvar);
     await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
     fireEvent.click(screen.getByRole('button', { name: 'Vis stegene i Søk, les og svar' }));
     fireEvent.click(await screen.findByRole('button', { name: /Sjekk verktøysvarene/ }));
@@ -212,7 +212,7 @@ describe('techniques against a real API', { timeout: 20_000 }, () => {
   });
 
   it('keeps the technique id behind Avansert on the technique page', async () => {
-    await open(techniquePath('ka-svar'), { serviceV4: true, techniques: true }, kaSvar);
+    await open(techniquePath('ka-svar'), { techniques: true }, kaSvar);
     await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
     const advanced = screen.getAllByText('Avansert')[0]?.closest('details');
     expect(advanced?.open).toBe(false);
@@ -220,11 +220,7 @@ describe('techniques against a real API', { timeout: 20_000 }, () => {
   });
 
   it('saves a swapped step as a new version with if-match and a reason', async () => {
-    const { calls } = await open(
-      techniquePath('ka-svar'),
-      { serviceV4: true, techniques: true },
-      kaSvar,
-    );
+    const { calls } = await open(techniquePath('ka-svar'), { techniques: true }, kaSvar);
     await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
     fireEvent.click(screen.getByRole('button', { name: 'Vis stegene i Søk, les og svar' }));
     fireEvent.click(await screen.findByRole('button', { name: /Kontroller påstandene/ }));
@@ -243,10 +239,10 @@ describe('techniques against a real API', { timeout: 20_000 }, () => {
   });
 });
 
-describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, () => {
-  const v3 = { serviceV3: true };
+describe('«Teknikk» on the service page', { timeout: 20_000 }, () => {
+  const v3 = {};
 
-  it('with techniques off, «Slik svarer tjenesten» is v3s', async () => {
+  it('with techniques off, Oppsett shows v3s «Teknikk» section', async () => {
     await openLive('#/services/rapportassistenten/setup', v3);
     await screen.findByRole('heading', { level: 2, name: 'Teknikk' }, { timeout: 15_000 });
     expect(screen.queryByRole('heading', { name: 'Slik svarer tjenesten' })).toBeNull();
@@ -290,18 +286,15 @@ describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, (
     );
   });
 
-  it('shows the technique a service is bound to', async () => {
+  it('shows the technique a service is bound to under «Teknikk», never «Slik svarer tjenesten»', async () => {
     await openLive(
       '#/services/rapportassistenten/setup',
       { ...v3, techniques: true },
       bindTo('rapportassistenten', 'ka-svar@2'),
     );
-    await screen.findByRole(
-      'heading',
-      { level: 2, name: 'Slik svarer tjenesten' },
-      { timeout: 15_000 },
-    );
-    expect(screen.getByText('KA-svar')).toBeTruthy();
+    expect(await screen.findByText('KA-svar', undefined, { timeout: 15_000 })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Teknikk' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Slik svarer tjenesten' })).toBeNull();
   });
 });
 
@@ -309,15 +302,12 @@ describe('adjusting a bound technique for the service', { timeout: 30_000 }, () 
   it('saves the service own instructions on the technique binding in the test edition', async () => {
     const { calls } = await openLive(
       '#/services/rapportassistenten/setup',
-      { serviceV3: true, techniques: true },
+      { techniques: true },
       bindTo('rapportassistenten', 'ka-svar@2'),
     );
-    await screen.findByRole(
-      'heading',
-      { level: 2, name: 'Slik svarer tjenesten' },
-      { timeout: 15_000 },
-    );
-    const summary = screen.getByText('Tilpass for tjenesten');
+    const summary = await screen.findByText('Tilpass for tjenesten', undefined, {
+      timeout: 15_000,
+    });
     fireEvent.click(summary);
     const instructions = await within(summary.closest('details') as HTMLElement).findByLabelText(
       'Egne instruksjoner',

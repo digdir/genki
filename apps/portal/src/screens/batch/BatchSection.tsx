@@ -12,7 +12,7 @@ import { useT, type T } from '../../i18n';
 import { navigate, useAsync } from '../../hooks';
 import { needsRight, useRights } from '../../Shell';
 import { ErrorState, Loading } from '../../states';
-import { servicePath } from '../service/sections';
+import { batchRunPath } from '../service/sections';
 import { BatchJob } from './BatchJob';
 import { clock, sameDay, shortDay, shortWhen } from '../service/dev-format';
 import { jobStatus, kroner, selectionName, startedByLabel, type Color } from './shared';
@@ -94,7 +94,7 @@ const RunList = ({
                 : r.counts.failed > 0
                   ? 'serviceDev.jobRetry'
                   : 'serviceDev.jobDownload';
-            const href = `#${servicePath(r.service, 'batch', `/${encodeURIComponent(r.id)}`)}`;
+            const href = `#${batchRunPath(r.service, r.id)}`;
             return (
               <Table.Row key={r.id}>
                 <Table.Cell className="batch-job-name">
@@ -204,7 +204,7 @@ export const BatchSection = ({
 
   const open = (run: string | undefined) => {
     setWizard(false);
-    navigate(servicePath(id, 'batch', run ? `/${encodeURIComponent(run)}` : ''));
+    navigate(batchRunPath(id, run));
   };
   const showList = !runId;
 

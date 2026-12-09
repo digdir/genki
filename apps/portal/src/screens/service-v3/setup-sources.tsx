@@ -1,5 +1,5 @@
-import { Button, Heading, Paragraph, Search } from '@digdir/designsystemet-react';
-import { DatabaseIcon, WrenchIcon } from '@navikt/aksel-icons';
+import { Button, Details, Heading, Paragraph, Search } from '@digdir/designsystemet-react';
+import { ChevronUpIcon, DatabaseIcon, PlusIcon, WrenchIcon } from '@navikt/aksel-icons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import { tools as builtInTools } from '../../data/services';
@@ -17,9 +17,14 @@ import { datasetName, platformToolReason } from '../services/SetupTab';
 import { useServiceV3, type ToolOption } from './context';
 import { SetupRow, SetupSection } from './setup-parts';
 
-/** An integration's tool is titled by its description; a platform tool has a name of its own. */
-export const toolTitle = (tool: Pick<ToolOption, 'name' | 'description' | 'platform'>) =>
-  tool.platform ? tool.name : tool.description || tool.name;
+export const integrationGroups = (tools: ToolOption[]) => {
+  const groups = new Map<string, ToolOption[]>();
+  for (const tool of tools) {
+    const key = tool.connection ?? tool.name.split('.')[0] ?? tool.name;
+    groups.set(key, [...(groups.get(key) ?? []), tool]);
+  }
+  return [...groups.entries()].map(([name, list]) => ({ name, tools: list }));
+};
 
 const Picker = () => {
   const t = useT();
@@ -37,9 +42,12 @@ const Picker = () => {
   const blockOf = (x: ToolOption) =>
     x.platform ? platformToolBlock(x.platform, definition.spec) : undefined;
   const freeTools = tools.filter((x) => !chosenTools.has(x.ref) && blockOf(x) !== 'strategy');
+  const searching = query.trim() !== '';
   const sets = freeSets.filter((d) => hit(d.name));
-  const found = freeTools.filter((x) => !x.platform && hit(toolTitle(x), x.name));
-  const foundPlatform = freeTools.filter((x) => x.platform && hit(toolTitle(x), x.name));
+  const found = searching
+    ? freeTools.filter((x) => !x.platform && hit(x.name, x.connection ?? ''))
+    : [];
+  const foundPlatform = freeTools.filter((x) => x.platform && hit(x.name));
   useEffect(() => {
     if (refocus === undefined) return;
     const buttons = box.current?.querySelectorAll<HTMLButtonElement>('.v3-setup-catalog-add');
@@ -130,14 +138,26 @@ const Picker = () => {
       ) : null}
       {found.length ? (
         <Group title={t('v3Setup.groupTools')}>
-          {found.map((x) => (
-            <li key={x.ref}>
-              <Icon icon={WrenchIcon} size={18} />
-              <span className="v3-setup-catalog-name">
-                <span>{toolTitle(x)}</span>
-                {x.description ? <span className="v3-setup-row-meta">{x.name}</span> : null}
-              </span>
-              {add(toolTitle(x), () => patch((cur) => withTool(cur.spec, x.ref, true)))}
+          {integrationGroups(found).map((group) => (
+            <li key={group.name} className="v3-setup-catalog-integration">
+              <Details data-size="sm">
+                <Details.Summary>
+                  {t('v3Setup.integrationTools', { name: group.name, count: group.tools.length })}
+                </Details.Summary>
+                <Details.Content>
+                  <ul className="v3-setup-catalog-list">
+                    {group.tools.map((x) => (
+                      <li key={x.ref}>
+                        <Icon icon={WrenchIcon} size={18} />
+                        <span className="v3-setup-catalog-name">
+                          <span>{x.name}</span>
+                        </span>
+                        {add(x.name, () => patch((cur) => withTool(cur.spec, x.ref, true)))}
+                      </li>
+                    ))}
+                  </ul>
+                </Details.Content>
+              </Details>
             </li>
           ))}
         </Group>
@@ -168,7 +188,10 @@ const Group = ({ title, children }: { title: string; children: ReactNode }) => {
 
 export const SourcesSection = () => {
   const t = useT();
-  const { definition, inUse, datasets, tools, patch, readOnly } = useServiceV3();
+  const { definition, inUse, datasets, tools, patch, readOnly, isNew } = useServiceV3();
+  const [adding, setAdding] = useState(
+    () => isNew && datasetsOf(definition.spec).length + toolRefsOf(definition.spec).length === 0,
+  );
   const refs = datasetsOf(definition.spec);
   const toolRefs = toolRefsOf(definition.spec);
   const toolOf = (ref: string) => tools?.find((x) => x.ref === ref);
@@ -192,7 +215,7 @@ export const SourcesSection = () => {
       ),
       ...toolRefsOf(spec).map((ref) => {
         const tool = toolOf(ref);
-        return tool ? toolTitle(tool) : (builtInName(ref) ?? ref);
+        return tool ? tool.name : (builtInName(ref) ?? ref);
       }),
     ].join(', ') || t('v3Setup.nothing');
   const inUseNote =
@@ -243,7 +266,7 @@ export const SourcesSection = () => {
           {toolRefs.length ? <RowsTitle>{t('v3Setup.groupTools')}</RowsTitle> : null}
           {toolRefs.map((ref) => {
             const tool = toolOf(ref);
-            const name = tool ? toolTitle(tool) : (builtInName(ref) ?? ref);
+            const name = tool ? tool.name : (builtInName(ref) ?? ref);
             return (
               <SetupRow
                 key={ref}
@@ -259,9 +282,7 @@ export const SourcesSection = () => {
                           t,
                           t('v3Setup.platformToolNeedsDataset'),
                         ) ?? tool.description)
-                      : tool.description
-                        ? tool.name
-                        : undefined
+                      : tool.connection
                     : ref === 'rag@1'
                       ? t('v3Setup.toolSearchWhat')
                       : builtIn(ref)?.reach
@@ -272,8 +293,17 @@ export const SourcesSection = () => {
           })}
         </div>
         {readOnly ? null : (
-          <div className="v3-setup-add" data-open>
-            <Picker />
+          <div className="v3-setup-add" data-open={adding || undefined}>
+            <Button
+              variant="tertiary"
+              data-size="sm"
+              aria-expanded={adding}
+              onClick={() => setAdding(!adding)}
+            >
+              <Icon icon={adding ? ChevronUpIcon : PlusIcon} size={18} />
+              {adding ? t('v3Setup.hide') : t('v3Setup.addFromCatalog')}
+            </Button>
+            {adding ? <Picker /> : null}
           </div>
         )}
       </div>

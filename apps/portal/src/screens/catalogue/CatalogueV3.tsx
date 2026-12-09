@@ -95,11 +95,10 @@ const CatalogueV4Root = (props: ScreenProps) => {
 const v4RealRoutes = new Set(['model', 'tool', 'knowledge', 'instruction', 'rule']);
 
 export const CatalogueV3 = (props: ScreenProps) => {
-  const v4 = useFlag('serviceV4');
   const proto = useTechniquesPrototype();
   const [, kind, id] = props.route.segments;
   const v4Route = !kind || proto || (v4RealRoutes.has(kind) && id !== undefined);
-  if (v4 && v4Route) return <CatalogueV4Root {...props} />;
+  if (v4Route) return <CatalogueV4Root {...props} />;
   return <CatalogueV3Inner {...props} />;
 };
 

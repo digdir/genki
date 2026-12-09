@@ -1,5 +1,5 @@
 import type { PlainKey } from '../../i18n';
-import { servicePath, type Edition, type ServiceSection } from '../service/sections';
+import { batchRunPath, servicePath, type Edition, type ServiceSection } from '../service/sections';
 
 export const v3Tabs = ['overview', 'setup', 'interface', 'quality', 'log', 'advanced'] as const;
 
@@ -39,6 +39,7 @@ export const v3AdvancedItems = [
   'instructions',
   'tools',
   'variants',
+  'memory',
   'limits',
   'channels',
   'environments',
@@ -49,7 +50,7 @@ export const v3AdvancedItems = [
 
 export type V3MenuItem = (typeof v3AdvancedItems)[number];
 
-export type V3AdvancedItem = Exclude<V3MenuItem, 'environments' | 'instructions'>;
+export type V3AdvancedItem = Exclude<V3MenuItem, 'environments' | 'instructions' | 'memory'>;
 
 export const v3AdvancedItemOf = (detail: string | undefined): V3MenuItem =>
   v3AdvancedItems.find((item) => item === detail?.split('/')[0]) ??
@@ -89,8 +90,9 @@ export const v3Redirect = (
   section: ServiceSection,
   detail: string | undefined,
   edition: Edition = 'test',
+  query: URLSearchParams = new URLSearchParams(),
 ): string | undefined => {
-  const target = v3Target(id, section, detail);
+  const target = v3Target(id, section, detail, query);
   if (target === undefined || edition !== 'inUse') return target;
   return `${target}${target.includes('?') ? '&' : '?'}edition=in-use`;
 };
@@ -99,14 +101,17 @@ const v3Target = (
   id: string,
   section: ServiceSection,
   detail: string | undefined,
+  query: URLSearchParams,
 ): string | undefined => {
+  if (section === 'versions' && query.get('undo') === '1')
+    return v3Path(id, 'advanced', '/environments');
   if (section === 'versions') return v3Path(id, 'log', '/changes');
-  if (section === 'test') return v3Path(id, 'setup');
+  if (section === 'test') return v3Path(id, 'setup', '/try');
   if (section === 'settings') return v3Path(id, 'advanced', '/limits');
   if (section === 'definition') return v3Path(id, 'advanced', '/config');
   if (section === 'channels')
     return v3Path(id, 'advanced', detail ? `/channels/${detail}` : '/channels');
-  if (section === 'batch') return v3Path(id, 'quality');
+  if (section === 'batch') return batchRunPath(id, detail);
   if (section === 'environments') return v3Path(id, 'advanced', '/environments');
   if (section === 'advanced' && detail === 'yaml') return v3Path(id, 'advanced', '/config');
   if (section === 'advanced' && detail === 'json') return v3Path(id, 'interface');
