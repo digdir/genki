@@ -41,7 +41,7 @@ Open the code around each candidate and decide. Keep a finding only when Designs
 
 When you are unsure, look at how the same thing is done elsewhere: `git grep` the component name in `packages/ui-blocks/src` and `apps/portal/src`. A pattern the codebase already solves with a component is strong evidence.
 
-Also look for what the scanner cannot see: a `div` with click handlers acting as a button, a hand-built tab bar or segmented control made of buttons with `aria-pressed`, an error list at the top of a form that is not an `ErrorSummary`, a loading state that is text instead of `Spinner` or `Skeleton`, chips in a vertical list that should be radio buttons (Designsystemet's own guidance), and a component styled with local CSS where a `variant`, `data-color` or `data-size` would do it.
+Also look for what the scanner cannot see: a `div` with click handlers acting as a button, a hand-built tab bar or segmented control made of buttons with `aria-pressed`, an error list at the top of a form that is not an `ErrorSummary` (whether a message is needed, its kind and its text belong to `error-check`), a loading state that is text instead of `Spinner` or `Skeleton`, chips in a vertical list that should be radio buttons (Designsystemet's own guidance), and a component styled with local CSS where a `variant`, `data-color` or `data-size` would do it.
 
 ## 3. Report
 
