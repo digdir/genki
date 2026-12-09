@@ -8,7 +8,7 @@ param conversionsWriterPrincipalId string = ''
 param conversionsContainerName string = 'conversions'
 param securitySweepContainerName string = 'security-sweep'
 param securitySweepRetentionDays int = 30
-@description('Principal that writes the security sweep\'s sealed findings (the sweep workflow identity); empty for none.')
+@description('Principal that writes the security sweep\'s sealed findings (the sweep writer identity); empty for none.')
 param securitySweepWriterPrincipalId string = ''
 
 var blobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'

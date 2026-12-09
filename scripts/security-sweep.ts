@@ -91,7 +91,7 @@ export const STEPS = [
   'merge',
   'coordinate',
 ] as const;
-const VERDICT_STEPS = ['keys', ...STEPS, 'seal'] as const;
+const VERDICT_STEPS = ['keys', ...STEPS, 'seal', 'store'] as const;
 const OUTCOMES = ['success', 'failure', 'skipped', 'cancelled'] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
@@ -156,12 +156,15 @@ export function verdict(outcomes: string): { ok: boolean; summary: string } {
       .map(([step, outcome]) => `, ${step} ${outcome ?? 'did not run'}`)
       .join('');
   const sealed = o.seal === 'success';
+  const stored = sealed && o.store === 'success';
   const summary =
     [...setup, progress].join('; ') +
-    (sealed
+    (stored
       ? '; findings sealed for the maintainers. See the security sweep section in docs/review.md to open them.'
-      : '; nothing was sealed.');
-  return { ok: setup.length === 0 && missed.length === 0 && sealed, summary };
+      : sealed
+        ? `; findings sealed but not stored (store ${o.store ?? 'did not run'}).`
+        : '; nothing was sealed.');
+  return { ok: setup.length === 0 && missed.length === 0 && stored, summary };
 }
 
 export type Sealable = { confirmed: Finding[] } | { unconfirmed: MergedCandidate[] };

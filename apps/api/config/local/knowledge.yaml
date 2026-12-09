@@ -10,6 +10,7 @@ endpoints:
 datasets:
   - id: digdir/kudos
     name: Kudos
+    description: Rapporter, tildelingsbrev, evalueringer, utredninger og andre kunnskapsdokumenter fra statlige virksomheter, hentet fra Kudos (kudos.dfo.no). Delt opp side for side, og kan avgrenses på dokumenttype, år og virksomhet. Egner seg til spørsmål om hva virksomhetene har fått i oppdrag, gjort, rapportert og utredet.
     aliases: [public-sector-knowledge/default, public-sector-knowledge/kudos]
     endpoint: kunnskapsserveren
     # global, so a switch may embed it with the global models while #131 decides where Kudos may be processed.
@@ -25,12 +26,13 @@ datasets:
     valueTypes: { concerned_years: integer }
   - id: digdir/public-docs
     name: Offentlige nettsider
+    description: Innhold fra Digdirs nettsider og dokumentasjon, blant annet om Altinn, Maskinporten og andre felles digitale løsninger. Egner seg til spørsmål om hvordan offentlige virksomheter tar i bruk og bruker disse løsningene.
     aliases: [digdir/default]
     endpoint: kunnskapsserveren
     residency: global
   - id: digdir/kudos-parts
     name: Kudos fra deler
-    description: Et utvalg av Kudos delt opp side for side fra konverteringens deler, uten topp- og bunntekst, til sammenligning med sidene i digdir/kudos (issue 635)
+    description: Kudos-dokumenter publisert fra 1. oktober 2026, delt opp side for side uten topp- og bunntekst. Brukes til å sammenligne denne oppdelingen med Kudos. Velg Kudos til vanlig bruk.
     endpoint: kunnskapsserveren
     # The generation it is read by; the kudos-parts pipeline fills it at its first run.
     generation: g-20261123-4f2a91
@@ -46,7 +48,7 @@ datasets:
     valueTypes: { concerned_years: integer }
   - id: digdir/kudos-sections
     name: Kudos fra deler, kapittel for kapittel
-    description: Et utvalg av Kudos delt opp ved hver overskrift på nivå 1 til 3 fra konverteringens deler, søkt med dokumenttittel og overskriftssti, til sammenligning med sidene i digdir/kudos (issue 636)
+    description: Kudos-dokumenter publisert fra 1. oktober 2026, delt opp kapittel for kapittel, med dokumenttittel og overskrifter i det som søkes. Brukes til å sammenligne denne oppdelingen med Kudos. Velg Kudos til vanlig bruk.
     endpoint: kunnskapsserveren
     # The generation it is read by; the kudos-sections pipeline fills it at its first run.
     generation: g-20261203-5c3e7d
@@ -62,7 +64,7 @@ datasets:
     valueTypes: { concerned_years: integer }
   - id: digdir/eu-documents
     name: EU-dokumenter
-    description: Alle EU-rettsakter i kraft med engelsk tekst, og Kommisjonens kommunikasjoner og arbeidsdokumenter fra 1. desember 2020, fra CELLAR og holdt à jour hver natt (issue 1376). Delt opp ved hver artikkel, blokk med fortalepunkter og vedlegg; en endret rettsakt er i siste konsoliderte versjon, med fortalen fra rettsakten slik den ble vedtatt. Filtrer på type (document_type) og emne (eurovoc, med overordnede emner). © European Union, https://eur-lex.europa.eu/, gjenbrukt etter kommisjonsbeslutning 2011/833/EU (CC BY 4.0); teksten er konvertert for søk, og bare teksten i Den europeiske unions tidende er autentisk.
+    description: EU-regelverk som gjelder i dag, og meldinger og arbeidsdokumenter fra Europakommisjonen siden desember 2020, på engelsk. Hentet fra EUs publikasjonskontor og oppdatert hver natt. Endrede rettsakter er med i siste konsoliderte versjon. Delt opp artikkel for artikkel, og kan avgrenses på dokumenttype og emne. Egner seg til spørsmål om hva EU-regelverket sier. Teksten er konvertert for søk, og bare teksten i Den europeiske unions tidende er rettslig gyldig. © European Union, https://eur-lex.europa.eu/, gjenbrukt under CC BY 4.0.
     endpoint: kunnskapsserveren
     # The generation it is read by; the eu-documents pipeline fills it at its first run.
     generation: g-20261205-7c1e4a
@@ -87,7 +89,7 @@ datasets:
       consolidated_to: range
   - id: digdir/stortinget
     name: Stortinget
-    description: Stortingets innstillinger fra 2011-2012 og alle besvarte skriftlige spørsmål, fra data.stortinget.no og holdt à jour hver natt (issue 1322). Delt opp ved kapitler og avsnitt, med innstillingens navn og overskriftssti i det som søkes, for eksempel «Innst. 81 S (2025–2026) > Komiteens merknader». Filtrer på type (innstilling eller question), sesjon, komité, sak (case_id), innstilling (publication), statsråd (minister) og dato. Kilde Stortinget, data.stortinget.no, Norsk lisens for offentlige data (NLOD) 2.0.
+    description: Stortingets innstillinger fra og med 2011-2012 og alle besvarte skriftlige spørsmål til statsrådene. Hentet fra data.stortinget.no og oppdatert hver natt. Delt opp etter kapitler og avsnitt, og kan avgrenses på type, sesjon, komité, sak, statsråd og dato. Egner seg til spørsmål om hva Stortinget og komiteene har ment, og hva regjeringen har svart. Kilde Stortinget, data.stortinget.no, Norsk lisens for offentlige data (NLOD) 2.0.
     endpoint: kunnskapsserveren
     # The generation it is read by; the stortinget pipeline fills it at its first run.
     generation: g-20261208-c51a2e
@@ -104,7 +106,7 @@ datasets:
       date: range
   - id: digdir/genki-docs
     name: GenKI-dokumentasjon
-    description: Dokumentasjonen til GenKI selv, lest inn fra filene i koden som kjører
+    description: Dokumentasjonen til GenKI-plattformen, på engelsk. Oversikt, arkitekturbeslutninger, sikkerhet, utviklerveiledning og API-dokumentasjon, lest inn fra koden når noen kjører innlesingen. Egner seg til spørsmål om hvordan GenKI virker og er bygget.
     endpoint: kunnskapsserveren
     # The generation it is read by; the folder pipeline fills it at its first run.
     generation: g-20261120-9d0c5e

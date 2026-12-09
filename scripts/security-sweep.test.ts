@@ -1,6 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  fstatSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -506,7 +514,7 @@ describe('the sweep commands in the workflow', () => {
     const dir = mkdtempSync(join(tmpdir(), 'sweep-'));
     const summary = join(dir, 'summary.md');
     const outcomes =
-      'keys=success login=success tenancy=failure tenancy_retry=failure rights=success secrets=success coordinate=success merge=success seal=success';
+      'keys=success login=success tenancy=failure tenancy_retry=failure rights=success secrets=success coordinate=success merge=success seal=success store=success';
     const result = run('verdict', dir, { GITHUB_STEP_SUMMARY: summary, OUTCOMES: outcomes });
     expect(result.status).toBe(1);
     expect(readFileSync(summary, 'utf8')).toBe(`${verdict(outcomes).summary}\n`);
@@ -515,7 +523,7 @@ describe('the sweep commands in the workflow', () => {
 
 describe('the verdict at the end of the job', () => {
   const complete =
-    'keys=success login=success tenancy=success rights=success secrets=success coordinate=success merge=success seal=success';
+    'keys=success login=success tenancy=success rights=success secrets=success coordinate=success merge=success seal=success store=success';
 
   it('a complete run ends the job in success and says the findings are sealed', () => {
     expect(verdict(complete)).toEqual({
@@ -554,10 +562,21 @@ describe('the verdict at the end of the job', () => {
 
   it('a run whose Azure login failed ends the job in failure', () => {
     const result = verdict(
-      'keys=success login=failure tenancy=skipped rights=skipped secrets=skipped coordinate=skipped merge=success seal=success',
+      'keys=success login=failure tenancy=skipped rights=skipped secrets=skipped coordinate=skipped merge=success seal=success store=success',
     );
     expect(result.ok).toBe(false);
     expect(result.summary).toMatch(/^Azure login failure; 1 of 4 steps finished, tenancy skipped/);
+  });
+
+  it('a run whose sealed findings could not be stored ends the job in failure and says so', () => {
+    const result = verdict(complete.replace('store=success', 'store=failure'));
+    expect(result.ok).toBe(false);
+    expect(result.summary).toBe(
+      '4 of 4 steps finished; findings sealed but not stored (store failure).',
+    );
+    expect(verdict(complete.replace(' store=success', '')).summary).toMatch(
+      /sealed but not stored \(store did not run\)\.$/,
+    );
   });
 
   it('a run without a key to seal to ends the job in failure and says nothing was sealed', () => {
@@ -579,17 +598,26 @@ describe('a maintainer key', () => {
     const made = node(['keygen', keyPath]);
     expect(made.status, made.stderr).toBe(0);
     expect(made.stdout).not.toContain('PRIVATE KEY');
-    expect(statSync(keyPath).mode & 0o777).toBe(0o600);
-    const dir = mkdtempSync(join(tmpdir(), 'sealed-'));
-    writeFileSync(
-      join(dir, 's.json'),
-      JSON.stringify(seal('secret report', publicKeys(made.stdout))),
-    );
-    const opened = node(['open', join(dir, 's.json'), keyPath]);
-    expect(opened.stdout).toBe('secret report');
-    const before = readFileSync(keyPath, 'utf8');
-    expect(node(['keygen', keyPath]).status).not.toBe(0);
-    expect(readFileSync(keyPath, 'utf8')).toBe(before);
+    const fd = openSync(keyPath, 'r');
+    try {
+      const { mode, size } = fstatSync(fd);
+      expect(mode & 0o777).toBe(0o600);
+      const contents = () => {
+        const buffer = Buffer.alloc(size);
+        readSync(fd, buffer, 0, size, 0);
+        return buffer.toString('utf8');
+      };
+      const privateKey = contents();
+      const sealed = seal('secret report', publicKeys(made.stdout));
+      expect(open(sealed, privateKey)).toBe('secret report');
+      const again = node(['keygen', keyPath]);
+      expect(again.status).not.toBe(0);
+      expect(again.stderr).toContain('EEXIST');
+      expect(fstatSync(fd).size).toBe(size);
+      expect(contents()).toBe(privateKey);
+    } finally {
+      closeSync(fd);
+    }
   });
 
   it('keys refuses to start the sweep without a hybrid key and a private store for the findings', () => {

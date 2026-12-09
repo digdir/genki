@@ -198,7 +198,7 @@ jobs:
             --allowedTools "Read,Grep,Glob,Bash(git grep:*),Bash(git ls-files:*),Bash(git log:*),Bash(git show:*)"
             --json-schema '{"type":"object","required":["findings"],"properties":{"findings":{"type":"array","items":{"type":"object","required":["severity","title","rule","path","line","problem","evidence","abuser","reach","fix"],"properties":{"severity":{"enum":["Important","Nit"]},"title":{"type":"string"},"rule":{"type":"string"},"invariant":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"start_line":{"type":"integer"},"problem":{"type":"string"},"evidence":{"type":"string"},"abuser":{"type":"string"},"reach":{"type":"string"},"fix":{"type":"string"}}}}}}'
       - id: seal
-        name: Seal the findings to the maintainers' keys and store them privately
+        name: Seal the findings to the maintainers' keys
         if: always() && steps.start.outcome == 'success'
         shell: bash
         env:
@@ -213,11 +213,24 @@ jobs:
             secrets=${{ steps.pass_secrets.outcome }} secrets_retry=${{ steps.pass_secrets_retry.outcome }}
             merge=${{ steps.merge.outcome }}
             coordinate=${{ steps.coordinate.outcome }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           node scripts/security-sweep.ts seal
           rm -rf .sweep "$RUNNER_TEMP"/sweep-*.json "$RUNNER_TEMP/claude-execution-output.json"
+      - id: store_login
+        if: always() && steps.seal.outcome == 'success'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.SECURITY_SWEEP_WRITER_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - id: store
+        name: Store the sealed findings in the private container
+        if: always() && steps.store_login.outcome == 'success'
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
           az storage blob upload --auth-mode login --only-show-errors --no-progress --overwrite false \
             --account-name "$SWEEP_STORAGE_ACCOUNT" --container-name security-sweep \
             --name "$RUN_ID-$RUN_ATTEMPT/security-sweep.sealed.json" --file security-sweep.sealed.json > /dev/null
@@ -242,4 +255,5 @@ jobs:
             merge=${{ steps.merge.outcome }}
             coordinate=${{ steps.coordinate.outcome }}
             seal=${{ steps.seal.outcome }}
+            store=${{ steps.store.outcome }}
         run: node scripts/security-sweep.ts verdict

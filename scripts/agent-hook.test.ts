@@ -1,8 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   closeSync,
   fstatSync,
+  mkdirSync,
   mkdtempSync,
   openSync,
   readFileSync,
@@ -10,8 +11,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   agentHooksOff,
   bashDecision,
@@ -19,15 +20,71 @@ import {
   isPushCommand,
   parsePushedRefs,
   prePushDecision,
+  pushedState,
   stopDecision,
   stopFromInput,
+  treeState,
   verifyRun,
 } from './agent-hook.ts';
 import { hooksPathArgs, hooksPathWanted, repoRoot } from './setup.ts';
+import { mergeBase, stampFresh, withoutRepoGitVars, workingTree, writeStamp } from './verify.ts';
 
-const stale = { ownChanges: true, fresh: false };
-const fresh = { ownChanges: true, fresh: true };
-const noDiff = { ownChanges: false, fresh: false };
+const stale = { ownChanges: true, codeChanges: true, fresh: false };
+const fresh = { ownChanges: true, codeChanges: true, fresh: true };
+const noDiff = { ownChanges: false, codeChanges: false, fresh: false };
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const sh = (cwd: string, ...args: string[]) =>
+  execFileSync('git', args, { cwd, encoding: 'utf8', env: withoutRepoGitVars(process.env) }).trim();
+
+const put = (dir: string, path: string, text: string) => {
+  mkdirSync(join(dir, dirname(path)), { recursive: true });
+  writeFileSync(join(dir, path), text);
+};
+
+const commit = (dir: string, message: string) => {
+  sh(dir, 'add', '-A');
+  sh(dir, 'commit', '-q', '-m', message);
+  return sh(dir, 'rev-parse', 'HEAD');
+};
+
+/** A repository on a lane branched from main, with origin/main pointing at main. */
+const laneRepo = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'genki-hook-repo-'));
+  dirs.push(dir);
+  sh(dir, 'init', '-q', '-b', 'main');
+  sh(dir, 'config', 'user.email', 'test@example.invalid');
+  sh(dir, 'config', 'user.name', 'test');
+  put(dir, 'apps/api/src/a.ts', 'export const a = 1;\n');
+  put(dir, 'docs/guide.md', '# Guide\n');
+  sh(dir, 'update-ref', 'refs/remotes/origin/main', commit(dir, 'first'));
+  sh(dir, 'checkout', '-q', '-b', 'lane');
+  return dir;
+};
+
+/** Writes the stamp a green verify writes on the working tree. */
+const verified = (dir: string) => {
+  const base = mergeBase(dir) ?? '';
+  writeStamp(dir, workingTree(dir), base);
+};
+
+/** Moves origin/main on by one commit that touches another file. */
+const mainMovesOn = (dir: string, path = 'packages/kernel/src/k.ts') => {
+  sh(dir, 'checkout', '-q', 'main');
+  put(dir, path, 'export const k = 1;\n');
+  sh(dir, 'update-ref', 'refs/remotes/origin/main', commit(dir, 'main moves on'));
+  sh(dir, 'checkout', '-q', 'lane');
+};
+
+const pushOf = (dir: string) =>
+  prePushDecision(
+    pushedState(dir, [{ localRef: 'refs/heads/lane', localSha: sh(dir, 'rev-parse', 'HEAD') }]),
+    workingTree(dir),
+  );
 
 describe('the Stop hook', () => {
   it('blocks with "run npm run verify" while the stamp is stale', () => {
@@ -111,6 +168,122 @@ describe('the Stop hook', () => {
   });
 });
 
+describe('what the hooks count as a change', () => {
+  it('lets a turn end without verify when the only change is an untracked file outside the code folders', () => {
+    const dir = laneRepo();
+    put(dir, 'report.xlsx', 'not code');
+    put(dir, 'benchmarks/run.json', '{}');
+    const state = treeState(dir);
+    expect(state.ownChanges).toBe(true);
+    expect(stopDecision(state, false)).toEqual({ code: 0 });
+  });
+
+  it('asks for verify at the turn end for an untracked new file under a code folder', () => {
+    for (const path of [
+      'apps/api/src/new.ts',
+      'packages/kernel/src/x.ts',
+      'scripts/x.ts',
+      'infra/x.bicep',
+      '.github/x.yml',
+      'examples/x/y.yaml',
+      'docker/x/Dockerfile',
+      'test/x.ts',
+    ]) {
+      const dir = laneRepo();
+      put(dir, path, 'x\n');
+      expect(stopDecision(treeState(dir), false).code, path).toBe(2);
+    }
+  });
+
+  it('lets a turn end without verify for a docs-only change', () => {
+    const dir = laneRepo();
+    put(dir, 'docs/guide.md', '# Guide\n\nMore.\n');
+    put(dir, 'docs/new.md', '# New\n');
+    sh(dir, 'add', 'docs/new.md');
+    commit(dir, 'docs');
+    put(dir, 'AGENTS.md', '# Agents\n');
+    expect(stopDecision(treeState(dir), false)).toEqual({ code: 0 });
+  });
+
+  it('still runs verify before pushing a docs-only change', () => {
+    const dir = laneRepo();
+    put(dir, 'docs/guide.md', '# Guide\n\nMore.\n');
+    commit(dir, 'docs');
+    expect(pushOf(dir)).toBe('verify');
+  });
+
+  it('asks for verify at the turn end for a tracked code change without a fresh stamp', () => {
+    const dir = laneRepo();
+    put(dir, 'apps/api/src/a.ts', 'export const a = 2;\n');
+    expect(stopDecision(treeState(dir), false).code).toBe(2);
+    commit(dir, 'code');
+    expect(stopDecision(treeState(dir), false).code).toBe(2);
+    verified(dir);
+    expect(stopDecision(treeState(dir), false)).toEqual({ code: 0 });
+  });
+
+  it('keeps the stamp at the turn end after a rebase onto origin/main without conflicts', () => {
+    const dir = laneRepo();
+    put(dir, 'apps/api/src/a.ts', 'export const a = 2;\n');
+    commit(dir, 'code');
+    verified(dir);
+    mainMovesOn(dir);
+    sh(dir, 'rebase', '-q', 'origin/main');
+    expect(stopDecision(treeState(dir), false)).toEqual({ code: 0 });
+  });
+
+  it('lets a push through without verify after a clean rebase of a verified change', () => {
+    const dir = laneRepo();
+    put(dir, 'apps/api/src/a.ts', 'export const a = 2;\n');
+    commit(dir, 'code');
+    verified(dir);
+    mainMovesOn(dir);
+    sh(dir, 'rebase', '-q', 'origin/main');
+    expect(pushOf(dir)).toBe('allow');
+    expect(bashDecision('git push', treeState(dir)).code).toBe(0);
+  });
+
+  it('runs verify before a push when the rebased tree is not the clean replay of the verified change', () => {
+    const dir = laneRepo();
+    put(dir, 'apps/api/src/a.ts', 'export const a = 2;\n');
+    commit(dir, 'code');
+    verified(dir);
+    mainMovesOn(dir);
+    sh(dir, 'rebase', '-q', 'origin/main');
+    put(dir, 'apps/api/src/a.ts', 'export const a = 3;\n');
+    sh(dir, 'commit', '-q', '-a', '--amend', '--no-edit');
+    expect(pushOf(dir)).toBe('verify');
+    expect(stopDecision(treeState(dir), false).code).toBe(2);
+
+    const conflicted = laneRepo();
+    put(conflicted, 'apps/api/src/a.ts', 'export const a = 2;\n');
+    commit(conflicted, 'code');
+    verified(conflicted);
+    mainMovesOn(conflicted, 'apps/api/src/a.ts');
+    expect(() => sh(conflicted, 'rebase', '-q', 'origin/main')).toThrow();
+    put(conflicted, 'apps/api/src/a.ts', 'export const a = 2;\nexport const k = 1;\n');
+    sh(conflicted, 'add', '-A');
+    execFileSync('git', ['-c', 'core.editor=true', 'rebase', '--continue'], {
+      cwd: conflicted,
+      env: withoutRepoGitVars(process.env),
+      stdio: 'ignore',
+    });
+    expect(pushOf(conflicted)).toBe('verify');
+  });
+
+  it('reads an old stamp with only a tree as fresh for that tree only', () => {
+    let replayed = 0;
+    const replay = () => {
+      replayed += 1;
+      return 'tree2';
+    };
+    expect(stampFresh('tree1', 'tree1', replay)).toBe(true);
+    expect(stampFresh('tree1', 'tree2', replay)).toBe(false);
+    expect(replayed).toBe(0);
+    expect(stampFresh('tree1 base1', 'tree2', replay)).toBe(true);
+  });
+});
+
 describe('the Bash hook', () => {
   it('recognises a push or a new pull request, however git is called', () => {
     for (const command of [
@@ -189,19 +362,25 @@ describe('the pre-push hook', () => {
     ).toEqual([{ localRef: 'refs/heads/a', localSha: '1111' }]);
   });
 
+  const pushed = (tree: string, isFresh: boolean) => ({ tree, fresh: isFresh });
+
   it('pushes without verifying again when the pushed tree is the one verify passed', () => {
-    expect(prePushDecision(['tree1'], 'tree1', 'tree2')).toBe('allow');
-    expect(prePushDecision([], undefined, 'tree1')).toBe('allow');
+    expect(prePushDecision([pushed('tree1', true)], 'tree2')).toBe('allow');
+    expect(prePushDecision([], 'tree1')).toBe('allow');
   });
 
   it('runs verify when the stamp is stale and the working tree is what is pushed', () => {
-    expect(prePushDecision(['tree1'], 'tree0', 'tree1')).toBe('verify');
-    expect(prePushDecision(['tree1'], undefined, 'tree1')).toBe('verify');
+    expect(prePushDecision([pushed('tree1', false)], 'tree1')).toBe('verify');
+    expect(prePushDecision([pushed('tree1', false), pushed('tree1', false)], 'tree1')).toBe(
+      'verify',
+    );
   });
 
   it('refuses when the working tree differs from what is pushed, since verify cannot check that', () => {
-    expect(prePushDecision(['tree1'], 'tree0', 'tree2')).toBe('dirty');
-    expect(prePushDecision(['tree1', 'tree2'], 'tree0', 'tree1')).toBe('dirty');
+    expect(prePushDecision([pushed('tree1', false)], 'tree2')).toBe('dirty');
+    expect(prePushDecision([pushed('tree1', false), pushed('tree2', false)], 'tree1')).toBe(
+      'dirty',
+    );
   });
 
   it('is installed by setup unless the contributor points git at other hooks', () => {

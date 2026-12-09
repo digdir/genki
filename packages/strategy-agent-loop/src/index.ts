@@ -242,10 +242,11 @@ export const sessionFor = (
   model: AgentLoopRuntimeConfig['model'],
   role: 'synthesis' | 'planner' | 'judge' | 'verifier',
   shared?: ModelSession,
+  signal?: AbortSignal,
 ) => {
   const id = model.roles?.[role];
-  if (id && id !== model.primary) return new ModelSession(ctx, { ...model, primary: id });
-  return shared ?? new ModelSession(ctx, model);
+  if (id && id !== model.primary) return new ModelSession(ctx, { ...model, primary: id }, signal);
+  return shared ?? new ModelSession(ctx, model, signal);
 };
 
 const outputCap = (role: OutputRole) =>
@@ -438,14 +439,23 @@ export class ModelSession {
   constructor(
     private readonly ctx: InvocationContext,
     private readonly model: AgentLoopRuntimeConfig['model'],
+    private readonly signal?: AbortSignal,
   ) {}
 
   #ref(id: string): Ref {
     return { kind: 'model', id, tenant: this.model.tenant ?? this.ctx.tenant };
   }
 
+  #open(id: string): Promise<ModelPort> {
+    return this.ctx.use<ModelPort>(
+      'model',
+      this.#ref(id),
+      this.signal ? { signal: this.signal } : undefined,
+    );
+  }
+
   async #current(): Promise<ModelPort> {
-    this.#port ??= await this.ctx.use<ModelPort>('model', this.#ref(this.model.primary));
+    this.#port ??= await this.#open(this.model.primary);
     return this.#port;
   }
 
@@ -458,12 +468,16 @@ export class ModelSession {
       return await run(port);
     } catch (error) {
       const fallbackId = this.model.fallback;
-      if (!fallbackId || !retryable(error) || this.ctx.signal.aborted || !allowFallback())
+      if (
+        !fallbackId ||
+        !retryable(error) ||
+        this.ctx.signal.aborted ||
+        this.signal?.aborted ||
+        !allowFallback()
+      )
         throw error;
       // A call that ran alongside may have switched already; it then retries on the same one.
-      this.#fallback ??= this.ctx
-        .use<ModelPort>('model', this.#ref(fallbackId))
-        .then((fallback) => (this.#port = fallback));
+      this.#fallback ??= this.#open(fallbackId).then((fallback) => (this.#port = fallback));
       const fallback = await this.#fallback;
       if (port === fallback) throw error;
       return run(fallback);
@@ -754,6 +768,22 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       const left = secondsLeft();
       return left === undefined ? undefined : Math.max(0, left - answerSeconds);
     };
+    const outOfTime = () => loopSecondsLeft() === 0;
+    const loopStop = new AbortController();
+    let loopTimer: ReturnType<typeof setTimeout> | undefined;
+    const armLoopStop = () => {
+      if (seconds === undefined || loopStop.signal.aborted) return;
+      clearTimeout(loopTimer);
+      const endsAt = startedAt + (seconds - answerSeconds) * 1000;
+      loopTimer = setTimeout(() => loopStop.abort(), Math.max(0, endsAt - clock().getTime()));
+    };
+    const stoppedForTime = () => loopStop.signal.aborted && !ctx.signal.aborted;
+    const loopSession =
+      seconds === undefined ? session : new ModelSession(ctx, config.model, loopStop.signal);
+    const loopJudge =
+      seconds === undefined
+        ? judgeSession
+        : sessionFor(ctx, config.model, 'judge', loopSession, loopStop.signal);
     const caps = outputCapsOf(settings);
     const effort = settings.effort;
     const continueCut = settings.continueCutAnswers === true;
@@ -859,7 +889,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const evaluator: Evaluator = async (system, user, schema) =>
       (
         await judged(
-          (request) => judgeSession.chat(request),
+          (request) => loopJudge.chat(request),
           {
             messages: [
               { role: 'system', content: system },
@@ -1046,13 +1076,14 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
 
     for (; iteration < toolRounds && !finalized; iteration += 1) {
       if (ctx.signal.aborted) throw new Error('cancelled');
-      if (loopSecondsLeft() === 0) {
+      if (outOfTime()) {
         yield {
           type: 'kernel.notice',
           data: { stage: 'time-budget', reason: 'loop', seconds, answerSeconds, iteration },
         };
         break;
       }
+      armLoopStop();
       const tools =
         phase === 'finalize'
           ? agentToolsFor(citeBy).filter((t) => t.name === 'generate_response')
@@ -1070,9 +1101,26 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         maxTokens: caps.agent + (effort ? thinkingReserve[effort] : 0),
         ...(effort ? { reasoning: effort } : {}),
       };
-      const turn = continueCut
-        ? await continuedOnce((request) => session.chat(request), turnRequest)
-        : await session.chat(turnRequest);
+      let turn: ChatResult;
+      try {
+        turn = continueCut
+          ? await continuedOnce((request) => loopSession.chat(request), turnRequest)
+          : await loopSession.chat(turnRequest);
+      } catch (error) {
+        if (!stoppedForTime()) throw error;
+        yield {
+          type: 'kernel.notice',
+          data: {
+            stage: 'time-budget',
+            reason: 'loop',
+            seconds,
+            answerSeconds,
+            iteration,
+            stopped: 'model-call',
+          },
+        };
+        break;
+      }
       if (turn.finishReason === 'length' && turn.toolCalls.length === 0)
         markCut(turn.content, turnRequest.maxTokens ?? caps.agent);
       const assistant: ChatMessage = {
@@ -1103,14 +1151,14 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           !workspace.sourceFactsRead &&
           !workspace.serviceFactsRead &&
           (cutOff || !(await isSmallTalk(query)));
-        if (guard && workspace.noToolCallRetries < 2) {
+        if (guard && workspace.noToolCallRetries < 2 && !outOfTime()) {
           workspace.noToolCallRetries += 1;
           messages = cutOff
             ? [...messages, { role: 'system', content: cutOffToolCallNudge }]
             : [...messages, assistant, { role: 'system', content: noToolCallNudge }];
           continue;
         }
-        const planOpen = cutOff || guard ? [] : planWaits();
+        const planOpen = cutOff || guard || outOfTime() ? [] : planWaits();
         if (planOpen.length) {
           planNudges += 1;
           messages = [
@@ -1124,6 +1172,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           !cutOff &&
           readNudges < 2 &&
           iteration < toolRounds - 1 &&
+          !outOfTime() &&
           answersFromSnippets(workspace, turn.content, citesToolSource(turn.content))
         ) {
           readNudges += 1;
@@ -1135,6 +1184,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           settings.readBeforeDecline &&
           readNudges < 2 &&
           iteration < toolRounds - 1 &&
+          !outOfTime() &&
           declinesUnread(workspace, turn.content, settings.noAnswerText)
         ) {
           readNudges += 1;
@@ -1150,7 +1200,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           const rangeRead = workspace.reads.some(
             (r) => r.mode === 'doc-range' && r.document === suggested?.document,
           );
-          if (suggested && !rangeRead) {
+          if (suggested && !rangeRead && !outOfTime()) {
             const content = rangeReadHintText(suggested).trim();
             messages = [...messages, assistant, { role: 'system', content }];
             continue;
@@ -1369,6 +1419,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       const relevant = !gatesWait && (gateRelevant(results) || checked);
       const draft = blank(drafted) ? undefined : drafted;
       const citedDraft = draft !== undefined && Boolean(workspace.citationValidation?.grounded);
+      const repairsCitedDraft = (d: SufficiencyDecision): SufficiencyDecision =>
+        citedDraft && d.suggestedStrategy === 'ask-clarification'
+          ? { ...d, suggestedStrategy: 're-search' }
+          : d;
       const draftJudged =
         generated &&
         !spent &&
@@ -1421,7 +1475,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         if (judged) {
           workspace.gateVerdicts.push(judged);
           const decision = enforceSufficiencyLimit(workspace, {
-            ...(generated ? standsWhenUnsure(judged) : judged),
+            ...(generated ? repairsCitedDraft(standsWhenUnsure(judged)) : judged),
             source: 'llm-sufficiency-gate',
           });
           if (generated || (decision.status === 'sufficient' && !hasUnread)) sufficiency = decision;
@@ -1457,7 +1511,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         const judged = await evaluateSufficiency(query, s2, evaluator, ctx.signal, draft);
         if (judged) {
           validation = enforceSufficiencyLimit(workspace, {
-            ...standsWhenUnsure(judged),
+            ...repairsCitedDraft(standsWhenUnsure(judged)),
             source: 'response-validation',
           });
           validationHint = responseValidationHint(query, validation, s2);
@@ -1588,6 +1642,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     // A check still running when the loop ends is applied, so the run's trace has its verdict.
     const lastCheck = await applyReadCheck();
     if (lastCheck) yield lastCheck;
+    clearTimeout(loopTimer);
     const finalizeStarted = Date.now();
     const skippedForTime: string[] = [];
     const timeUp = (step: string) => {

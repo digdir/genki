@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -32,6 +31,7 @@ const list = (resources: Resource[] | Record<string, Resource>) =>
   Array.isArray(resources) ? resources : Object.values(resources);
 
 describe.skipIf(!hasAz && !process.env.CI)('the private store for sweep findings', () => {
+  let top: Resource[] = [];
   let storage: Resource[] = [];
   let defaults: Record<string, unknown> = {};
   let passed: Record<string, { value: unknown }> = {};
@@ -43,7 +43,8 @@ describe.skipIf(!hasAz && !process.env.CI)('the private store for sweep findings
         env: { ...process.env, PG_ADMIN_GROUP_OBJECT_ID: 'group', PG_ADMIN_GROUP_NAME: 'group' },
       }),
     ) as { resources: Resource[] | Record<string, Resource> };
-    const module = list(main.resources).find((r) => r.name === 'storage');
+    top = list(main.resources);
+    const module = top.find((r) => r.name === 'storage');
     storage = list(module?.properties.template?.resources ?? []);
     passed = module?.properties.parameters ?? {};
     defaults = Object.fromEntries(
@@ -83,24 +84,16 @@ describe.skipIf(!hasAz && !process.env.CI)('the private store for sweep findings
     });
   });
 
-  it('gives the sweep writer Storage Blob Data Contributor on the security-sweep container only, never the account', () => {
+  it('gives Storage Blob Data Contributor on the security-sweep container only to the sweep writer identity, never the account', () => {
     expect(passed.securitySweepWriterPrincipalId?.value).toBe(
-      "[parameters('securitySweepWriterPrincipalId')]",
+      "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-sweep-writer-id', variables('baseName'))), '2023-01-31').principalId]",
     );
-    expect(readFileSync(join(root, 'infra/env/test.bicepparam'), 'utf8')).toContain(
-      "param securitySweepWriterPrincipalId = readEnvironmentVariable('SECURITY_SWEEP_WRITER_PRINCIPAL_ID', '')",
-    );
-    for (const workflow of ['infra.yml', 'deploy.yml'])
-      expect(readFileSync(join(root, '.github/workflows', workflow), 'utf8')).toContain(
-        'SECURITY_SWEEP_WRITER_PRINCIPAL_ID: ${{ vars.SECURITY_SWEEP_WRITER_PRINCIPAL_ID }}',
-      );
     const grants = storage.filter(
       (r) =>
         r.type === 'Microsoft.Authorization/roleAssignments' &&
         JSON.stringify(r.properties).includes('securitySweepWriterPrincipalId'),
     );
     expect(grants).toHaveLength(1);
-    expect(grants[0]?.condition).toBe("[not(empty(parameters('securitySweepWriterPrincipalId')))]");
     expect(grants[0]?.scope).toBe(
       "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', parameters('name'), 'default', parameters('securitySweepContainerName'))]",
     );
@@ -108,6 +101,29 @@ describe.skipIf(!hasAz && !process.env.CI)('the private store for sweep findings
       principalType: 'ServicePrincipal',
       roleDefinitionId:
         "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('blobDataContributor'))]",
+    });
+    const elsewhere = top.filter(
+      (r) =>
+        r.name !== 'storage' &&
+        JSON.stringify(r).includes('-sweep-writer-id') &&
+        r.type !== 'Microsoft.ManagedIdentity/userAssignedIdentities' &&
+        r.type !== 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials',
+    );
+    expect(elsewhere).toEqual([]);
+  });
+
+  it('trusts the sweep writer identity only for runs on main, never for anything a pull request can present', () => {
+    const trusts = top.filter(
+      (r) =>
+        r.type ===
+          'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials' &&
+        JSON.stringify(r.name).includes('-sweep-writer-id'),
+    );
+    expect(trusts).toHaveLength(1);
+    expect(trusts[0]?.properties).toEqual({
+      issuer: 'https://token.actions.githubusercontent.com',
+      subject: 'repo:digdir/genki:ref:refs/heads/main',
+      audiences: ['api://AzureADTokenExchange'],
     });
   });
 });
