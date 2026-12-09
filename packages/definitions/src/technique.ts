@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  runSeconds,
   slotFills,
   techniqueBinding,
   type BindingAnswer,
@@ -239,7 +240,7 @@ const agentBudget = z.strictObject({
   reads: z.number().int().positive().optional(),
   readChars: z.number().int().positive().optional(),
   chunksPerRead: z.number().int().min(1).max(50).optional(),
-  seconds: z.number().int().min(10).max(600).optional(),
+  seconds: runSeconds.optional(),
   answerSeconds: z.number().int().min(0).max(300).optional(),
 });
 
