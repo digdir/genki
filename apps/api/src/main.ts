@@ -1265,7 +1265,12 @@ const stop = (signal: string) => {
     runsInFlight: platform.kernel.running(),
     shutdownGraceMs,
   });
-  void drainBeforeExit(platform.kernel, platform.evalSlots, shutdownGraceMs).finally(() => {
+  void drainBeforeExit(
+    platform.kernel,
+    platform.evalSlots,
+    shutdownGraceMs,
+    platform.answers,
+  ).finally(() => {
     log('api stopped', {
       casesInFlight: platform.evalSlots.inFlight(),
       runsInFlight: platform.kernel.running(),

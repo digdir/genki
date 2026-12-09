@@ -6,6 +6,7 @@ import {
   type Conversation,
   type ConversationStore,
   type Message,
+  type NewMessage,
   type Owner,
 } from './store.js';
 
@@ -31,6 +32,9 @@ export interface TurnRun {
   status: TaskStatus;
   createdAt: number;
   deadlineMs?: number;
+  endedAt?: number;
+  thread?: string;
+  answer?: NewMessage;
 }
 
 export type RunState = 'running' | 'failed' | 'cancelled';
@@ -54,6 +58,8 @@ const runStateOf = (run: TurnRun, now: number): RunState => {
 };
 
 const maxPageSize = 100;
+
+export const answerSettleMs = 30_000;
 
 const updatableKeys = new Set(['title', 'topic', 'tags']);
 
@@ -200,11 +206,35 @@ export const conversationRoutes = ({
 }: ConversationRoutesOptions) => {
   const app = new Hono();
 
-  const unansweredRun = async (who: ConversationCaller, messages: Message[]) => {
+  const settling = new Map<string, Promise<Message | undefined>>();
+  const settleAnswer = (owner: Owner, id: string, task: string, answer: NewMessage) => {
+    const pending =
+      settling.get(task) ??
+      store
+        .appendAnswer(owner, id, { ...answer, task })
+        .then((appended) => appended?.message)
+        .catch(() => undefined)
+        .finally(() => settling.delete(task));
+    settling.set(task, pending);
+    return pending;
+  };
+
+  const unansweredRun = async (
+    who: ConversationCaller,
+    owner: Owner,
+    id: string,
+    messages: Message[],
+  ) => {
     const last = activeLeaf(messages);
     if (!runOf || last?.role !== 'user' || last.task === undefined) return undefined;
     const run = await runOf(who, last.task).catch(() => undefined);
-    return run && { message: last.id, runState: runStateOf(run, now()) };
+    if (!run) return undefined;
+    const settled = run.endedAt === undefined || now() >= run.endedAt + answerSettleMs;
+    if (run.status === 'completed' && run.answer && run.thread === id && settled) {
+      const answer = await settleAnswer(owner, id, last.task, run.answer);
+      if (answer) return { answer };
+    }
+    return { message: last.id, runState: runStateOf(run, now()) };
   };
 
   const caller = async (c: Context) => {
@@ -278,18 +308,23 @@ export const conversationRoutes = ({
       const { caller: who, owner } = await caller(c);
       const id = c.req.param('id');
       const conversation = await store.get(owner, id);
-      const messages = conversation && (await store.messages(owner, id));
-      if (!conversation || !messages)
+      const stored = conversation && (await store.messages(owner, id));
+      if (!conversation || !stored)
         throw new HttpError(404, 'Conversation not found', undefined, 'conversation_not_found');
       const diagnostics = c.req.query('include_diagnostics') === 'true';
-      const unanswered = await unansweredRun(who, messages);
+      const unanswered = await unansweredRun(who, owner, id, stored);
+      const answer = unanswered && 'answer' in unanswered ? unanswered.answer : undefined;
+      const messages =
+        answer && !stored.some((m) => m.id === answer.id) ? [...stored, answer] : stored;
       return c.json({
         conversation: publicConversation(conversation),
         messages: (c.req.query('branches') === 'all' ? messages : activeBranch(messages))
           .filter((m) => m.role !== 'system')
           .map((m) => ({
             ...publicMessage(m, diagnostics),
-            ...(m.id === unanswered?.message ? { runState: unanswered.runState } : {}),
+            ...(unanswered && 'message' in unanswered && m.id === unanswered.message
+              ? { runState: unanswered.runState }
+              : {}),
           })),
       });
     } catch (error) {

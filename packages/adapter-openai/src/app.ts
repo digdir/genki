@@ -352,6 +352,7 @@ export interface OpenAiAdapterOptions {
     ): OverrideOutcome | Promise<OverrideOutcome>;
   };
   conversations?: AskConversations;
+  answering?: (settled: Promise<void>) => void;
   documents?: RuntimeDocumentStore;
   media?: MediaReader;
   filterIssues?: (
@@ -1595,6 +1596,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       choices: [{ index: 0, delta, logprobs: null, finish_reason: finish }],
       ...extra,
     });
+    let settle: () => void = () => undefined;
+    options.answering?.(new Promise<void>((resolve) => (settle = resolve)));
     return new ReadableStream<Uint8Array>({
       async start(controller) {
         let open = true;
@@ -1714,6 +1717,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           );
         } finally {
           clearInterval(keepAlive);
+          settle();
         }
         write('data: [DONE]\n\n');
         if (open) {
@@ -2152,7 +2156,7 @@ const figuresField = (parts: Part[]) => {
   return figures.length ? { figures } : {};
 };
 
-const assistantTurn = (parts: Part[], task: string): AskTurn => {
+export const assistantTurn = (parts: Part[], task: string): AskTurn => {
   const { sources } = sourcesBundle(parts);
   const markers = markersOf(parts);
   return {

@@ -8,6 +8,7 @@ import {
 import { actorOf, type Admin } from '../../admin.js';
 import { answerDocumentRoutes } from '../../answer-documents.js';
 import { defaultServiceLimits } from '@genai/composition';
+import { assistantTurn } from '@genai/adapter-openai';
 import type { Hono, Env, Schema } from 'hono';
 import type { PlatformInput } from '../input.js';
 import type { RuntimeParts } from '../runtime.js';
@@ -104,6 +105,11 @@ export const mountUserRoutes = <E extends Env, S extends Schema, B extends strin
             registry.all().find((c) => c.descriptor.id === run.service.capability.id)?.deadlineMs ??
             input.serviceLimits?.deadlineMs ??
             defaultServiceLimits.deadlineMs,
+          ...(run.endedAt ? { endedAt: Date.parse(run.endedAt) } : {}),
+          ...(run.thread ? { thread: run.thread } : {}),
+          ...(run.status === 'completed' && run.entryPoint === 'openai' && run.result
+            ? { answer: assistantTurn(run.result, run.id) }
+            : {}),
         };
       },
       ...(input.now ? { now: input.now } : {}),

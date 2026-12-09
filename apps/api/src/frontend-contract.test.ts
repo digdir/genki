@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { InMemoryConversationStore } from '@genai/conversations';
+import { answerSettleMs, InMemoryConversationStore } from '@genai/conversations';
 import { InMemoryDefinitionStore, platformSettings, SettingsRegistry } from '@genai/definitions';
 import {
   apiKeyDigest,
@@ -323,6 +323,67 @@ describe('the run that answers the last question in a conversation', () => {
       expect(after.at(-1)).toMatchObject({ role: 'user', runState: 'failed' });
     },
   );
+
+  it('stores the answer of a completed run whose API process stopped before it could store it', async () => {
+    class LosesAnswers extends InMemoryConversationStore {
+      losing = true;
+      override async append(...args: Parameters<InMemoryConversationStore['append']>) {
+        return this.losing && args[2].role === 'assistant' ? undefined : super.append(...args);
+      }
+    }
+    const tasks = new InMemoryTaskStore();
+    const log = new InMemoryEventLog();
+    const conversations = new LosesAnswers();
+    const stopped = await boot({ shared: { tasks, log, conversations } });
+    const asked = await stopped.send('/v1/chat/completions', 'ola', question);
+    const id = asked.headers.get('genai-conversation') ?? '';
+    await asked.text();
+    const ended = Date.parse(
+      (await tasks.get(asked.headers.get('genai-task') ?? ''))?.task.endedAt ?? '',
+    );
+    conversations.losing = false;
+    const next = await boot({
+      shared: { tasks, log, conversations, now: () => ended + answerSettleMs },
+    });
+
+    const messages = await messagesOf(next.send, id);
+
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(messages.at(-1)).toMatchObject({
+      text: 'Enklere tekst.',
+      task: asked.headers.get('genai-task'),
+    });
+  });
+
+  it('does not store an empty answer for a completed run whose result was purged', async () => {
+    class LosesAnswers extends InMemoryConversationStore {
+      losing = true;
+      override async append(...args: Parameters<InMemoryConversationStore['append']>) {
+        return this.losing && args[2].role === 'assistant' ? undefined : super.append(...args);
+      }
+    }
+    const tasks = new InMemoryTaskStore();
+    const log = new InMemoryEventLog();
+    const conversations = new LosesAnswers();
+    const stopped = await boot({ shared: { tasks, log, conversations } });
+    const asked = await stopped.send('/v1/chat/completions', 'ola', question);
+    const id = asked.headers.get('genai-conversation') ?? '';
+    const task = asked.headers.get('genai-task') ?? '';
+    await asked.text();
+    const ended = Date.parse((await tasks.get(task))?.task.endedAt ?? '');
+    tasks.dropContent(task, 'retention');
+    conversations.losing = false;
+    const next = await boot({
+      shared: { tasks, log, conversations, now: () => ended + answerSettleMs },
+    });
+
+    const messages = await messagesOf(next.send, id);
+
+    const again = await messagesOf(next.send, id);
+
+    expect(messages.map((m) => m.role)).toEqual(['user']);
+    expect(again.map((m) => m.role)).toEqual(['user']);
+  });
 });
 
 describe('frontend contract for a form service on a tenant key', () => {

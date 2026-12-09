@@ -93,13 +93,17 @@ export const mountProtocols = <E extends Env, S extends Schema, B extends string
       CapabilitiesParts,
       'boundServiceReads' | 'healthOf' | 'lifecycleFor' | 'modeLookup' | 'resolver'
     > &
-    Pick<CallersParts, 'callerOf' | 'directory' | 'limiter' | 'modelsOf' | 'principalAuth'> &
+    Pick<
+      CallersParts,
+      'answersInFlight' | 'callerOf' | 'directory' | 'limiter' | 'modelsOf' | 'principalAuth'
+    > &
     Pick<ConversationsParts, 'conversations' | 'userProjects'> &
     Pick<ConsoleParts, 'consoleOperator' | 'flags'> &
     Pick<MemoryWriterParts, 'turnMemory'> &
     Pick<ExtensionsParts, 'hostThemes'>,
 ) => {
   const {
+    answersInFlight,
     blobStore,
     boundServiceReads,
     callerOf,
@@ -248,6 +252,7 @@ export const mountProtocols = <E extends Env, S extends Schema, B extends string
         userProjects,
         turnMemory,
       ),
+      answering: answersInFlight.hold,
       ...(blobStore ? { documents: uploads } : {}),
       media: {
         get: (tenant, path, sha256) => blobMediaReader(blobStore)({ tenant, path, sha256 }),

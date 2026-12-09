@@ -50,6 +50,7 @@ export const platformOf = (
     Pick<CapabilitiesParts, 'resolver'> &
     Pick<
       CallersParts,
+      | 'answersInFlight'
       | 'apiKeys'
       | 'caseSlots'
       | 'directory'
@@ -66,6 +67,7 @@ export const platformOf = (
   later: Pick<Later, 'modules'>,
 ) => {
   const {
+    answersInFlight,
     apiKeys,
     appGuests,
     caseSlots,
@@ -186,6 +188,7 @@ export const platformOf = (
     modules: later.modules(),
     inbox: (viewer: Principal) => collectInbox(later.modules(), viewer),
     evalSlots: caseSlots,
+    answers: answersInFlight,
     blockOrigin: input.blockOrigin,
     flags,
     sync: resync,

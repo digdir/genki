@@ -62,6 +62,7 @@ export const setupMount = (
     > &
     Pick<
       CallersParts,
+      | 'answersInFlight'
       | 'apiKeys'
       | 'callerOf'
       | 'directory'

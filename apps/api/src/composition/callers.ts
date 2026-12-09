@@ -4,6 +4,7 @@ import { withCredentialOrigin, mayInvokeServices } from '../lockdown.js';
 import { admitConfined } from '../frontends.js';
 import { TenantDirectory } from '../extensions.js';
 import { evalSlots } from '../eval-slots.js';
+import { inFlight } from '../shutdown.js';
 import {
   SlidingWindowLimiter,
   tooManyRequests,
@@ -113,6 +114,7 @@ export const setupCallers = (
 
   // Case slots shared by every test-set run on this instance.
   const caseSlots = evalSlots(input.evalSlots);
+  const answersInFlight = inFlight();
 
   const limiter = input.rateLimits?.limiter ?? new SlidingWindowLimiter();
   const guestCallsPerMinute = 30;
@@ -185,6 +187,7 @@ export const setupCallers = (
   });
   const apiKeys = input.apiKeys ?? new InMemoryTenantApiKeys();
   return {
+    answersInFlight,
     apiKeys,
     callerOf,
     caseSlots,
