@@ -341,11 +341,11 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     await openV3(fetch);
     const search = await screen.findByPlaceholderText('Søk i Katalog');
     const box = search.closest('.v3-setup-catalog') as HTMLElement;
-    fireEvent.change(search, { target: { value: '.' } });
-
-    expect(await within(box).findByRole('list', { name: 'Verktøy' })).toBeTruthy();
     expect(within(box).queryByRole('list', { name: 'Plattformverktøy' })).toBeNull();
     for (const name of names)
       expect(within(box).queryByRole('button', { name: `Legg til ${name}` })).toBeNull();
+
+    fireEvent.change(search, { target: { value: '.' } });
+    expect(await within(box).findByRole('list', { name: 'Verktøy' })).toBeTruthy();
   });
 });
