@@ -406,6 +406,22 @@ resource appIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-3
   tags: allTags
 }
 
+resource sweepWriterIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: '${baseName}-sweep-writer-id'
+  location: location
+  tags: allTags
+}
+
+resource sweepWriterTrust 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = {
+  parent: sweepWriterIdentity
+  name: 'github-main'
+  properties: {
+    issuer: 'https://token.actions.githubusercontent.com'
+    subject: 'repo:digdir@51157288/genki@1411915404:ref:refs/heads/main'
+    audiences: ['api://AzureADTokenExchange']
+  }
+}
+
 resource binderIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (binderOn) {
   name: '${baseName}-binder-id'
   location: location
@@ -623,6 +639,7 @@ module storage 'modules/storage.bicep' = if (infra) {
     location: location
     tags: allTags
     conversionsWriterPrincipalId: knowledgeOn ? knowledgeWorkerIdentity!.properties.principalId : ''
+    securitySweepWriterPrincipalId: sweepWriterIdentity.properties.principalId
   }
 }
 
@@ -1054,6 +1071,7 @@ output outboundIp string = infra ? network!.outputs.outboundIp : existingOutboun
 output postgresHost string = infra && deployDatabases ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
 output appIdentityClientId string = appIdentity.properties.clientId
 output appIdentityName string = appIdentity.name
+output securitySweepWriterClientId string = sweepWriterIdentity.properties.clientId
 output knowledgePostgresHost string = knowledgeOn ? knowledgeHost : ''
 output knowledgeApiIdentity object = knowledgeOn
   ? { name: knowledgeApiIdentity!.name, principalId: knowledgeApiIdentity!.properties.principalId }
