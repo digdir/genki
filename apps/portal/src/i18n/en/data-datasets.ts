@@ -682,6 +682,13 @@ export const searchEngine = {
   swSummaryLose: 'The document collection loses: {list}.',
   swStep: 'Step {step} of 5',
   swHeading: 'Switch search engine for {dataset}',
+  swRebuildHeading: 'Rebuild {dataset}',
+  swRebuilt: 'Rebuilt: {chunking}',
+  swChunkingPage: 'page by page',
+  swChunkingPartsUnit: 'page by page from the conversion',
+  swChunkingPartsSection: 'section by section',
+  swChunkingHeaders: 'by headings',
+  swChunkingFixed: 'fixed width',
   swCancel: 'Cancel the switch',
   swStepsLabel: 'Steps',
   swNothingChanges:

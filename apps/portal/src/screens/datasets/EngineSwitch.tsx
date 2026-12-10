@@ -59,6 +59,17 @@ const refusal = (t: T, error: unknown) =>
 const stepOf = (sw: Switch | undefined) =>
   !sw ? 1 : sw.state === 'running' || sw.state === 'failed' ? 3 : sw.state === 'activating' ? 5 : 4;
 
+/** How a rebuild chunks, by its strategy's kind; an unknown kind is shown as it is named. */
+const chunkingNames = {
+  page: 'searchEngine.swChunkingPage',
+  'parts-unit': 'searchEngine.swChunkingPartsUnit',
+  'parts-section': 'searchEngine.swChunkingPartsSection',
+  'header-based': 'searchEngine.swChunkingHeaders',
+  'fixed-width': 'searchEngine.swChunkingFixed',
+} as const;
+const chunkingName = (t: T, kind: string) =>
+  kind in chunkingNames ? t(chunkingNames[kind as keyof typeof chunkingNames]) : kind;
+
 export const canCopy = (from: SearchEngineInfo, to: SearchEngineInfo) =>
   !to.embeddingModel || to.embeddingModel.name === from.embeddingModel?.name;
 
@@ -303,8 +314,17 @@ export const EngineSwitch = ({
         <div className="stack-xs">
           <span className="subtle small-text">{t('searchEngine.swStep', { step })}</span>
           <Heading level={2} data-size="xs" id="bytt-h">
-            {t('searchEngine.swHeading', { dataset: datasetName })}
+            {sw?.chunking
+              ? t('searchEngine.swRebuildHeading', { dataset: datasetName })
+              : t('searchEngine.swHeading', { dataset: datasetName })}
           </Heading>
+          {sw?.chunking ? (
+            <span className="align-start">
+              <Tag data-color="info" data-size="sm">
+                {t('searchEngine.swRebuilt', { chunking: chunkingName(t, sw.chunking) })}
+              </Tag>
+            </span>
+          ) : null}
         </div>
         <Button
           variant="tertiary"

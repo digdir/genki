@@ -678,6 +678,13 @@ export const searchEngine = defineNamespace({
   swSummaryLose: 'Dokumentsamlingen mister: {list}.',
   swStep: 'Steg {step} av 5',
   swHeading: 'Bytt søkemotor for {dataset}',
+  swRebuildHeading: 'Bygg {dataset} på nytt',
+  swRebuilt: 'Bygges på nytt: {chunking}',
+  swChunkingPage: 'side for side',
+  swChunkingPartsUnit: 'side for side fra konverteringen',
+  swChunkingPartsSection: 'kapittel for kapittel',
+  swChunkingHeaders: 'etter overskrifter',
+  swChunkingFixed: 'fast lengde',
   swCancel: 'Avbryt byttet',
   swStepsLabel: 'Steg',
   swNothingChanges:
