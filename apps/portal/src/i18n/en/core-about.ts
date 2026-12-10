@@ -81,6 +81,8 @@ export const about = {
   dhPdf: 'Download as PDF',
   dhPdfHelp: 'Choose «Save as PDF» in the print window.',
   dhModelsHeading: 'The models',
+  dhStoredByGenki:
+    'genki stores questions and answers in Azure, the Netherlands, for 90 days by default.',
   dhModelsLabel: 'The models and where they process data',
   dhModelsSignIn: 'Sign in to see each model you can use, and where it processes data.',
   dhModelsLoading: 'Fetching the models',
@@ -96,14 +98,9 @@ export const about = {
   dhColumnOperator: 'Run by',
   dhOperatorUnknown: 'Not stated',
   dhWhereRegion: '{where} ({region})',
-  dhColumnStored: 'Stored in',
-  dhColumnHowLong: 'How long',
   dhWhereNorway: 'Norway',
   dhWhereEu: 'EU/EEA',
   dhWhereGlobal: 'Global processing, can be outside the EU/EEA',
-  dhStoredWhere: 'Azure, the Netherlands',
-  dhHowLongStandard: '90 days (standard)',
-  dhHowLongDataset: 'Until the document collection is deleted',
   dhStoredHeading: 'What is stored, and for how long',
   dhStoredLede:
     'Questions, answers and the sources an answer is based on are stored in Azure in the Netherlands, so the organisation can see what its services answered and correct mistakes.',
