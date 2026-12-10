@@ -1,3 +1,4 @@
+import { figuresOf, type Figure } from '@genai/contracts';
 import { claimCoverage, untrustedData } from '@genai/port-model';
 import { sameSource, type Observation, type ObservedSource } from './observe.js';
 import { compilePattern } from './pattern.js';
@@ -502,6 +503,26 @@ export const rubricJudge = (judge: JudgeModel, prompt: JudgePrompt): Evaluator =
   return self;
 };
 
+const cellText = (value: unknown) =>
+  value === null || value === undefined
+    ? ''
+    : String(value).replace(/\|/g, '/').replace(/\n/g, ' ');
+
+export const figureMarkdown = (figure: Figure) =>
+  [
+    `**${figure.title.nb}**`,
+    `| ${figure.table.columns.map((c) => cellText(c.label.nb)).join(' | ')} |`,
+    `| ${figure.table.columns.map(() => '---').join(' | ')} |`,
+    ...figure.table.rows.map(
+      (row) => `| ${figure.table.columns.map((c) => cellText(row[c.key])).join(' | ')} |`,
+    ),
+  ].join('\n');
+
+export const answerWithFigures = (o: Observation) =>
+  [answerText(o), ...figuresOf(o.parts ?? []).map(figureMarkdown)]
+    .filter((text) => text.trim() !== '')
+    .join('\n\n');
+
 export interface PairwiseVerdict {
   winner: 'baseline' | 'candidate' | 'tie';
   positionBias: boolean;
@@ -536,8 +557,9 @@ export const pairwiseJudge = (judge: JudgeModel, prompt: Omit<JudgePrompt, 'scal
     assertOtherFamily(judge, ctx);
     const question =
       typeof testCase.input === 'string' ? testCase.input : JSON.stringify(testCase.input);
-    const forward = await ask(question, baseline.answer, candidate.answer);
-    const backward = await ask(question, candidate.answer, baseline.answer);
+    const [a, b] = [answerWithFigures(baseline), answerWithFigures(candidate)];
+    const forward = await ask(question, a, b);
+    const backward = await ask(question, b, a);
     const first = forward === 'A' ? 'baseline' : forward === 'B' ? 'candidate' : 'tie';
     const second = backward === 'A' ? 'candidate' : backward === 'B' ? 'baseline' : 'tie';
     if (first !== second)

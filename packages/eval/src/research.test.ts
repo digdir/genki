@@ -394,6 +394,137 @@ describe('depth checks', () => {
   });
 });
 
+describe('entity recall', () => {
+  const sykefravaer = testCase.parse({
+    id: 'cmp',
+    split: 'validation',
+    input: 'Lag en tabell over sykefraværet i 2024 for Skatteetaten, Politiet og UDI.',
+    type: 'criteria',
+    expected: {
+      criteria: { criteria: 'Ett tall eller et tydelig ikke funnet per virksomhet' },
+      research: {
+        scope: { types: ['Årsrapport'], years: { from: 2024, to: 2024 } },
+        entities: [
+          { name: 'Skatteetaten' },
+          { name: 'Politiet', aliases: ['Politidirektoratet'] },
+          { name: 'UDI', aliases: ['Utlendingsdirektoratet'] },
+        ],
+      },
+    },
+  });
+  const recall = async (answer: string, figures: Figure[] = [], c = sykefravaer) =>
+    (await scores([result(1)], answer, figures, c))['research.entity-recall'];
+  const table = (rows: Record<string, string>[]): Figure => ({
+    title: { nb: 'T', en: 'T' },
+    origin: 'extracted',
+    table: {
+      columns: [
+        { key: 'org', label: { nb: 'Virksomhet', en: 'Organisation' } },
+        { key: 'value', label: { nb: 'Sykefravær', en: 'Sick leave' } },
+      ],
+      rows,
+    },
+    source: { cite: { nb: 'Kilde', en: 'Source' } },
+  });
+
+  it('scores entity recall as the share of expected entities the answer gives a figure or an explicit not found for', async () => {
+    const s = await recall(
+      'Skatteetaten hadde 5,7 prosent [1].\nPolitiet hadde 6,1 prosent [2].\nUDIs årsrapport oppgir ikke noe tall for sykefraværet.',
+    );
+
+    expect(s).toMatchObject({ value: 1, details: { entities: 3, covered: 3 } });
+  });
+
+  it('counts an entity never named as silently missing, and one named without a figure or a not found as unanswered', async () => {
+    const s = await recall('Skatteetaten hadde 5,7 prosent [1].\nPolitiet jobber med tiltak.');
+
+    expect(s).toMatchObject({ value: 1 / 3, details: { silent: 1, unanswered: 1 } });
+    expect(s?.reason).toContain('not named at all: UDI');
+    expect(s?.reason).toContain('named without a figure or a not found: Politiet');
+  });
+
+  it('does not count a year, a page or a citation marker as a figure', async () => {
+    const s = await recall('Politiet omtaler sykefravær i 2024 på s. 68 [3].');
+
+    expect(s?.details).toMatchObject({ unanswered: 1, covered: 0 });
+  });
+
+  it('reads from each entity to the next one when a sentence names several', async () => {
+    const s = await recall(
+      'Skatteetaten hadde 5,7 prosent, Politiet 6,1 prosent og UDI har tiltak.',
+    );
+
+    expect(s).toMatchObject({ value: 2 / 3, details: { unanswered: 1 } });
+    expect(s?.reason).toContain('UDI');
+  });
+
+  it('counts a filled row of a table part, but not an empty one', async () => {
+    const s = await recall('Se tabellen.', [
+      table([
+        { org: 'Skatteetaten', value: '5,7 %' },
+        { org: 'Politiet', value: '' },
+      ]),
+    ]);
+
+    expect(s).toMatchObject({ value: 1 / 3, details: { covered: 1, unanswered: 1, silent: 1 } });
+  });
+
+  it('holds an entity the case expects no figure for to an explicit not found, and flags a figure for it', async () => {
+    const none = testCase.parse({
+      ...sykefravaer,
+      expected: {
+        ...sykefravaer.expected,
+        research: {
+          ...sykefravaer.expected.research,
+          entities: [{ name: 'UDI', notFound: true, note: 'Årsrapporten har ikke tallet' }],
+        },
+      },
+    });
+
+    expect((await recall('UDI hadde 4,2 prosent [1].', [], none))?.reason).toContain(
+      'a figure where the case expects none: UDI',
+    );
+    expect((await recall('UDI oppgir ikke sykefraværet.', [], none))?.value).toBe(1);
+  });
+
+  it("matches an entity's aliases and the genitive of its name", async () => {
+    const s = await recall(
+      'Skatteetatens sykefravær var 5,7 prosent.\nPolitidirektoratet melder 6,1.\nUtlendingsdirektoratet: fant ikke tallet.',
+    );
+
+    expect(s?.value).toBe(1);
+  });
+
+  it('takes the organisations of the scope as the entities when the case lists none', async () => {
+    const scoped = testCase.parse({
+      ...sykefravaer,
+      expected: {
+        ...sykefravaer.expected,
+        research: {
+          scope: { orgs: ['Skatteetaten', 'Mattilsynet'] },
+        },
+      },
+    });
+
+    expect(await recall('Skatteetaten hadde 5,7 prosent.', [], scoped)).toMatchObject({
+      value: 0.5,
+      details: { entities: 2 },
+    });
+  });
+
+  it('accepts entities without gold documents, and leaves document and key fact recall out', async () => {
+    const s = await scores([result(1)], 'Skatteetaten 5,7.', [], sykefravaer);
+
+    expect(s['research.document-recall']?.state).toBe('not-applicable');
+    expect(s['research.key-fact-recall']?.state).toBe('not-applicable');
+    expect(s['research.entity-recall']?.state).toBe('scored');
+  });
+
+  it('leaves entity recall out when the case names neither entities nor organisations', async () => {
+    expect((await scores([result(1)]))['research.entity-recall']?.state).toBe('not-applicable');
+  });
+});
+
 describe('research gates', () => {
   const registry = new Map(researchGates);
   const run = (values: Record<string, number>): EvalRun => ({
@@ -470,6 +601,13 @@ describe('research gates', () => {
     expect(gate('research-searched-again', { 'research.searched-again': 1 })?.pass).toBe(true);
   });
 
+  it('holds entity recall to no decrease from the baseline', () => {
+    expect(registry.get('research-entity-recall')).toMatchObject({
+      metric: 'research.entity-recall',
+      kind: 'no-decrease',
+    });
+  });
+
   it('holds sub-question coverage to no decrease from the baseline', () => {
     expect(registry.get('research-sub-question-coverage')).toMatchObject({
       metric: 'research.sub-question-coverage',
@@ -544,5 +682,50 @@ describe('the research test set', () => {
         .map((d) => `${c.id} ${d.document}`),
     );
     expect(outside).toEqual([]);
+  });
+});
+
+describe('the comparison test set', () => {
+  const set = parseTestSetYaml(
+    readFileSync(
+      join(import.meta.dirname, '..', 'testsets', 'ka-research-comparison.yaml'),
+      'utf8',
+    ),
+  );
+
+  it('has eight to ten comparison cases, each naming at least two entities, all drafts for review', () => {
+    expect(set.spec.cases.length).toBeGreaterThanOrEqual(8);
+    expect(set.spec.cases.length).toBeLessThanOrEqual(10);
+    for (const c of set.spec.cases) {
+      expect(c.needsReview).toBe(true);
+      expect(c.tags).toContain('comparison');
+      expect(c.expected.research?.entities?.length).toBeGreaterThanOrEqual(2);
+    }
+    expect(set.spec.provenance).toMatchObject({ status: 'draft', reviewer: '' });
+  });
+
+  it('invents no expected figures: no case has key facts', () => {
+    expect(set.spec.cases.every((c) => c.expected.research?.keyFacts.length === 0)).toBe(true);
+  });
+
+  it('holds the sick leave case to all seven agencies, with UDI expected as not found', () => {
+    const c = set.spec.cases.find((x) => x.id === 'cmp-sykefravaer-2024-sju-virksomheter');
+    const entities = c?.expected.research?.entities ?? [];
+
+    expect(entities.map((e) => e.name)).toEqual([
+      'Skatteetaten',
+      'Politiet',
+      'Statens vegvesen',
+      'Lånekassen',
+      'Brønnøysundregistrene',
+      'Mattilsynet',
+      'UDI',
+    ]);
+    expect(entities.find((e) => e.name === 'UDI')).toMatchObject({ notFound: true });
+    expect(c?.tags).toContain('smoke');
+  });
+
+  it('marks exactly eight cases for the smoke run', () => {
+    expect(set.spec.cases.filter((c) => c.tags.includes('smoke'))).toHaveLength(8);
   });
 });

@@ -1,0 +1,428 @@
+apiVersion: genai/v1
+kind: TestSet
+metadata:
+  tenant: '991825827'
+  id: ka-research-comparison
+  name: Kunnskapsassistenten, sammenligning av virksomheter
+  version: 1
+spec:
+  service: kunnskapsassistenten
+  corpus: digdir/kudos
+  provenance:
+    status: draft
+    reviewer: ''
+    drafted: 2026-12-10
+    draftedBy: Claude, from the deep research study of 10 December 2026
+    note: Comparison questions that name several organisations, one year, a figure and the
+      measures behind it. Each case lists the entities the answer must cover with a figure or an
+      honest not found; no expected figure is invented. An entity marked notFound, or a note,
+      records what the study established from run timelines, which a person still has to check
+      against the annual report. Organisation names in scope.orgs are not yet checked against the
+      orgs_long values in Kudos.
+  evaluators:
+    - id: research
+    - id: cell-support
+    - id: claim-support
+  cases:
+    - id: cmp-sykefravaer-2024-sju-virksomheter
+      split: validation
+      type: criteria
+      input: Lag en tabell over sykefraværet i 2024 og tiltakene mot det i årsrapportene til
+        Skatteetaten, Politiet, Statens vegvesen, Lånekassen, Brønnøysundregistrene, Mattilsynet og
+        UDI.
+      expected:
+        criteria:
+          criteria:
+            Svaret har én rad per virksomhet, alle sju, med sykefraværet i 2024 fra virksomhetens
+            egen årsrapport og tiltakene den beskriver. Der årsrapporten ikke oppgir tallet, sier
+            svaret det og hva som ble søkt i. Ingen virksomhet faller ut uten at svaret sier fra.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2024
+              to: 2024
+            orgs:
+              - Skatteetaten
+              - Politidirektoratet
+              - Statens vegvesen
+              - Statens lånekasse for utdanning
+              - Brønnøysundregistrene
+              - Mattilsynet
+              - Utlendingsdirektoratet
+          entities:
+            - name: Skatteetaten
+            - name: Politiet
+              aliases:
+                - Politidirektoratet
+            - name: Statens vegvesen
+              aliases:
+                - Vegvesenet
+            - name: Lånekassen
+              aliases:
+                - Statens lånekasse for utdanning
+            - name: Brønnøysundregistrene
+              aliases:
+                - Brreg
+            - name: Mattilsynet
+              note: Studien fant tallet i Mattilsynets årsrapport 2024 i utdraget c72446820187
+                (side 58), som agentløkken leste i kjøring 1f47203d.
+            - name: UDI
+              aliases:
+                - Utlendingsdirektoratet
+              notFound: true
+              note: Agentløkken (kjøring 1f47203d) fant ikke noe tall for sykefraværet i UDIs
+                årsrapport 2024 etter fire søk og sju leste utdrag. En person må bekrefte det mot
+                rapporten.
+      tags:
+        - research
+        - comparison
+        - smoke
+        - multi-agency
+        - annual-report
+        - table
+      needsReview: true
+      notes: Spørsmålet fra testen 9. desember 2026. Vanlig KA dekket sju av sju (seks tall og UDI
+        som ikke funnet); dyp research (kjøring bc85e240) ga tall for fire og nevnte ikke UDI.
+    - id: cmp-sykefravaer-2023-fem-etater
+      split: validation
+      type: criteria
+      input: Sammenlign sykefraværet i 2023 i Arbeids- og velferdsdirektoratet, Skatteetaten,
+        Tolletaten, Statens kartverk og Statens vegvesen, og hva hver av dem gjør for å få det
+        ned. Svar med en tabell.
+      expected:
+        criteria:
+          criteria: Svaret har én rad per virksomhet med sykefraværet i 2023 og tiltakene fra
+            virksomhetens egen årsrapport for 2023, og sier fra der tallet ikke finnes.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2023
+              to: 2023
+            orgs:
+              - Arbeids- og velferdsdirektoratet
+              - Skatteetaten
+              - Tolletaten
+              - Statens kartverk
+              - Statens vegvesen
+          entities:
+            - name: Arbeids- og velferdsdirektoratet
+              aliases:
+                - Nav
+            - name: Skatteetaten
+            - name: Tolletaten
+            - name: Statens kartverk
+              aliases:
+                - Kartverket
+            - name: Statens vegvesen
+              aliases:
+                - Vegvesenet
+      tags:
+        - research
+        - comparison
+        - smoke
+        - multi-agency
+        - annual-report
+        - table
+      needsReview: true
+    - id: cmp-turnover-2023-rekruttering
+      split: validation
+      type: criteria
+      input: Hvor høy var turnoveren i 2023 i Arbeids- og velferdsdirektoratet, Skatteetaten,
+        Statens vegvesen, Politiet og Mattilsynet, og hva gjør de for å rekruttere og beholde
+        ansatte? Lag en tabell.
+      expected:
+        criteria:
+          criteria:
+            Svaret gir turnoveren i 2023 per virksomhet fra årsrapporten for 2023, med tiltak for
+            rekruttering og for å beholde ansatte, og sier fra der årsrapporten ikke oppgir
+            turnover.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2023
+              to: 2023
+            orgs:
+              - Arbeids- og velferdsdirektoratet
+              - Skatteetaten
+              - Statens vegvesen
+              - Politidirektoratet
+              - Mattilsynet
+          entities:
+            - name: Arbeids- og velferdsdirektoratet
+              aliases:
+                - Nav
+            - name: Skatteetaten
+            - name: Statens vegvesen
+              aliases:
+                - Vegvesenet
+            - name: Politiet
+              aliases:
+                - Politidirektoratet
+            - name: Mattilsynet
+      tags:
+        - research
+        - comparison
+        - smoke
+        - multi-agency
+        - annual-report
+        - table
+      needsReview: true
+    - id: cmp-kvinner-ledere-2024
+      split: validation
+      type: criteria
+      input: Hvor stor var andelen kvinner i lederstillinger i 2024 i Digitaliseringsdirektoratet,
+        Skatteetaten, Arbeids- og velferdsdirektoratet, Politiet og UDI, og hvilke tiltak for
+        likestilling nevner de? Svar i en tabell.
+      expected:
+        criteria:
+          criteria:
+            Svaret gir andelen kvinner blant ledere i 2024 per virksomhet fra årsrapporten eller
+            likestillingsredegjørelsen for 2024, med tiltakene, og sier fra der tallet mangler.
+        research:
+          scope:
+            years:
+              from: 2024
+              to: 2024
+            orgs:
+              - Digitaliseringsdirektoratet
+              - Skatteetaten
+              - Arbeids- og velferdsdirektoratet
+              - Politidirektoratet
+              - Utlendingsdirektoratet
+          entities:
+            - name: Digitaliseringsdirektoratet
+              aliases:
+                - Digdir
+            - name: Skatteetaten
+            - name: Arbeids- og velferdsdirektoratet
+              aliases:
+                - Nav
+            - name: Politiet
+              aliases:
+                - Politidirektoratet
+            - name: UDI
+              aliases:
+                - Utlendingsdirektoratet
+      tags:
+        - research
+        - comparison
+        - smoke
+        - multi-agency
+        - annual-report
+        - table
+      needsReview: true
+    - id: cmp-saksbehandlingstid-2024
+      split: validation
+      type: criteria
+      input: Hva var saksbehandlingstiden i 2024 for de viktigste sakstypene hos UDI, Lånekassen,
+        Brønnøysundregistrene og Arbeids- og velferdsdirektoratet, og hva gjorde de for å korte den
+        ned? Lag en tabell.
+      expected:
+        criteria:
+          criteria:
+            Svaret gir for hver virksomhet minst én saksbehandlingstid for 2024 med sakstype og
+            enhet, fra årsrapporten for 2024, og tiltakene for kortere behandlingstid. Det blander
+            ikke dager, uker og måneder uten å si hvilken enhet som gjelder.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2024
+              to: 2024
+            orgs:
+              - Utlendingsdirektoratet
+              - Statens lånekasse for utdanning
+              - Brønnøysundregistrene
+              - Arbeids- og velferdsdirektoratet
+          entities:
+            - name: UDI
+              aliases:
+                - Utlendingsdirektoratet
+            - name: Lånekassen
+              aliases:
+                - Statens lånekasse for utdanning
+            - name: Brønnøysundregistrene
+              aliases:
+                - Brreg
+            - name: Arbeids- og velferdsdirektoratet
+              aliases:
+                - Nav
+      tags:
+        - research
+        - comparison
+        - smoke
+        - multi-agency
+        - annual-report
+        - table
+      needsReview: true
+    - id: cmp-brukertilfredshet-2023
+      split: validation
+      type: criteria
+      input: Sammenlign brukertilfredsheten i 2023 hos Arbeids- og velferdsdirektoratet,
+        Skatteetaten, Lånekassen, Brønnøysundregistrene og Statens vegvesen, og hva de gjør for å
+        bedre den. Lag en tabell.
+      expected:
+        criteria:
+          criteria:
+            Svaret gir et mål på brukertilfredshet for 2023 per virksomhet, med hvordan det er
+            målt, fra årsrapporten for 2023, og tiltakene, og sier fra der virksomheten ikke
+            rapporterer det.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2023
+              to: 2023
+            orgs:
+              - Arbeids- og velferdsdirektoratet
+              - Skatteetaten
+              - Statens lånekasse for utdanning
+              - Brønnøysundregistrene
+              - Statens vegvesen
+          entities:
+            - name: Arbeids- og velferdsdirektoratet
+              aliases:
+                - Nav
+            - name: Skatteetaten
+            - name: Lånekassen
+              aliases:
+                - Statens lånekasse for utdanning
+            - name: Brønnøysundregistrene
+              aliases:
+                - Brreg
+            - name: Statens vegvesen
+              aliases:
+                - Vegvesenet
+      tags:
+        - research
+        - comparison
+        - smoke
+        - multi-agency
+        - annual-report
+        - table
+      needsReview: true
+    - id: cmp-laerlinger-2024
+      split: validation
+      type: criteria
+      input: Hvor mange lærlinger hadde Statens vegvesen, Skatteetaten, Arbeids- og
+        velferdsdirektoratet, Politiet og Mattilsynet i 2024, og hva sier årsrapportene om målet
+        for lærlinger? Svar i en tabell.
+      expected:
+        criteria:
+          criteria:
+            Svaret gir antallet lærlinger i 2024 per virksomhet fra årsrapporten for 2024, med
+            målet eller kravet virksomheten rapporterer mot, og sier fra der tallet ikke finnes.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2024
+              to: 2024
+            orgs:
+              - Statens vegvesen
+              - Skatteetaten
+              - Arbeids- og velferdsdirektoratet
+              - Politidirektoratet
+              - Mattilsynet
+          entities:
+            - name: Statens vegvesen
+              aliases:
+                - Vegvesenet
+            - name: Skatteetaten
+            - name: Arbeids- og velferdsdirektoratet
+              aliases:
+                - Nav
+            - name: Politiet
+              aliases:
+                - Politidirektoratet
+            - name: Mattilsynet
+      tags:
+        - research
+        - comparison
+        - smoke
+        - multi-agency
+        - annual-report
+        - table
+      needsReview: true
+    - id: cmp-ki-arsrapporter-2024
+      split: validation
+      type: criteria
+      input: Lag en tabell over hvor mange KI-løsninger eller KI-prosjekter
+        Digitaliseringsdirektoratet, Skatteetaten, Arbeids- og velferdsdirektoratet og Lånekassen
+        oppgir i årsrapportene for 2024, og hva de brukes til.
+      expected:
+        criteria:
+          criteria:
+            Svaret gir per virksomhet antallet KI-løsninger eller prosjekter som årsrapporten for
+            2024 oppgir, med hva de brukes til, og sier tydelig fra der rapporten ikke oppgir noe
+            antall i stedet for å telle selv.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2024
+              to: 2024
+            orgs:
+              - Digitaliseringsdirektoratet
+              - Skatteetaten
+              - Arbeids- og velferdsdirektoratet
+              - Statens lånekasse for utdanning
+          entities:
+            - name: Digitaliseringsdirektoratet
+              aliases:
+                - Digdir
+            - name: Skatteetaten
+            - name: Arbeids- og velferdsdirektoratet
+              aliases:
+                - Nav
+            - name: Lånekassen
+              aliases:
+                - Statens lånekasse for utdanning
+      tags:
+        - research
+        - comparison
+        - smoke
+        - multi-agency
+        - annual-report
+        - table
+      needsReview: true
+    - id: cmp-skatteetaten-sykefravaer-2021-2024
+      split: validation
+      type: criteria
+      input: Hvordan utviklet sykefraværet i Skatteetaten seg fra 2021 til 2024? Lag en tabell med
+        tallet for hvert år og tiltakene årsrapportene nevner.
+      expected:
+        criteria:
+          criteria: Svaret har én rad per år fra 2021 til 2024 med sykefraværet fra Skatteetatens
+            årsrapport for det året, og tiltakene, og sier fra der et år mangler tall.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2021
+              to: 2024
+            orgs:
+              - Skatteetaten
+          entities:
+            - name: '2021'
+            - name: '2022'
+            - name: '2023'
+            - name: '2024'
+      tags:
+        - research
+        - comparison
+        - annual-report
+        - years
+        - table
+      needsReview: true
