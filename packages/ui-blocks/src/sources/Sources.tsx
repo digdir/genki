@@ -600,7 +600,7 @@ export const DocumentLink = ({
   noLinkClassName: string;
 }) => {
   const t = useT();
-  if (isOwn(source) || isToolResult(source) || !source.url)
+  if (isOwn(source) || !source.url)
     return (
       <Paragraph data-size="xs" className={noLinkClassName}>
         {isOwn(source)
@@ -612,7 +612,7 @@ export const DocumentLink = ({
     );
   // A tool's data is no document in the collection: its link leads to the data's own site (#758).
   const readDocument =
-    source.kind === 'lookup'
+    source.kind === 'lookup' || isToolResult(source)
       ? t('sources.openData')
       : corpus
         ? t('sources.readDocumentOn', { corpus })

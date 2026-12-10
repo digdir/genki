@@ -1154,6 +1154,26 @@ describe('a source from the wire', () => {
     ).toBe('https://source.example/7');
   });
 
+  it('drops a source’s own link unless it is an http or https address', () => {
+    expect(sourceFromWire({ url: 'javascript:alert(1)', excerpts: [] }).url).toBeUndefined();
+    expect(sourceFromWire({ url: 'https://data.example.no/', excerpts: [] }).url).toBe(
+      'https://data.example.no/',
+    );
+  });
+
+  it('never links a tool’s source from the collection’s templates, only by a link of its own', () => {
+    const corpus = { documentLinks: { any: 'https://example.org/d/{id}' } };
+    expect(sourceFromWire({ document_id: 'tool:run-1:1', excerpts: [] }, corpus).url).toBe(
+      undefined,
+    );
+    expect(
+      sourceFromWire(
+        { document_id: 'tool:run-1:1', url: 'https://data.example.no/', excerpts: [] },
+        corpus,
+      ).url,
+    ).toBe('https://data.example.no/');
+  });
+
   it('links each document of a stored turn of chunks from the collection’s templates', async () => {
     vi.stubGlobal(
       'fetch',

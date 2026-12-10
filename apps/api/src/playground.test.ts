@@ -425,6 +425,36 @@ describe('the playground', () => {
     expect(body).not.toHaveProperty('citeBy');
   });
 
+  it('gives a source its link only when it is an http or https address, as /v1 does', async () => {
+    const { platform, run } = await boot();
+    const runDraft = platform.drafts.run.bind(platform.drafts);
+    const sources = [
+      {
+        chunkId: 'tool:r:1',
+        title: 'Oppslag',
+        document: 'tool:r:1',
+        text: 'A',
+        url: 'javascript:alert(1)',
+      },
+      {
+        chunkId: 'tool:r:2',
+        title: 'Sak',
+        document: 'tool:r:2',
+        text: 'B',
+        url: 'https://www.stortinget.no/sak',
+      },
+    ];
+    vi.spyOn(platform.drafts, 'run').mockImplementationOnce(async (input) => {
+      const outcome = await runDraft(input);
+      return outcome.ok ? { ...outcome, sources } : outcome;
+    });
+
+    const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+
+    const given = (body as unknown as PlaygroundRunResponse).sources as { url?: string }[];
+    expect(given.map((s) => s.url)).toEqual([undefined, 'https://www.stortinget.no/sak']);
+  });
+
   it('gives the words a footnote rests on with its marker, as chat does', async () => {
     const { platform, run } = await boot();
     const quote = { type: 'TextQuoteSelector', exact: 'Ventetid.', prefix: '', suffix: '' };
