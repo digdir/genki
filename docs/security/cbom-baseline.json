@@ -78,6 +78,441 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ed25519",
+      "name": "Ed25519",
+      "description": "Ed25519 signature (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "curve": "Ed25519",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "EdDSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/eddsa",
+      "name": "EdDSA",
+      "description": "EdDSA signature (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "curve": "Ed25519",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "EdDSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/es256",
+      "name": "ES256",
+      "description": "ECDSA on P-256 with SHA-256 (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "curve": "P-256",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "ECDSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/es384",
+      "name": "ES384",
+      "description": "ECDSA on P-384 with SHA-384 (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "curve": "P-384",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "ECDSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/es512",
+      "name": "ES512",
+      "description": "ECDSA on P-521 with SHA-512 (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "curve": "P-521",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "ECDSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/algorithm/hkdf-sha256",
       "name": "HKDF-SHA256",
       "description": "HKDF with SHA-256",
@@ -155,13 +590,13 @@
           },
           {
             "location": "packages/identity/src/verify.ts",
-            "line": 538,
+            "line": 542,
             "symbol": "createHmac",
             "additionalContext": "node:crypto"
           },
           {
             "location": "packages/identity/src/verify.ts",
-            "line": 585,
+            "line": 589,
             "symbol": "createHmac",
             "additionalContext": "node:crypto"
           },
@@ -234,6 +669,180 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ml-dsa-44",
+      "name": "ML-DSA-44",
+      "description": "ML-DSA-44 signature (FIPS 204)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "44",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 2
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "ML-DSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ml-dsa-65",
+      "name": "ML-DSA-65",
+      "description": "ML-DSA-65 signature (FIPS 204)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "65",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 3
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "ML-DSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/algorithm/ml-dsa-87",
       "name": "ML-DSA-87",
       "description": "ML-DSA-87 signature (FIPS 204)",
@@ -242,12 +851,66 @@
         "algorithmProperties": {
           "primitive": "signature",
           "parameterSetIdentifier": "87",
-          "cryptoFunctions": ["keygen"],
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
           "nistQuantumSecurityLevel": 5
         }
       },
       "evidence": {
         "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
           {
             "location": "scripts/key-rotate.ts",
             "line": 55,
@@ -263,7 +926,7 @@
         },
         {
           "name": "genki:purpose",
-          "value": "key generation"
+          "value": "key generation, key import, token signing, token verification"
         },
         {
           "name": "genki:quantum",
@@ -312,6 +975,267 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ps256",
+      "name": "PS256",
+      "description": "RSASSA-PSS with SHA-256 (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "padding": "other",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ps384",
+      "name": "PS384",
+      "description": "RSASSA-PSS with SHA-384 (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "padding": "other",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ps512",
+      "name": "PS512",
+      "description": "RSASSA-PSS with SHA-512 (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "padding": "other",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/algorithm/rs256",
       "name": "RS256",
       "description": "RSASSA-PKCS1-v1_5 with SHA-256 (JWS)",
@@ -328,37 +1252,37 @@
         "occurrences": [
           {
             "location": "apps/api/src/bff/oidc.ts",
-            "line": 156,
+            "line": 171,
             "symbol": "jwtVerify",
             "additionalContext": "jose"
           },
           {
             "location": "apps/api/src/bff/oidc.ts",
-            "line": 182,
+            "line": 200,
             "symbol": "jwtVerify",
             "additionalContext": "jose"
           },
           {
             "location": "apps/api/src/binder-token.ts",
-            "line": 50,
+            "line": 58,
             "symbol": "jwtVerify",
             "additionalContext": "jose"
           },
           {
             "location": "packages/identity/src/keys.ts",
-            "line": 11,
+            "line": 16,
             "symbol": "generateKeyPair",
             "additionalContext": "jose"
           },
           {
             "location": "packages/identity/src/maskinporten-client.ts",
-            "line": 35,
+            "line": 39,
             "symbol": "importJWK",
             "additionalContext": "jose"
           },
           {
             "location": "packages/identity/src/maskinporten-client.ts",
-            "line": 37,
+            "line": 41,
             "symbol": "SignJWT.setProtectedHeader",
             "additionalContext": "jose"
           },
@@ -376,19 +1300,187 @@
           },
           {
             "location": "packages/identity/src/mock-maskinporten.ts",
-            "line": 51,
-            "symbol": "importJWK",
-            "additionalContext": "jose"
-          },
-          {
-            "location": "packages/identity/src/mock-maskinporten.ts",
-            "line": 88,
+            "line": 95,
             "symbol": "SignJWT.setProtectedHeader",
             "additionalContext": "jose"
           },
           {
             "location": "packages/identity/src/verify.ts",
-            "line": 662,
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rs384",
+      "name": "RS384",
+      "description": "RSASSA-PKCS1-v1_5 with SHA-384 (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "padding": "pkcs1v15",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "RSA"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation, key import, token signing, token verification"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rs512",
+      "name": "RS512",
+      "description": "RSASSA-PKCS1-v1_5 with SHA-512 (JWS)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "padding": "pkcs1v15",
+          "cryptoFunctions": ["keygen", "other", "sign", "verify"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 171,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/bff/oidc.ts",
+            "line": 200,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "apps/api/src/binder-token.ts",
+            "line": 58,
+            "symbol": "jwtVerify",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/keys.ts",
+            "line": 16,
+            "symbol": "generateKeyPair",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 39,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/maskinporten-client.ts",
+            "line": 41,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-ansattporten.ts",
+            "line": 236,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 95,
+            "symbol": "SignJWT.setProtectedHeader",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/verify.ts",
+            "line": 666,
             "symbol": "jwtVerify",
             "additionalContext": "jose"
           }
@@ -515,13 +1607,13 @@
           },
           {
             "location": "apps/api/src/bff/oidc.ts",
-            "line": 43,
+            "line": 44,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
           {
             "location": "apps/api/src/binder-token.ts",
-            "line": 39,
+            "line": 47,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
@@ -791,23 +1883,11 @@
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "unknown",
-          "cryptoFunctions": ["other", "sign", "verify"]
+          "cryptoFunctions": ["other", "verify"]
         }
       },
       "evidence": {
         "occurrences": [
-          {
-            "location": "packages/identity/src/maskinporten-client.ts",
-            "line": 35,
-            "symbol": "importJWK",
-            "additionalContext": "jose"
-          },
-          {
-            "location": "packages/identity/src/maskinporten-client.ts",
-            "line": 37,
-            "symbol": "SignJWT.setProtectedHeader",
-            "additionalContext": "jose"
-          },
           {
             "location": "packages/identity/src/mock-ansattporten.ts",
             "line": 640,
@@ -816,7 +1896,13 @@
           },
           {
             "location": "packages/identity/src/mock-maskinporten.ts",
-            "line": 52,
+            "line": 57,
+            "symbol": "importJWK",
+            "additionalContext": "jose"
+          },
+          {
+            "location": "packages/identity/src/mock-maskinporten.ts",
+            "line": 58,
             "symbol": "jwtVerify",
             "additionalContext": "jose"
           }
@@ -829,7 +1915,7 @@
         },
         {
           "name": "genki:purpose",
-          "value": "key import, token signing, token verification"
+          "value": "key import, token verification"
         },
         {
           "name": "genki:quantum",

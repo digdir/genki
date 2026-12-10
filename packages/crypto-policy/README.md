@@ -7,19 +7,19 @@ Every algorithm genki chooses, named once, by purpose. Callers ask for a purpose
 
 ## What it names
 
-| Purpose                                        | Today                                   | Used by                                                                                                                  |
-| ---------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Content format `0x01`                          | AES-256-GCM, 12-byte nonce, 16-byte tag | Untagged and version 1 sealed values and wrapped keys ([ADR 0070](../../docs/adr/0070-versioned-content-master-keys.md)) |
-| Content format `0x02`                          | The same, bound to tenant and scope     | Wrapped content keys from master key version 2                                                                           |
-| `sessionSeal`                                  | AES-256-GCM, 12-byte nonce, 16-byte tag | The dev-only in-memory BFF sessions                                                                                      |
-| `hashes.content`                               | SHA-256                                 | Content addresses, ETags, cache keys and ids; not secret                                                                 |
-| `hashes.secretDigest`                          | SHA-256                                 | Stored digests of API keys, grants, invite codes, session ids and tokens                                                 |
-| `hashes.comparison`                            | SHA-256                                 | `sameSecret`, a constant-time compare of two values of any length                                                        |
-| `hmacs.webhookSignature`                       | HMAC-SHA256                             | The `genai-signature` webhook header                                                                                     |
-| `hmacs.pseudonym`, `proxyPerson`, `personKey`  | HMAC-SHA256                             | Pseudonyms in traces and labels, the BFF's person id, the access person key                                              |
-| `hmacs.platformLoginSubject`, `guestPersonKey` | HMAC-SHA256                             | Set aside for the subjects and guest keys in `packages/identity/src/verify.ts`                                           |
-| `kdfs.platformLoginSubject`                    | HKDF-SHA256                             | The platform login subject key derived from the content master key                                                       |
-| `tokenAlgorithms`                              | Empty slot                              | Filled by the token work; until then `packages/identity` names its own                                                   |
+| Purpose                                        | Today                                   | Used by                                                                                                                                    |
+| ---------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Content format `0x01`                          | AES-256-GCM, 12-byte nonce, 16-byte tag | Untagged and version 1 sealed values and wrapped keys ([ADR 0070](../../docs/adr/0070-versioned-content-master-keys.md))                   |
+| Content format `0x02`                          | The same, bound to tenant and scope     | Wrapped content keys from master key version 2                                                                                             |
+| `sessionSeal`                                  | AES-256-GCM, 12-byte nonce, 16-byte tag | The dev-only in-memory BFF sessions                                                                                                        |
+| `hashes.content`                               | SHA-256                                 | Content addresses, ETags, cache keys and ids; not secret                                                                                   |
+| `hashes.secretDigest`                          | SHA-256                                 | Stored digests of API keys, grants, invite codes, session ids and tokens                                                                   |
+| `hashes.comparison`                            | SHA-256                                 | `sameSecret`, a constant-time compare of two values of any length                                                                          |
+| `hmacs.webhookSignature`                       | HMAC-SHA256                             | The `genai-signature` webhook header                                                                                                       |
+| `hmacs.pseudonym`, `proxyPerson`, `personKey`  | HMAC-SHA256                             | Pseudonyms in traces and labels, the BFF's person id, the access person key                                                                |
+| `hmacs.platformLoginSubject`, `guestPersonKey` | HMAC-SHA256                             | Set aside for the subjects and guest keys in `packages/identity/src/verify.ts`                                                             |
+| `kdfs.platformLoginSubject`                    | HKDF-SHA256                             | The platform login subject key derived from the content master key                                                                         |
+| `tokenAlgorithms`                              | Empty slot                              | The JWS algorithm names live here (`jwsAlgorithms`, `defaultVerifyAlgorithms`, `ownSigningAlgorithm`); `packages/identity` re-exports them |
 
 ## Rules
 

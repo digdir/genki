@@ -89,6 +89,31 @@ export interface TokenAlgorithms {
   sign: Readonly<Record<TokenSigner, string>>;
 }
 
+export const mlDsaAlgorithms = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'] as const;
+
+export const jwsAlgorithms = [
+  'RS256',
+  'RS384',
+  'RS512',
+  'PS256',
+  'PS384',
+  'PS512',
+  'ES256',
+  'ES384',
+  'ES512',
+  'Ed25519',
+  'EdDSA',
+  ...mlDsaAlgorithms,
+] as const;
+
+export const defaultVerifyAlgorithms: readonly (typeof jwsAlgorithms)[number][] = [
+  'RS256',
+  'ML-DSA-65',
+  'ML-DSA-87',
+];
+
+export const ownSigningAlgorithm: (typeof jwsAlgorithms)[number] = 'ML-DSA-87';
+
 export type TokenAlgorithmSlot = TokenAlgorithms | undefined;
 
 export const tokenAlgorithms: TokenAlgorithmSlot = undefined;

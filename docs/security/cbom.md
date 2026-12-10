@@ -5,15 +5,27 @@ Generated from [cbom-baseline.json](cbom-baseline.json) by `node scripts/cbom.ts
 | Algorithm                | Where                                                                | Purpose                                                       | Quantum                |
 | ------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------- |
 | AES-256-GCM              | `packages/crypto-policy`, `scripts`                                  | encryption                                                    | quantum-safe           |
+| Ed25519                  | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
+| EdDSA                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
+| ES256                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
+| ES384                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
+| ES512                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
 | HKDF-SHA256              | `packages/crypto-policy`, `scripts`                                  | key derivation                                                | quantum-safe           |
 | HMAC-SHA256              | `packages/crypto-policy`, `packages/identity`, `packages/operations` | message authentication                                        | quantum-safe           |
 | MD5                      | `packages/valuehash`                                                 | hashing                                                       | weak, not for security |
-| ML-DSA-87                | `scripts`                                                            | key generation                                                | quantum-safe           |
+| ML-DSA-44                | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | quantum-safe           |
+| ML-DSA-65                | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | quantum-safe           |
+| ML-DSA-87                | `apps/api`, `packages/identity`, `scripts`                           | key generation, key import, token signing, token verification | quantum-safe           |
 | ML-KEM-1024              | `scripts`                                                            | key generation                                                | quantum-safe           |
+| PS256                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
+| PS384                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
+| PS512                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
 | RS256                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
+| RS384                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
+| RS512                    | `apps/api`, `packages/identity`                                      | key generation, key import, token signing, token verification | classical              |
 | RSA                      | `scripts`                                                            | key generation                                                | classical              |
 | SHA-1                    | `packages/operations`, `packages/valuehash`                          | hashing                                                       | weak, not for security |
 | SHA-256                  | `apps/admin-mcp`, `apps/api`, `apps/assistant` and 12 more           | hashing                                                       | quantum-safe           |
-| unresolved (jose)        | `packages/identity`                                                  | key import, token signing, token verification                 | unknown                |
+| unresolved (jose)        | `packages/identity`                                                  | key import, token verification                                | unknown                |
 | unresolved (node:crypto) | `scripts`                                                            | signing                                                       | unknown                |
 | X25519                   | `scripts`                                                            | key generation                                                | classical              |

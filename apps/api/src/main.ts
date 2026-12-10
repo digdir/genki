@@ -1158,7 +1158,8 @@ clientSecretOf = (tenant, name) =>
 const proxyKey = process.env.GENAI_PROXY_KEY;
 if (proxyKey !== undefined && proxyKey.length < 32)
   log('GENAI_PROXY_KEY is shorter than 32 characters; the BFF trusts no host', {});
-const ansattportenIssuer = trusted.find((t) => t.kind === 'ansattporten')?.issuer;
+const ansattportenTrust = trusted.find((t) => t.kind === 'ansattporten');
+const ansattportenIssuer = ansattportenTrust?.issuer;
 const bff = createBff({
   proxyKey: proxyKey && proxyKey.length >= 32 ? proxyKey : undefined,
   ...(signsInToApps
@@ -1184,6 +1185,7 @@ const bff = createBff({
       hostname,
     )) !== undefined,
   issuer: ansattportenIssuer,
+  signingAlgorithms: ansattportenTrust?.algorithms,
   platformLogin,
   platformTenant,
   isOperator: async (accessToken) =>
