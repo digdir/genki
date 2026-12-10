@@ -2705,6 +2705,57 @@ describe('Dokumentvisning in the assistant', () => {
     expect(hint()).not.toContain('kildene');
   });
 
+  // A stored answer that cites a data tool's lookup, as stortinget@1 gives one.
+  const lookupApi = () => {
+    const made = fakeApi();
+    made.api.loadThread = vi.fn(async () => ({
+      title: 'En gammel tråd',
+      turns: [
+        {
+          id: 'm1',
+          question: 'Hva skjedde med saken?',
+          askedAt: 1,
+          answer: {
+            text: 'Forslaget ble ikke vedtatt [1].',
+            status: 'complete' as const,
+            sources: [
+              {
+                index: 1,
+                title: 'Stortinget, sak 100032: Grunnlovsforslag',
+                url: 'https://www.stortinget.no/no/Saker-og-publikasjoner/Saker/Sak/?p=100032',
+                documentId: 'tool:run-1:1',
+                kind: 'lookup' as const,
+                credit: { text: 'NLOD' },
+                excerpts: [{ chunkId: 'tool:run-1:1', text: '- **Status:** ferdigbehandlet' }],
+              },
+            ],
+            markers: [{ marker: '1', chunkId: 'tool:run-1:1', documentId: 'tool:run-1:1' }],
+            created: 2,
+          },
+        },
+      ],
+    }));
+    return made.api;
+  };
+  const lookupTitle = () =>
+    screen.findByRole('heading', { name: 'Stortinget, sak 100032: Grunnlovsforslag' });
+
+  it('opens a lookup in Dokumentvisning from «Vis i dokumentet» in Kilder, like a document', async () => {
+    const footnote = await stored(withView().layout, lookupApi());
+    fireEvent.click(footnote);
+    fireEvent.click(await screen.findByRole('button', { name: /Vis i dokumentet/ }));
+    await waitFor(() => expect(tab('Dokumentvisning').getAttribute('aria-selected')).toBe('true'));
+    expect(await lookupTitle()).toBeTruthy();
+    expect(await screen.findByText('Her er det som ble slått opp i dataene.')).toBeTruthy();
+  });
+
+  it('opens a lookup from its footnote in Dokumentvisning without Kilder, like a document', async () => {
+    const footnote = await stored(withoutSources().layout, lookupApi());
+    fireEvent.click(footnote);
+    expect(await lookupTitle()).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Åpne dataene hos kilden/ })).toBeTruthy();
+  });
+
   it('gives the focus back to «Vis i dokumentet» on «Tilbake til kildene», with Kilder shown', async () => {
     const footnote = await stored(withView().layout);
     fireEvent.click(footnote);

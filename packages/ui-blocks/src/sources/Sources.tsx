@@ -1030,7 +1030,7 @@ const SourceItem = ({
                       className="uib-sources-link"
                     />
                   ) : null}
-                  {isOpen && excerpt && excerptActions && source.kind !== 'lookup' ? (
+                  {isOpen && excerpt && excerptActions ? (
                     <div className="uib-sources-actions">{excerptActions({ source, excerpt })}</div>
                   ) : null}
                   {isOpen && here && onReturn ? <BackButton onClick={onReturn} /> : null}
