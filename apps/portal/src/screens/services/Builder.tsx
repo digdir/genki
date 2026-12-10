@@ -60,7 +60,7 @@ import {
   withModel,
   withResidency,
 } from '../../data/service-form';
-import { sharedInstructionsOf, withSharedInstructions } from '../../data/service-languages';
+import { ownInstructionsOf, withOwnInstructions } from '../../data/service-languages';
 import { useFormat, useLocale } from '@genai/i18n/react';
 import { actorLabel } from '../../format';
 import { useT, type PlainKey } from '../../i18n';
@@ -1027,17 +1027,17 @@ export const Builder = ({
   const improveProps = {
     state: improve,
     off: assistantOff,
-    onToggle: () => void assistant.startImprove(sharedInstructionsOf(serviceRef.current.spec)),
+    onToggle: () => void assistant.startImprove(ownInstructionsOf(serviceRef.current.spec)),
     onApply: () => {
       if (improve.status !== 'open') return;
       const text = improve.data.after;
-      patch((cur) => withSharedInstructions(cur.spec, text));
+      patch((cur) => withOwnInstructions(cur.spec, text));
       assistant.setImprove({ ...improve, status: 'applied' });
     },
     onUndo: () => {
       if (improve.status !== 'applied') return;
       const text = improve.previous;
-      patch((cur) => withSharedInstructions(cur.spec, text));
+      patch((cur) => withOwnInstructions(cur.spec, text));
       assistant.setImprove({ ...improve, status: 'open' });
     },
     onClose: () => assistant.setImprove({ status: 'idle' }),

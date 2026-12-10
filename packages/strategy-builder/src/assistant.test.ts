@@ -761,6 +761,28 @@ describe('the builder assistant', () => {
     expect(result.proposals).toEqual([]);
   });
 
+  it("improving a technique service's instructions starts from the owner's own text", async () => {
+    const { model, seen } = scripted([
+      { toolCalls: [call('improve_instructions', { after: 'Svar kort.', changes: ['Kortere'] })] },
+      { content: 'Se forslaget.' },
+    ]);
+    const withTechnique = draft();
+    const spec = withTechnique.spec as Record<string, unknown>;
+    spec.languages = ['nb', 'en'];
+    spec.strategy = {
+      id: 'step-flow',
+      version: 1,
+      config: { flow: 'svar@1', languageInstructions: { nb: 'Svar høflig.', en: 'Be polite.' } },
+    };
+
+    const { result } = await run(input({ intent: 'improve-instructions', draft: withTechnique }), {
+      model,
+    });
+
+    expect(result.improvedInstructions?.before).toBe('Svar høflig.');
+    expect(seen[0]?.messages[0]?.content).toContain('/spec/strategy/config/languageInstructions');
+  });
+
   it('asks questions with options and stops the turn', async () => {
     const { model, seen } = scripted([
       {

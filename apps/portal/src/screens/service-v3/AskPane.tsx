@@ -8,7 +8,7 @@ import {
   asServiceDefinition,
   type ServiceDefinition,
 } from '../../data/service-definition';
-import { sharedInstructionsOf, withSharedInstructions } from '../../data/service-languages';
+import { ownInstructionsOf, withOwnInstructions } from '../../data/service-languages';
 import { useT } from '../../i18n';
 import { Questions } from '../services/assistant/cards';
 import { proposalKey, type TurnEntry } from '../services/assistant/useAssistant';
@@ -188,7 +188,7 @@ export const AskPane = () => {
 
   const startImprove = () => {
     if (!readOnly && improve.status === 'idle')
-      void assistant.startImprove(sharedInstructionsOf(definition.spec));
+      void assistant.startImprove(ownInstructionsOf(definition.spec));
   };
 
   const send = () => {
@@ -260,7 +260,7 @@ export const AskPane = () => {
         decision={improve.status === 'applied' ? 'applied' : undefined}
         canApply={!readOnly}
         onApply={() => {
-          patch((current) => withSharedInstructions(current.spec, after));
+          patch((current) => withOwnInstructions(current.spec, after));
           assistant.setImprove({ ...improve, status: 'applied' });
           highlight('instructions');
         }}
@@ -268,7 +268,7 @@ export const AskPane = () => {
         trial={{
           id: `improve:${after}`,
           question: readOnly ? undefined : tryQuestion,
-          proposed: applySpec(definition, (d) => withSharedInstructions(d.spec, after)),
+          proposed: applySpec(definition, (d) => withOwnInstructions(d.spec, after)),
         }}
       />
     );
