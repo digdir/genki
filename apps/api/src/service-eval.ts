@@ -781,7 +781,6 @@ export const serviceEval = (
         runState(s.run) === 'completed' &&
         // A run of a few marked cases does not show how the whole test set does.
         !s.run.tested?.selected &&
-        !readsCandidate(s.run) &&
         (testSet === undefined || s.run.testSet.id === testSet),
     );
 

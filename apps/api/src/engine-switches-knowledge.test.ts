@@ -1831,6 +1831,50 @@ describe('rebuilding a dataset on the knowledge database with a new chunking', (
     expect(booted.worker.drops.map((d) => d.generation)).not.toContain(named);
   });
 
+  it("a rollback whose publish is refused leaves the rebuild active with the rebuild's chunking", async () => {
+    const booted = await boot();
+    await onKnowledge(booted, 'avvist');
+    const opened = await rebuiltReady(booted, 'avvist');
+    await activated(booted, 'avvist', opened);
+    const performThen = booted.admin.performThen.bind(booted.admin);
+    booted.admin.performThen = (async () => {
+      booted.admin.performThen = performThen;
+      return {
+        ok: false,
+        errors: [{ path: 'if-match', message: 'versjonen er endret' }],
+        task: 't',
+      };
+    }) as typeof booted.admin.performThen;
+    const refused = await rollBack(booted, 'avvist', opened);
+    expect(refused.status).toBe(409);
+    expect((await view(booted, 'avvist', opened.sid)).state).toBe('active');
+    expect(await strategyOf(booted, 'avvist')).toBe('parts-section');
+  });
+
+  it('the sweep never drops the generation the catalog names, though the switch says it was replaced', async () => {
+    const clock = { now: new Date('2026-12-10T02:00:00Z') };
+    const booted = await boot({ clock });
+    const earlier = await onKnowledge(booted, 'navngitt');
+    const opened = await rebuiltReady(booted, 'navngitt');
+    await activated(booted, 'navngitt', opened);
+    // The catalog goes back to the earlier generation, and the switch's own record then fails.
+    const append = booted.entries.append.bind(booted.entries);
+    booted.entries.append = async (entry) => {
+      if ((entry.spec as { state?: string } | undefined)?.state === 'rolled_back')
+        throw new Error('lagringen feilet');
+      return append(entry);
+    };
+    await Promise.resolve(rollBack(booted, 'navngitt', opened)).catch(() => undefined);
+    booted.entries.append = append;
+    expect(booted.platform.catalog.get('dataset', `${digdir}/navngitt`)?.spec.generation).toBe(
+      earlier,
+    );
+    expect((await view(booted, 'navngitt', opened.sid)).state).toBe('active');
+    clock.now = new Date('2026-12-25T02:00:00Z');
+    await booted.module.sweep();
+    expect(booted.worker.drops.map((d) => d.generation)).not.toContain(earlier);
+  });
+
   it("rolling back a rebuild restores the earlier generation and the pipeline's earlier chunking", async () => {
     const booted = await boot();
     const earlier = await onKnowledge(booted, 'tilbake');
