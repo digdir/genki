@@ -1696,13 +1696,49 @@ describe('rebuilding a dataset on the knowledge database with a new chunking', (
     });
     expect(same.status).toBe(409);
     expect(await same.text()).toContain('Datasettet bruker allerede denne søkemotoren.');
-    // A new chunking rebuilds on the dataset's own endpoint only, and only by its pipelines.
-    const elsewhere = await rebuild(booted, 'samme', { to: 'kunnskapsserveren' });
-    expect(elsewhere.status).toBe(409);
-    const copied = await rebuild(booted, 'samme', { method: 'copy', embedding });
+  });
+
+  it("a rebuild is never a copy, which keeps its engine's chunks", async () => {
+    const booted = await boot();
+    await onKnowledge(booted, 'kopi');
+    const copied = await rebuild(booted, 'kopi', { method: 'copy', embedding });
     expect(copied.status).toBe(400);
-    const unreadable = await rebuild(booted, 'samme', { chunking: { strategy: { kind: 'nei' } } });
+    expect(await copied.text()).toContain(
+      'En ny oppdeling bygges av datasettets innlesing, ikke ved kopiering.',
+    );
+  });
+
+  it("a rebuild's chunking is refused when it is not a pipeline's chunking", async () => {
+    const booted = await boot();
+    await onKnowledge(booted, 'ulesbar');
+    const unreadable = await rebuild(booted, 'ulesbar', {
+      chunking: { strategy: { kind: 'nei' } },
+    });
     expect(unreadable.status).toBe(400);
+    expect(await unreadable.text()).toContain('chunking.strategy');
+  });
+
+  it('a new chunking is refused for a switch to another endpoint', async () => {
+    const booted = await boot();
+    await onKnowledge(booted, 'annen');
+    const elsewhere = await rebuild(booted, 'annen', { to: 'kunnskapsserveren', embedding });
+    expect(elsewhere.status).toBe(409);
+    expect(await elsewhere.text()).toContain(
+      'En ny oppdeling bygges på nytt i datasettets egen søkemotor på kunnskapsdatabasen.',
+    );
+  });
+
+  it('a rebuild with the chunking the pipelines already have is refused', async () => {
+    const booted = await boot();
+    await onKnowledge(booted, 'uendret');
+    const current = (
+      await json<{ spec: { chunking: Record<string, unknown> } }>(
+        await booted.call(`${base('uendret')}/pipelines/filer`),
+      )
+    ).spec.chunking;
+    const same = await rebuild(booted, 'uendret', { chunking: current });
+    expect(same.status).toBe(409);
+    expect(await same.text()).toContain('Datasettet er allerede delt opp slik.');
   });
 
   it("activating a rebuild saves the dataset's pipeline with the switch's chunking", async () => {
@@ -1741,6 +1777,58 @@ describe('rebuilding a dataset on the knowledge database with a new chunking', (
     });
     expect(booted.worker.drops.map((d) => d.generation)).not.toContain(opened.generation);
     expect((await view(booted, 'beholdt', opened.sid)).canRollback).toBe(false);
+  });
+
+  /** Fails the next pipeline save, as an `ifVersion` conflict would. */
+  const failNextSave = (booted: Booted) => {
+    const ingestion = booted.platform.ingestion;
+    const save = ingestion.save.bind(ingestion);
+    ingestion.save = async (input) => {
+      ingestion.save = save;
+      void input;
+      return { ok: false, errors: [{ path: 'if-match', message: 'versjonen er endret' }] };
+    };
+  };
+
+  const rollBack = (booted: Booted, id: string, opened: EngineSwitchView) =>
+    booted.call(`${base(id)}/engine-switches/${opened.sid}/rollback`, {
+      body: {},
+      reason: 'Sidene svarte bedre likevel',
+    });
+
+  it('a rollback whose pipeline save fails leaves the rebuild active, to roll back again', async () => {
+    const booted = await boot();
+    const earlier = await onKnowledge(booted, 'igjen');
+    const opened = await rebuiltReady(booted, 'igjen');
+    await activated(booted, 'igjen', opened);
+    failNextSave(booted);
+    const failed = await rollBack(booted, 'igjen', opened);
+    expect(failed.status).toBe(409);
+    expect((await view(booted, 'igjen', opened.sid)).state).toBe('active');
+    expect(booted.platform.catalog.get('dataset', `${digdir}/igjen`)?.spec.generation).toBe(
+      opened.generation,
+    );
+    expect(await strategyOf(booted, 'igjen')).toBe('parts-section');
+    const again = await rollBack(booted, 'igjen', opened);
+    expect(again.status).toBe(200);
+    expect(booted.platform.catalog.get('dataset', `${digdir}/igjen`)?.spec.generation).toBe(
+      earlier,
+    );
+    expect(await strategyOf(booted, 'igjen')).toBe('header-based');
+  });
+
+  it('a rollback whose pipeline save fails never sends the active generation to be dropped', async () => {
+    const clock = { now: new Date('2026-12-10T02:00:00Z') };
+    const booted = await boot({ clock });
+    await onKnowledge(booted, 'aktiv');
+    const opened = await rebuiltReady(booted, 'aktiv');
+    await activated(booted, 'aktiv', opened);
+    failNextSave(booted);
+    await rollBack(booted, 'aktiv', opened);
+    clock.now = new Date('2026-12-25T02:00:00Z');
+    await booted.module.sweep();
+    const named = booted.platform.catalog.get('dataset', `${digdir}/aktiv`)?.spec.generation;
+    expect(booted.worker.drops.map((d) => d.generation)).not.toContain(named);
   });
 
   it("rolling back a rebuild restores the earlier generation and the pipeline's earlier chunking", async () => {

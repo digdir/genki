@@ -1558,7 +1558,11 @@ export const createEngineSwitchesModule =
     /** A rebuild's replaced generation, on the same endpoint, once it is no longer kept (issue 1237). */
     const dropReplaced = async (scope: string, spec: EngineSwitchSpec) => {
       const generation = spec.previous?.spec.generation;
-      return typeof generation === 'string' && generation !== spec.generation
+      // Never the generation the catalog names, as after a rollback that did not finish.
+      const named = catalog.get('dataset', spec.dataset)?.spec.generation;
+      return typeof generation === 'string' &&
+        generation !== spec.generation &&
+        generation !== named
         ? drop(scope, spec, { endpoint: spec.from, generation })
         : undefined;
     };
@@ -1968,6 +1972,13 @@ export const createEngineSwitchesModule =
                     .filter((p) => p.spec.enabled)
                     .map((p) => ({ pipeline: p.id, chunking: p.spec.chunking }))
                 : undefined;
+              // A rebuild with the chunking every pipeline already has would build the same chunks.
+              if (
+                replacedChunking?.every(
+                  (r) => JSON.stringify(r.chunking) === JSON.stringify(chunking),
+                )
+              )
+                throw new Refusal(409, t('operations.switchSameChunking'), 'chunking');
               const n =
                 existing.reduce((max, e) => Math.max(max, Number(e.id.split(':').pop()) || 0), 0) +
                 1;
@@ -2405,6 +2416,21 @@ export const createEngineSwitchesModule =
               (history.find((v) => v.version === spec.previous?.catalogVersion)?.spec as
                 Record<string, unknown> | undefined) ?? spec.previous.spec;
             const by = actor(g.principal.actor ?? g.principal);
+            // A rebuild's pipelines chunk again as the generation they go back to was filled, before
+            // the catalog moves: a save that fails leaves the rebuild active, to roll back again.
+            const rechunked = await rechunk(
+              g.tenant,
+              spec,
+              spec.replacedChunking ?? [],
+              reason,
+            ).then(
+              () => undefined,
+              (error: unknown) => (error instanceof Error ? error.message : String(error)),
+            );
+            if (rechunked !== undefined)
+              return problem(c, 409, t('operations.switchRechunkFailed'), [
+                { path: 'pipelines', message: rechunked },
+              ]);
             let saved: ConfigEntry<unknown> | undefined;
             const result = await publish(
               g.principal,
@@ -2414,8 +2440,6 @@ export const createEngineSwitchesModule =
               reason,
               spec.activatedVersion ?? g.item.version,
               async () => {
-                // A rebuild's pipelines chunk again as the generation they go back to was filled.
-                await rechunk(g.tenant, spec, spec.replacedChunking ?? [], reason);
                 saved = await update(
                   g.tenant,
                   g.entry.id,
@@ -2434,13 +2458,16 @@ export const createEngineSwitchesModule =
               },
             );
             c.header('genai-task', result.task);
-            if (!result.ok)
+            if (!result.ok) {
+              // The rebuild stays active, so its pipelines chunk as it was filled again.
+              await rechunk(g.tenant, spec, rebuiltChunkings(spec), reason).catch(() => undefined);
               return problem(
                 c,
                 result.errors.some((e) => e.path === 'if-match') ? 409 : 400,
                 'Den forrige søkemotoren kunne ikke tas i bruk igjen',
                 result.errors.map((e) => ({ path: e.path, message: e.message })),
               );
+            }
             return c.json(viewOf(saved ?? g.entry));
           });
         };

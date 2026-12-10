@@ -25,6 +25,9 @@ export const operations = defineNamespace({
   switchSharedStorage: 'Søkemotorene deler lagring. Velg en annen søkemotor.',
   switchChunkingOwnEngine:
     'En ny oppdeling bygges på nytt i datasettets egen søkemotor på kunnskapsdatabasen.',
+  switchRechunkFailed:
+    'Innlesingene kunne ikke lagres med den forrige oppdelingen. Søkemotoren er ikke byttet tilbake. Prøv igjen.',
+  switchSameChunking: 'Datasettet er allerede delt opp slik.',
   switchChunkingByPipeline: 'En ny oppdeling bygges av datasettets innlesing, ikke ved kopiering.',
   switchMissingModel: 'Vektormodellen {model} er ikke satt opp på plattformen.',
   switchCopyNeedsSameModel:

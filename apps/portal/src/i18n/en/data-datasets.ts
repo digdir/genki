@@ -683,7 +683,7 @@ export const searchEngine = {
   swStep: 'Step {step} of 5',
   swHeading: 'Switch search engine for {dataset}',
   swRebuildHeading: 'Rebuild {dataset}',
-  swRebuilt: 'Rebuilt: {chunking}',
+  swRebuilt: 'Being rebuilt: {chunking}',
   swChunkingPage: 'page by page',
   swChunkingPartsUnit: 'page by page from the conversion',
   swChunkingPartsSection: 'section by section',
