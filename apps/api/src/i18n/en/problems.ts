@@ -163,7 +163,6 @@ export const problems = {
   draftOtherService: 'The draft names another organisation or service than the one it is saved for',
   evalSwitchNotFound: 'No engine switch {named}',
   evalSwitchNotReady: 'The engine switch is {state}, not ready to compare',
-  evalSwitchOwner: 'Only {owner} manages {id}',
   evalRepeatsInvalid: 'repeats is a whole number from 1 to 20',
   evalSwitchInvalid: 'engineSwitch names a switch as dataset:number',
   datasetDocumentsQueryUnsupported: "The dataset's search engine cannot search document titles",

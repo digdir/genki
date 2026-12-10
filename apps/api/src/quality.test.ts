@@ -5169,9 +5169,9 @@ describe("an eval run that reads an engine switch's generation", () => {
   let kudos = '';
 
   /** A ready rebuild of Kudos by section, as the engine switch stores it. */
-  const withSwitch = async (state = 'ready') => {
+  const withSwitch = async (state = 'ready', otherTenant = false) => {
     const store = new InMemoryConfigEntryStore();
-    const env = await boot(undefined, { store, dataset: true });
+    const env = await boot(undefined, { store, dataset: true, otherTenant });
     const item = env.platform.catalog.visibleTo(tenant).find((i) => i.kind === 'dataset');
     if (!item) throw new Error('no dataset in the catalog');
     kudos = item.id;
@@ -5277,6 +5277,21 @@ describe("an eval run that reads an engine switch's generation", () => {
       testSet: 'svar-frister',
     });
     expect(plain.status).toBe(202);
+  });
+
+  it("an eval run naming another organisation's dataset gets 404, as one that does not exist", async () => {
+    const env = await withSwitch('ready', true);
+    const theirs = `/tenants/${other}/services/svar-to/eval-runs`;
+    const named = await env.send('POST', theirs, 'ola', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}:1`,
+    });
+    const missing = await env.send('POST', theirs, 'ola', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}-finnes-ikke:1`,
+    });
+    expect(missing.status).toBe(404);
+    expect(named.status).toBe(404);
   });
 
   it("an eval run that reads a switch's generation is never the version in use's baseline", async () => {

@@ -664,14 +664,8 @@ export const createQualityModule =
           const owner = item.scope === platformScope ? deps.platformTenant : item.scope;
           const principal = await mountDeps.authenticate(c.req.raw);
           const acting = principal && mountDeps.access(principal, owner, c.req.raw);
-          const lacking = acting
-            ? refusedRight(c, acting, owner, 'manage-datasets')
-            : problem(c, 403, 'Ikke tillatt', [
-                {
-                  path: 'engineSwitch',
-                  message: t('problems.evalSwitchOwner', { owner, id: item.id }),
-                },
-              ]);
+          // Someone outside the owning organisation learns no more than for a dataset that is not there.
+          const lacking = acting ? refusedRight(c, acting, owner, 'manage-datasets') : notFound();
           if (lacking) return { response: lacking };
           const short = item.id.startsWith(`${item.scope}/`)
             ? item.id.slice(item.scope.length + 1)
