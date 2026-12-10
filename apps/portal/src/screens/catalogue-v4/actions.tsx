@@ -23,6 +23,8 @@ import {
 import { createDefaults } from '../../mock/catalogue-v4-fakes';
 import { copyStepDef, copyTechnique, techniqueById, useTechniqueState } from '../techniques/store';
 import type { Tx } from '../techniques/text';
+import { useBlockRights } from '../buildingblocks/common';
+import { RequestApproval } from './Block';
 import { useCatalogueEnv } from './env';
 import { itemHref, resolveUpdate } from './items';
 
@@ -94,7 +96,8 @@ export const PrimaryAction = ({
 }) => {
   const env = useCatalogueEnv();
   const store = useTechniqueState();
-  const [failed, setFailed] = useState(false);
+  const rights = useBlockRights();
+  const [asking, setAsking] = useState(false);
   if (item.blocked) return null;
   const technique = item.route === 'technique' ? techniqueById(store, item.id) : undefined;
   if (item.route === 'technique' && !env.proto && (!technique || technique.purpose === 'part'))
@@ -105,22 +108,34 @@ export const PrimaryAction = ({
         {x.t('cat4.waiting')}
       </Button>
     );
-  if (item.status === 'needsApproval')
+  if (item.status === 'needsApproval') {
+    if (!env.proto && !(item.ref && rights.canChange(item.ref.kind))) return null;
     return (
-      <Button
-        variant="secondary"
-        data-size={size}
-        onClick={() => {
-          if (env.proto) patch(item.key, { status: 'waiting' });
-          else if (item.ref)
-            void env.api.buildingBlocks
-              .requestApproval(env.tenant, item.ref, x.t('cat4.approvalReason'))
-              .then(env.reload, () => setFailed(true));
-        }}
-      >
-        {failed ? x.t('cat4.actionFailed') : x.t('cat4.requestApproval')}
-      </Button>
+      <>
+        <Button
+          variant="secondary"
+          data-size={size}
+          onClick={() => {
+            if (env.proto) patch(item.key, { status: 'waiting' });
+            else setAsking(true);
+          }}
+        >
+          {x.t('cat4.requestApproval')}
+        </Button>
+        {asking ? (
+          <RequestApproval
+            item={item}
+            x={x}
+            onClose={() => setAsking(false)}
+            onSent={() => {
+              setAsking(false);
+              env.reload();
+            }}
+          />
+        ) : null}
+      </>
     );
+  }
   return (
     <Button
       variant={primary ? 'primary' : 'secondary'}

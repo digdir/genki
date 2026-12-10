@@ -36,6 +36,7 @@ import { TechniqueEditor } from '../techniques/TechniqueEditor';
 import { useTx, type Tx } from '../techniques/text';
 import { copyItem, KindIcon, MoreMenu, PrimaryAction, StatusTag, statusOf } from './actions';
 import { useBlockRights } from '../buildingblocks/common';
+import { BlockHeadActions, TestSetList, ToolConnectionCard, useRealBlock } from './Block';
 import { CollectionEditor, DeleteCollection, useEditsCollection } from './Collection';
 import { EditSection, protoSave, type SaveSection } from './Editable';
 import { useCatalogueEnv, type CatalogueEnv } from './env';
@@ -297,6 +298,7 @@ export const Detail = ({
   const blockRights = useBlockRights();
   const changesBlock = !!item.ref && blockRights.canChange(item.ref.kind);
   const versions = useRealVersions(item);
+  const real = useRealBlock(item);
   const shownVersions = versions ? [...versions].reverse() : [];
   const save: SaveSection | undefined = proto
     ? own
@@ -448,6 +450,7 @@ export const Detail = ({
               {t('cat4.try')}
             </Button>
           ) : null}
+          <BlockHeadActions real={real} x={x} />
           <MoreMenu label={t('cat4.more', { name: d(item.name) })} items={more} />
         </div>
       </header>
@@ -516,6 +519,7 @@ export const Detail = ({
             )
           ) : null}
           {item.kind === 'tool' && proto ? <OpsTable item={full} own={own} x={x} /> : null}
+          <ToolConnectionCard real={real} x={x} />
           {item.kind === 'model' ? (
             proto ? (
               <ModelTry item={full} x={x} />
@@ -585,6 +589,11 @@ export const Detail = ({
                 x={x}
                 onRollback={doRollback}
               />
+            </RailCard>
+          ) : null}
+          {real.block?.scores.length ? (
+            <RailCard title={t('cat4.kind_testset')}>
+              <TestSetList block={real.block} item={item} x={x} />
             </RailCard>
           ) : null}
           <AccessCard item={item} editable={proto && own} x={x} />
