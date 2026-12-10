@@ -1,4 +1,9 @@
+import { normalizeQueryText } from './intent.js';
 import type { AgentRetrieval, ChunkSummary, RunSource } from './workspace.js';
+
+/** ` title="…"`, with a quote in the title escaped so it cannot end the attribute (#1528). */
+export const titleText = (title: string | undefined) =>
+  title ? ` title=${JSON.stringify(title)}` : '';
 
 /** The title the model sees: a kept file's own name, else the title the source gave (#1528). */
 export const shownTitle = (c: {
@@ -83,9 +88,12 @@ export const withoutFileNames = (sources: RunSource[] | undefined) => {
     ...new Set((sources ?? []).flatMap((s) => (s.files ?? []).map((f) => f.name))),
   ].filter((n) => n.trim().length > 0);
   // Whole names only, as written or JSON-escaped: a file named «a» leaves «faktura» as it is.
-  const forms = [...new Set(names.flatMap((n) => [n, JSON.stringify(n).slice(1, -1)]))].sort(
-    (a, b) => b.length - a.length,
-  );
+  // And as a planner's query is normalised, so «28045427.pdf» goes in «28045427 pdf» too.
+  const forms = [
+    ...new Set(names.flatMap((n) => [n, JSON.stringify(n).slice(1, -1), normalizeQueryText(n)])),
+  ]
+    .filter((f) => f.trim().length > 0)
+    .sort((a, b) => b.length - a.length);
   const pattern = new RegExp(
     `(?<![\\p{L}\\p{N}])(?:${forms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`,
     'gu',

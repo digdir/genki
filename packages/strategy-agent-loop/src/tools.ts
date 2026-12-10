@@ -26,7 +26,7 @@ import { buildEvidencePlan } from './read-signals.js';
 import { json } from './structured.js';
 import { skillsSection } from './skills.js';
 import type { SourceRecord } from './sources.js';
-import { shownTitle, unknownSources } from './source-list.js';
+import { shownTitle, titleText, unknownSources } from './source-list.js';
 import { citesTools, toolResultsContext } from './tool-sources.js';
 import {
   defaultSearchDisplayLimit,
@@ -344,9 +344,6 @@ const pageText = (c: ChunkSummary) => {
 };
 
 /** Whose document a chunk is, so same-title documents such as each ministry's Prop. 1 S tell apart (issue 754). */
-/** ` title="…"`, with a quote in the title escaped so it cannot end the attribute (#1528). */
-const titleText = (title: string | undefined) => (title ? ` title=${JSON.stringify(title)}` : '');
-
 const publisherText = (c: ChunkSummary) =>
   c.publisher ? ` publisher=${JSON.stringify(c.publisher)}` : '';
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { attachedMeta } from './attached.js';
+import { ledgerText } from './context-ledger.js';
 import { firstSentence, withoutFileNames } from './source-list.js';
 import { call, chunk, rawToolMessages, result, retrieval, run } from './harness.test-utils.js';
 import type { AgentLoopOptions } from './index.js';
@@ -279,6 +280,31 @@ describe("keeping file names out of the run's steps (#1528)", () => {
     expect(steps).not.toContain('28045427');
   });
 
+  it("the run's steps keep a file name out of a plan, also in the form the planner's queries are normalised to", async () => {
+    const { impl } = sourced(projectAndOwn, [kudos], {
+      plan: async () => ({ queries: ['28045427.pdf beløp'], userIntent: 'beløp i 28045427.pdf' }),
+    });
+
+    const out = await run({
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('plan_queries', { query: 'beløp i fakturaen' })]),
+            () => result('Ferdig.'),
+          ],
+        },
+      },
+      retrieval: impl,
+    });
+
+    const steps = JSON.stringify([
+      out.events.filter((e) => e.type !== 'kernel.part.delta'),
+      out.audit,
+    ]);
+    expect(steps).toContain('"kind":"plan"');
+    expect(steps).not.toContain('28045427');
+  });
+
   it('a refused source id is not repeated in the steps', async () => {
     const { impl } = sourced();
 
@@ -363,6 +389,14 @@ describe('the parts of a card line (#1528)', () => {
     });
 
     expect(rawToolMessages(out.loops.at(-1)).join('\n')).toContain('title="a\\" b=\\"c.pdf"');
+  });
+});
+
+describe('the evidence ledger (#1528)', () => {
+  it('a quote in a file name cannot end its title early in the ledger', () => {
+    expect(ledgerText([{ chunkId: 'c1', title: 'a" b="c.pdf', note: 'Fakturabeløp.' }])).toContain(
+      'title="a\\" b=\\"c.pdf"',
+    );
   });
 });
 

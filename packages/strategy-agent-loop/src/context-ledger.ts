@@ -1,5 +1,5 @@
 import { untrustedData, type ChatMessage } from '@genai/port-model';
-import { shownTitle } from './source-list.js';
+import { shownTitle, titleText } from './source-list.js';
 import type { Chunk, Workspace } from './workspace.js';
 
 export const contextPolicies = ['keep-all', 'ledger'] as const;
@@ -43,7 +43,7 @@ export const ledgerText = (entries: LedgerEntry[]) =>
           .map(
             (e) =>
               `--- chunk_id=${e.chunkId} doc_num=${e.document ?? ''} chunk_index=${e.position ?? ''}` +
-              (e.title ? ` title="${e.title}"` : '') +
+              titleText(e.title) +
               ` ---\n${e.note}`,
           )
           .join('\n\n'),
