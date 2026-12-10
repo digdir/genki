@@ -164,10 +164,14 @@ const publisherOf = (fields: Record<string, unknown>) => {
 };
 
 /** The document's type, «Årsrapport», from `document_type`; a loader's `type` is not one. */
-const documentTypeOf = (fields: Record<string, unknown>) => {
-  const value = joined(fields, 'document_type');
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-};
+const documentTypeOf = (fields: Record<string, unknown>, typeField?: string) =>
+  ['document_type', typeField]
+    .flatMap((name) => {
+      const value = name === undefined ? undefined : joined(fields, name);
+      const first = Array.isArray(value) ? value[0] : value;
+      return typeof first === 'string' && first.trim() ? [first.trim()] : [];
+    })
+    .at(0);
 
 const concernedYearOf = (fields: Record<string, unknown>) => {
   const raw = joined(fields, 'concerned_years');
@@ -207,6 +211,7 @@ const describe = (
     url?: string;
     fields: Record<string, unknown>;
   },
+  typeField?: string,
 ): RetrievedSummary => {
   const headers = headingPathOf(base.fields.headingPath) ?? metadataHeaders(base.fields.metadata);
   const page = pageOf(base.fields.page);
@@ -238,14 +243,14 @@ const describe = (
     ...optional('version', versionOf(base.fields)),
     ...optional('publishedAt', publishedAtOf(base.fields)),
     ...optional('publisher', publisherOf(base.fields)),
-    ...optional('documentType', documentTypeOf(base.fields)),
+    ...optional('documentType', documentTypeOf(base.fields, typeField)),
     ...optional('concernedYear', concernedYearOf(base.fields)),
     ...optional('own', ownOf(base.fields.own)),
   };
 };
 
-const summarize = (c: Chunk): RetrievedSummary => ({
-  ...describe(c.id, c),
+const summarize = (c: Chunk, typeField?: string): RetrievedSummary => ({
+  ...describe(c.id, c, typeField),
   ...(c.copies?.length
     ? {
         copies: c.copies.map((copy) => ({
@@ -259,7 +264,10 @@ const summarize = (c: Chunk): RetrievedSummary => ({
   rank: c.originalRank,
 });
 
-const fromHit = (h: Hit): RetrievedChunk => ({ ...describe(h.id, h), content: h.text });
+const fromHit = (h: Hit, typeField?: string): RetrievedChunk => ({
+  ...describe(h.id, h, typeField),
+  content: h.text,
+});
 
 const attributionOf = (
   trace: PassTrace,
@@ -320,6 +328,7 @@ const textFieldsOf = (knowledge: KnowledgePort) =>
 
 export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
   const config = retrievalConfig.parse(options.config ?? {});
+  const typed = (h: Hit) => fromHit(h, config.documentTypeField);
   const facetCache = options.facetCache ?? new FacetCache();
   const metadata = new Map<string, unknown>();
   const remember = (id: string, fields: Record<string, unknown>) => {
@@ -351,7 +360,7 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
     signal.throwIfAborted();
     const hits = await options.knowledge.fetch(ids);
     for (const h of hits) remember(h.id, h.fields);
-    return hits.map(fromHit);
+    return hits.map(typed);
   };
 
   return {
@@ -370,7 +379,7 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       signal.throwIfAborted();
       const hits = await options.knowledge.range(document, from, to);
       for (const h of hits) remember(h.id, h.fields);
-      return hits.map(fromHit);
+      return hits.map(typed);
     },
     rerank: async <C extends RetrievedChunk>(
       query: string,
@@ -405,9 +414,9 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       });
     },
     attribution: (trace: PassTrace) => attributionOf(trace, options.filters),
-    summarize,
+    summarize: (c: Chunk) => summarize(c, config.documentTypeField),
     toFilters,
-    fromHit,
+    fromHit: typed,
   };
 };
 

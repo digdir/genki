@@ -45,7 +45,7 @@ const capability = (id: string): Capability => {
 };
 
 const resolver: CapabilityResolver = {
-  list: async () => [],
+  list: async () => [{ id: 'held__default', capability: 'held', agentId: 'ka', default: true }],
   resolve: async (_principal, name) => ({
     ok: true,
     entry: {
@@ -528,6 +528,21 @@ describe('GET /v1/tasks/{task}/stream', () => {
     expect(after.trim().endsWith('data: [DONE]')).toBe(true);
   });
 
+  it('picks up with the same chunk id, model and AI headers as the ask, never the internal service id', async () => {
+    const { ask, resume, release } = setup();
+    const asked = await ask({});
+    await (await readUntil(asked, 'begynner')).reader.cancel();
+    release();
+
+    const resumed = await resume(taskOf(asked), '?live=true');
+    const first = (await resumed.text()).split('\n').find((l) => l.startsWith('data: {'));
+    const frame = JSON.parse(first?.slice(6) ?? '{}') as { id?: string; model?: string };
+
+    expect(frame.id).toBe(`chatcmpl-${taskOf(asked)}`);
+    expect(frame.model).toBe('held__default');
+    expect(resumed.headers.get('genai-generated-by')).toBe('ai');
+  });
+
   it('takes the last event id from the Last-Event-ID header too', async () => {
     const { ask, app, release } = setup();
     const asked = await ask({});
@@ -586,7 +601,7 @@ describe('GET /v1/tasks/{task}/stream', () => {
     expect((await resume(mcpCall.task)).status).toBe(404);
   });
 
-  it('ends with deadline_exceeded when the run it follows has not ended in time', async () => {
+  it('ends with still_running, not deadline_exceeded, when the run it follows has not ended in time', async () => {
     const shared = { tasks: new InMemoryTaskStore(), log: new InMemoryEventLog() };
     const threads = new Map<string, Thread>();
     const one = setup(shared, { threads });
@@ -597,7 +612,8 @@ describe('GET /v1/tasks/{task}/stream', () => {
     const text = await (await other.resume(taskOf(asked), '?live=true')).text();
     one.release();
 
-    expect(text).toContain('"failure_code":"deadline_exceeded"');
+    expect(text).toContain('"failure_code":"still_running"');
+    expect(text).not.toContain('deadline_exceeded');
   });
 
   it('ends with the interruption when the run it follows waits for approval, and stores no failure', async () => {

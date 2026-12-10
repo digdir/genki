@@ -1,6 +1,6 @@
 # 0052 Answers cite excerpts, not whole documents
 
-Status: proposed, 2026-11-03 (built and in use: prototype, agent loop and, since 2026-12-02, `rag-single-shot`; `@genai/client` passes the markers on, 2026-11-10; stored conversation turns keep the markers, 2026-11-12; the playground gives them, 2026-11-24; markers carry the cited sentences as a quote, 2026-11-24; `rag-single-shot` takes the same `citeBy`, 2026-12-02; strict answers as an opt-in, 2026-12-02)
+Status: proposed, 2026-11-03 (built and in use: prototype, agent loop and, since 2026-12-02, `rag-single-shot`; `@genai/client` passes the markers on, 2026-11-10; stored conversation turns keep the markers, 2026-11-12; the playground gives them, 2026-11-24; markers carry the cited sentences as a quote, 2026-11-24; `rag-single-shot` takes the same `citeBy`, 2026-12-02; strict answers as an opt-in, 2026-12-02; `/v1` gives each excerpt one number, 2026-12-09)
 
 Left: the `step-flow` strategy keeps numbering documents. A quote's position and page selectors wait for conversion parts (#638).
 
@@ -32,7 +32,7 @@ The agent loop numbers documents for the model: `numberByDocument` gives one `[N
   - Superscript footnotes the model writes itself (`¹`, `²³` after punctuation, or after a word and a space) are dropped before the citations are checked (`dropFootnoteMarks`), with notice `answer-discarded`, reason `dead-markers` and their `count`. `m²`, `10³` and `(a + b)²` stay.
   - When the strategy writes the answer in a call of its own (after the gate, or as the fallback), notice `answer-written` follows that call, so the run timeline shows it as a step of its own. A `generate_response` tool call already is one.
 - **A cut answer says so, in every service.** When the call that wrote the answer stopped at its output cap (`maxOutputTokens.writer`, else `synthesisMaxTokens`, by default 4,000 tokens, or the agent turn's cap when the turn wrote it), a service that sets `continueCutAnswers` asks it once to continue where it stopped. If the answer still ends at the cap, it ends with a line in its language that says it was cut, the answer part's `meta` has `truncated: true`, and the run has notice `answer-truncated` with the `maxTokens` of the call that was cut. The fallback answer when the loop runs out gets the writer cap only with `strictAnswers` or `continueCutAnswers`.
-- **Frontends number markers for the reader as they like.** The platform's markers are the numbers in the context; a frontend may show the cited excerpts as 1, 2, 3 in the order the answer first cites them.
+- **One number per excerpt on `/v1` (2026-12-09).** Every place that cites the same excerpt carries the same `[N]`, numbered 1, 2, 3 in the order the excerpts are first cited, so a client that shows the text as it is never reads [1] to [39] for one document. The marker's `quote` is the first place's words and `quotes` lists every place's, so no quote is lost. A frontend may still number the reader's footnotes as it likes.
 
 ## Why
 
@@ -43,7 +43,7 @@ Turned down:
 - **The model copying the cited words after the marker,** checked word for word (#971). A model can change a digit or a word, which turns into a miss, and it writes more. Sentence ids are a closed set, need no loose matching, and mark whole sentences, not phrases.
 - **Dotted markers such as `[1.2]`.** They keep the document visible in the marker, but every frontend's `[N]` parsing, the source-list filter and the marker validation would change, for no gain once the output maps each marker to its document.
 - **Excerpt numbering for every service at once.** A frontend that reads `[N]` as document N would point footnotes at the wrong sources. Opting in lets a frontend move first.
-- **Renumbering markers 1, 2, 3 in the platform.** Which numbers a reader sees is presentation, and it differs between frontends.
+- **Renumbering markers 1, 2, 3 in the platform.** Rejected at first as presentation; taken up for `/v1` on 2026-12-09, one number per excerpt, after an answer showed [1] to [39] for eight excerpts of one document to every client that does not renumber.
 
 ## Measured
 
