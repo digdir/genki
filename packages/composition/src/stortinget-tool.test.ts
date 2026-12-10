@@ -8,6 +8,7 @@ import { stortingetCredit, stortingetTool, stortingetToolRef } from './stortinge
 import {
   c100032,
   c103874,
+  dfd,
   fakeTime,
   q12,
   q1501,
@@ -16,6 +17,7 @@ import {
   sessionOf,
   stortingetGuard,
   twoSessions,
+  type FakeQuestion,
   type FakeStortinget,
 } from './stortinget.test-utils.js';
 
@@ -68,6 +70,20 @@ const synced = async (data: FakeStortinget = twoSessions(), empty = false) => {
       return JSON.parse(textOf(result)) as Answer;
     },
   };
+};
+
+/** A written question of our own, with an invented asker, for the lookup's text. */
+const madeUp: FakeQuestion = {
+  id: 990001,
+  number: 4242,
+  title: 'Hvordan følger departementet opp testdata i offentlig sektor?',
+  question: 'Hva gjør statsråden med testdataene?',
+  reasons: 'Testdata brukes i mange etater.',
+  answer: 'Departementet følger opp testdataene.<br/>Det gjelder alle etater.',
+  minister: dfd,
+  asker: { id: 'KARTES', first: 'Kari', last: 'Testrepresentant', party: 'X' },
+  dated: '2025-03-10T10:00:00Z',
+  answered: '2025-04-30T10:00:00Z',
 };
 
 describe('the stortinget tool', () => {
@@ -296,6 +312,7 @@ describe('the stortinget tool', () => {
     const data = twoSessions();
     sessionOf(data, '2024-2025').questions.push(
       ...Array.from({ length: 60 }, (_, i) => ({ ...q1501, id: 400000 + i, number: 100 + i })),
+      madeUp,
     );
     const { call } = await synced(data);
 
@@ -311,11 +328,11 @@ describe('the stortinget tool', () => {
     expect(lookup?.source).toBe('Stortinget (data.stortinget.no)');
     expect(lookup?.title.nb).toBe('Stortinget, sesjon 2024-2025: statsråd digitalisering');
     expect(lookup?.title.en).toBe('Stortinget, session 2024-2025: minister digitalisering');
-    expect(lookup?.text.nb).toContain('**Skriftlige spørsmål:** 62 treff, de nyeste 50 vises');
-    expect(lookup?.text.en).toContain('**Written questions:** 62 matches, the newest 50 shown');
+    expect(lookup?.text.nb).toContain('**Skriftlige spørsmål:** 63 treff, de nyeste 50 vises');
+    expect(lookup?.text.en).toContain('**Written questions:** 63 matches, the newest 50 shown');
     expect(lookup?.text.nb).toContain('| Sesjon | Nr. | Tittel | Spurt av | Til | Besvart |');
     expect(lookup?.text.nb).toContain(
-      '| 2024-2025 | 1779 | Hvordan vil ministeren sørge for at målet om økt og hurtigere bruk av KI i offentlig sektor ikke medfører flere grove feil? | Tobias Drevland Lund (R) | digitaliserings- og forvaltningsministeren | 2025-04-22 |',
+      '| 2024-2025 | 4242 | Hvordan følger departementet opp testdata i offentlig sektor? | Kari Testrepresentant (X) | digitaliserings- og forvaltningsministeren | 2025-04-30 |',
     );
     expect(lookup?.text.nb.split('\n').filter((l) => l.startsWith('| 2024-2025'))).toHaveLength(50);
     expect(lookup?.cite).toEqual({
@@ -359,34 +376,37 @@ describe('the stortinget tool', () => {
   });
 
   it("question gives a lookup source with the question and the minister's answer, linked to the question on stortinget.no", async () => {
-    const { call } = await synced();
+    const data = twoSessions();
+    sessionOf(data, '2024-2025').questions.push(madeUp);
+    const { call } = await synced(data);
 
-    const result = await call({ action: 'question', question_session: '2024-2025', number: 1779 });
+    const result = await call({ action: 'question', question_session: '2024-2025', number: 4242 });
 
     const source = result.sources?.[0];
     expect(source?.url).toBe(
-      'https://www.stortinget.no/no/Saker-og-publikasjoner/Sporsmal/Skriftlige-sporsmal-og-svar/Skriftlig-sporsmal/?qnid=104211',
+      'https://www.stortinget.no/no/Saker-og-publikasjoner/Sporsmal/Skriftlige-sporsmal-og-svar/Skriftlig-sporsmal/?qnid=990001',
     );
     expect(source?.lookup?.title.nb).toMatch(
-      /^Stortinget, skriftlig spørsmål nr\. 1779 \(2024-2025\): Hvordan vil ministeren/,
+      /^Stortinget, skriftlig spørsmål nr\. 4242 \(2024-2025\): Hvordan følger departementet/,
     );
     expect(source?.lookup?.title.en).toMatch(
-      /^Stortinget, written question no\. 1779 \(2024-2025\)/,
+      /^Stortinget, written question no\. 4242 \(2024-2025\)/,
     );
     const text = source?.lookup?.text.nb ?? '';
     expect(text).toContain(
       [
-        '- **Spurt av:** Tobias Drevland Lund (R)',
+        '- **Spurt av:** Kari Testrepresentant (X)',
         '- **Til:** digitaliserings- og forvaltningsministeren',
-        '- **Sesjon og nummer:** 2024-2025, nr. 1779',
-        '- **Datert:** 2025-03-28',
-        '- **Besvart:** 2025-04-22',
+        '- **Sesjon og nummer:** 2024-2025, nr. 4242',
+        '- **Datert:** 2025-03-10',
+        '- **Besvart:** 2025-04-30',
         '- **Besvart av:** digitaliserings- og forvaltningsministeren',
       ].join('\n'),
     );
-    expect(text).toContain('**Begrunnelse**\n\nForrige torsdag');
+    expect(text).toContain('**Spørsmål**\n\nHva gjør statsråden med testdataene?');
+    expect(text).toContain('**Begrunnelse**\n\nTestdata brukes i mange etater.');
     expect(text).toContain(
-      '**Svar**\n\nRegjeringen har satt et mål om at 80 prosent av offentlige virksomheter skal ta i bruk kunstig intelligens (KI).\n\nKunstig intelligens fritar ikke fra ansvar.',
+      '**Svar**\n\nDepartementet følger opp testdataene.\n\nDet gjelder alle etater.',
     );
   });
 
@@ -408,7 +428,7 @@ describe('the stortinget tool', () => {
   it('text from Stortinget is plain text in the lookup, so a title cannot draw a table row or a heading', async () => {
     const data = twoSessions();
     sessionOf(data, '2025-2026').questions.push({
-      ...q12,
+      ...madeUp,
       id: 777001,
       number: 777,
       title: '# Overskrift | falsk | rad',
