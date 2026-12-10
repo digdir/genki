@@ -4,7 +4,7 @@ How pull requests are reviewed and the code is swept by models, and how dependen
 
 ## Dependency updates
 
-Renovate opens updates every Monday, once a release is three days old; security fixes come at any time. Patch, minor, digest and lock file updates merge themselves through the merge queue when the checks pass. GitHub Actions merge themselves only for a tagged minor or patch release that has waited three days. Majors, a minor update of a 0.x version, a bare action digest change and the Docling image's Python packages wait for a maintainer: tick them on the [Dependency Dashboard](https://github.com/digdir/genki/issues/213), or review the pull request.
+Renovate opens updates every Monday, once a release is three days old; security fixes come at any time. Patch, minor, digest and lock file updates merge themselves through the merge queue when the checks pass. GitHub Actions merge themselves only for a tagged minor or patch release that has waited three days. Majors, a minor update of a 0.x version, a bare action digest change and the Docling image's Python packages wait for a maintainer: tick them on the [Dependency Dashboard](https://github.com/digdir/genki/issues/213), or review the pull request. The daily [`renovate-watch.yml`](../.github/workflows/renovate-watch.yml) keeps one `renovate-stuck` issue open while a Renovate pull request has been red for more than 48 hours or a security one open for more than 24, and closes it when none is left.
 
 ## Automated review
 
