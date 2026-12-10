@@ -27,7 +27,7 @@ const research = load('ka-research.yaml');
 const today = '2026-12-10';
 const ctx = { servedModels: ['foundry-claude/claude-opus-5-5'], modelFamily: () => 'anthropic' };
 const baseline: Arm = { id: 'baseline', model: 'ka-agent-test__ka-today' };
-const candidate: Arm = { id: 'candidate', model: 'ka-agent-test', mode: 'research' };
+const candidate: Arm = { id: 'candidate', model: 'ka-agent-test__default', mode: 'research' };
 
 const io = () => {
   const out: string[] = [];
@@ -86,7 +86,7 @@ describe('planning a two-arm comparison', () => {
     const options = parseArmsArgs(['--judge-model', 'foundry-mistral/mistral-large'], today);
 
     expect(options.baseline.model).toBe('ka-agent-test__ka-today');
-    expect(options.candidate).toMatchObject({ model: 'ka-agent-test', mode: 'research' });
+    expect(options.candidate).toMatchObject({ model: 'ka-agent-test__default', mode: 'research' });
     expect(options.judge).toMatchObject({ family: 'mistral' });
     expect(options.runName).toBe('arms-2026-12-10');
   });
@@ -100,12 +100,21 @@ describe('planning a two-arm comparison', () => {
 
     expect(options.candidate).toEqual({
       id: 'candidate',
-      model: 'ka-agent-test',
+      model: 'ka-agent-test__default',
       mode: 'per-entity',
     });
     expect(armsPreamble(options, plan, estimateArmsCost(plan)).join('\n')).toContain(
-      'candidate: ka-agent-test in mode per-entity',
+      'candidate: ka-agent-test__default in mode per-entity',
     );
+  });
+
+  it("the candidate arm runs the service's default variant unless another is named", () => {
+    const judge = ['--judge-model', 'foundry-mistral/mistral-large'];
+
+    expect(parseArmsArgs(judge, today).candidate.model).toBe('ka-agent-test__default');
+    expect(
+      parseArmsArgs(['--candidate-variant', 'ka-today', ...judge], today).candidate.model,
+    ).toBe('ka-agent-test__ka-today');
   });
 
   it('refuses to plan pairwise judging without a named judge', () => {
@@ -114,6 +123,8 @@ describe('planning a two-arm comparison', () => {
 });
 
 describe('the comparison runner', () => {
+  const bothModels = ['ka-agent-test__ka-today', 'ka-agent-test__default'];
+
   it('prints the cost estimate and refuses to run without --yes, calling nothing', async () => {
     const { out, err, io: sink } = io();
     let connected = false;
@@ -126,6 +137,7 @@ describe('the comparison runner', () => {
         connected = true;
         return { ask: answering({}) };
       },
+      async () => bothModels,
       today,
     );
 
@@ -133,6 +145,28 @@ describe('the comparison runner', () => {
     expect(connected).toBe(false);
     expect(out.join('\n')).toContain('estimated cost: about 36 kr');
     expect(err.join('\n')).toContain('Add --yes');
+  });
+
+  it("stops before any paid call when an arm's model is not listed by /v1/models", async () => {
+    const { err, io: sink } = io();
+    let connected = false;
+
+    const code = await runArmsCli(
+      ['--smoke', '--yes', '--no-pairwise'],
+      sink,
+      load,
+      () => {
+        connected = true;
+        return { ask: answering({}) };
+      },
+      async () => ['ka-agent-test__ka-today', 'ka-agent-test__other'],
+      today,
+    );
+
+    expect(code).toBe(2);
+    expect(connected).toBe(false);
+    expect(err.join('\n')).toContain('does not list ka-agent-test__default');
+    expect(err.join('\n')).toContain('ka-agent-test__other');
   });
 
   it('refuses a judge of the same family as a model under test', async () => {
@@ -145,6 +179,7 @@ describe('the comparison runner', () => {
       () => {
         throw new Error('must not connect');
       },
+      async () => bothModels,
       today,
     );
 

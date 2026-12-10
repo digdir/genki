@@ -59,6 +59,17 @@ const genkiAsk = (options: ArmsOptions) => {
   };
 };
 
+const listModels = async (options: ArmsOptions) => {
+  const response = await fetch(`${options.genkiUrl}/v1/models`, {
+    headers: { authorization: `Bearer ${env('GENKI_API_KEY')}` },
+  });
+  const text = await response.text();
+  if (!response.ok)
+    throw new Error(`/v1/models answered ${response.status}: ${text.slice(0, 300)}`);
+  const data = (JSON.parse(text) as { data?: { id?: unknown }[] }).data ?? [];
+  return data.flatMap((m) => (typeof m.id === 'string' ? [m.id] : []));
+};
+
 const openAiJudge = (options: ArmsOptions): ArmsDeps['judge'] => {
   const judge = options.judge;
   if (!judge) return undefined;
@@ -168,5 +179,6 @@ process.exitCode = await runArmsCli(
   { out: (l) => console.log(l), err: (l) => console.error(l) },
   (file) => parseTestSetYaml(readFileSync(file, 'utf8')),
   connect,
+  listModels,
   new Date().toISOString().slice(0, 10),
 );
