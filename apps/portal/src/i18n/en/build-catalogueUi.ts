@@ -238,6 +238,11 @@ export const catalogueUi: Translation<typeof nb> = {
       'Documents with the same values in these fields and nearly the same title count as one, and the newest is read.',
     card: 'When the step shows the plan before the run.',
     maxDocuments: 'How many documents the estimate counts.',
+    entityColumn: 'The heading of the column that names each organisation.',
+    sourcesPerMissing: 'How many documents are named when a value is missing for an organisation.',
+    per: 'Whether the figure counts documents or organisations.',
+    perEntity: 'Reads each organisation named in the question on its own.',
+    maxEntities: 'How many named organisations are read on their own.',
     baseKr: 'Replaces the cost of planning and writing, otherwise priced from the model.',
     krPerDocument:
       'Replaces the cost of reading and checking one document, otherwise priced from the model.',

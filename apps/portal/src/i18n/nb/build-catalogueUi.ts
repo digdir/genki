@@ -234,6 +234,11 @@ export const catalogueUi = {
       'Dokumenter med like verdier i disse feltene og nesten samme tittel regnes som én, og den nyeste leses.',
     card: 'Når steget viser planen før kjøringen.',
     maxDocuments: 'Hvor mange dokumenter anslaget regner med.',
+    entityColumn: 'Overskriften på kolonnen som navngir hver virksomhet.',
+    sourcesPerMissing: 'Hvor mange dokumenter som nevnes når en verdi mangler for en virksomhet.',
+    per: 'Om tallet teller dokumenter eller virksomheter.',
+    perEntity: 'Leser hver virksomhet som er nevnt i spørsmålet for seg.',
+    maxEntities: 'Hvor mange nevnte virksomheter som leses hver for seg.',
     baseKr:
       'Erstatter kostnaden for planlegging og skriving, som ellers regnes fra modellens pris.',
     krPerDocument:
