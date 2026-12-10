@@ -466,6 +466,7 @@ export const parseArmsArgs = (argv: string[], today: string): ArmsOptions => {
     'repeats',
     'service',
     'baseline-variant',
+    'candidate-variant',
     'candidate-mode',
     'served',
     'judge-model',
@@ -491,7 +492,11 @@ export const parseArmsArgs = (argv: string[], today: string): ArmsOptions => {
     ...(repeats === undefined ? {} : { repeats: Number(repeats) }),
     service,
     baseline: { id: 'baseline', model: `${service}__${one('baseline-variant') ?? 'ka-today'}` },
-    candidate: { id: 'candidate', model: service, mode: one('candidate-mode') ?? 'research' },
+    candidate: {
+      id: 'candidate',
+      model: `${service}__${one('candidate-variant') ?? 'default'}`,
+      mode: one('candidate-mode') ?? 'research',
+    },
     served: (one('served') ?? 'foundry-claude/claude-opus-5-5,foundry-openai/gpt-5.4-mini').split(
       ',',
     ),
@@ -529,6 +534,16 @@ export const armsPreamble = (options: ArmsOptions, plan: ArmsPlan, cost: CostEst
     : []),
 ];
 
+export const missingModelsMessage = (options: ArmsOptions, listed: string[]) => {
+  const judgeOnGenki = options.judge?.url === options.genkiUrl ? [options.judge.model] : [];
+  const missing = [options.baseline.model, options.candidate.model, ...judgeOnGenki].filter(
+    (model) => !listed.includes(model),
+  );
+  return missing.length === 0
+    ? undefined
+    : `/v1/models does not list ${missing.join(', ')}; it lists: ${listed.join(', ') || 'nothing'}`;
+};
+
 export const judgeApiKey = (
   judgeUrl: string,
   genkiUrl: string,
@@ -552,6 +567,7 @@ export const runArmsCli = async (
   io: ArmsIo,
   load: (file: string) => TestSet,
   connect: (options: ArmsOptions) => ArmsDeps,
+  listModels: (options: ArmsOptions) => Promise<string[]>,
   today: string,
 ): Promise<number> => {
   let options: ArmsOptions;
@@ -574,6 +590,17 @@ export const runArmsCli = async (
       `the judge ${options.judge?.model} is of the same family as a model under test (${options.served.join(', ')}); pick a judge of another family`,
     );
     return 1;
+  }
+  let missing: string | undefined;
+  try {
+    missing = missingModelsMessage(options, await listModels(options));
+  } catch (error) {
+    io.err(`could not list models: ${messageOf(error)}`);
+    return 2;
+  }
+  if (missing) {
+    io.err(missing);
+    return 2;
   }
   if (!options.yes) {
     io.err(`Nothing ran. Add --yes to spend about ${cost.expected} kr on live model calls.`);
