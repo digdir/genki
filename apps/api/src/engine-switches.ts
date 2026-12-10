@@ -2416,8 +2416,7 @@ export const createEngineSwitchesModule =
               (history.find((v) => v.version === spec.previous?.catalogVersion)?.spec as
                 Record<string, unknown> | undefined) ?? spec.previous.spec;
             const by = actor(g.principal.actor ?? g.principal);
-            // A rebuild's pipelines chunk again as the generation they go back to was filled, before
-            // the catalog moves: a save that fails leaves the rebuild active, to roll back again.
+            // Pipelines first: a failed save leaves the rebuild active, to roll back again.
             const rechunked = await rechunk(
               g.tenant,
               spec,
