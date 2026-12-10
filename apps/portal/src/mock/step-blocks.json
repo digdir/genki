@@ -3266,6 +3266,29 @@
         },
         "cut": {
           "type": ["boolean", "null"]
+        },
+        "citations": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "type": "number"
+                  },
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["index", "chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["text"],
