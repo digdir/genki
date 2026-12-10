@@ -303,3 +303,21 @@ describe('the platform services run their own test sets offline', () => {
     },
   );
 });
+
+describe("the builder assistant's instructions", () => {
+  const prompt = readFileSync(join(config, 'prompts', 'builder-assistant.nb.md'), 'utf8');
+
+  it('offer «Behold som nå» first on any question about what the draft already holds', () => {
+    expect(prompt).toContain('første svaralternativ «Behold som nå»');
+  });
+
+  it('end a request to improve the instructions with a whole new text through propose_change', () => {
+    expect(prompt).toMatch(
+      /forbedre instruksjonene, avslutt alltid med et konkret forslag[^\n]*propose_change/,
+    );
+  });
+
+  it('keep to the part of the form a message is about', () => {
+    expect(prompt).toContain('Starter meldingen med «Om: <del>»');
+  });
+});

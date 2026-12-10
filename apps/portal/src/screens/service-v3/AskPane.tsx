@@ -70,6 +70,7 @@ const ProposalCard = ({
   reasons = [],
   note,
   failed,
+  onUndone,
 }: {
   title: string;
   rows: ProposalRow[];
@@ -81,10 +82,13 @@ const ProposalCard = ({
   reasons?: string[];
   note?: string | undefined;
   failed?: string | undefined;
+  onUndone?: () => void;
 }) => {
   const t = useT();
+  const { definition, replace } = useServiceV3();
   const { latest, running, run } = useProposalTrial(trial.id);
   const [applying, setApplying] = useState(false);
+  const [before, setBefore] = useState<ServiceDefinition>();
   const question = trial.question;
   const proposed = trial.proposed;
   return (
@@ -106,9 +110,24 @@ const ProposalCard = ({
       {failed ? <p className="v3-ask-note">{failed}</p> : null}
       <ProposalTrial answer={latest} />
       {decision ? (
-        <p className="v3-ask-decided" role="status">
-          {decision === 'applied' ? t('v3Ask.applied') : t('v3Ask.discarded')}
-        </p>
+        <div className="v3-ask-proposal-actions">
+          <p className="v3-ask-decided" role="status">
+            {decision === 'applied' ? t('v3Ask.applied') : t('v3Ask.discarded')}
+          </p>
+          {decision === 'applied' && before && onUndone ? (
+            <Button
+              variant="tertiary"
+              data-size="sm"
+              onClick={() => {
+                replace(before);
+                setBefore(undefined);
+                onUndone();
+              }}
+            >
+              {t('v3Ask.undo')}
+            </Button>
+          ) : null}
+        </div>
       ) : (
         <div className="v3-ask-proposal-actions">
           {canApply ? (
@@ -117,6 +136,7 @@ const ProposalCard = ({
               aria-disabled={applying || undefined}
               onClick={() => {
                 if (applying) return;
+                setBefore(definition);
                 setApplying(true);
                 void Promise.resolve(onApply()).finally(() => setApplying(false));
               }}
@@ -196,7 +216,12 @@ export const AskPane = () => {
     if (!message || busy || readOnly) return;
     setText('');
     if (message.toLowerCase() === improveLabel.toLowerCase()) startImprove();
-    else void assistant.send(message);
+    else
+      void assistant.send(
+        rail.askTopic ? `${t('v3Ask.topic', { topic: rail.askTopic })}\n\n${message}` : message,
+        undefined,
+        message,
+      );
   };
 
   const decide = (key: string, decision: AskDecision) => askDecisions.set(scope, key, decision);
@@ -235,6 +260,7 @@ export const AskPane = () => {
           highlight(diff?.field ?? proposal.section ?? 'instructions');
         }}
         onDiscard={() => decide(key, 'discarded')}
+        onUndone={() => askDecisions.unset(scope, key)}
         reasons={
           diff && proposal.detail && proposal.detail !== proposal.title ? [proposal.detail] : []
         }
@@ -265,6 +291,7 @@ export const AskPane = () => {
           highlight('instructions');
         }}
         onDiscard={() => assistant.setImprove({ status: 'idle' })}
+        onUndone={() => assistant.setImprove({ ...improve, status: 'open' })}
         trial={{
           id: `improve:${after}`,
           question: readOnly ? undefined : tryQuestion,

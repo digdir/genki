@@ -235,6 +235,11 @@ textarea.v3-setup-instr {
   padding: 4px;
 }
 
+.v3-setup-catalog mark {
+  background: var(--ds-color-warning-surface-tinted);
+  color: inherit;
+}
+
 .v3-setup-catalog-about {
   display: -webkit-box;
   -webkit-box-orient: vertical;

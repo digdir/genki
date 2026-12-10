@@ -291,7 +291,7 @@ export const useAssistant = ({
       ...(lastTurn.current ? { previousTurn: lastTurn.current } : {}),
     };
     setPending(true);
-    const id = open(message, request, draft);
+    const id = open(display ?? message, request, draft);
     let shown = false;
     const show = () => {
       if (shown) return;

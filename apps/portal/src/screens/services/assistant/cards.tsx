@@ -135,6 +135,8 @@ export const AssistantBanner = ({
   );
 };
 
+const keepAsIs = /^behold som nå\.?$/i;
+
 export const Questions = ({
   entry,
   onSend,
@@ -144,7 +146,13 @@ export const Questions = ({
 }) => {
   const t = useT();
   const id = useId();
-  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [chosen, setPicked] = useState<Record<string, string>>({});
+  const picked = Object.fromEntries(
+    entry.questions.flatMap((q) => {
+      const choice = chosen[q.id] ?? q.options.find((o) => keepAsIs.test(o.trim()));
+      return choice ? [[q.id, choice]] : [];
+    }),
+  );
   const [other, setOther] = useState<Record<string, string>>({});
   const done = !!entry.answered;
   const answers = Object.fromEntries(

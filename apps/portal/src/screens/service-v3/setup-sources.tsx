@@ -11,10 +11,11 @@ import {
   withTool,
 } from '../../data/service-form';
 import type { ServiceSpec } from '../../data/service-definition';
+import { usePortalFormat } from '../../format';
 import { useT } from '../../i18n';
 import { platformToolBlock } from '../../data/platform-tools';
 import { datasetName, platformToolReason } from '../services/SetupTab';
-import { useServiceV3, type ToolOption } from './context';
+import { useServiceV3, type DatasetOption, type ToolOption } from './context';
 import { SetupRow, SetupSection } from './setup-parts';
 
 export const integrationGroups = (tools: ToolOption[]) => {
@@ -26,9 +27,25 @@ export const integrationGroups = (tools: ToolOption[]) => {
   return [...groups.entries()].map(([name, list]) => ({ name, tools: list }));
 };
 
+const firstSets = 5;
+
+const Marked = ({ text, query }: { text: string; query: string }) => {
+  const q = query.trim().toLowerCase();
+  const at = q ? text.toLowerCase().indexOf(q) : -1;
+  if (at < 0) return <span>{text}</span>;
+  return (
+    <span>
+      {text.slice(0, at)}
+      <mark>{text.slice(at, at + q.length)}</mark>
+      {text.slice(at + q.length)}
+    </span>
+  );
+};
+
 /** The Katalog list for one section: document collections, or tools. */
 const Picker = ({ kind }: { kind: 'knowledge' | 'tools' }) => {
   const t = useT();
+  const format = usePortalFormat();
   const { definition, datasets = [], tools = [], patch } = useServiceV3();
   const [query, setQuery] = useState('');
   const box = useRef<HTMLDivElement>(null);
@@ -47,11 +64,15 @@ const Picker = ({ kind }: { kind: 'knowledge' | 'tools' }) => {
       ? tools.filter((x) => !chosenTools.has(x.ref) && blockOf(x) !== 'strategy')
       : [];
   const searching = query.trim() !== '';
-  const sets = freeSets.filter((d) => hit(d.name));
+  const [allSets, setAllSets] = useState(false);
+  const sets = freeSets.filter((d) =>
+    hit(d.name, d.description ?? '', d.shared ? (d.owner?.name ?? '') : ''),
+  );
+  const shownSets = searching || allSets ? sets : sets.slice(0, firstSets);
   const found = searching
-    ? freeTools.filter((x) => !x.platform && hit(x.name, x.connection ?? ''))
+    ? freeTools.filter((x) => !x.platform && hit(x.name, x.connection ?? '', x.description ?? ''))
     : [];
-  const foundPlatform = freeTools.filter((x) => x.platform && hit(x.name));
+  const foundPlatform = freeTools.filter((x) => x.platform && hit(x.name, x.description ?? ''));
   useEffect(() => {
     if (refocus === undefined) return;
     const buttons = box.current?.querySelectorAll<HTMLButtonElement>('.v3-setup-catalog-add');
@@ -59,6 +80,14 @@ const Picker = ({ kind }: { kind: 'knowledge' | 'tools' }) => {
     (next ?? box.current?.querySelector<HTMLInputElement>('input'))?.focus();
     setRefocus(undefined);
   }, [refocus]);
+  const setMeta = (d: DatasetOption) =>
+    [
+      d.shared && d.owner?.name ? d.owner.name : '',
+      typeof d.documents === 'number' ? t('v3Setup.documents', { count: d.documents }) : '',
+      d.updatedAt ? t('v3Setup.catalogUpdated', { date: format.date(d.updatedAt) }) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
   let index = 0;
   const add = (name: string, onAdd: () => void, reasonId?: string) => {
     const at = index++;
@@ -97,29 +126,39 @@ const Picker = ({ kind }: { kind: 'knowledge' | 'tools' }) => {
         <Paragraph data-size="sm">{t('v3Setup.noHits')}</Paragraph>
       ) : null}
       {sets.length ? (
-        <Group title={t('v3Setup.groupKnowledge')}>
-          {sets.map((d) => (
-            <li key={d.id}>
-              <Icon icon={DatabaseIcon} size={18} />
-              <span className="v3-setup-catalog-name">
-                <span>{d.name}</span>
-                {d.description ? (
-                  <span className="v3-setup-row-meta v3-setup-catalog-about">{d.description}</span>
-                ) : null}
-                {typeof d.documents === 'number' ? (
-                  <span className="v3-setup-row-meta">
-                    {t('v3Setup.documents', { count: d.documents })}
-                  </span>
-                ) : null}
-              </span>
-              {add(d.name, () =>
-                patch((cur) =>
-                  withDatasets(cur.spec, [...datasetsOf(cur.spec), { dataset: d.id }]),
-                ),
-              )}
-            </li>
-          ))}
-        </Group>
+        <>
+          <Group title={t('v3Setup.groupKnowledge')}>
+            {shownSets.map((d) => (
+              <li key={d.id}>
+                <Icon icon={DatabaseIcon} size={18} />
+                <span className="v3-setup-catalog-name">
+                  <Marked text={d.name} query={query} />
+                  {d.description ? (
+                    <span className="v3-setup-row-meta v3-setup-catalog-about">
+                      <Marked text={d.description} query={query} />
+                    </span>
+                  ) : null}
+                  {setMeta(d) ? <span className="v3-setup-row-meta">{setMeta(d)}</span> : null}
+                </span>
+                {add(d.name, () =>
+                  patch((cur) =>
+                    withDatasets(cur.spec, [...datasetsOf(cur.spec), { dataset: d.id }]),
+                  ),
+                )}
+              </li>
+            ))}
+          </Group>
+          {shownSets.length < sets.length ? (
+            <Button
+              variant="tertiary"
+              data-size="sm"
+              className="align-start"
+              onClick={() => setAllSets(true)}
+            >
+              {t('v3Setup.showAllSets', { count: sets.length })}
+            </Button>
+          ) : null}
+        </>
       ) : null}
       {foundPlatform.length ? (
         <Group title={t('v3Setup.groupPlatformTools')}>

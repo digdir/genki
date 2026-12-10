@@ -45,10 +45,12 @@ const openService = async (
     uploads,
     published = false,
     spec,
+    moreDatasets = 0,
   }: {
     uploads?: Record<string, unknown>;
     published?: boolean;
     spec?: Record<string, unknown>;
+    moreDatasets?: number;
   } = {},
 ) => {
   const base = mockFetch(undefined, undefined, undefined, undefined, v3On);
@@ -57,7 +59,16 @@ const openService = async (
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (init?.method === 'PUT' && url.endsWith(`/services/${id}/draft`))
       puts.push(String(init.body));
-    return base(input, init);
+    const answer = await base(input, init);
+    if (!moreDatasets || !/\/datasets$/.test(url) || (init?.method ?? 'GET') !== 'GET')
+      return answer;
+    const body = (await answer.json()) as { data: { id: string; name: string }[] };
+    const extra = Array.from({ length: moreDatasets }, (_, i) => ({
+      ...body.data[0],
+      id: `ekstra-${i}`,
+      name: `Ekstra samling ${i}`,
+    }));
+    return Response.json({ ...body, data: [...body.data, ...extra] });
   };
   const template = (
     (await (await base('/api/tenants/999888777/definitions/template?kind=Service')).json()) as {
@@ -257,6 +268,74 @@ describe('the Katalog picker on Oppsett', { timeout: 30_000 }, () => {
     expect(row).toBeTruthy();
     expect(within(box).getByText('arkiv.sok')).toBeTruthy();
     expect(within(box).queryByText('Søk i saksarkivet')).toBeNull();
+  });
+});
+
+describe('searching the Katalog picker on Oppsett', { timeout: 30_000 }, () => {
+  const knowledgeBox = async () => {
+    await openService('kunnskap-sok', 'agent-loop');
+    const sources = await sectionOf('Kunnskap');
+    return within(sources)
+      .getByPlaceholderText('Søk i Katalog')
+      .closest('.v3-setup-catalog') as HTMLElement;
+  };
+
+  it('matches the description of a document collection as well as its name', async () => {
+    const box = await knowledgeBox();
+    await within(box).findByText('Kudos-rapporter');
+    fireEvent.change(within(box).getByPlaceholderText('Søk i Katalog'), {
+      target: { value: 'rapportarkivet' },
+    });
+    expect(within(box).getByText('Kudos-rapporter')).toBeTruthy();
+    expect(within(box).queryByText('Veiledere og rundskriv')).toBeNull();
+  });
+
+  it('gives each document collection one meta line: owner when shared, documents, last update', async () => {
+    const box = await knowledgeBox();
+    const kudos = (await within(box).findByText('Kudos-rapporter')).closest('li') as HTMLElement;
+    expect(
+      within(kudos).getByText(/^Digitaliseringsdirektoratet · 48\s312 dokumenter$/),
+    ).toBeTruthy();
+    const own = within(box).getByText('Veiledere og rundskriv').closest('li') as HTMLElement;
+    expect(within(own).getByText(/^6 dokumenter · oppdatert /)).toBeTruthy();
+  });
+
+  it('marks the part of the name or description the search matched', async () => {
+    const box = await knowledgeBox();
+    await within(box).findByText('Kudos-rapporter');
+    fireEvent.change(within(box).getByPlaceholderText('Søk i Katalog'), {
+      target: { value: 'Rapportarkivet' },
+    });
+    expect([...box.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['rapportarkivet']);
+  });
+
+  it('matches the owner of a shared collection', async () => {
+    const box = await knowledgeBox();
+    await within(box).findByText('Kudos-rapporter');
+    fireEvent.change(within(box).getByPlaceholderText('Søk i Katalog'), {
+      target: { value: 'digitaliseringsdirektoratet' },
+    });
+    expect(within(box).getByText('Kudos-rapporter')).toBeTruthy();
+    expect(within(box).queryByText('Veiledere og rundskriv')).toBeNull();
+  });
+  it('shows the first five collections, then «Vis alle», and search looks through all', async () => {
+    await openService('mange-kilder', 'agent-loop', { moreDatasets: 4 });
+    const sources = await sectionOf('Kunnskap');
+    const list = await within(sources).findByRole('list', { name: 'Dokumentsamlinger' });
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(5));
+    fireEvent.change(within(sources).getByPlaceholderText('Søk i Katalog'), {
+      target: { value: 'samling 3' },
+    });
+    expect(within(sources).getByRole('button', { name: 'Legg til Ekstra samling 3' })).toBeTruthy();
+    fireEvent.change(within(sources).getByPlaceholderText('Søk i Katalog'), {
+      target: { value: '' },
+    });
+    fireEvent.click(within(sources).getByRole('button', { name: 'Vis alle 7' }));
+    expect(
+      within(within(sources).getByRole('list', { name: 'Dokumentsamlinger' })).getAllByRole(
+        'listitem',
+      ),
+    ).toHaveLength(7);
   });
 });
 

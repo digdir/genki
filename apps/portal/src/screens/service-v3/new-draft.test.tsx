@@ -9,6 +9,7 @@ import type { ApiClient } from '../../api';
 import { friendlyName, saveRecommendedDraft } from './new-draft';
 import { forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
+import { withToday } from './setup-instructions';
 
 interface SavedDraft {
   definition: {
@@ -182,6 +183,89 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
     await waitFor(() => expect(saved.length).toBeGreaterThan(1), { timeout: 5000 });
     const last = saved.at(-1)?.definition.spec.strategy.config.languageInstructions ?? {};
     expect(Object.values(last).join('\n')).toBe('Svar på bokmål.');
+  });
+
+  it("fills {date} with the date in Norwegian time, the way the step's prompt does", () => {
+    expect(withToday('is {date} (Norwegian time).', new Date('2026-12-08T23:30:00Z'))).toBe(
+      'is 9. desember 2026 (Norwegian time).',
+    );
+  });
+
+  it("the built-in step instruction says what it does in plain words, and shows the text with today's date", async () => {
+    await newDraft();
+    await screen.findByRole('textbox', { name: /^Egne instruksjoner/ });
+    const fold = screen
+      .getByText(/^Kommer i tillegg til standardinstruksen/)
+      .closest('details') as HTMLElement;
+    expect(
+      within(fold).getByText(
+        'Skriver et svar med kildehenvisninger fra grunnlaget. Modellen får vite dagens dato.',
+      ),
+    ).toBeTruthy();
+    expect(fold.textContent).not.toContain('Answer the question');
+    fireEvent.click(within(fold).getByRole('button', { name: 'Se teksten modellen får' }));
+    expect(fold.textContent).not.toContain('{date}');
+    expect(fold.textContent).toContain(withToday('{date}', new Date()));
+  });
+
+  const loadFile = (name: string, text: string) =>
+    fireEvent.change(screen.getByTestId('instructions-file'), {
+      target: { files: [new File([text], name, { type: 'text/plain' })] },
+    });
+
+  const ownText = async () =>
+    (
+      (await screen.findByRole('textbox', {
+        name: /^Egne instruksjoner/,
+      })) as HTMLTextAreaElement
+    ).value;
+
+  it('Last opp fil fills empty own instructions from a .md file at once, and «Angre» takes it back', async () => {
+    await newDraft();
+    await ownText();
+    loadFile('instrukser.md', '# Rolle\nSvar kort.');
+    await waitFor(async () => expect(await ownText()).toBe('# Rolle\nSvar kort.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Angre' }));
+    await waitFor(async () => expect(await ownText()).toBe(''));
+    expect(screen.getByRole('button', { name: 'Last opp fil' })).toBeTruthy();
+  });
+
+  it('Last opp fil over existing own instructions asks «Erstatt» or «Avbryt» first', async () => {
+    await newDraft();
+    fireEvent.change(await screen.findByRole('textbox', { name: /^Egne instruksjoner/ }), {
+      target: { value: 'Svar på bokmål.' },
+    });
+    loadFile('ny.txt', 'Svar på nynorsk.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Avbryt' }));
+    expect(await ownText()).toBe('Svar på bokmål.');
+    loadFile('ny.txt', 'Svar på nynorsk.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Erstatt teksten med ny.txt' }));
+    await waitFor(async () => expect(await ownText()).toBe('Svar på nynorsk.'));
+  });
+
+  it('Last opp fil takes only .txt and .md files', async () => {
+    await newDraft();
+    await ownText();
+    loadFile('svar.docx', 'binary');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await ownText()).toBe('');
+    expect(screen.queryByRole('button', { name: /^Erstatt/ })).toBeNull();
+  });
+
+  it('Spør on Instruksjoner starts improving the text only once there is some', async () => {
+    const { writes } = await newDraft();
+    const ask = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Spør om Instruksjoner' }));
+    await ownText();
+    ask();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(writes.filter((w) => /assistant/.test(w))).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Lukk' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Egne instruksjoner/ }), {
+      target: { value: 'Svar på bokmål.' },
+    });
+    ask();
+    await waitFor(() => expect(writes.filter((w) => /assistant/.test(w))).toHaveLength(1));
   });
 
   it("an owner's instructions survive choosing a technique", async () => {
