@@ -282,13 +282,13 @@ const applied = (done: boolean) => {
     );
 };
 
-/** Writes a record's result into the generation, as the step store (issue 1486). */
+/** Writes a record's result into the generation, as the step store, timed (issues 1486, 1376). */
 const stored = (
   options: IndexRecordOptions,
   record: IndexRecord,
   result: Parameters<DocumentRecords['replace']>[2],
 ) =>
-  inStep('store', async () =>
+  timed(options, 'store', async () =>
     applied(await options.records.replace(record, options.generation, result)),
   );
 
@@ -304,8 +304,10 @@ const writeCopied = async (
     return 'skipped';
   }
   const embedder = options.embedder;
-  const written = embedder ? await inStep('embed', () => embedIndexDocument(doc, embedder)) : doc;
-  await timed(options, 'store', () => stored(options, record, { document: written }));
+  const written = embedder
+    ? await timed(options, 'embed', () => embedIndexDocument(doc, embedder))
+    : doc;
+  await stored(options, record, { document: written });
   options.onStored?.(written.chunks.length);
   return 'stored';
 };

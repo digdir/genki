@@ -720,6 +720,8 @@ describe('knowledge.ingest and knowledge.index', () => {
       const { run, sent } = await ingestOnly(s);
       const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
       const jobs = sent.map((data) => index(job(knowledgeIndexQueue.name, data)));
+      // The job that is not held has ended, its counts in the minute, before the minute is logged.
+      await Promise.race(jobs);
       await vi.waitFor(async () => expect(await reportOf(run)).toMatchObject({ stored: 1 }));
 
       vi.advanceTimersByTime(60_000);
@@ -741,11 +743,17 @@ describe('knowledge.ingest and knowledge.index', () => {
         },
       ]);
       expect(lines[0]?.chunks).toBeGreaterThan(0);
+      // The stored job's fetch and its write into Postgres reach the line (issue 1376).
+      expect(lines[0]?.fetchMs).toBeGreaterThan(0);
+      expect(lines[0]?.storeMs).toBeGreaterThan(0);
 
+      // The held job's embed waits at least this long, and its time lands in the minute it ends.
+      await new Promise((resolve) => setTimeout(resolve, 50));
       release();
       await Promise.all(jobs);
       vi.advanceTimersByTime(60_000);
       expect(lines[1]).toMatchObject({ stored: 1, active: 0 });
+      expect(lines[1]?.embedMs).toBeGreaterThanOrEqual(40);
 
       vi.advanceTimersByTime(60_000);
       expect(lines).toHaveLength(2);
