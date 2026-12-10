@@ -154,26 +154,35 @@ type OpenedPorts = { sources: Record<string, KnowledgePort>; kept?: KeptPort };
 /** A dataset's own key among the ports: kept documents and conversation files start with `@`. */
 const isDataset = (key: string) => !key.startsWith('@');
 
+/** A dataset with the id `own` or `project` keeps it: that kind of kept file is then no source. */
+const keptKindIsDataset = (ports: OpenedPorts, kind: KeptKind) => kind in ports.sources;
+
 /** The ports of the service's datasets, without the person's own files (#1528). */
 export const datasetPorts = (sources: Record<string, KnowledgePort>) =>
   Object.fromEntries(Object.entries(sources).filter(([key]) => isDataset(key)));
 
 /** The run's sources by the id `search` narrows to: datasets, then `own` and `project` files (#1528). */
-export const runSourcesOf = async (ports: OpenedPorts): Promise<RunSource[]> => {
+export const runSourcesOf = async (
+  ports: OpenedPorts,
+  signal?: AbortSignal,
+): Promise<RunSource[]> => {
   const datasets: RunSource[] = Object.keys(ports.sources)
     .filter(isDataset)
     .map((id) => ({ id, kind: 'dataset' }));
   const kept = ports.kept ? await ports.kept.files() : [];
+  signal?.throwIfAborted();
   return [
     ...datasets,
-    ...kept.map(({ kind, files }) => ({
-      id: kind,
-      kind,
-      files: files.map((f) => ({
-        document: combinedDocument(ports.sources, keptSource, f.id),
-        name: f.name,
+    ...kept
+      .filter(({ kind }) => !keptKindIsDataset(ports, kind))
+      .map(({ kind, files }) => ({
+        id: kind,
+        kind,
+        files: files.map((f) => ({
+          document: combinedDocument(ports.sources, keptSource, f.id),
+          name: f.name,
+        })),
       })),
-    })),
   ];
 };
 
@@ -195,7 +204,9 @@ export const narrowedKnowledge = (
   ids: readonly string[],
 ): KnowledgePort | undefined => {
   const chosen = new Set(ids);
-  const keptKinds = (['own', 'project'] as const).filter((kind) => chosen.has(kind));
+  const keptKinds = (['own', 'project'] as const).filter(
+    (kind) => chosen.has(kind) && !keptKindIsDataset(ports, kind),
+  );
   const known = (id: string) =>
     (isDataset(id) && id in ports.sources) ||
     ((id === 'own' || id === 'project') && ports.kept?.only(id as KeptKind) !== undefined);

@@ -826,15 +826,20 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const activeFilters = activeFiltersOf(retrievalRequest);
     const opened = await options.retrieval(ctx, config, retrievalRequest);
     // Read fresh on every run, never from the card cache: the files change between turns (#1528).
+    let sourcesError: string | undefined;
     const runSources = opened?.runSources
       ? await opened.runSources(ctx.signal).catch((error: unknown) => {
           if (ctx.signal.aborted) throw error;
+          sourcesError = error instanceof Error ? error.message : String(error);
           return undefined;
         })
       : undefined;
     const searchable = opened && runSources ? withFileNames(opened, runSources) : opened;
     workspace.sourceIds = (runSources ?? []).map((s) => s.id);
     const recorded = withoutFileNames(runSources);
+    // The card then names no files and search takes no sources: the audit log says why.
+    if (sourcesError)
+      yield { type: 'x.sources.error', audience: 'audit', data: { error: sourcesError } };
     const retrieval = searchable ?? withoutDataset;
     let turnRetrieval = retrieval;
     const ledger = settings.context === 'ledger' ? new ContextLedger() : undefined;
@@ -1352,7 +1357,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       if (!blank(turn.content))
         yield {
           type: 'kernel.notice',
-          data: { event: 'agent/thinking', iteration, reasoning: turn.content },
+          data: { event: 'agent/thinking', iteration, reasoning: recorded(turn.content) },
         };
       // Apply the previous turn's read check before this turn's tools and gates.
       const checkedFirst = await applyReadCheck();
@@ -1417,11 +1422,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               workspace,
             );
           if (outcome.planned)
-            yield { type: 'kernel.notice', data: { kind: 'plan', ...outcome.planned } };
+            yield { type: 'kernel.notice', data: { kind: 'plan', ...recorded(outcome.planned) } };
           if (outcome.retrieved)
             yield {
               type: 'kernel.notice',
-              data: { kind: 'retrieval', hits: outcome.retrieved, ...outcome.search },
+              data: { kind: 'retrieval', hits: outcome.retrieved, ...recorded(outcome.search) },
             };
           if (outcome.searchError)
             yield {

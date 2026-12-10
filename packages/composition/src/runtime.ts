@@ -891,7 +891,7 @@ export const createRuntime = async (input: RuntimeInput) => {
           // The card's facts are the datasets'; the person's own files are listed per run (#1528).
           sourceFacts: (facts, signal) =>
             sourceFacts(factSources(datasetPorts(ports.sources)), ports.filters, facts, signal),
-          runSources: () => runSourcesOf(ports),
+          runSources: (signal) => runSourcesOf(ports, signal),
         };
       },
     }),

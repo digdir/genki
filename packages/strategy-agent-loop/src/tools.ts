@@ -344,6 +344,9 @@ const pageText = (c: ChunkSummary) => {
 };
 
 /** Whose document a chunk is, so same-title documents such as each ministry's Prop. 1 S tell apart (issue 754). */
+/** ` title="…"`, with a quote in the title escaped so it cannot end the attribute (#1528). */
+const titleText = (title: string | undefined) => (title ? ` title=${JSON.stringify(title)}` : '');
+
 const publisherText = (c: ChunkSummary) =>
   c.publisher ? ` publisher=${JSON.stringify(c.publisher)}` : '';
 
@@ -464,7 +467,7 @@ const documentBlock = (
   const more = hits.length - shown.length;
   return [
     `${n}. doc_num=${first.document ?? ''}` +
-      (shownTitle(first) ? ` title="${shownTitle(first)}"` : '') +
+      titleText(shownTitle(first)) +
       publisherText(first) +
       publishedText(first.publishedAt) +
       (first.url ? ` url=${first.url}` : '') +
@@ -536,7 +539,7 @@ export const formatReadResult = (
       (numberOf ? ` cite_as=[${numberOf(c.chunkId)}]` : '') +
       ` doc_num=${c.document ?? ''} chunk_index=${c.position ?? ''}` +
       pageText(c) +
-      (shownTitle(c) ? ` title="${shownTitle(c)}"` : '') +
+      titleText(shownTitle(c)) +
       publisherText(c) +
       (c.url ? ` url=${c.url}` : '') +
       ` ---\n${c.content}`,
@@ -701,8 +704,9 @@ const searchKey = (
   ]);
 
 /** The refusal of a search that names a source the run's list does not have (#1528). */
-const unknownSourceMessage = (unknown: string[], known: string[]) =>
-  `Unknown source ${unknown.map((id) => JSON.stringify(id)).join(', ')}: search not run. ` +
+// The given ids are not repeated: one may be part of a file name, which the steps must not show.
+const unknownSourceMessage = (known: string[]) =>
+  'Unknown source: search not run. ' +
   (known.length
     ? `The sources are ${known.map((id) => JSON.stringify(id)).join(', ')}.`
     : 'This service has no sources to choose from: search without sources.');
@@ -723,7 +727,7 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
   const filters = filtersOf(args.data);
   const chosen = args.data.sources?.length ? args.data.sources : undefined;
   const unknown = unknownSources(chosen ?? [], workspace.sourceIds);
-  if (unknown.length) return { content: unknownSourceMessage(unknown, workspace.sourceIds) };
+  if (unknown.length) return { content: unknownSourceMessage(workspace.sourceIds) };
   const page = args.data.page ?? 1;
   const key = searchKey(args.data.queries, filters, chosen);
   const previous = workspace.lastSearchWindow;

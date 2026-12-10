@@ -30,7 +30,7 @@ export const combineKnowledge = (ports: Record<string, KnowledgePort>): Knowledg
   if (only) return only;
   if (entries.length === 0) throw new Error('no datasets to combine');
 
-  const tag = (dataset: string, value: string) => `${dataset}${separator}${value}`;
+  const tag = (dataset: string, value: string) => combinedDocument(ports, dataset, value);
   const untag = (value: string): [string, string] | undefined => {
     const at = value.indexOf(separator);
     return at < 0 ? undefined : [value.slice(0, at), value.slice(at + separator.length)];

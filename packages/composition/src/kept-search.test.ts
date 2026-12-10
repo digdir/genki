@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { keptKnowledge, keptSource, keptTitle, type KeptSearchDeps } from './kept-search.js';
 import { conversationSource } from './conversation-files.js';
 import {
+  datasetPorts,
   narrowedKnowledge,
   openRetrievalPorts,
   runSourcesOf,
@@ -670,7 +671,7 @@ describe("the run's source list and choosing sources (#1528)", () => {
     expect(marked).toEqual([]);
   });
 
-  it('search with sources searches only those sources, and attached and conversation files always', async () => {
+  it('search with sources searches only those sources, and conversation files always', async () => {
     const { deps } = await withFiles();
     const ports = await opened(deps);
     const searched: string[] = [];
@@ -718,6 +719,56 @@ describe("the run's source list and choosing sources (#1528)", () => {
     const keptIds = (hits: { id: string }[] = []) =>
       hits.map((h) => h.id).filter((id) => id.startsWith('@kept::'));
     expect(keptIds(narrowed?.hits).sort()).toEqual(keptIds(full.hits).sort());
+  });
+
+  it("the card's facts leave the person's own files out, so the card has no @kept line", async () => {
+    const { deps } = await withFiles();
+    const ports = await opened(deps);
+
+    expect(Object.keys(ports.sources)).toContain(keptSource);
+    expect(Object.keys(datasetPorts(ports.sources))).toEqual(['kudos']);
+  });
+
+  it('a dataset named like a kept source keeps that id, and the kept files of that kind are not listed', async () => {
+    const { deps, reads } = await withFiles();
+    const searched: string[] = [];
+    const ports = await openRetrievalPorts(
+      context(kari, inProject, {
+        project: {
+          ...dataset('project', 'Prosjektdatasett ferieplan'),
+          search: async () => {
+            searched.push('project');
+            return { hits: [] };
+          },
+          searchMany: async (requests: unknown[]) => {
+            searched.push('project');
+            return requests.map(() => ({ hits: [] }));
+          },
+        },
+      }),
+      { ...both, knowledge: { datasets: [{ dataset: 'project' }] } } as never,
+      {},
+      deps,
+    );
+
+    const sources = await runSourcesOf(ports);
+    const before = reads.length;
+    await narrowedKnowledge(ports, ['project'])?.search({ query: 'ferieplan' });
+
+    expect(sources.map((s) => [s.id, s.kind])).toEqual([
+      ['project', 'dataset'],
+      ['own', 'own'],
+    ]);
+    expect(searched).toEqual(['project']);
+    expect(reads.slice(before)).toEqual([]);
+  });
+
+  it('a source list asked for after the run stopped is refused', async () => {
+    const { deps } = await withFiles();
+    const stopped = new AbortController();
+    stopped.abort();
+
+    await expect(runSourcesOf(await opened(deps), stopped.signal)).rejects.toThrow();
   });
 
   it('gives no narrowed search for an id that is not a source of the run', async () => {
