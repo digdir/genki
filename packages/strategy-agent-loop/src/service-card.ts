@@ -28,10 +28,7 @@ export interface ServiceCard extends CardFacts {
   languages: readonly string[];
   filtered: boolean;
   today: Date;
-  /**
-   * The run's sources, read fresh on every run; their files are listed by name (#1528). Without it
-   * the run knows no ids, and `search` cannot be narrowed.
-   */
+  /** The run's sources, read fresh on every run, with their files by name (#1528). */
   runSources?: RunSource[];
 }
 

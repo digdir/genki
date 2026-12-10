@@ -124,10 +124,7 @@ export interface RetrievalFactoryOptions {
   now?: () => number;
   filters?: Record<string, FilterInput>;
   detectionUse?: 'boost' | 'hint';
-  /**
-   * The knowledge searched in only the sources `ids` names, or undefined when one is unknown
-   * (#1528). Its hits must carry the ids `knowledge` gives them: reads go to `knowledge`.
-   */
+  /** The knowledge searching only `ids`, with the ids `knowledge` gives; undefined if one is unknown. */
   narrow?: (ids: readonly string[]) => KnowledgePort | undefined;
 }
 

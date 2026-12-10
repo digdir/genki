@@ -158,12 +158,7 @@ const isDataset = (key: string) => !key.startsWith('@');
 export const datasetPorts = (sources: Record<string, KnowledgePort>) =>
   Object.fromEntries(Object.entries(sources).filter(([key]) => isDataset(key)));
 
-/**
- * The sources a run may read, each with the id `search` narrows to (#1528): the service's datasets
- * by their key, and the kept files as `own` and `project`, listed by name, newest first. Listing a
- * file marks the turn kept, as reading one does. A conversation's files are no source to choose:
- * they are always searched.
- */
+/** The run's sources by the id `search` narrows to: datasets, then `own` and `project` files (#1528). */
 export const runSourcesOf = async (ports: OpenedPorts): Promise<RunSource[]> => {
   const datasets: RunSource[] = Object.keys(ports.sources)
     .filter(isDataset)
@@ -194,11 +189,7 @@ const unsearched = (port: KnowledgePort): KnowledgePort => ({
   ...(port.resolveCitations ? { resolveCitations: port.resolveCitations.bind(port) } : {}),
 });
 
-/**
- * The run's knowledge searched only in the sources `ids` names (#1528), or undefined when one of
- * them is no source of this run. Every port keeps its place, so a hit has the id a search of all
- * of them gives it, and a later read finds it. The conversation's own files are always searched.
- */
+/** The knowledge searching only `ids`, every port in place so hit ids stay the same (#1528). */
 export const narrowedKnowledge = (
   ports: OpenedPorts,
   ids: readonly string[],

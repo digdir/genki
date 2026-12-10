@@ -20,10 +20,7 @@ const separator = '::';
 
 const rrf = (rank: number) => 1 / (60 + rank);
 
-/**
- * The id a document of one port has in `combineKnowledge(ports)`: tagged with its port's key when
- * there are several ports, its own when there is one.
- */
+/** The id one port's document has in `combineKnowledge(ports)`. */
 export const combinedDocument = (ports: Record<string, unknown>, port: string, document: string) =>
   Object.keys(ports).length > 1 ? `${port}${separator}${document}` : document;
 

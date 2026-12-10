@@ -97,11 +97,7 @@ export const keptScopesOf = (ctx: InvocationContext, user: string, config: unkno
 /** The two kinds of kept files a run may read, each a source of its own (#1528 Q9). */
 export type KeptKind = 'own' | 'project';
 
-/**
- * The kept documents' port, with the files a run may read listed by kind, and a port over one kind.
- * `files` marks the turn kept as a read does once it names a file: the names reach the model, so
- * the turn is hidden from operators even when it reads none (#1528 Q3).
- */
+/** Kept documents with their files listed by kind; listing one marks the turn kept (#1528). */
 export interface KeptPort extends KnowledgePort {
   files(): Promise<{ kind: KeptKind; files: KeptDocument[] }[]>;
   only(kind: KeptKind): KnowledgePort | undefined;
@@ -156,9 +152,7 @@ export const keptKnowledge = async (
   const portOver = (reach: PrivateReach): KnowledgePort => {
     const search = async (request: { query: string; limit?: number }) => {
       const embedded = request.query.trim() ? await deps.embed?.(ctx, request.query) : undefined;
-      // While a document is being deleted its chunks still rank: ask for as many as the space gives
-      // (50) and fill the limit with the live ones among them. One with 50 or more matching chunks
-      // can still crowd them out until its delete job has run.
+      // A deleting document's chunks still rank: ask for 50 and keep the live ones (#1171).
       const deleting = await gone();
       const limit = request.limit ?? 10;
       const found = await deps.reads.search(reach, {

@@ -12,10 +12,7 @@ export const maxListedFiles = 30;
 /** The most characters of a dataset's description the card shows. */
 export const maxDescription = 200;
 
-/**
- * A description's first sentence, at most 200 characters. A sentence ends at `.`, `!` or `?` before
- * a capital letter or the end, so «fra 1. oktober» and «kudos.dfo.no» do not end it.
- */
+/** A description's first sentence, ended by `.!?` before a capital, at most 200 characters. */
 export const firstSentence = (text: string): string => {
   const whole = text.trim().replace(/\s+/g, ' ');
   const end = /[.!?](?=\s+[A-ZÆØÅ«"(]|$)/u.exec(whole);
@@ -43,17 +40,11 @@ export const fileSourceLine = (source: RunSource) => {
   );
 };
 
-/**
- * The ids `sources` names that the run's list does not, in the order given. A run without a list
- * knows no ids, so every id it is given is unknown.
- */
+/** The ids in `sources` that the run's list does not name. */
 export const unknownSources = (sources: readonly string[], known: readonly string[]) =>
   sources.filter((id) => !known.includes(id));
 
-/**
- * The search arguments as a step records them: an id the list does not name is recorded as
- * `unknown`, since the model may have written a file's name there (#1528).
- */
+/** Search arguments as a step records them: an unlisted source id becomes `unknown` (#1528). */
 export const recordedSearchArgs = (args: unknown, known: readonly string[]): unknown => {
   if (!args || typeof args !== 'object' || !('sources' in args)) return args;
   const sources = (args as { sources: unknown }).sources;
@@ -67,11 +58,7 @@ export const recordedSearchArgs = (args: unknown, known: readonly string[]): unk
 /** What a step shows in place of a kept file's name: the title ADR 0077 gives it. */
 export const keptTitle = 'Eget dokument';
 
-/**
- * A step's copy of what the model saw or wrote, with every listed file's name replaced by
- * «Eget dokument»: the names are for the model only (#1528). Strings are replaced inside objects and
- * lists too, longest name first, so a name that holds a shorter one is replaced whole.
- */
+/** A step's copy of a value with each listed file name replaced by «Eget dokument» (#1528). */
 export const withoutFileNames = (sources: RunSource[] | undefined) => {
   const names = [...new Set((sources ?? []).flatMap((s) => (s.files ?? []).map((f) => f.name)))]
     .filter((n) => n.trim().length > 0)
@@ -89,10 +76,7 @@ export const withoutFileNames = (sources: RunSource[] | undefined) => {
   return names.length === 0 ? <T>(value: T) => value : <T>(value: T) => redact(value) as T;
 };
 
-/**
- * The run's retrieval with each kept excerpt carrying its file's name in `fileName`, from the run's
- * source list. Only the model's view uses it: the chunk's title stays «Eget dokument» (ADR 0077).
- */
+/** The retrieval with each kept excerpt carrying its file's name in `fileName` (#1528). */
 export const withFileNames = (retrieval: AgentRetrieval, sources: RunSource[]): AgentRetrieval => {
   const names = new Map(sources.flatMap((s) => (s.files ?? []).map((f) => [f.document, f.name])));
   if (names.size === 0) return retrieval;

@@ -49,10 +49,7 @@ export interface ChunkSummary {
   snippet?: string;
   /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
   own?: 'conversation' | 'kept';
-  /**
-   * A kept file's name, set by the run from its source list: shown to the model in place of its
-   * title, and never copied into a step, a source or the audit, which keep «Eget dokument» (#1528).
-   */
+  /** A kept file's name, for the model's view only; steps keep «Eget dokument» (#1528). */
   fileName?: string;
 }
 
@@ -123,17 +120,11 @@ export interface PartsAround {
   cut: boolean;
 }
 
-/**
- * A source this run may read, which `search` can be narrowed to by its id (#1528): a dataset of the
- * service, the documents of the thread's project, or the person's own (Dine dokumenter).
- */
+/** A source the run may read, which `search` can be narrowed to by its id (#1528). */
 export interface RunSource {
   id: string;
   kind: 'dataset' | 'project' | 'own';
-  /**
-   * A project's or the person's own files, newest first. `document` is the key their chunks carry,
-   * so an excerpt can be shown by its file's name in the prompt, and nowhere else (ADR 0077).
-   */
+  /** The files, newest first; `document` is the key their chunks carry. */
   files?: { document: string; name: string }[];
 }
 
