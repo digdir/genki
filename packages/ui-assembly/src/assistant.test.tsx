@@ -33,9 +33,11 @@ import {
   NotAsked,
   type AskParams,
   type AssistantApi,
+  type Turn,
   type DatasetRef,
 } from './api.js';
 import { Assistant, type ShellSizes } from './Assistant.js';
+import { useUserMemory, type MemoryApi, type MemoryView } from './memory.js';
 import type { AssistantProfile, FieldSpec } from './profile.js';
 import { browserStorage, type AssistantStorage } from './storage.js';
 import { useAssistant, type AssistantFeedback } from './useAssistant.js';
@@ -5871,5 +5873,283 @@ describe('an answer that came while the reader was away', () => {
     await screen.findByRole('link', { name: 'En gammel tråd' });
     await waitFor(() => expect(kept.get('unseen')).toEqual({}));
     expect(fake.api.loadThread).not.toHaveBeenCalled();
+  });
+});
+
+describe('honest answer states', () => {
+  const stateRows: ModelRow[] = [
+    {
+      id: 'ka__default',
+      _service: 'ka',
+      _service_title: 'KA',
+      _variant_title: 'Svar med kilder',
+      _pickable: true,
+      _chat: true,
+      _datasets: [{ tenant: 'digdir', 'dataset-config-key': 'kudos', filters: [] }],
+    },
+  ];
+
+  const sources = [
+    {
+      index: 1,
+      title: 'Årsrapport 2023',
+      documentId: '1',
+      document_type: 'Årsrapport',
+      excerpts: [{ chunkId: 'c1', text: 'Data deles lite.' }],
+    },
+    {
+      index: 2,
+      title: 'Tildelingsbrev 2023',
+      documentId: '2',
+      document_type: 'Tildelingsbrev',
+      excerpts: [{ chunkId: 'c2', text: 'Del mer data.' }],
+    },
+  ];
+
+  const figure = {
+    title: { nb: 'Ansatte', en: 'Staff' },
+    table: { columns: [{ key: 'n', label: { nb: 'Antall', en: 'Count' } }], rows: [{ n: 1000 }] },
+    source: { cite: { nb: 'Kilde: årsrapporten.', en: 'Source: the annual report.' } },
+  };
+
+  type Script = (params: AskParams) => AsyncGenerator<StreamEvent, void>;
+
+  const fake = (script: Script, thread?: () => Promise<{ title: string; turns: Turn[] }>) => {
+    const api: AssistantApi = {
+      loadModels: vi.fn(async () => stateRows),
+      loadThreads: vi.fn(async () => []),
+      loadThread: vi.fn(thread ?? (async () => ({ title: 'Tråd', turns: [] }))),
+      loadCorpora: vi.fn(async () => [{ key: 'kudos', label: 'Kudos' }]),
+      loadFields: vi.fn(async () => []),
+      loadFacets: vi.fn(async () => []),
+      loadAbout: vi.fn(async () => undefined),
+      ask: script,
+    };
+    return api;
+  };
+
+  const done = (
+    answer: Partial<Extract<StreamEvent, { type: 'done' }>['answer']>,
+  ): StreamEvent => ({
+    type: 'done',
+    answer: {
+      id: 'a',
+      text: 'Svar [1].',
+      sources: [],
+      citations: [],
+      noAnswer: false,
+      taskId: 'task-1',
+      ...answer,
+    },
+  });
+
+  const layout = withSetting(fromTemplate('knowledge-assistant'), 'chat', 'refine', true).layout;
+
+  const draw = (api: AssistantApi, now?: () => Date) =>
+    render(
+      <Assistant
+        api={api}
+        layout={layout}
+        service="ka"
+        tenant="digdir"
+        threadInUrl
+        {...(now ? { now } : {})}
+      />,
+    );
+
+  const ask = async (question: string) => {
+    const field = await screen.findByRole('textbox', { name: /^(Spørsmål til|Still et spørsmål)/ });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Send spørsmålet' })).toBeTruthy(),
+    );
+    fireEvent.change(field, { target: { value: question } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send spørsmålet' }));
+    });
+  };
+
+  const answered = () =>
+    waitFor(() => expect(document.querySelector('.uib-answer-text')).toBeTruthy());
+  const noSourcesNote = /Svaret har ingen kilder/;
+
+  describe('the answer states a reader can meet', () => {
+    it('a decline genki flags as no_answer gets no «no sources» note and no refine chips', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield done({ text: 'Kildene i Kudos dekker ikke dette.', noAnswer: true });
+        }),
+      );
+      await ask('Hva koster kantina?');
+      await answered();
+      expect(screen.getByText('Kildene i Kudos dekker ikke dette.')).toBeTruthy();
+      expect(screen.queryByText(noSourcesNote)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Kortere' })).toBeNull();
+    });
+
+    it('a decline genki does not flag yet still reads as an answer without sources', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield done({ text: 'Kildene i Kudos dekker ikke dette.' });
+        }),
+      );
+      await ask('Hva koster kantina?');
+      await answered();
+      expect(screen.getAllByText(noSourcesNote).length).toBeGreaterThan(0);
+    });
+
+    it('an answer with figures gets no refine chips, so a rewrite cannot drop its table', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield done({
+            text: 'Digdir hadde 1000 ansatte [1] (figur 1).',
+            sources,
+            figures: [figure],
+          });
+        }),
+      );
+      await ask('Hvor mange ansatte?');
+      await screen.findByRole('figure', { name: 'Ansatte' });
+      expect(screen.queryByRole('button', { name: 'Kortere' })).toBeNull();
+    });
+
+    it('an answer with sources and no figures keeps its refine chips, the type chip in the plural the profile gives', async () => {
+      const api = fake(async function* () {
+        yield { type: 'conversation', conversationId: 't-new' };
+        yield done({ sources: [...sources, { ...sources[0], index: 3, documentId: '3' }] });
+      });
+      render(
+        <Assistant
+          api={api}
+          layout={layout}
+          service="ka"
+          tenant="digdir"
+          profile={{ corpora: { kudos: { typePlurals: { Årsrapport: 'Årsrapporter' } } } }}
+        />,
+      );
+      await ask('Hva hindrer datadeling?');
+      expect(await screen.findByRole('button', { name: 'Kortere' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Bare årsrapporter' })).toBeTruthy();
+    });
+
+    it('stopping during the check keeps the draft, says it was not checked, and marks the step stopped', async () => {
+      draw(
+        fake(async function* (params) {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield { type: 'step', step: { tool: 'generate_response' } };
+          yield { type: 'text', text: 'Utkastet sier 1000 ansatte [1].' };
+          yield { type: 'step', step: { stage: 'answer-written' } };
+          yield { type: 'task', taskId: 'task-1' };
+          await new Promise<void>((_, reject) => {
+            const stop = () => reject(new DOMException('aborted', 'AbortError'));
+            if (params.signal.aborted) stop();
+            params.signal.addEventListener('abort', stop);
+          });
+        }),
+      );
+      await ask('Hvor mange ansatte?');
+      await screen.findByText('Kontrollerer svaret mot kildene …');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Avbryt genereringen' }));
+      });
+      expect(
+        await screen.findByText('Du stoppet kontrollen, så svaret er ikke sjekket mot kildene.'),
+      ).toBeTruthy();
+      expect(document.querySelector('.uib-answer-text')?.textContent).toContain('1000 ansatte');
+      expect(document.querySelector('.uib-approach-card')?.textContent).toContain('stoppet');
+    });
+
+    it('a run that fails marks the step it failed on as failed in Fremgangsmåte', async () => {
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield { type: 'step', step: { tool: 'search' } };
+          throw new Error('model_error');
+        }),
+      );
+      await ask('Hva er nytt?');
+      await waitFor(() =>
+        expect(document.querySelector('.uib-approach-card')?.textContent).toContain('feilet'),
+      );
+      quiet.mockRestore();
+    });
+
+    it('a check skipped for time shows in Fremgangsmåte', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield { type: 'step', step: { tool: 'generate_response' } };
+          yield { type: 'step', step: { stage: 'time-budget', reason: 'finalize' } };
+          yield done({ sources });
+        }),
+      );
+      await ask('Hva er nytt?');
+      await answered();
+      expect(document.querySelector('.uib-approach-card')?.textContent).toContain(
+        'Hoppet over kontrollen, tiden var ute',
+      );
+    });
+
+    it('keeps fetching a reloaded question genki says is still running past the default deadline', async () => {
+      const asked = Date.UTC(2026, 11, 9, 12);
+      let reads = 0;
+      const api = fake(
+        async function* () {},
+        async () => {
+          reads += 1;
+          return {
+            title: 'Tråd',
+            turns: [{ id: 'q', question: 'Lang analyse?', askedAt: asked, running: true }],
+          };
+        },
+      );
+      history.replaceState(null, '', '/?t=t-1');
+      draw(api, () => new Date(asked + 20 * 60_000));
+      expect(await screen.findByRole('button', { name: 'Hent på nytt' })).toBeTruthy();
+      await waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 7_000 });
+    }, 10_000);
+  });
+
+  describe('«Om deg» when genki does not answer', () => {
+    const view = (): MemoryView => ({
+      offers: { about: true, learn: true },
+      about: { role: 'Rådgiver' },
+      remember: true,
+      memories: [],
+    });
+    const memoryApi = (over: Partial<MemoryApi> = {}): MemoryApi => ({
+      load: vi.fn(async () => view()),
+      saveAbout: vi.fn(async () => {}),
+      setRemember: vi.fn(async () => {}),
+      edit: vi.fn(async () => {}),
+      forget: vi.fn(async () => {}),
+      forgetAll: vi.fn(async () => {}),
+      ...over,
+    });
+
+    it('says a rejected save was not saved, and keeps what the reader typed', async () => {
+      const api = memoryApi({ saveAbout: vi.fn(async () => Promise.reject(new Error('500'))) });
+      const { result } = renderHook(() => useUserMemory(api, 'ka'));
+      await waitFor(() => expect(result.current).toBeDefined());
+      act(() => result.current?.changeAbout({ role: 'Seniorrådgiver' }, 0));
+      await waitFor(() => expect(result.current?.failed).toBe('save'));
+      expect(result.current?.about.role).toBe('Seniorrådgiver');
+    });
+
+    it('keeps the last good view when a later load fails, and says so', async () => {
+      const load = vi.fn(async () => view());
+      const api = memoryApi({ load });
+      const { result } = renderHook(() => useUserMemory(api, 'ka'));
+      await waitFor(() => expect(result.current).toBeDefined());
+      load.mockRejectedValueOnce(new Error('401'));
+      await act(async () => {
+        await result.current?.refresh();
+      });
+      expect(result.current?.about.role).toBe('Rådgiver');
+      expect(result.current?.failed).toBe('load');
+    });
   });
 });

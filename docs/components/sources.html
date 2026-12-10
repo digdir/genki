@@ -1059,11 +1059,24 @@
             <h2>What we have learned</h2>
             <ul>
               <li>
+                A 2023 annual report published in 2024 read as 2024. A source with
+                <code>concerned_year</code> now says «Gjelder 2023» before its publish date, in a
+                live answer as after a reload: the client keeps a source's publisher, type,
+                concerned year, lookup credit and own kind.
+              </li>
+              <li>
                 An answer from a data tool alone said «Svaret har ingen kilder», with its source
                 only as «Kilde» lines the model wrote (#700). The tool's result now gives its own
                 source, built from its data: «Oppslag» in «Kilder», cited like a document (#758).
                 The block's flattening of PDF tables to «a · b» is skipped for it, since its tables
                 are its own.
+              </li>
+              <li>
+                Kunnskapsassistenten held back answers from the Stortinget tool with «Jeg fant ikke
+                kilder». The tool had found cases, but the model's reply was empty, and the retry
+                started over from the question alone, without the tool's result or its
+                <code>[T1]</code>, so its answer could cite nothing. The retry now keeps the turn's
+                messages when a tool returned something citable.
               </li>
               <li>
                 An empty list of footnotes once counted as footnotes that all name excerpts, so an

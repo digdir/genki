@@ -311,13 +311,14 @@ export const createDefinitionSourcesModule =
         const principal = await mounted.authenticate(c.req.raw);
         if (!principal) return problem(c, 401, 'Unauthorized');
         if (principal.kind !== 'operator') return problem(c, 403, 'Forbidden');
-        return c.json(
-          await driftReport(
+        return c.json({
+          ...(await driftReport(
             deps.definitions,
             deps.plugins,
             readGitDefinitions(sources, platformTenant),
-          ),
-        );
+          )),
+          datasets: await deps.catalog.datasetDrift(),
+        });
       });
     },
   });

@@ -423,6 +423,24 @@ describe('conversation routes for frontends', () => {
     expect(stopped).toMatchObject({ text: 'Svaret begy', task: 't2', stopped: true });
   });
 
+  it('a stored decline keeps its no-answer flag', async () => {
+    const { send, store } = setup();
+    const { json } = await create(send, 'ka', 'u');
+    const owner = { tenant: '991825827', user: 'legacy-api-key|key-ka#u' };
+    await store.append(owner, json.conversation.id, { role: 'assistant', text: 'Hele svaret' });
+    await store.append(owner, json.conversation.id, {
+      role: 'assistant',
+      text: '',
+      task: 't2',
+      noAnswer: true,
+    });
+
+    const [whole, declined] = (await messagesOf(send, json.conversation.id)).slice(-2);
+
+    expect(whole).not.toHaveProperty('noAnswer');
+    expect(declined).toMatchObject({ text: '', task: 't2', noAnswer: true });
+  });
+
   it('returns a failed answer with the failure code its run ended with', async () => {
     const { send, store } = setup();
     const { json } = await create(send, 'ka', 'u');

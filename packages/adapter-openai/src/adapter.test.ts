@@ -35,6 +35,7 @@ import {
   type ModelEntry,
   type SourceRecord,
   type AskTurn,
+  assistantTurn,
   planOfParts,
 } from './index.js';
 
@@ -1122,6 +1123,11 @@ describe('plan turns and refine', () => {
   it('a plan part becomes the response plan', () => {
     expect(planOfParts([planPart(planOf(plan) as ResearchPlan)])).toEqual({ plan });
     expect(planOfParts([textPart('Svar')])).toEqual({});
+  });
+
+  it('a stored decline keeps its no-answer flag', () => {
+    expect(assistantTurn([textPart('  ')], 'task-1')).toMatchObject({ noAnswer: true });
+    expect(assistantTurn([textPart('Svar')], 'task-2')).not.toHaveProperty('noAnswer');
   });
 });
 

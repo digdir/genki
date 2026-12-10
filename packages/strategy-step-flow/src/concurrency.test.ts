@@ -161,7 +161,7 @@ describe('forEach concurrency', () => {
       },
     });
 
-  it('runs one item at a time when the preset caps kroner, so a run overshoots by one call at most', async () => {
+  it('runs items together when the preset caps kroner, since the cost meter reserves each call before it is sent', async () => {
     const { seen, blocks } = tracker();
 
     await run(
@@ -169,7 +169,96 @@ describe('forEach concurrency', () => {
       { data: { numbers: [0, 1, 2, 3] } },
     );
 
-    expect(seen.most).toBe(1);
+    expect(seen.most).toBe(4);
+  });
+
+  const paced = (onEach: (ctx: Parameters<Block['run']>[0]) => Promise<void>) => {
+    const block: Block<{ n: number }, Record<string, never>> = {
+      name: 'paced',
+      version: '1',
+      description: 'Take time or kroner, then give the number back',
+      input: z.looseObject({ n: z.number() }),
+      params: z.strictObject({}),
+      output: z.looseObject({ n: z.number() }),
+      run: async function* (ctx, input) {
+        yield* [];
+        await onEach(ctx);
+        return { n: input.n };
+      },
+    };
+    return builtinBlocks().register(block);
+  };
+
+  const pacedLoop = (budget: Record<string, number>) =>
+    flowFrom({
+      metadata: { tenant, id: 'paced' },
+      spec: {
+        purpose: 'Test',
+        technique: { purpose: 'answer', presets: [{ id: 'standard', default: true, budget }] },
+        steps: [
+          {
+            id: 'each',
+            onError: 'skip',
+            forEach: {
+              in: 'input.numbers',
+              as: 'number',
+              steps: [{ id: 'take', block: 'paced@1', input: { n: '{{number}}' } }],
+            },
+          },
+        ],
+      },
+    });
+
+  const skippedBy = (events: Parameters<typeof notices>[0]) =>
+    notices(events)
+      .filter((n) => n.kind === 'step' && n.status === 'skipped' && typeof n.item === 'number')
+      .map((n) => [n.item, n.reason]);
+
+  it('stops starting items when the time left would not cover one more and the steps after the loop, and keeps the finished ones', async () => {
+    let at = Date.parse('2026-12-09T10:00:00Z');
+    const blocks = paced(async () => {
+      at += 30_000;
+    });
+
+    const out = await run(
+      {
+        flows: [pacedLoop({ seconds: 120 })],
+        entry: 'paced@1',
+        blocks,
+        now: () => new Date(at),
+        strategy: { concurrency: 1 },
+      },
+      { data: { numbers: [0, 1, 2, 3, 4] } },
+    );
+
+    expect(out.task.status).toBe('completed');
+    expect(skippedBy(out.events)).toEqual([
+      [3, 'deadline'],
+      [4, 'deadline'],
+    ]);
+  });
+
+  it('stops starting items when the kroner left would not cover one more and the steps after the loop', async () => {
+    const blocks = paced(async (ctx) => {
+      await ctx.invocation.budget.charge({ costMicroNok: 2_000_000 });
+    });
+
+    const out = await run(
+      {
+        flows: [pacedLoop({ kr: 10 })],
+        entry: 'paced@1',
+        blocks,
+        budget: { costMicroNok: 10_000_000 },
+        strategy: { concurrency: 1 },
+      },
+      { data: { numbers: [0, 1, 2, 3, 4] } },
+    );
+
+    expect(out.task.status).toBe('completed');
+    expect(skippedBy(out.events)).toEqual([
+      [3, 'budget'],
+      [4, 'budget'],
+    ]);
   });
 
   it('keeps running items together when the preset caps only seconds', async () => {

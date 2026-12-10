@@ -82,20 +82,22 @@ const login = async () => {
   return auth;
 };
 
-/** Starts a new service on the new service page and waits for Oppsett. */
+/** The Verktøy section of Oppsett, where the tool pickers live. */
+const toolsSection = async () =>
+  (await screen.findByRole('heading', { level: 2, name: 'Verktøy' }, { timeout: 40_000 })).closest(
+    'section',
+  ) as HTMLElement;
+
+/** Starts a new service on the new service page and opens Katalog under Verktøy. */
 const openV3 = async (fetch: typeof globalThis.fetch) => {
   const auth = await login();
   window.location.hash = '#/services/new';
   render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByRole(
-    'heading',
-    { level: 2, name: 'Kunnskap og verktøy' },
-    { timeout: 40_000 },
-  );
-  const add = screen.queryByRole('button', { name: 'Legg til fra Katalog' });
-  if (add) fireEvent.click(add);
-  await screen.findByPlaceholderText('Søk i Katalog');
-  return auth;
+  const tools = await toolsSection();
+  const add = within(tools).queryByRole('button', { name: 'Legg til fra Katalog' });
+  if (add?.getAttribute('aria-expanded') === 'false') fireEvent.click(add);
+  await within(tools).findByPlaceholderText('Søk i Katalog');
+  return tools;
 };
 
 const names = [
@@ -107,13 +109,15 @@ const names = [
 ];
 
 describe('platform tools in the builder', { timeout: 90_000 }, () => {
-  it("offers the platform tools in the new service page's Legg til picker", async () => {
+  it('offers the platform tools in the Verktøy picker on the new service page', async () => {
     const { fetch, drafts } = platform({ strategy: 'agent-loop', flags: {} });
     const auth = await login();
     window.location.hash = '#/services/new';
     render(<App auth={auth} fetch={fetch} live />);
     const box = (
-      await screen.findByPlaceholderText('Søk i Katalog', undefined, { timeout: 40_000 })
+      await within(await toolsSection()).findByPlaceholderText('Søk i Katalog', undefined, {
+        timeout: 40_000,
+      })
     ).closest('.v3-setup-catalog') as HTMLElement;
     const group = await within(box).findByRole('list', { name: 'Plattformverktøy' });
 
@@ -121,7 +125,7 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     expect(sourceFacts.getAttribute('aria-disabled')).toBe('true');
     expect(
       document.getElementById(sourceFacts.getAttribute('aria-describedby') ?? '')?.textContent,
-    ).toBe('Legg til en dokumentsamling under Kunnskap og verktøy først.');
+    ).toBe('Legg til en dokumentsamling under Kunnskap først.');
     fireEvent.click(within(group).getByRole('button', { name: 'Legg til Statens organisasjon' }));
     await waitFor(() => expect(drafts.at(-1)?.tools).toEqual(['state-organisation@1']));
     expect(await screen.findByRole('button', { name: 'Fjern Statens organisasjon' })).toBeTruthy();
@@ -133,7 +137,7 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
       'agent-loop',
       'source-facts@1',
       'Fakta om kildene',
-      'Legg til en dokumentsamling under Kunnskap og verktøy først.',
+      'Legg til en dokumentsamling under Kunnskap først.',
     ],
   ])(
     'shows why a chosen platform tool cannot be used on the new service page (%s, %s)',
@@ -156,6 +160,8 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     });
     await openV3(fetch);
     window.location.hash = window.location.hash.replace(/\/setup.*$/, '/advanced/tools');
+    // Oppsett has a Verktøy heading too, so wait for Avansert first.
+    await screen.findByRole('navigation', { name: 'Avanserte innstillinger' });
     await screen.findByRole('heading', { level: 2, name: 'Verktøy' });
 
     const remove = await screen.findByRole(
@@ -167,7 +173,7 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     expect(window.location.hash).toMatch(/\/advanced\/tools$/);
   });
 
-  it('points source facts at Kunnskap og verktøy in the tool editor on the new service page', async () => {
+  it('points source facts at Kunnskap in the tool editor on the new service page', async () => {
     const { fetch } = platform({
       strategy: 'agent-loop',
       tools: ['source-facts@1'],
@@ -175,6 +181,8 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     });
     await openV3(fetch);
     window.location.hash = window.location.hash.replace(/\/setup.*$/, '/advanced/tools');
+    // Oppsett has a Verktøy heading too, so wait for Avansert first.
+    await screen.findByRole('navigation', { name: 'Avanserte innstillinger' });
     await screen.findByRole('heading', { level: 2, name: 'Verktøy' });
     fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy' }));
 
@@ -182,14 +190,14 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
       await screen.findByRole('button', { name: 'Fjern verktøyet Fakta om kildene' })
     ).closest('.item-row') as HTMLElement;
     expect(
-      within(editorRow).getByText('Legg til en dokumentsamling under Kunnskap og verktøy først.'),
+      within(editorRow).getByText('Legg til en dokumentsamling under Kunnskap først.'),
     ).toBeTruthy();
   });
 
   it("does not offer a platform tool in the new service page's picker on a strategy that cannot use it", async () => {
     const { fetch } = platform({ strategy: 'single-call', flags: {} });
-    await openV3(fetch);
-    const search = await screen.findByPlaceholderText('Søk i Katalog');
+    const tools = await openV3(fetch);
+    const search = await within(tools).findByPlaceholderText('Søk i Katalog');
     const box = search.closest('.v3-setup-catalog') as HTMLElement;
     expect(within(box).queryByRole('list', { name: 'Plattformverktøy' })).toBeNull();
     for (const name of names)

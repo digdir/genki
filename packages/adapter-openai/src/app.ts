@@ -189,7 +189,7 @@ export interface AskTurn {
   followUps?: string[];
   task?: string;
   stopped?: true;
-  noAnswer?: true;
+  noAnswer?: boolean;
   failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;

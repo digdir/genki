@@ -256,6 +256,7 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
       ...(input.engineSwitch === true && isEngineSwitchPublisher(principal)
         ? { movedBySwitch: true }
         : {}),
+      ...(Array.isArray(input.fields) ? { fields: input.fields.map(String) } : {}),
     });
     if (!result.ok)
       return {
@@ -663,6 +664,23 @@ export const datasetView = (item: CatalogItem) => {
       ? {}
       : { searchScope: (spec.searchScope as DatasetSearchScope | undefined) ?? 'tenant' }),
   };
+};
+
+const specFieldsOf: Record<string, string[]> = {
+  name: ['name'],
+  description: ['description'],
+  aliases: ['aliases'],
+  residency: ['residency'],
+  index: ['endpoint', 'options'],
+  collection: ['endpoint', 'options'],
+  endpoint: ['endpoint'],
+  embedding: ['embedding'],
+  facets: ['facets', 'filters'],
+  filters: ['filters'],
+  valueTypes: ['valueTypes'],
+  maxFacetValues: ['options'],
+  links: ['links'],
+  searchScope: ['searchScope'],
 };
 
 const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) => {
@@ -1093,6 +1111,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
         ...datasetSpec(parsed.data, adapterOf(scope, parsed.data.index.endpoint)),
         ...(keptTenants ? { tenants: keptTenants } : {}),
       },
+      fields: [...new Set(Object.keys(raw).flatMap((k) => specFieldsOf[k] ?? []))],
     });
     if (response.status !== 200) {
       await undoSource?.();

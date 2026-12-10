@@ -181,6 +181,23 @@ describe('postgres conversations', () => {
     expect(stopped).toMatchObject({ text: 'Svaret begy', task: 'task-8', stopped: true });
   });
 
+  it('a stored decline keeps its no-answer flag', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    await conversations.append(kari, created.id, { role: 'assistant', text: 'Hele svaret' });
+    await conversations.append(kari, created.id, {
+      role: 'assistant',
+      text: '',
+      task: 'task-9',
+      noAnswer: true,
+    });
+
+    const [whole, declined] = ((await conversations.messages(kari, created.id)) ?? []).slice(-2);
+
+    expect(whole).not.toHaveProperty('noAnswer');
+    expect(declined).toMatchObject({ text: '', task: 'task-9', noAnswer: true });
+  });
+
   it('keeps the sources of an answer with their index, title and url', async () => {
     const conversations = store();
     const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });

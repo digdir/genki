@@ -131,13 +131,13 @@ const model = (request: ChatRequest): string => {
       }),
     });
   if (request.jsonSchema?.name === 'answer_verdict') {
-    const segments = [...prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)].map((m) => ({
-      id: Number(m[1]),
-      claim: true,
-      supported: true,
-      excerpts: [...prompt.matchAll(/id="([^"]+)"/g)].map((x) => x[1] as string),
-    }));
-    return JSON.stringify({ segments, gaps: [] });
+    const sources = [...prompt.matchAll(/kind="source" id="([^"]+)"/g)].map((x) => x[1] as string);
+    return JSON.stringify({
+      supported: [...prompt.matchAll(/⟨(\d+)⟩/g)].map((m) => ({ id: Number(m[1]), sources })),
+      unsupported: [],
+      notClaims: [],
+      gaps: [],
+    });
   }
   return 'Evalueringene peker mot chat [1].';
 };
@@ -282,7 +282,7 @@ describe('deep research goes deep, not wide', () => {
     expect(figure?.table.rows.map((r) => r.document)).not.toContain('Bioteknologiloven');
     const screened = notices(out.events).find((n) => n.kind === 'screened');
     expect(screened?.dropped).toEqual([
-      { id: 'bio', title: 'Bioteknologiloven', reason: 'Annet tema.' },
+      { id: 'bio', title: 'Bioteknologiloven', reason: 'Annet tema.', judged: ['bio-hit'] },
     ]);
   });
 
@@ -294,7 +294,7 @@ describe('deep research goes deep, not wide', () => {
             verdicts: candidates(lastPrompt(request)).map(({ n }) => ({
               n,
               keep: false,
-              relevance: n / 10,
+              relevance: 0.2 + n / 10,
               reason: 'Usikker.',
             })),
           })

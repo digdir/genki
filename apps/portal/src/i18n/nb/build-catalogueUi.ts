@@ -229,8 +229,9 @@ export const catalogueUi = {
     excerpts: 'Hvor mange utdrag fra hvert dokument modellen ser når den siler.',
     excerptChars: 'Hvor mange tegn modellen ser av hvert utdrag når den siler.',
     keepWhenNone: 'Ville silingen tatt bort alt, beholdes så mange av de mest relevante.',
+    keepWhenNoneFloor: 'De som beholdes da, må minst ha denne relevansen.',
     mergeVersionsBy:
-      'Dokumenter med samme tittel og like verdier i disse feltene regnes som én, og den nyeste leses.',
+      'Dokumenter med like verdier i disse feltene og nesten samme tittel regnes som én, og den nyeste leses.',
     card: 'Når steget viser planen før kjøringen.',
     maxDocuments: 'Hvor mange dokumenter anslaget regner med.',
     baseKr:

@@ -24,6 +24,27 @@ const markers: AnswerMarker[] = cites.map((chunkId, i) => ({ marker: String(i + 
 const text = cites.map((_, i) => `Setning ${i + 1} [${i + 1}].`).join(' ');
 const { pairing } = readFootnotes(text, sources, markers);
 
+describe('a lookup in the Kildeliste', () => {
+  it('credits the data a lookup came from, also when it made no figure', () => {
+    const lookup: SourceDocument = {
+      index: 1,
+      title: 'Statsregnskapet',
+      documentId: 'tool:1',
+      kind: 'lookup',
+      credit: { text: 'Kilde: DFØ, NLOD.', url: 'https://dfo.no' },
+      excerpts: [{ chunkId: 'tool:1:1', text: 'Sum 12 mill.' }],
+    };
+    const found = readFootnotes(
+      'Summen er 12 mill. [1].',
+      [lookup],
+      [{ marker: '1', chunkId: 'tool:1:1' }],
+    );
+    const list = references([lookup], found.pairing);
+    expect(list[0]).toMatchObject({ credit: 'Kilde: DFØ, NLOD.', url: 'https://dfo.no' });
+    expect(referencesMarkdown(list, 'nb')).toContain('Kilde: DFØ, NLOD.');
+  });
+});
+
 describe('the Kildeliste', () => {
   it('lists each document once, with every footnote that cites it, sorted by the first', () => {
     const list = references(sources, pairing, { numberEachFootnote: true });
