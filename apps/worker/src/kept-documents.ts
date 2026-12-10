@@ -51,7 +51,7 @@ export interface KeptChunkWriter {
 export interface KeptReadDeps {
   store: KeptDocumentStore;
   blobs: Pick<BlobStore, 'list' | 'get'>;
-  /** The one intake's reader (`readUpload`): PDF through Docling or the text layer, Word through mammoth, HTML to its main text. */
+  /** The one intake's reader (`readUpload`): PDF, Word and HTML (#1527). */
   read(
     file: { bytes: Uint8Array; mediaType: string },
     deadline: number,

@@ -98,10 +98,7 @@ const problem = (
 /** Types a browser would run if it drew them: their original is only ever downloaded (#1527). */
 const downloadOnlyTypes = new Set([htmlType, xhtmlType]);
 
-/**
- * How an original is sent: HTML as an attachment, so a stored page never runs in genki's origin,
- * the rest inline for the client to open at a cited page (#1527).
- */
+/** HTML is sent as an attachment, never run in genki's origin; the rest inline for `#page=N` (#1527). */
 const disposition = (mediaType: string, name: string) => {
   const ascii = name.replace(/[^A-Za-z0-9._-]/g, '_');
   const how = downloadOnlyTypes.has(mediaType) ? 'attachment' : 'inline';
