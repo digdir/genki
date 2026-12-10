@@ -91,6 +91,23 @@ describe('planning a two-arm comparison', () => {
     expect(options.runName).toBe('arms-2026-12-10');
   });
 
+  it('takes the per-entity mode of the same service as the candidate arm', () => {
+    const options = parseArmsArgs(
+      ['--candidate-mode', 'per-entity', '--judge-model', 'foundry-mistral/mistral-large'],
+      today,
+    );
+    const plan = planArms([comparison], { smoke: true, pairwise: true });
+
+    expect(options.candidate).toEqual({
+      id: 'candidate',
+      model: 'ka-agent-test',
+      mode: 'per-entity',
+    });
+    expect(armsPreamble(options, plan, estimateArmsCost(plan)).join('\n')).toContain(
+      'candidate: ka-agent-test in mode per-entity',
+    );
+  });
+
   it('refuses to plan pairwise judging without a named judge', () => {
     expect(() => parseArmsArgs([], today)).toThrow('--judge-model');
   });

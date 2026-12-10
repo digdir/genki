@@ -198,7 +198,7 @@ const ask = { parts: [textPart('Hva sier årsrapportene om mål og resultater?')
 
 describe('the deep research presets at their most documents, on recorded call times', () => {
   it('has presets to check', () => {
-    expect(presets.map((p) => p.id)).toEqual(['standard', 'bred']);
+    expect(presets.map((p) => p.id)).toEqual(['standard', 'bred', 'per-entity']);
   });
 
   for (const preset of presets)

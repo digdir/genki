@@ -213,6 +213,14 @@ const nb = {
   baseSeconds: { label: 'Fast tid i anslaget (sekunder)' },
   secondsPerDocument: { label: 'Tid per dokument i anslaget (sekunder)' },
   screening: { label: 'Siling i anslaget' },
+  perEntity: { label: 'Én rad per virksomhet spørsmålet nevner' },
+  maxEntities: { label: 'Flest virksomheter som leses' },
+  entityColumn: { label: 'Navn på kolonnen med virksomheten' },
+  sourcesPerMissing: { label: 'Utdrag vist for en verdi som ikke er oppgitt' },
+  per: {
+    label: 'Hver rad er',
+    values: { documents: 'Et dokument', organisations: 'En virksomhet' },
+  },
   format: {
     label: 'Svarform',
     values: {
@@ -365,6 +373,14 @@ const en: Record<keyof typeof nb, LabelText> = {
   baseSeconds: { label: 'Fixed time in the estimate (seconds)' },
   secondsPerDocument: { label: 'Time per document in the estimate (seconds)' },
   screening: { label: 'Screening in the estimate' },
+  perEntity: { label: 'One row per organisation the question names' },
+  maxEntities: { label: 'Most organisations read' },
+  entityColumn: { label: 'Name of the organisation column' },
+  sourcesPerMissing: { label: 'Excerpts shown for a value that is not stated' },
+  per: {
+    label: 'Each row is',
+    values: { documents: 'A document', organisations: 'An organisation' },
+  },
   format: {
     label: 'Answer format',
     values: {
@@ -412,6 +428,7 @@ export const blockSchemaLabels: SchemaLabels = {
     'cell-check': title('Sjekk cellene mot kildene', 'Check the cells against the sources'),
     classify: title('Klassifiser', 'Classify'),
     documents: title('Hent dokumenter', 'Fetch documents'),
+    'entity-table': title('Tabell per virksomhet', 'Table per organisation'),
     'evidence-gate': title('Sjekk grunnlaget', 'Check the evidence'),
     extract: title('Hent ut felter', 'Extract fields'),
     model: title('Modellkall', 'Model call'),
