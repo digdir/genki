@@ -193,7 +193,9 @@ const readWebsiteEntry = async (
   entry: SitemapEntry,
 ): Promise<ReadDocument> => {
   if (options.fetchBody) {
-    const body = await options.fetchBody(entry);
+    // The bytes the first fetch kept for its parts, so the job after their wait fetches nothing (#1376).
+    const kept = await options.converter?.kept?.();
+    const body = kept ? { bytes: kept, contentType: 'text/html' } : await options.fetchBody(entry);
     return readDocument(
       {
         name: new URL(entry.loc).pathname,

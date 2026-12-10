@@ -13,6 +13,8 @@ import {
   withoutInlineImages,
 } from './cellar.js';
 import { hostPacer } from './host-pacer.js';
+import { ConversionPending } from './converter.js';
+import { keptPageConverter } from './kept-page.test-utils.js';
 import { metadataHash, planRun, type ListedDocument } from './document-records.js';
 import { knowledgeListingOf, pipelineSpec, sourceOf } from './pipeline-sources.js';
 import { memoryListingProgress, type ListingProgress } from './listing-progress.js';
@@ -862,6 +864,31 @@ describe('the cellar listing', () => {
     expect(doc.texts[0]).toContain('Beef shall be labelled.');
     expect(sent.map((s) => s.url)).toContain(at.replace('http:', 'https:'));
     expect(sent.map((s) => s.url)).not.toContain(at);
+  });
+
+  it('a page that waits on its parts is fetched once', async () => {
+    const at = 'https://publications.europa.eu/resource/cellar/0a1b.0001.03/DOC_1';
+    const { listed, access, sent } = await listAll({
+      works: [beefDecision],
+      texts: {
+        [beefDecision.celex]: { status: 303, location: at },
+        DOC_1: { body: ojAct({ '1': 'Beef shall be labelled.' }) },
+      },
+    });
+    const record = recordOf(listed, beefDecision.celex).record;
+    const { converter, derive } = keptPageConverter();
+    const listing = cellarListing(spec(), { access, signal, converter });
+    const listedRequests = sent.length;
+
+    // The first index job fetches the act (the 303 and the XHTML) and waits on its parts.
+    await expect(listing.load(record)).rejects.toThrow(ConversionPending);
+    expect(sent.length - listedRequests).toBe(2);
+    derive();
+
+    // The second reads the bytes the first kept: no paced request to CELLAR.
+    const doc = await listing.load(record);
+    expect(sent.length - listedRequests).toBe(2);
+    expect(doc.texts[0]).toContain('Beef shall be labelled.');
   });
 
   it('a redirect to another host is refused', async () => {

@@ -385,9 +385,12 @@ export const loadStortingetDocument = async (
         })),
     };
   };
+  // The bytes the first fetch kept for its parts, so the job after their wait asks Stortinget nothing (#1376).
+  const kept = await options.converter?.kept?.();
   let html: string;
   try {
-    if (record.kind === 'question') {
+    if (kept) html = new TextDecoder().decode(kept);
+    else if (record.kind === 'question') {
       const question = await copyOf(access).question(Number(record.id));
       if (!question?.answer) return document({ skip: 'unreachable' });
       html = questionHtml({ ...question, url: record.url });

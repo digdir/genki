@@ -103,7 +103,7 @@ ContainerAppConsoleLogs
 - `state register stale`, `state accounts stale`, `stortinget stale`: see below.
 - `queue stats` with a queue other than `knowledge.convert` whose `oldestQueuedSeconds` is over 1800: jobs wait and nothing takes them. The `queues` list names the server and queue. Check that the worker runs one healthy revision (`az containerapp revision list -n genai-<env>-worker -g <resource group> -o table`), and for the queue's handler in the worker's log.
 
-**A slow knowledge run.** Each worker logs `knowledge run progress` once a minute for each run it writes: `stored` documents and their `chunks` in that minute, and `active`, the run's index and fill jobs on that worker as the line is written. A job is active while it embeds and while it waits for its turn to write, since a generation takes one write at a time. `worker started` names the `version`, `knowledgeIndexConcurrency` (how many index jobs, and as many fill jobs, the worker works at once) and `knowledgePoolSize`. Few documents with many jobs active can be throttling or jobs waiting to write: `model call throttled` lines in the same minutes tell them apart.
+**A slow knowledge run.** Each worker logs `knowledge run progress` once a minute for each run it writes: `stored` documents and their `chunks` in that minute, and `active`, the run's index and fill jobs on that worker as the line is written. A job is active while it embeds and while it waits for its turn to write, since a generation takes one write at a time. `worker started` names the `version`, `knowledgeIndexConcurrency` (how many index jobs, and as many fill jobs, the worker works at once) and `knowledgePoolSize`. Few documents with many jobs active can be throttling or jobs waiting to write: `model call throttled` lines in the same minutes tell them apart. The line also sums the jobs that ended in the minute (issue 1376): `jobs`, `waiting` (those that ended waiting on their file's parts or conversion), `kept` (those that read the page their first fetch kept instead of fetching it again), and the time they spent in `fetchMs` (the source's fetch, its waits for the site's turn included), `embedMs` and `storeMs` (the generation's write, its wait for the write included). A minute whose `fetchMs` is most of the jobs' time is waiting on the source: look at the `host pacer` line, which the worker logs once a minute for each site it asked, with `requests` given a turn, `waitedMs` (their waits for their turns, summed) and `refused` (429 and 503 answers). One host with `requests` near 60 a minute and a `waitedMs` that grows is held at one request a second.
 
 ```kusto
 ContainerAppConsoleLogs
@@ -111,7 +111,7 @@ ContainerAppConsoleLogs
 | where TimeGenerated > ago(2h)
 | extend line = parse_json(Log)
 | where line.msg == 'knowledge run progress'
-| project TimeGenerated, run = tostring(line.run), dataset = tostring(line.dataset), stored = toint(line.stored), chunks = toint(line.chunks), active = toint(line.active)
+| project TimeGenerated, run = tostring(line.run), dataset = tostring(line.dataset), stored = toint(line.stored), chunks = toint(line.chunks), active = toint(line.active), jobs = toint(line.jobs), waiting = toint(line.waiting), kept = toint(line.kept), fetchMs = toint(line.fetchMs), embedMs = toint(line.embedMs), storeMs = toint(line.storeMs)
 | order by TimeGenerated asc
 ```
 

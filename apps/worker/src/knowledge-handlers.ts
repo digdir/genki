@@ -794,7 +794,7 @@ export const knowledgeWork = (
    * Blob storage as the page's native output, and their sha256 on the record as its first fetch.
    * None without a Blob container: the page is then read as text.
    */
-  const htmlPagesOf = (number: string): HtmlPages | undefined => {
+  const htmlPagesOf = (number: string, generation?: string): HtmlPages | undefined => {
     const outputs = deps.nativeOutputs;
     if (!outputs) return undefined;
     // The record as this job read it for its first fetch, so the fetch is kept at that change and
@@ -812,6 +812,18 @@ export const knowledgeWork = (
         const found = await record();
         if (found) await deps.records.keepFirstFetch?.(found, sha256);
       },
+      // The job after the parts wait reads the kept page instead of fetching it again (issue 1376);
+      // a record the generation holds is fetched, so a website's re-check still finds its 404.
+      ...(generation && outputs.read
+        ? {
+            read: async (sha256: string) => {
+              const found = await record();
+              if (!found || (await deps.records.held(found, generation))) return undefined;
+              return (await outputs.read?.(nativeOutputEntry({ sha256, ...htmlConverter })))
+                ?.output;
+            },
+          }
+        : {}),
     };
   };
 
@@ -833,7 +845,7 @@ export const knowledgeWork = (
           return;
         }
         // From here the job counts as active in the run's progress line.
-        const ended = deps.progress?.started({ id: run.id, dataset: run.dataset });
+        const jobProgress = deps.progress?.started({ id: run.id, dataset: run.dataset });
         try {
           const signal = job.signal;
           const { dataset } = await datasetOf(deps, run, signal);
@@ -852,13 +864,27 @@ export const knowledgeWork = (
                     run.pipeline,
                     recipeChunking(chunking),
                   );
-                  return storedConverter(
+                  const converter = storedConverter(
                     deps.converter ?? {},
                     conversions,
                     acceptedFor(chunking, kept),
                     fallbackFor(kept),
-                    readsHtmlParts(kept) ? htmlPagesOf(job.data.record) : undefined,
+                    readsHtmlParts(kept)
+                      ? htmlPagesOf(job.data.record, job.data.generation)
+                      : undefined,
                   );
+                  const keptPage = converter.kept;
+                  // A job that reads the kept page counts in the run's progress line (issue 1376).
+                  return keptPage
+                    ? {
+                        ...converter,
+                        kept: async () => {
+                          const bytes = await keptPage.call(converter);
+                          if (bytes) jobProgress?.kept();
+                          return bytes;
+                        },
+                      }
+                    : converter;
                 }
               : undefined,
           );
@@ -921,6 +947,7 @@ export const knowledgeWork = (
                 partsFrom = from ?? [];
                 fellBack = fallback ?? 0;
               },
+              ...(jobProgress ? { onStep: (step, ms) => jobProgress.took(step, ms) } : {}),
               ...(embedder ? { embedder } : {}),
               ...(conversions
                 ? {
@@ -975,8 +1002,9 @@ export const knowledgeWork = (
             deps.progress?.stored(run.id, chunks);
           }
           if (outcome === 'skipped') await deps.runs.report(run.id, { skipped: 1 }, 'add');
+          if (outcome === 'waiting') jobProgress?.waiting();
         } finally {
-          ended?.();
+          jobProgress?.ended();
         }
       },
       deps.admission,

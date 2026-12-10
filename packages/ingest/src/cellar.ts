@@ -1061,9 +1061,13 @@ export const loadCellarDocument = async (
   const http = accessOf(options.access ?? {});
   const source =
     record.part === 'articles' && record.consolidated ? record.consolidated.celex : record.celex;
+  // The bytes the first fetch kept for its parts, so the job after their wait asks CELLAR nothing (#1376).
+  const kept = await options.converter?.kept?.();
   let xhtml: string;
   try {
-    xhtml = xhtmlOfRecord(record, await fetchTexts(http, source, options.signal));
+    xhtml = kept
+      ? new TextDecoder().decode(kept)
+      : xhtmlOfRecord(record, await fetchTexts(http, source, options.signal));
   } catch (error) {
     if (error instanceof CellarNotFound) return document({ skip: 'unreachable' });
     if (error instanceof ResponseTooLarge) return document({ skip: 'too_large' });

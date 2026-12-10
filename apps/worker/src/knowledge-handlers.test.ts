@@ -731,6 +731,13 @@ describe('knowledge.ingest and knowledge.index', () => {
           stored: 1,
           chunks: expect.any(Number),
           active: 1,
+          // The job that stored has ended; the held one is still active.
+          jobs: 1,
+          waiting: 0,
+          kept: 0,
+          fetchMs: expect.any(Number),
+          embedMs: expect.any(Number),
+          storeMs: expect.any(Number),
         },
       ]);
       expect(lines[0]?.chunks).toBeGreaterThan(0);

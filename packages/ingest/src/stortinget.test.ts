@@ -8,6 +8,8 @@ import {
   type OwnedRecord,
 } from './document-records.js';
 import { hostPacer } from './host-pacer.js';
+import { ConversionPending } from './converter.js';
+import { keptPageConverter } from './kept-page.test-utils.js';
 import {
   stortingetListing,
   type StortingetAnsweredQuestion,
@@ -224,6 +226,28 @@ const byId = (listed: ListedDocument[], id: string | number) => {
 };
 
 describe('the stortinget source', () => {
+  it('a page that waits on its parts is fetched once', async () => {
+    const { listed } = await listAll();
+    const record = byId(listed, 'inns-202526-081s').record;
+    const current = '2026-2027';
+    const { request, asked } = fakeStortinget({ current, lists: defaultLists(current) });
+    const { converter, derive } = keptPageConverter();
+    const listing = stortingetListing(
+      { kind: 'stortinget' },
+      { access: { request, pacer: fakePacer(), copy: fakeCopy() }, converter, signal },
+    );
+    const before = asked.length;
+
+    await expect(listing.load(record)).rejects.toThrow(ConversionPending);
+    expect(asked.length - before).toBe(1);
+    derive();
+
+    const doc = await listing.load(record);
+    expect(asked.length - before).toBe(1);
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('Innst. 81 S');
+  });
+
   it('sessions from 2016-2017 are read as HTML and earlier sessions as XML', async () => {
     const lists = defaultLists('2026-2027');
     // An innstilling from 2016 on that Stortinget lists only as XML is read as XML.

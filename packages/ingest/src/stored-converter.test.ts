@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   acceptedConverters,
   acceptedPartsConverters,
@@ -163,6 +164,32 @@ describe('storedConverter for HTML parts (issue 1306)', () => {
 
     const parts = await readHtml([htmlParts(first)], pages);
     expect(parts).toMatchObject({ conversion: '7', sha256: first });
+  });
+
+  const keptBytes = (firstFetch: string | undefined, blob: Record<string, string>) =>
+    storedConverter({}, conversionsOf([]), acceptedPartsConverters, undefined, {
+      ...pagesOf(firstFetch).pages,
+      read: async (sha) =>
+        blob[sha] === undefined ? undefined : new TextEncoder().encode(blob[sha]),
+    }).kept?.();
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+
+  it('kept bytes that hash to the first fetch are read in place of a fetch', async () => {
+    const page = '<html><body><p>Kept.</p></body></html>';
+    const bytes = await keptBytes(sha(page), { [sha(page)]: page });
+    expect(new TextDecoder().decode(bytes)).toBe(page);
+  });
+
+  it('kept bytes whose hash differs from the first fetch are not read, and the page is fetched', async () => {
+    const page = '<html><body><p>Kept.</p></body></html>';
+    await expect(keptBytes(sha(page), { [sha(page)]: `${page} changed` })).resolves.toBeUndefined();
+  });
+
+  it('a record with no kept bytes at its current change is fetched', async () => {
+    const page = '<html><body><p>Kept.</p></body></html>';
+    // No first fetch at the record's change, or one whose bytes Blob storage no longer has.
+    await expect(keptBytes(undefined, { [sha(page)]: page })).resolves.toBeUndefined();
+    await expect(keptBytes(sha(page), {})).resolves.toBeUndefined();
   });
 
   it('a page over the parts limit is read as text and never kept in Blob storage', async () => {

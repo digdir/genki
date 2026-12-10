@@ -196,7 +196,7 @@ import {
 } from './upload-convert.js';
 import { startQueueStats } from './queue-stats.js';
 import { reconcileKnowledgeRuns } from './reconciler.js';
-import { runProgress } from './run-progress.js';
+import { hostProgress, runProgress } from './run-progress.js';
 import { scheduleUsagePolls, usagePollWork, type PolledSource } from './usage-poll.js';
 import { auditEntry, authoritativeDns, scheduleHostnameDns } from './hostname-dns.js';
 import { createWorker, ownTenantOnly, triggerLock } from './worker.js';
@@ -550,6 +550,8 @@ const knowledgeRunRecords = db
     )
   : undefined;
 const knowledgeProgress = runProgress(log);
+/** Each site's requests, waits and refusals, once a minute (issue 1376). */
+const hostRequestsProgress = hostProgress(hostRequests, log);
 // Converters' native output, in the Blob container CONVERSIONS_BLOB_URL names, or a folder locally (ADR 0042).
 const nativeOutputs = knowledgeWriter
   ? (
@@ -1475,6 +1477,7 @@ const stop = () => {
   shutdown.abort();
   queueStats?.stop();
   knowledgeProgress.stop();
+  hostRequestsProgress.stop();
   retention?.stop();
   exchangeRate?.stop();
   stateRegister?.stop();
