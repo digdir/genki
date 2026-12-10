@@ -10,8 +10,8 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@digdir/designsystemet-css": "^1.23.0",
-    "@digdir/designsystemet-react": "^1.23.0",
+    "@digdir/designsystemet-css": "^1.24.1",
+    "@digdir/designsystemet-react": "^1.24.1",
     "@digdir/designsystemet-theme": "^1.11.0",
     "@genai/adapter-a2a": "0.0.0",
     "@genai/adapter-mcp": "0.0.0",
@@ -23,6 +23,7 @@
     "@genai/composition": "0.0.0",
     "@genai/contracts": "0.0.0",
     "@genai/conversations": "0.0.0",
+    "@genai/crypto-policy": "0.0.0",
     "@genai/definitions": "0.0.0",
     "@genai/eval": "0.0.0",
     "@genai/guardrails": "0.0.0",
@@ -63,12 +64,12 @@
     "@genai/strategy-step-flow": "0.0.0",
     "@genai/ui-blocks": "0.0.0",
     "@hono/node-server": "^2.1.11",
-    "@hono/zod-openapi": "^1.6.3",
+    "@hono/zod-openapi": "^1.6.4",
     "chroma-js": "^3.3.0",
-    "hono": "^4.13.21",
-    "jose": "^6.2.12",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
+    "hono": "^4.13.23",
+    "jose": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
@@ -78,6 +79,6 @@
     "@genai/port-model": "0.0.0",
     "@types/chroma-js": "^3.1.3",
     "@types/jsdom": "^30.0.0",
-    "jsdom": "^30.1.2"
+    "jsdom": "^30.1.3"
   }
 }

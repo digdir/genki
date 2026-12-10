@@ -468,10 +468,16 @@ const record = (value: unknown): Record<string, unknown> =>
 
 const instructionsOf = (input: BuilderTurnInput) => {
   const spec = record(input.draft.spec);
+  const strategy = record(spec.strategy);
+  const main = Array.isArray(spec.languages) ? spec.languages[0] : undefined;
   const value =
     input.target === 'skill'
       ? spec.instructions
-      : record(record(spec.strategy).config).instructions;
+      : strategy.id === 'step-flow'
+        ? record(record(strategy.config).languageInstructions)[
+            typeof main === 'string' ? main : 'nb'
+          ]
+        : record(strategy.config).instructions;
   return typeof value === 'string' ? value : '';
 };
 

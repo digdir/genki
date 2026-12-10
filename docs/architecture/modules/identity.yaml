@@ -37,6 +37,13 @@ replaces:
   - module: auth
     how: Authentication and ABAC, now national identity and Altinn
 edges:
+  - to: crypto-policy
+    label: Algorithms by purpose
+    kind: call
+    target: call
+    witness:
+      file: packages/identity/src/api-keys.ts
+      imports: '@genai/crypto-policy'
   - to: i18n
     label: Mock login pages follow ui_locales
     kind: call

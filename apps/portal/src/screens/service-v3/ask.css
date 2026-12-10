@@ -177,3 +177,12 @@ ul.v3-ask-reason {
   font-size: var(--ds-font-size-3);
   color: var(--ds-color-neutral-text-subtle);
 }
+
+.v3-ask .v3-run-composer textarea {
+  max-block-size: 40vh;
+}
+
+.v3-ask-reply .v3-ask-more {
+  display: block;
+  margin-block-start: 6px;
+}

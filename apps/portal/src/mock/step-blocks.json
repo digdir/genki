@@ -304,7 +304,7 @@
                 "seconds": {
                   "type": "integer",
                   "minimum": 10,
-                  "maximum": 600,
+                  "maximum": 300,
                   "x-label": {
                     "nb": "Lengste tid (sekunder)",
                     "en": "Longest time (seconds)"
@@ -2061,9 +2061,12 @@
         },
         "fallback": {
           "type": "string"
+        },
+        "cut": {
+          "type": "boolean"
         }
       },
-      "required": ["text", "chunks", "sources", "citeBy", "fallback"],
+      "required": ["text", "chunks", "sources", "citeBy", "fallback", "cut"],
       "additionalProperties": {}
     }
   },
@@ -2858,6 +2861,38 @@
             }
           },
           "x-widget": "select"
+        },
+        "typeField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for dokumenttype",
+            "en": "Document type field"
+          },
+          "x-widget": "text"
+        },
+        "yearField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for år",
+            "en": "Year field"
+          },
+          "x-widget": "text"
+        },
+        "organisationFields": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Felt for virksomhet",
+            "en": "Organisation fields"
+          },
+          "x-widget": "list"
         }
       },
       "additionalProperties": false
@@ -2914,6 +2949,26 @@
           }
         },
         "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "searched": {
           "anyOf": [
             {
               "type": "array",
@@ -3063,6 +3118,18 @@
           "x-advanced": true,
           "x-widget": "number"
         },
+        "keepWhenNoneFloor": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "x-label": {
+            "nb": "Laveste relevans for dem som da beholdes",
+            "en": "Lowest relevance for those kept then"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
         "mergeVersionsBy": {
           "maxItems": 8,
           "type": "array",
@@ -3071,8 +3138,8 @@
             "minLength": 1
           },
           "x-label": {
-            "nb": "Slå sammen versjoner med samme tittel og felt",
-            "en": "Merge versions with the same title and fields"
+            "nb": "Slå sammen versjoner med like felt og nesten samme tittel",
+            "en": "Merge versions with the same fields and nearly the same title"
           },
           "x-advanced": true,
           "x-widget": "list"
@@ -3196,6 +3263,9 @@
               "type": "null"
             }
           ]
+        },
+        "cut": {
+          "type": ["boolean", "null"]
         }
       },
       "required": ["text"],

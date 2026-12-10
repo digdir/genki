@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Principal } from '@genai/contracts';
 import { createVault, piiCategories } from '@genai/guardrails';
 import type {
@@ -64,7 +65,7 @@ interface TryConfig {
 
 /** The digest a try keeps of its exchange, so a fixture recorded later can be held to it. */
 export const exchangeDigest = (exchange: WireExchange) =>
-  createHash('sha256').update(JSON.stringify(exchange)).digest('hex');
+  hasher('content').update(JSON.stringify(exchange)).digest('hex');
 
 export interface TryRecord {
   descriptor: string;

@@ -614,6 +614,39 @@ describe('openapi.json for a frontend', () => {
     }
   });
 
+  it('names every error code the chat route answers, and the 500 of a failed run with its failure_code', async () => {
+    const { request } = await boot();
+    const spec = (await (
+      await request('/openapi.json', undefined, undefined, { key: '' })
+    ).json()) as {
+      paths: Record<string, Record<string, { responses: Record<string, { description: string }> }>>;
+      components: { schemas: Record<string, { properties: Record<string, unknown> }> };
+    };
+    const responses = spec.paths['/v1/chat/completions']?.post?.responses ?? {};
+    const described = Object.values(responses)
+      .map((r) => r.description)
+      .join(' ');
+
+    for (const code of [
+      'invalid_plan',
+      'invalid_refine',
+      'invalid_keep',
+      'live_only',
+      'invalid_overrides',
+      'documents_not_accepted',
+      'answer_not_found',
+      'environment_not_found',
+      'environment_not_authorized',
+      'invoke_failed',
+    ])
+      expect(described, code).toContain(code);
+    expect(Object.keys(responses)).toContain('500');
+    expect(JSON.stringify(spec.components.schemas.V1RunError)).toContain('failure_code');
+    expect(Object.keys(spec.components.schemas.ChatResponse?.properties ?? {})).toEqual(
+      expect.arrayContaining(['no_answer', 'notice', 'clarification']),
+    );
+  });
+
   it('gives the chat route a request body with model, messages and input, and a response with sources', async () => {
     const { request } = await boot();
     const text = await (await request('/openapi.json', undefined, undefined, { key: '' })).text();

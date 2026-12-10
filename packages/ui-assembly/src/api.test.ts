@@ -724,6 +724,88 @@ describe('the excerpt markers a service names', () => {
     expect((await reloadTurn({}))?.status).toBe('complete');
   });
 
+  it('keeps a stored decline a decline after reload, whichever spelling genki stores it under', async () => {
+    expect(
+      (await reloadTurn({ text: 'Kildene dekker ikke dette.', noAnswer: true }))?.noAnswer,
+    ).toBe(true);
+    expect(
+      (await reloadTurn({ text: 'Kildene dekker ikke dette.', no_answer: true }))?.noAnswer,
+    ).toBe(true);
+    expect(await reloadTurn({ text: 'Svar.' })).not.toHaveProperty('noAnswer');
+  });
+
+  it('reads a stored source’s concerned year, and a lookup’s credit', async () => {
+    const answer = await reloadTurn({
+      sources: [
+        { index: 1, title: 'Årsrapport', document_id: 'd1', concerned_year: 2023, excerpts: [] },
+        {
+          index: 2,
+          title: 'Statsregnskapet',
+          document_id: 'tool:1',
+          kind: 'lookup',
+          credit: { text: 'DFØ', licence: 'NLOD', url: 'javascript:alert(1)' },
+          excerpts: [],
+        },
+      ],
+    });
+    expect(answer?.sources?.[0]?.concernedYear).toBe(2023);
+    expect(answer?.sources?.[1]?.credit).toEqual({ text: 'DFØ', licence: 'NLOD' });
+  });
+
+  it('marks the last question running while genki says its run goes on', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Ventetid', tags: [], created: 1 },
+          messages: [
+            {
+              id: 'q',
+              role: 'user',
+              text: 'Ventetid?',
+              created: 1,
+              chunks: [],
+              runState: 'running',
+            },
+          ],
+        }),
+      ),
+    );
+    expect((await api().loadThread('t1')).turns[0]?.running).toBe(true);
+  });
+
+  it('shows the same question asked again later, with other turns between, as two exchanges', async () => {
+    const message = (id: string, role: 'user' | 'assistant', text: string) => ({
+      id,
+      role,
+      text,
+      created: Number(id.slice(1)),
+      chunks: [],
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Ventetid', tags: [], created: 1 },
+          messages: [
+            message('m1', 'user', 'Hva er fristen?'),
+            message('m2', 'assistant', 'Første svar.'),
+            message('m3', 'user', 'Hvem bestemmer?'),
+            message('m4', 'assistant', 'Direktoratet.'),
+            message('m5', 'user', 'Hva er fristen?'),
+            message('m6', 'assistant', 'Andre svar.'),
+          ],
+        }),
+      ),
+    );
+    const { turns } = await api().loadThread('t1');
+    expect(turns.map((t) => t.answer?.text)).toEqual([
+      'Første svar.',
+      'Direktoratet.',
+      'Andre svar.',
+    ]);
+  });
+
   it('shows a stored answer’s follow-up questions when the thread is opened again', async () => {
     expect(
       (await reloadTurn({ followUps: ['Hva med 2024?', 'Hvem har ansvaret?', 7] }))?.followUps,

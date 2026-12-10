@@ -1,29 +1,19 @@
-export const ML_DSA_ALGORITHMS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'] as const;
+import {
+  defaultVerifyAlgorithms,
+  jwsAlgorithms,
+  mlDsaAlgorithms,
+  ownSigningAlgorithm,
+} from '@genai/crypto-policy';
 
-export const SIGNING_ALGORITHMS = [
-  'RS256',
-  'RS384',
-  'RS512',
-  'PS256',
-  'PS384',
-  'PS512',
-  'ES256',
-  'ES384',
-  'ES512',
-  'Ed25519',
-  'EdDSA',
-  ...ML_DSA_ALGORITHMS,
-] as const;
+export const ML_DSA_ALGORITHMS = mlDsaAlgorithms;
+
+export const SIGNING_ALGORITHMS = jwsAlgorithms;
 
 export type SigningAlgorithm = (typeof SIGNING_ALGORITHMS)[number];
 
-export const DEFAULT_SIGNING_ALGORITHMS: readonly SigningAlgorithm[] = [
-  'RS256',
-  'ML-DSA-65',
-  'ML-DSA-87',
-];
+export const DEFAULT_SIGNING_ALGORITHMS: readonly SigningAlgorithm[] = defaultVerifyAlgorithms;
 
-export const OWN_SIGNING_ALGORITHM: SigningAlgorithm = 'ML-DSA-87';
+export const OWN_SIGNING_ALGORITHM: SigningAlgorithm = ownSigningAlgorithm;
 
 export const ISSUER_SIGNING_SETTINGS = {
   ansattporten: 'ANSATTPORTEN',

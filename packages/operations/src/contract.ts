@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { isDeepStrictEqual } from 'node:util';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -428,7 +428,7 @@ const keptInMemory = (typed: boolean) => {
     keep: async (ctx, body) => {
       const path = `contract/${bodies.size + 1}`;
       bodies.set(path, body);
-      return { tenant: ctx.tenant, path, sha256: createHash('sha256').update(body).digest('hex') };
+      return { tenant: ctx.tenant, path, sha256: hasher('content').update(body).digest('hex') };
     },
   };
   const encoded = (value: unknown): unknown => {

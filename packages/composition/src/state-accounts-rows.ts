@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { appendVersion, platformScope, type ConfigEntryStore } from './config-store.js';
 import type { GuardedRequest } from './exchange-rates.js';
 import {
@@ -47,7 +47,7 @@ export interface AccountsSync {
 export const isFinalRead = (year: number, at: Date, lastPeriod: number) =>
   lastPeriod === year * 100 + 12 && at.getTime() >= Date.UTC(year + 1, 4, 1);
 
-const hashOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const hashOf = (bytes: Uint8Array) => hasher('content').update(bytes).digest('hex');
 
 const accountColumns = [
   'Periode',

@@ -26,6 +26,7 @@ export interface SourceDocument {
   publishedAt?: string | undefined;
   documentType?: string | undefined;
   publisher?: string | undefined;
+  concernedYear?: number | undefined;
   /** A host's own line under the title, instead of the block's. */
   meta?: readonly string[] | undefined;
   /**
@@ -33,6 +34,7 @@ export interface SourceDocument {
    * that ends with the data's cite line and credit (#758).
    */
   kind?: 'lookup' | undefined;
+  credit?: { text: string; licence?: string | undefined; url?: string | undefined } | undefined;
   /** The person's own file: «conversation» for one sent in this chat, «kept» for a kept one (#1377). */
   own?: 'conversation' | 'kept' | undefined;
 }

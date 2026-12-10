@@ -133,7 +133,7 @@ export interface Script {
   sufficiency?: ((prompt: string) => string)[];
   smallTalk?: (message: string) => string;
   verify?: (request: ChatRequest) => string | ChatResult;
-  final?: string | ChatResult;
+  final?: string | ChatResult | Step;
   deltas?: string[];
   failFirst?: Error;
   capabilities?: ModelCapability[];
@@ -193,7 +193,10 @@ export const models = (scripts: Record<string, Script>, stream = false) => {
         }
         if (request.messages.at(-1)?.content === exhaustionNudge) {
           seen.push({ model: ref.id, kind: 'final', request });
-          const final = script.final ?? 'Beste svar ut fra det jeg fant.';
+          const final =
+            typeof script.final === 'function'
+              ? await script.final(request, ctx.signal)
+              : (script.final ?? 'Beste svar ut fra det jeg fant.');
           return typeof final === 'string' ? result(final) : final;
         }
         seen.push({ model: ref.id, kind: 'synth', request });

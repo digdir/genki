@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   demoBriefMaxChars,
   demoVoiceOf,
@@ -162,7 +163,7 @@ export interface PreviewSpec {
 }
 
 export const previewIdOf = (voice: string, text: string, respell?: Record<string, string>) =>
-  createHash('sha256')
+  hasher('content')
     .update(JSON.stringify([voice, text, respell ?? {}]))
     .digest('hex')
     .slice(0, 16);

@@ -1,6 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import {
+  closeSync,
+  fstatSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,18 +16,22 @@ import {
   confirmedFindings,
   hasEvidence,
   mergeCandidates,
+  generateKeys,
   open,
   publicKeys,
   report,
   runRecord,
+  SEAL_FORMAT,
   seal,
   sealable,
   stepOutcomes,
   structuredOutput,
+  SUITES,
   unfinishedSteps,
   verdict,
   type Candidate,
   type Finding,
+  type Sealed,
 } from './security-sweep.ts';
 
 const candidate = (over: Partial<Candidate> = {}): Candidate => ({
@@ -41,9 +53,9 @@ const finding = (over: Partial<Finding> = {}): Finding => ({
   ...over,
 });
 
-const rsa = (bits = 3072) =>
+const rsa = () =>
   generateKeyPairSync('rsa', {
-    modulusLength: bits,
+    modulusLength: 3072,
     publicKeyEncoding: { type: 'spki', format: 'pem' },
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   });
@@ -191,27 +203,91 @@ describe('what is sealed when the coordinator did not finish', () => {
 });
 
 describe('sealing the findings', () => {
-  const alice = rsa();
-  const bob = rsa();
+  const alice = generateKeys();
+  const bob = generateKeys();
 
-  it('can be opened by every maintainer key it was sealed to, and by no other key', () => {
+  const flip = (b64: string) => {
+    const bytes = Buffer.from(b64, 'base64');
+    bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 1;
+    return bytes.toString('base64');
+  };
+
+  it("a finding sealed to a hybrid key opens only with that recipient's private key", () => {
     const sealed = seal('secret report', publicKeys(`${alice.publicKey}\n${bob.publicKey}`));
     expect(open(sealed, alice.privateKey)).toBe('secret report');
     expect(open(sealed, bob.privateKey)).toBe('secret report');
-    expect(() => open(sealed, rsa().privateKey)).toThrow('not one the findings were sealed to');
+    expect(() => open(sealed, generateKeys().privateKey)).toThrow(
+      'not one the findings were sealed to',
+    );
     expect(JSON.stringify(sealed)).not.toContain('secret report');
   });
 
-  it('refuses a sealed report that was changed', () => {
-    const sealed = seal('secret report', publicKeys(alice.publicKey));
-    const data = Buffer.from(sealed.data, 'base64');
-    data[0] = (data[0] ?? 0) ^ 1;
-    expect(() => open({ ...sealed, data: data.toString('base64') }, alice.privateKey)).toThrow();
+  it('an RSA-only recipient key is refused, naming the hybrid key to generate', () => {
+    const refusal = /hybrid X25519 \+ ML-KEM-1024 key, but an RSA key was given.*keygen/;
+    expect(() => publicKeys(rsa().publicKey)).toThrow(refusal);
+    expect(() => publicKeys(`${alice.publicKey}\n${rsa().publicKey}`)).toThrow(refusal);
+    const pqOnly = generateKeyPairSync('ml-kem-1024').publicKey.export({
+      type: 'spki',
+      format: 'pem',
+    });
+    expect(() => publicKeys(String(pqOnly))).toThrow('a ml-kem-1024 key was given');
+    expect(() => publicKeys('')).toThrow('no public key');
   });
 
-  it('refuses to start without a public key, or with a weak one', () => {
-    expect(() => publicKeys('')).toThrow('no public key');
-    expect(() => publicKeys(rsa(2048).publicKey)).toThrow('at least 3072 bits');
+  it('a sweep public key holding X25519 only, or ML-KEM only, is refused', () => {
+    const spki = (type: 'x25519' | 'ml-kem-1024') =>
+      generateKeyPairSync(type as 'x25519').publicKey.export({ type: 'spki', format: 'der' });
+    const part = (der: Buffer) => {
+      const length = Buffer.alloc(2);
+      length.writeUInt16BE(der.length);
+      return Buffer.concat([length, der]);
+    };
+    const armored = (...parts: Buffer[]) =>
+      `-----BEGIN GENKI SWEEP PUBLIC KEY-----\n${Buffer.concat([Buffer.from([SEAL_FORMAT]), ...parts.map(part)]).toString('base64')}\n-----END GENKI SWEEP PUBLIC KEY-----\n`;
+    const x25519 = spki('x25519');
+    const mlkem = spki('ml-kem-1024');
+    expect(() => publicKeys(armored(x25519, mlkem))).not.toThrow();
+    for (const key of [armored(x25519, x25519), armored(mlkem, mlkem)])
+      expect(() => publicKeys(key)).toThrow('must hold x25519 and ml-kem-1024');
+    for (const key of [armored(x25519), armored(mlkem), armored(x25519, Buffer.alloc(0))])
+      expect(() => publicKeys(key)).toThrow();
+  });
+
+  it('tampering with any part of the envelope fails to open', () => {
+    const sealed = seal('secret report', publicKeys(`${alice.publicKey}\n${bob.publicKey}`));
+    const [first, second] = sealed.recipients;
+    if (!first || !second) throw new Error('expected two recipients');
+    const tampered: Sealed[] = [
+      { ...sealed, iv: flip(sealed.iv) },
+      { ...sealed, tag: flip(sealed.tag) },
+      { ...sealed, data: flip(sealed.data) },
+      { ...sealed, data: `${sealed.data} ` },
+      { ...sealed, recipients: [first] },
+      { ...sealed, recipients: [second, first] },
+      ...(['id', 'classical', 'postQuantum', 'key'] as const).flatMap((field) => [
+        { ...sealed, recipients: [{ ...first, [field]: flip(first[field]) }, second] },
+        { ...sealed, recipients: [first, { ...second, [field]: flip(second[field]) }] },
+      ]),
+      { ...sealed, schema: 'digdir.security-sweep.sealed/v1' as Sealed['schema'] },
+      { ...sealed, extra: 'x' } as Sealed,
+    ];
+    for (const changed of tampered) expect(() => open(changed, alice.privateKey)).toThrow();
+  });
+
+  it('the envelope carries its format byte, and an unknown byte is refused', () => {
+    const sealed = seal('secret report', publicKeys(alice.publicKey));
+    expect(sealed.format).toBe(SEAL_FORMAT);
+    expect(SUITES[SEAL_FORMAT]).toEqual({
+      classical: 'x25519',
+      postQuantum: 'ml-kem-1024',
+      hash: 'sha256',
+      aead: 'aes-256-gcm',
+    });
+    for (const format of [0, 2, 255, '1'])
+      expect(() => open({ ...sealed, format } as Sealed, alice.privateKey)).toThrow(
+        'unknown sealed format',
+      );
+    expect(() => generateKeys(2)).toThrow('unknown sealed format 2');
   });
 });
 
@@ -347,7 +423,7 @@ describe('the sweep commands in the workflow', () => {
         execution({ findings: [finding({ evidence: `apps/api/src/a.ts:40 logs ${secret}` })] }),
       ),
     );
-    const key = rsa();
+    const key = generateKeys();
     const sealed = run('seal', dir, {
       COORDINATE_EXECUTION: coordinator,
       SWEEP_PUBLIC_KEYS: key.publicKey,
@@ -373,7 +449,7 @@ describe('the sweep commands in the workflow', () => {
     expect(run('merge', dir, {}).stdout).toBe('count=1\n');
     const coordinator = join(dir, 'claude-execution-output.json');
     writeFileSync(coordinator, JSON.stringify(execution({}, { subtype: 'error_max_turns' })));
-    const key = rsa();
+    const key = generateKeys();
     const sealed = run('seal', dir, {
       COORDINATE_EXECUTION: coordinator,
       SWEEP_PUBLIC_KEYS: key.publicKey,
@@ -393,7 +469,7 @@ describe('the sweep commands in the workflow', () => {
   it('seal writes the outcome of every model step into the run record', () => {
     const dir = mkdtempSync(join(tmpdir(), 'sweep-'));
     const sealed = run('seal', dir, {
-      SWEEP_PUBLIC_KEYS: rsa().publicKey,
+      SWEEP_PUBLIC_KEYS: generateKeys().publicKey,
       SHA: 'a'.repeat(40),
       OUTCOMES: 'tenancy=success rights=failure secrets=success coordinate=skipped',
     });
@@ -426,7 +502,10 @@ describe('the sweep commands in the workflow', () => {
       JSON.stringify(execution({ candidates: [candidate()] }, { total_cost_usd: 2 })),
     );
     expect(run('merge', dir, {}).stdout).toBe('count=1\n');
-    const sealed = run('seal', dir, { SWEEP_PUBLIC_KEYS: rsa().publicKey, SHA: 'a'.repeat(40) });
+    const sealed = run('seal', dir, {
+      SWEEP_PUBLIC_KEYS: generateKeys().publicKey,
+      SHA: 'a'.repeat(40),
+    });
     expect(sealed.status, sealed.stderr).toBe(0);
     expect(JSON.parse(readFileSync(join(dir, 'security-sweep-run.json'), 'utf8')).cost_usd).toBe(8);
   });
@@ -435,7 +514,7 @@ describe('the sweep commands in the workflow', () => {
     const dir = mkdtempSync(join(tmpdir(), 'sweep-'));
     const summary = join(dir, 'summary.md');
     const outcomes =
-      'keys=success login=success tenancy=failure tenancy_retry=failure rights=success secrets=success coordinate=success merge=success seal=success';
+      'keys=success probe=success login=success tenancy=failure tenancy_retry=failure rights=success secrets=success coordinate=success merge=success seal=success store=success';
     const result = run('verdict', dir, { GITHUB_STEP_SUMMARY: summary, OUTCOMES: outcomes });
     expect(result.status).toBe(1);
     expect(readFileSync(summary, 'utf8')).toBe(`${verdict(outcomes).summary}\n`);
@@ -444,7 +523,7 @@ describe('the sweep commands in the workflow', () => {
 
 describe('the verdict at the end of the job', () => {
   const complete =
-    'keys=success login=success tenancy=success rights=success secrets=success coordinate=success merge=success seal=success';
+    'keys=success probe=success login=success tenancy=success rights=success secrets=success coordinate=success merge=success seal=success store=success';
 
   it('a complete run ends the job in success and says the findings are sealed', () => {
     expect(verdict(complete)).toEqual({
@@ -483,10 +562,39 @@ describe('the verdict at the end of the job', () => {
 
   it('a run whose Azure login failed ends the job in failure', () => {
     const result = verdict(
-      'keys=success login=failure tenancy=skipped rights=skipped secrets=skipped coordinate=skipped merge=success seal=success',
+      'keys=success probe=success login=failure tenancy=skipped rights=skipped secrets=skipped coordinate=skipped merge=success seal=success store=success',
     );
     expect(result.ok).toBe(false);
     expect(result.summary).toMatch(/^Azure login failure; 1 of 4 steps finished, tenancy skipped/);
+  });
+
+  it('a run whose sealed findings could not be stored ends the job in failure and says so', () => {
+    const result = verdict(complete.replace('store=success', 'store=failure'));
+    expect(result.ok).toBe(false);
+    expect(result.summary).toBe(
+      '4 of 4 steps finished; findings sealed but not stored (store failure), and not kept anywhere.',
+    );
+    expect(verdict(complete.replace(' store=success', '')).summary).toMatch(
+      /sealed but not stored \(store did not run\), and not kept anywhere\.$/,
+    );
+  });
+
+  it('sealed findings that could not be stored are kept as a sealed artifact, so nothing is lost', () => {
+    const result = verdict(
+      complete.replace('store=success', 'store=failure') + ' fallback=success',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.summary).toBe(
+      '4 of 4 steps finished; findings sealed but not stored (store failure), kept as a sealed artifact of this run instead.',
+    );
+  });
+
+  it('a run whose store check failed before the models ends the job in failure and says so', () => {
+    const result = verdict(
+      'keys=success probe=failure login=skipped tenancy=skipped rights=skipped secrets=skipped coordinate=skipped merge=success seal=success',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.summary).toMatch(/^store check failure; Azure login skipped; 1 of 4 steps/);
   });
 
   it('a run without a key to seal to ends the job in failure and says nothing was sealed', () => {
@@ -495,5 +603,63 @@ describe('the verdict at the end of the job', () => {
     expect(result.summary).toBe(
       'key check failure; Azure login did not run; 0 of 4 steps finished, tenancy did not run, rights did not run, secrets did not run, coordinate did not run, merge did not run; nothing was sealed.',
     );
+  });
+});
+
+describe('a maintainer key', () => {
+  const script = join(import.meta.dirname, 'security-sweep.ts');
+  const node = (args: string[]) =>
+    spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+
+  it('keygen writes the private key 0600 and refuses to overwrite one', () => {
+    const keyPath = join(mkdtempSync(join(tmpdir(), 'key-')), 'genki', 'sweep.pem');
+    const made = node(['keygen', keyPath]);
+    expect(made.status, made.stderr).toBe(0);
+    expect(made.stdout).not.toContain('PRIVATE KEY');
+    const fd = openSync(keyPath, 'r');
+    try {
+      const { mode, size } = fstatSync(fd);
+      expect(mode & 0o777).toBe(0o600);
+      const contents = () => {
+        const buffer = Buffer.alloc(size);
+        readSync(fd, buffer, 0, size, 0);
+        return buffer.toString('utf8');
+      };
+      const privateKey = contents();
+      const sealed = seal('secret report', publicKeys(made.stdout));
+      expect(open(sealed, privateKey)).toBe('secret report');
+      const again = node(['keygen', keyPath]);
+      expect(again.status).not.toBe(0);
+      expect(again.stderr).toContain('EEXIST');
+      expect(fstatSync(fd).size).toBe(size);
+      expect(contents()).toBe(privateKey);
+    } finally {
+      closeSync(fd);
+    }
+  });
+
+  it('keys refuses to start the sweep without a hybrid key, a private store and the identity that writes to it', () => {
+    const keys = (env: Record<string, string>) =>
+      spawnSync(process.execPath, [script, 'keys'], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', ...env },
+      });
+    const ready = {
+      SWEEP_PUBLIC_KEYS: generateKeys().publicKey,
+      SWEEP_STORAGE_ACCOUNT: 'genaitestdata1',
+      SWEEP_WRITER_CLIENT_ID: randomUUID(),
+      SWEEP_TENANT_ID: randomUUID(),
+    };
+    expect(keys(ready).status, keys(ready).stderr).toBe(0);
+    const without = (name: keyof typeof ready) =>
+      keys(Object.fromEntries(Object.entries(ready).filter(([k]) => k !== name)));
+    expect(without('SWEEP_STORAGE_ACCOUNT').stderr).toContain('SECURITY_SWEEP_STORAGE_ACCOUNT');
+    for (const name of ['SWEEP_WRITER_CLIENT_ID', 'SWEEP_TENANT_ID'] as const) {
+      const refused = without(name);
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain('SECURITY_SWEEP_WRITER_CLIENT_ID');
+      expect(refused.stderr).toContain('SECURITY_SWEEP_TENANT_ID');
+    }
+    expect(keys({ ...ready, SWEEP_PUBLIC_KEYS: rsa().publicKey }).stderr).toContain('keygen');
   });
 });

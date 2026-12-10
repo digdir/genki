@@ -654,6 +654,8 @@ export const sourceRecord = (c: FlowChunk) => ({
   ...(c.version === undefined ? {} : { version: c.version }),
   ...(c.concernedYear === undefined ? {} : { concernedYear: c.concernedYear }),
   ...(c.own === undefined ? {} : { own: c.own }),
+  ...(c.kind === undefined ? {} : { kind: c.kind }),
+  ...(c.credit === undefined ? {} : { credit: c.credit }),
 });
 
 const answerParams = z.strictObject({ sources: z.enum(['read', 'cited']).default('read') });

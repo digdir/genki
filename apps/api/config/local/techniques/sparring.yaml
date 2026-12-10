@@ -50,7 +50,6 @@ spec:
         query: '{{input.query}}'
         history: '{{input.history}}'
         plan: '{{input.plan}}'
-        refine: '{{input.refine}}'
       params: { mode: '{{settings.plan}}' }
     - id: by-mode
       switchOn: route.next
@@ -60,32 +59,6 @@ spec:
             - id: shown
               block: answer@1
               input: { text: '{{route.text}}' }
-        - when: refine
-          steps:
-            - id: rewrite
-              block: refine@1
-              input: { query: '{{input.query}}', refine: '{{input.refine}}' }
-            - id: checked
-              switchOn: rewrite.chunks.length
-              cases:
-                - when: 0
-                  steps:
-                    - id: uncovered
-                      block: answer@1
-                      input: { text: '{{rewrite.fallback}}' }
-              else:
-                - id: check
-                  block: source-check@1
-                  input:
-                    text: '{{rewrite.text}}'
-                    chunks: '{{rewrite.chunks}}'
-                    query: '{{input.query}}'
-                - id: refined
-                  block: answer@1
-                  input:
-                    text: '{{check.text ?? rewrite.fallback}}'
-                    chunks: '{{rewrite.chunks}}'
-                    citations: '{{check.citations}}'
         - when: run
           steps:
             - id: run

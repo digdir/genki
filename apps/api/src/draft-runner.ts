@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   answerOf,
   fieldInput,
@@ -504,7 +504,7 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
       typeof serviceId === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(serviceId)
         ? `${serviceId}/`
         : '';
-    const id = `${draftCapabilityPrefix}${input.origin}/${segment}${createHash('sha256')
+    const id = `${draftCapabilityPrefix}${input.origin}/${segment}${hasher('content')
       .update(
         `${input.tenant}/${(definition as { metadata: { id: string } }).metadata.id}/${Date.now()}/${Math.random()}`,
       )

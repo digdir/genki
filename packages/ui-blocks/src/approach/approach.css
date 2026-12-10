@@ -29,6 +29,21 @@
     font-size: var(--genai-approach-step-status-font-size, var(--ds-font-size-2));
     font-weight: var(--genai-approach-step-status-font-weight, var(--ds-font-weight-regular));
   }
+  .uib-approach-step-flag {
+    display: inline-flex;
+    vertical-align: middle;
+    margin-inline-end: var(--genai-approach-step-spacing, var(--ds-size-1));
+    color: var(--genai-approach-mark-warning-color, var(--ds-color-warning-text-subtle));
+  }
+  li[data-status='failed'] > .uib-approach-step-flag {
+    color: var(--genai-approach-mark-failed-color, var(--ds-color-danger-text-subtle));
+  }
+  li[data-status='stopped'] > .uib-approach-step-status {
+    color: var(--genai-approach-mark-warning-color, var(--ds-color-warning-text-subtle));
+  }
+  li[data-status='failed'] > .uib-approach-step-status {
+    color: var(--genai-approach-mark-failed-color, var(--ds-color-danger-text-subtle));
+  }
   .uib-approach-step-description {
     margin: var(--genai-approach-step-spacing, var(--ds-size-1)) 0 0;
     color: var(--genai-approach-step-description-color, var(--ds-color-neutral-text-subtle));
@@ -215,6 +230,21 @@
       var(--ds-color-neutral-surface-tinted)
     );
     color: var(--genai-approach-mark-pending-color, var(--ds-color-neutral-text-subtle));
+  }
+
+  .uib-approach-list
+    > li:is([data-status='warning'], [data-status='stopped'])
+    > .uib-approach-mark {
+    background: var(
+      --genai-approach-mark-warning-background,
+      var(--ds-color-warning-surface-tinted)
+    );
+    color: var(--genai-approach-mark-warning-color, var(--ds-color-warning-text-subtle));
+  }
+
+  .uib-approach-list > li[data-status='failed'] > .uib-approach-mark {
+    background: var(--genai-approach-mark-failed-background, var(--ds-color-danger-surface-tinted));
+    color: var(--genai-approach-mark-failed-color, var(--ds-color-danger-text-subtle));
   }
 
   .uib-approach-entry {

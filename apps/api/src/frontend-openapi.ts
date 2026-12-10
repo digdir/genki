@@ -15,6 +15,27 @@ const V1Error = z
   })
   .openapi('V1Error');
 
+const V1RunError = z
+  .object({
+    error: z.object({
+      message: z.string(),
+      type: z.string(),
+      param: z.string().nullable(),
+      code: z
+        .string()
+        .describe('`invoke_failed` for a run that failed, `internal_error` otherwise.'),
+      failure_code: z
+        .string()
+        .optional()
+        .describe(
+          'Why the run failed: `model_error`, `deadline_exceeded`, `cancelled`, `strategy_error` or a code the run reported.',
+        ),
+      model_failed: z.boolean().optional(),
+    }),
+    conversation_id: z.string().optional(),
+  })
+  .openapi('V1RunError');
+
 export const v1ErrorContent = { 'application/json': { schema: V1Error } };
 const v1Error = (description: string) => ({ description, content: v1ErrorContent });
 
@@ -275,6 +296,12 @@ const AnswerMarker = z.object({
   chunk_id: z.string(),
   document: z.string(),
   quote: TextQuote.optional(),
+  quotes: z
+    .array(TextQuote)
+    .optional()
+    .describe(
+      'Every place the answer cites this excerpt with its own words, when there are two or more; `quote` is the first.',
+    ),
 });
 
 const FigureText = z.object({ nb: z.string(), en: z.string() });
@@ -502,8 +529,24 @@ const ChatResponse = z
     plan: ResearchPlan.optional().describe(
       'A plan instead of an answer: the text is one lead line. A stream sends it in a chunk of its own before the one with `finish_reason: stop`.',
     ),
-    no_answer: z.boolean().optional(),
-    notice: z.string().optional(),
+    no_answer: z
+      .boolean()
+      .optional()
+      .describe(
+        "True when the run found no answer: the text is empty, or it is the service's own words for declining. Show no sources warning, refine choices or follow-ups for it.",
+      ),
+    notice: z
+      .string()
+      .optional()
+      .describe(
+        "With `no_answer`: the text to show, the service's own decline when it wrote one, else «Fant ikke noe svar.».",
+      ),
+    clarification: z
+      .object({ question: z.string(), options: z.array(z.string()) })
+      .optional()
+      .describe(
+        'A clarifying question instead of an answer: `question` is also the text, and `options` the choices to offer as buttons, empty when the person should write. A stream sends it in a chunk of its own before the one with `finish_reason: stop`.',
+      ),
     table: z
       .object({
         columns: z.array(z.object({ key: z.string(), label: z.string() })),
@@ -612,6 +655,12 @@ const StoredMessage = z
       .describe(
         'Assistant messages whose run was cancelled: `text` is what the run had made by then, without sources. A stopped answer is left out of the history later questions get.',
       ),
+    noAnswer: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Assistant messages where the service found no answer, as `no_answer` marked it when it streamed.',
+      ),
     failure: z
       .object({ code: z.string() })
       .optional()
@@ -684,16 +733,32 @@ export const frontendRoutes: RouteConfig[] = [
         },
       },
       400: v1Error(
-        'invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable, invalid_research, research_off, invalid_mode, mode_off',
+        'invalid_input, invalid_filters, invalid_version, invalid_environment, invalid_documents, documents_not_accepted, missing_model, missing_messages, invalid_messages, invalid_conversation_id, invalid_overrides, no_dataset_scope, conversations_unavailable, live_only, invalid_plan, invalid_refine, invalid_keep, invalid_research, research_off, invalid_mode, mode_off',
       ),
       401: v1Error('Invalid or missing credentials'),
-      403: v1Error('The credential may not reach the service or dataset'),
-      404: v1Error('model_not_found, agent_not_found, conversation_not_found'),
-      409: v1Error('version_not_found'),
+      403: v1Error(
+        'agent_disabled, agent_not_authorized, mode_not_authorized, dataset_not_authorized, environment_not_authorized',
+      ),
+      404: v1Error(
+        'model_not_found, agent_not_found, mode_not_allowed, conversation_not_found, answer_not_found',
+      ),
+      409: v1Error('version_not_found, environment_not_found'),
       413: v1Error('document_too_large, request_too_large'),
-      429: v1Error('mode_limit_reached, research_limit_reached'),
       415: v1Error('unsupported_document_type'),
       422: v1Error('document_encrypted, document_no_text, document_too_long'),
+      429: {
+        description:
+          'mode_limit_reached, research_limit_reached as V1Error; the monthly token quota as application/problem+json with a `retry-after` header.',
+        content: {
+          ...v1ErrorContent,
+          'application/problem+json': { schema: FrontendProblem },
+        },
+      },
+      500: {
+        description:
+          'A run that failed without streaming (`invoke_failed`, with `failure_code`), or a question that could not be stored (`internal_error`). A streamed run that fails ends its stream with `finish_reason: "error"` and the same `error` object instead.',
+        content: { 'application/json': { schema: V1RunError } },
+      },
       503: v1Error('service_paused'),
       504: v1Error('document_conversion_timeout'),
     },
@@ -732,7 +797,7 @@ export const frontendRoutes: RouteConfig[] = [
     path: '/v1/tasks/{task}/stream',
     summary: 'Pick up a dropped answer stream where it stopped',
     description:
-      'The same `chat.completion.chunk` frames as a streamed `POST /v1/chat/completions`, for a run the caller started there in a conversation. Every frame after the opening one carries its number in the answer as its SSE `id`; send the last one you got as `Last-Event-ID` (or `after`), and the numbered frames up to it are left out. Follows a run on another instance until it ends or 330 s pass, then ends with `deadline_exceeded`.',
+      'The same `chat.completion.chunk` frames as a streamed `POST /v1/chat/completions`, for a run the caller started there in a conversation. Every frame after the opening one carries its number in the answer as its SSE `id`; send the last one you got as `Last-Event-ID` (or `after`), and the numbered frames up to it are left out. Follows a run on another instance until it ends or 330 s pass, then ends with `failure_code: "still_running"`: the run goes on, so read the conversation again later.',
     request: {
       params: z.object({
         task: z.string().openapi({ param: { name: 'task', in: 'path' } }),
@@ -964,7 +1029,9 @@ export const frontendRoutes: RouteConfig[] = [
     },
     responses: {
       201: json(z.object({ project: UserProject }), 'Made'),
-      400: frontendProblem('invalid_length, or a value of the wrong type'),
+      400: frontendProblem(
+        'invalid_length, goal_has_personal_data (an ID number, phone, email or account number in the goal), or a value of the wrong type',
+      ),
       401: frontendProblem('Invalid or missing credentials'),
     },
   }),
@@ -992,7 +1059,9 @@ export const frontendRoutes: RouteConfig[] = [
     },
     responses: {
       200: json(z.object({ project: UserProject }), 'Changed'),
-      400: frontendProblem('unknown_field, invalid_length, or a value of the wrong type'),
+      400: frontendProblem(
+        'unknown_field, invalid_length, goal_has_personal_data (an ID number, phone, email or account number in the goal), or a value of the wrong type',
+      ),
       401: frontendProblem('Invalid or missing credentials'),
       404: frontendProblem('project_not_found'),
     },

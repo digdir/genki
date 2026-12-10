@@ -1,4 +1,4 @@
-import { createHash, createHmac } from 'node:crypto';
+import { hasher, hmacFor } from '@genai/crypto-policy/node';
 import { Hono, type Context } from 'hono';
 import { resourceId } from './claims.js';
 import { platformRightsFromActions, type PlatformRight } from './platform-rights.js';
@@ -13,19 +13,98 @@ export interface OrgPerson {
   id: string;
   name: string;
   rights: PlatformRight[];
+  formerIds?: string[];
 }
 
 export interface AltinnPeople {
   list(org: string): Promise<OrgPerson[]>;
 }
 
-export type PersonKey = (personId: string) => string;
+export interface PersonKey {
+  (personId: string): string;
+  all?(personId: string): string[];
+}
+
+export interface PersonKeySecret {
+  version: number;
+  secret: string;
+}
+
+const personKeyEnv = 'ACCESS_PERSON_KEY_SECRET';
+const personKeyActiveEnv = `${personKeyEnv}_ACTIVE`;
+const maxPersonKeyVersion = 0xffff;
+
+const isPersonKeyVersion = (version: number) =>
+  Number.isInteger(version) && version >= 1 && version <= maxPersonKeyVersion;
+
+const personKeyOf = (secret: string, version: number, personId: string) => {
+  const id = hmacFor('personKey', secret).update(personId).digest('base64url').slice(0, 22);
+  return version === 1 ? id : `${version}.${id}`;
+};
 
 /** A pseudonymous id for a person, so neither the portal nor the stores see a national identity number. */
-export const personKeys =
-  (secret: string): PersonKey =>
-  (personId) =>
-    createHmac('sha256', secret).update(personId).digest('base64url').slice(0, 22);
+export const personKeys = (
+  secrets: string | readonly PersonKeySecret[],
+  active?: number,
+): PersonKey => {
+  const list = typeof secrets === 'string' ? [{ version: 1, secret: secrets }] : secrets;
+  if (list.length === 0) throw new Error(`${personKeyEnv} is not set`);
+  const byVersion = new Map<number, string>();
+  for (const { version, secret } of list) {
+    if (!isPersonKeyVersion(version))
+      throw new Error('a person key version is a whole number from 1 to 65535');
+    if (byVersion.has(version)) throw new Error(`person key version ${version} is set twice`);
+    const same = [...byVersion].find(([, other]) => other === secret);
+    if (same)
+      throw new Error(`person key version ${version} is the same secret as version ${same[0]}`);
+    byVersion.set(version, secret);
+  }
+  const current = active ?? Math.max(...byVersion.keys());
+  const secret = byVersion.get(current);
+  if (secret === undefined) throw new Error(`the active person key version ${current} is not set`);
+  const older = [...byVersion.keys()].filter((v) => v !== current).sort((a, b) => b - a);
+  const key = (personId: string) => personKeyOf(secret, current, personId);
+  return Object.assign(key, {
+    all: (personId: string) => [
+      key(personId),
+      ...older.map((v) => personKeyOf(byVersion.get(v) as string, v, personId)),
+    ],
+  });
+};
+
+export const personKeySecretsFromEnv = (env: Readonly<Record<string, string | undefined>>) => {
+  const secrets: PersonKeySecret[] = [];
+  for (const [name, raw] of Object.entries(env)) {
+    if (raw === undefined || name === personKeyActiveEnv) continue;
+    const secret = raw;
+    if (name === personKeyEnv) secrets.push({ version: 1, secret });
+    else if (name.startsWith(`${personKeyEnv}_`) && raw.trim()) {
+      const suffix = name.slice(personKeyEnv.length + 1);
+      if (!/^\d+$/.test(suffix)) continue;
+      const version = Number(suffix);
+      if (String(version) !== suffix || !isPersonKeyVersion(version) || version === 1)
+        throw new Error(
+          `${name} is not a person key setting: version 1 is ${personKeyEnv}, later ones ${personKeyEnv}_2 to ${personKeyEnv}_${maxPersonKeyVersion}`,
+        );
+      secrets.push({ version, secret });
+    }
+  }
+  const named = env[personKeyActiveEnv]?.trim();
+  if (!named) return { secrets };
+  const active = Number(named);
+  if (String(active) !== named || !isPersonKeyVersion(active))
+    throw new Error(
+      `${personKeyActiveEnv} must be a person key version from 1 to ${maxPersonKeyVersion}`,
+    );
+  if (!secrets.some((s) => s.version === active))
+    throw new Error(`${personKeyActiveEnv} names version ${active}, whose secret is not set`);
+  return { secrets, active };
+};
+
+const formerIdsOf = (key: PersonKey, personId: string) => {
+  const former = key.all?.(personId).slice(1) ?? [];
+  return former.length > 0 ? { formerIds: former } : {};
+};
 
 const byName = (a: OrgPerson, b: OrgPerson) => a.name.localeCompare(b.name, 'nb');
 
@@ -44,6 +123,7 @@ export const peopleFromTestData = (
             .filter((party) => party.orgno === org)
             .map((party) => ({
               id: options.key(person.pid),
+              ...formerIdsOf(options.key, person.pid),
               name: person.name,
               rights: platformRightsFromActions(rightsFor(data, party, options.resource)),
             })),
@@ -53,7 +133,7 @@ export const peopleFromTestData = (
 };
 
 const uuidOf = (text: string) => {
-  const hex = createHash('sha256').update(text).digest('hex');
+  const hex = hasher('content').update(text).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 };
 
@@ -251,6 +331,7 @@ export const httpAltinnPeople = (options: HttpAltinnPeopleOptions): AltinnPeople
       }
       const listed = await inBatches([...people.values()], options.concurrency ?? 8, async (p) => ({
         id: options.key(p.pid),
+        ...formerIdsOf(options.key, p.pid),
         name: p.name,
         rights: platformRightsFromActions(await actionsOf(org, party, p.uuid)),
       }));

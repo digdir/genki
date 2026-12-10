@@ -1,4 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Principal } from '@genai/contracts';
 import type { BffSessionStore } from '../bff/sessions.js';
 
@@ -58,7 +59,7 @@ export interface CodeRow {
 export const randomToken = () => randomBytes(32).toString('base64url');
 
 export const hash = (purpose: string, value: string) =>
-  createHash('sha256').update(`design-connector:${purpose}\u0000${value}`).digest('hex');
+  hasher('secretDigest').update(`design-connector:${purpose}\u0000${value}`).digest('hex');
 
 export const sameHash = (a: string, b: string) =>
   a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));

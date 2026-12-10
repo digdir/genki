@@ -1,4 +1,5 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { aeadOpen, aeadSeal, hasher, sessionSeal } from '@genai/crypto-policy/node';
 import type { RecorderSession } from './recorder.js';
 
 export interface BffSessionRow {
@@ -50,7 +51,7 @@ export interface SessionPayload {
 
 export const newSessionId = () => randomBytes(32).toString('base64url');
 
-export const sessionIdHash = (id: string) => createHash('sha256').update(id).digest('hex');
+export const sessionIdHash = (id: string) => hasher('secretDigest').update(id).digest('hex');
 
 export const parsePayload = (payload: string): SessionPayload | undefined => {
   try {
@@ -127,20 +128,22 @@ export class InMemoryBffSessions implements BffSessionStore {
   }
 
   async seal(tenant: string, purpose: string, plaintext: string) {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', this.#key, iv);
-    cipher.setAAD(Buffer.from(`bff:${tenant}:${purpose}`));
-    const body = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-    return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
+    return aeadSeal(
+      sessionSeal,
+      this.#key,
+      plaintext,
+      Buffer.from(`bff:${tenant}:${purpose}`),
+    ).toString('base64url');
   }
 
   async open(tenant: string, purpose: string, sealed: string) {
     try {
-      const raw = Buffer.from(sealed, 'base64url');
-      const decipher = createDecipheriv('aes-256-gcm', this.#key, raw.subarray(0, 12));
-      decipher.setAAD(Buffer.from(`bff:${tenant}:${purpose}`));
-      decipher.setAuthTag(raw.subarray(12, 28));
-      return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString();
+      return aeadOpen(
+        sessionSeal,
+        this.#key,
+        Buffer.from(sealed, 'base64url'),
+        Buffer.from(`bff:${tenant}:${purpose}`),
+      ).toString();
     } catch {
       return undefined;
     }

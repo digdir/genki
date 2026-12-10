@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Confinement, Principal } from '@genai/contracts';
 import {
   admittedCredentialScope,
@@ -83,7 +83,8 @@ const usedWithin = (lastUsedAt: string | undefined, now: Date, ms: number) => {
   return Number.isFinite(last) && now.getTime() - last >= 0 && now.getTime() - last < ms;
 };
 
-export const apiKeyDigest = (key: string) => createHash('sha256').update(key, 'utf8').digest('hex');
+export const apiKeyDigest = (key: string) =>
+  hasher('secretDigest').update(key, 'utf8').digest('hex');
 
 export interface LegacyCredential {
   digest: string;

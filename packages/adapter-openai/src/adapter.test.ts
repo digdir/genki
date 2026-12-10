@@ -35,6 +35,7 @@ import {
   type ModelEntry,
   type SourceRecord,
   type AskTurn,
+  assistantTurn,
   planOfParts,
 } from './index.js';
 
@@ -426,7 +427,7 @@ describe('/v1/chat/completions', () => {
           ],
         },
         {
-          source: { name: 'Årsrapport', id: 'c2', url: 'chunk:c2' },
+          source: { name: 'Årsrapport', id: 'c2', url: '' },
           document: ['Uten tittel'],
           metadata: [{ source: 'c2', chunk_id: 'c2', name: 'Årsrapport' }],
           excerpt: 'Uten tittel',
@@ -498,7 +499,7 @@ describe('/v1/chat/completions', () => {
     expect(frames.at(-1)).toBe('[DONE]');
     for (const chunk of chunks) {
       expect(chunk).toMatchObject({
-        id: 'chatcmpl-fixed',
+        id: `chatcmpl-${response.headers.get('genai-task')}`,
         object: 'chat.completion.chunk',
         model: 'kunnskapsassistenten__stream',
       });
@@ -631,7 +632,7 @@ describe('/v1/chat/completions', () => {
     ]);
   });
 
-  it('reports a failed run as a 500 server_error, and as finish_reason error when streaming', async () => {
+  it('reports a failed run as a 500 server_error, and when streaming ends with finish_reason error and no error text as content', async () => {
     const { post } = setup();
     const blocking = await post('/v1/chat/completions', {
       model: 'kunnskapsassistenten__broken',
@@ -655,7 +656,7 @@ describe('/v1/chat/completions', () => {
         model_failed: false,
       },
     });
-    expect(chunks.at(-2)?.choices[0]?.delta.content).toBe('Error: the service failed');
+    expect(chunks.some((c) => c.choices[0]?.delta.content !== undefined)).toBe(false);
     expect(chunks.at(-1)?.choices[0]?.finish_reason).toBe('error');
     expect(chunks.at(-1)).toMatchObject({
       error: { code: 'invoke_failed', failure_code: 'strategy_error', model_failed: false },
@@ -1123,6 +1124,11 @@ describe('plan turns and refine', () => {
     expect(planOfParts([planPart(planOf(plan) as ResearchPlan)])).toEqual({ plan });
     expect(planOfParts([textPart('Svar')])).toEqual({});
   });
+
+  it('a stored decline keeps its no-answer flag', () => {
+    expect(assistantTurn([textPart('  ')], 'task-1')).toMatchObject({ noAnswer: true });
+    expect(assistantTurn([textPart('Svar')], 'task-2')).not.toHaveProperty('noAnswer');
+  });
 });
 
 describe('/api/tools', () => {
@@ -1553,7 +1559,7 @@ describe('AI marking and version pinning', () => {
 });
 
 describe('sources people can open', () => {
-  it('cites the link the knowledge layer gave and no Kudos link for a bare numeric id', () => {
+  it('cites the link the knowledge layer gave, no Kudos link for a bare numeric id, and an empty legacy url instead of a chunk id', () => {
     const search = 'https://kudos.dfo.no/dokumenter?query=Tildelingsbrev%202025';
     const bundle = citationBundle([
       { chunkId: 'k1', title: 'Tildelingsbrev 2025', document: '330296', url: search },
@@ -1561,7 +1567,7 @@ describe('sources people can open', () => {
     ]);
 
     expect(bundle.citations).toEqual([search]);
-    expect(bundle.sources[1]?.source.url).toBe('chunk:a1');
+    expect(bundle.sources[1]?.source.url).toBe('');
     expect(bundle.sources[1]).not.toHaveProperty('url');
   });
 

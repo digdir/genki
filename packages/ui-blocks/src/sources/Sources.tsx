@@ -571,6 +571,9 @@ export const useSourceSubtitle = (source: SourceDocument): string => {
   if (isToolResult(source)) return t('sources.toolResult');
   return [
     sourceDataset(source),
+    source.concernedYear
+      ? t('sources.concerns', { year: String(source.concernedYear) })
+      : undefined,
     published && !Number.isNaN(published.getTime())
       ? t('sources.published', { date: f.date(published, 'long') })
       : undefined,

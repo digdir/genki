@@ -55,8 +55,10 @@ import {
   excerptOf,
   fieldsOf,
   lookupOf,
+  answeredNothing,
   noAnswerMarker,
-  noAnswerOf,
+  orphanMarkersOf,
+  SOURCES_MIME,
   provenanceOf,
   sourcesOf,
   type AnswerMarker,
@@ -187,6 +189,7 @@ export interface AskTurn {
   followUps?: string[];
   task?: string;
   stopped?: true;
+  noAnswer?: boolean;
   failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
@@ -569,15 +572,21 @@ const failureMessage = (events: Event[], error: unknown) => {
   return reported?.message ?? (error instanceof Error ? error.message : 'Agent invocation failed.');
 };
 
+export class StillRunning extends Error {}
+
+export const streamId = (task: string) => `chatcmpl-${task}`;
+
 const failureError = (events: Event[], error: unknown) => {
   const reported = events.find((e) => e.type === 'kernel.error')?.data as
     { code?: unknown } | undefined;
   const modelFailed = isModelError(error);
   const code = modelFailed
     ? 'model_error'
-    : typeof reported?.code === 'string'
-      ? reported.code
-      : runErrorCode(error);
+    : error instanceof StillRunning
+      ? 'still_running'
+      : typeof reported?.code === 'string'
+        ? reported.code
+        : runErrorCode(error);
   const body = errorBody('invoke_failed', failureMessage(events, error), 500);
   return { error: { ...body.error, failure_code: code, model_failed: modelFailed } };
 };
@@ -845,7 +854,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       if (ended.status === 'failed') return () => settle?.reject(new Error('The run failed.'));
       if (signal.aborted || Date.now() >= until)
         return () =>
-          settle?.reject(new KernelError('deadline_exceeded', 'The run did not end in time.'));
+          settle?.reject(
+            new StillRunning('The run is still going. Read the conversation again later.'),
+          );
       return undefined;
     };
     async function* events() {
@@ -910,8 +921,14 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     if (after !== undefined && !(Number.isSafeInteger(after) && after >= 0))
       return fail(c, 'invalid_event_id', 'The last event id is not a run event.', 400);
     const run = followed(principal, found, c.req.raw.signal);
+    const entries = await resolver.list(principal).catch(() => []);
+    const asked =
+      entries.find(
+        (e) => e.capability === found.service.capability.id && e.default && !e.aliasOf,
+      ) ?? entries.find((e) => e.capability === found.service.capability.id && !e.aliasOf);
+    const version = Number(found.service.capability.version);
     return new Response(
-      streamCompletion(run, `chatcmpl-${newId()}`, now(), found.service.capability.id, {
+      streamCompletion(run, streamId(found.id), now(), asked?.id ?? found.service.capability.id, {
         live: c.req.query('live') === 'true',
         steps: c.req.query('steps') === 'true',
         locale: negotiate(c.req.header('accept-language')) ?? 'nb',
@@ -931,6 +948,11 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           'x-accel-buffering': 'no',
           'genai-task': found.id,
           ...(found.thread ? { 'genai-conversation': found.thread } : {}),
+          ...generatedHeaders(
+            isOver(found.status) ? await modelsOf(found.id) : [],
+            Number.isSafeInteger(version) && version > 0 ? version : undefined,
+            found.service.environment,
+          ),
         },
       },
     );
@@ -1381,7 +1403,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             task: begun.run.task,
             stream: streamCompletion(
               begun.run,
-              id,
+              streamId(begun.run.task),
               created,
               model,
               streamOf(begun.run, documents.skipped, documents.searched),
@@ -1411,7 +1433,13 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
 
     if (body.stream === true) {
       return new Response(
-        streamCompletion(run, id, created, model, streamOf(run, skipped, documents.searched)),
+        streamCompletion(
+          run,
+          streamId(run.task),
+          created,
+          model,
+          streamOf(run, skipped, documents.searched),
+        ),
         {
           status: 200,
           headers: {
@@ -1440,7 +1468,11 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         500,
       );
     }
-    const { citations, sources } = sourcesBundle(outcome.parts);
+    reportOrphans(outcome.parts, run.task);
+    const { citations, sources } = sourcesBundle(
+      outcome.parts,
+      negotiate(c.req.header('accept-language')) ?? 'nb',
+    );
     const markers = markersOf(outcome.parts);
     const media = attachmentsOf(outcome.parts, run.task);
     const usage = await usageOf(kernel, principal, run.task);
@@ -1471,6 +1503,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       ...(markers.length ? { markers } : {}),
       ...(media.length ? { attachments: media } : {}),
       ...noAnswerMarker(outcome.parts),
+      ...clarificationField(outcome.parts),
       ...tableMarker(outcome.parts),
       ...figuresField(outcome.parts),
       ...planOfParts(outcome.parts),
@@ -1642,7 +1675,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
               else if (e.type === 'kernel.notice') {
                 answer.notice(e.data);
                 const notice = isRecord(e.data) ? e.data : {};
-                const step = progress.step(notice) ?? stepOf(notice);
+                const step = progress.step(notice) ?? stepOf(notice, stream.locale);
                 if (stream.steps && e.audience !== 'audit' && Object.keys(step).length)
                   send(chunk({}, null, { genai_step: step }));
                 const found = live && e.audience !== 'audit' ? progress.sources(notice) : [];
@@ -1666,7 +1699,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           await draining.catch(() => undefined);
           if (parts) {
             await stream.remember(parts);
-            const { citations, sources } = sourcesBundle(parts);
+            reportOrphans(parts, run.task);
+            const { citations, sources } = sourcesBundle(parts, stream.locale);
             const markers = markersOf(parts);
             const sourcesChunk = () =>
               citations.length || sources.length
@@ -1689,12 +1723,15 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             if (attachments.length) send(chunk({}, null, { attachments }));
             answer.settle(answerOf(parts));
             if (live) sourcesChunk();
-            if (noAnswerOf(parts)) send(chunk({}, null, noAnswerMarker(parts)));
+            const declined = noAnswerMarker(parts);
+            if (declined.no_answer) send(chunk({}, null, declined));
+            const clarification = clarificationField(parts);
+            if (clarification.clarification) send(chunk({}, null, clarification));
             const followUpQuestions = followUpsOf(parts);
             if (followUpQuestions.length) send(chunk({}, null, { follow_ups: followUpQuestions }));
             const searched = await stream.searched().catch(() => []);
             if (searched.length) send(chunk({}, null, searchedField(searched)), false);
-            send(chunk({}, 'stop'));
+            send(chunk({}, 'stop', modelField(await modelsOf(run.task))));
           } else if (wasCancelled(failure)) {
             await stream.stopped(events);
             send(chunk({}, 'error', failureError(events, failure)));
@@ -1703,18 +1740,15 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             if (!(failure instanceof KernelError && failure.code === 'interrupted'))
               await stream.failed(reported.error.failure_code);
             answer.settle('');
-            send(chunk({ content: `Error: ${failureMessage(events, failure)}` }, null));
             send(chunk({}, 'error', reported));
           }
         } catch (error) {
-          send(
-            chunk(
-              {
-                content: `\n\n[stream error: ${error instanceof Error ? error.message : String(error)}]`,
-              },
-              'error',
-            ),
+          const body = errorBody(
+            'stream_failed',
+            error instanceof Error ? error.message : String(error),
+            500,
           );
+          send(chunk({}, 'error', { error: { ...body.error, failure_code: 'internal_error' } }));
         } finally {
           clearInterval(keepAlive);
           settle();
@@ -1909,8 +1943,46 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
   return app;
 };
 
-const stepOf = (data: Record<string, unknown>) =>
-  Object.fromEntries(stepKeys.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
+const toolCallsOf = (raw: unknown) =>
+  (Array.isArray(raw) ? raw : []).flatMap((call) => {
+    if (!isRecord(call) || typeof call.tool !== 'string') return [];
+    const args = isRecord(call.args) ? call.args : {};
+    const ids = Array.isArray(args.chunk_ids)
+      ? args.chunk_ids.filter((id): id is string => typeof id === 'string')
+      : undefined;
+    const ok = call['ok?'] ?? call.ok;
+    const ms = call['duration-ms'];
+    return [
+      {
+        tool: call.tool,
+        ...(typeof ok === 'boolean' ? { ok } : {}),
+        ...(typeof ms === 'number' ? { 'duration-ms': ms } : {}),
+        ...(ids
+          ? { count: ids.length, args: { chunk_ids: ids } }
+          : Array.isArray(args.queries)
+            ? { count: args.queries.length }
+            : {}),
+      },
+    ];
+  });
+
+const agentStageLabels: Record<Locale, Record<string, string>> = {
+  nb: { verifier: 'Sjekker svaret mot kildene' },
+  en: { verifier: 'Checking the answer against the sources' },
+};
+
+export const stepOf = (data: Record<string, unknown>, locale: Locale = 'nb') => {
+  const step: Record<string, unknown> = Object.fromEntries(
+    stepKeys.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]),
+  );
+  if (step['tool-calls'] !== undefined) step['tool-calls'] = toolCallsOf(step['tool-calls']);
+  const label =
+    typeof step.stage === 'string'
+      ? (agentStageLabels[locale] ?? agentStageLabels.nb)[step.stage]
+      : undefined;
+  if (step.label === undefined && label) step.label = label;
+  return step;
+};
 
 type FlowStage =
   'search' | 'rank' | 'plan' | 'screen' | 'read' | 'extract' | 'table' | 'write' | 'verify';
@@ -2156,6 +2228,30 @@ const figuresField = (parts: Part[]) => {
   return figures.length ? { figures } : {};
 };
 
+const clarificationField = (parts: Part[]) => {
+  const raw = parts
+    .flatMap((p) =>
+      p.mime === SOURCES_MIME && p.body.kind === 'json' && isRecord(p.body.json)
+        ? [p.body.json.clarification]
+        : [],
+    )
+    .find(isRecord);
+  if (!isRecord(raw) || typeof raw.question !== 'string' || !raw.question.trim()) return {};
+  const options = Array.isArray(raw.options)
+    ? raw.options.filter((o): o is string => typeof o === 'string' && o.trim() !== '')
+    : [];
+  return { clarification: { question: raw.question, options } };
+};
+
+const modelField = (models: string[]) =>
+  models.length === 1 && models[0] ? { genai_model: models[0] } : {};
+
+const reportOrphans = (parts: Part[], task: string) => {
+  const markers = orphanMarkersOf(parts);
+  if (markers.length)
+    console.warn('answer markers without a listed source were removed', { task, markers });
+};
+
 export const assistantTurn = (parts: Part[], task: string): AskTurn => {
   const { sources } = sourcesBundle(parts);
   const markers = markersOf(parts);
@@ -2163,6 +2259,7 @@ export const assistantTurn = (parts: Part[], task: string): AskTurn => {
     role: 'assistant',
     task,
     text: answerOf(parts),
+    ...(answeredNothing(parts) ? { noAnswer: true as const } : {}),
     ...(sources.length ? { sources: sources.map(storedSource) } : {}),
     ...(markers.length ? { markers } : {}),
     ...figuresField(parts),
@@ -2179,9 +2276,9 @@ export const assistantTurn = (parts: Part[], task: string): AskTurn => {
   };
 };
 
-const sourcesBundle = (parts: Part[]) => {
+const sourcesBundle = (parts: Part[], locale: Locale = 'nb') => {
   const { cited, retrieved } = answerSourcesOf(parts);
-  const bundle = citationBundle(cited, sourcesOf(parts));
+  const bundle = citationBundle(cited, sourcesOf(parts), locale);
   return retrieved ? { citations: [], sources: bundle.sources } : bundle;
 };
 
