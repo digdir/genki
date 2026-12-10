@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Event, Part, Principal } from '@genai/contracts';
+import { figuresPart, type Event, type Part, type Principal } from '@genai/contracts';
 import {
   createKernel,
   type Capability,
@@ -458,6 +458,44 @@ describe('evaluators', () => {
       positionBias: true,
       value: 0.5,
     });
+  });
+});
+
+describe('pairwise judging of a table answer', () => {
+  it('shows the pairwise judge the rows of a figure answer, not only its summary', async () => {
+    const seen: string[] = [];
+    const judge: JudgeModel = {
+      id: 'j',
+      family: 'anthropic',
+      complete: async (messages) => {
+        seen.push(messages.map((m) => m.content).join('\n'));
+        return '{"winner": "tie"}';
+      },
+    };
+    const table = figuresPart([
+      {
+        title: { nb: 'Sykefravær 2024', en: 'Sick leave 2024' },
+        origin: 'extracted',
+        table: {
+          columns: [
+            { key: 'org', label: { nb: 'Virksomhet', en: 'Organisation' } },
+            { key: 'value', label: { nb: 'Prosent', en: 'Per cent' } },
+          ],
+          rows: [{ org: 'Mattilsynet', value: '6,4' }],
+        },
+        source: { cite: { nb: 'Årsrapporter', en: 'Annual reports' } },
+      },
+    ]);
+
+    await pairwiseJudge(judge, bundledJudge('pairwise-preference'))(
+      caseOf({ id: 'p' }),
+      observation({ answer: 'Vanlig svar.' }),
+      observation({ answer: 'Kort oppsummering.', parts: [table] }),
+      ctx,
+    );
+
+    expect(seen).toHaveLength(2);
+    for (const prompt of seen) expect(prompt).toContain('| Mattilsynet | 6,4 |');
   });
 });
 

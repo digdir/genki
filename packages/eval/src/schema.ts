@@ -63,26 +63,43 @@ const researchDocument = z.strictObject({
 });
 export type ResearchDocument = z.infer<typeof researchDocument>;
 
-export const researchExpectation = z.strictObject({
-  scope: z.strictObject({
-    types: z.array(z.string().min(1)).optional(),
-    years: z
-      .strictObject({ from: z.number().int().optional(), to: z.number().int().optional() })
-      .optional(),
-    orgs: z.array(z.string().min(1)).optional(),
-  }),
-  gold: z.array(researchDocument).min(1),
-  tempting: z.array(researchDocument.extend({ why: z.string().min(1) })).default([]),
-  keyFacts: z
-    .array(z.strictObject({ fact: z.string().min(1), pattern }))
-    .min(1)
-    .max(6),
-  subQuestions: z
-    .array(z.strictObject({ question: z.string().min(1), pattern }))
-    .max(6)
-    .optional(),
-  firstSearchThin: z.boolean().optional(),
+const researchEntity = z.strictObject({
+  name: z.string().min(1),
+  aliases: z.array(z.string().min(1)).optional(),
+  notFound: z.boolean().optional(),
+  note: z.string().min(1).optional(),
 });
+export type ResearchEntity = z.infer<typeof researchEntity>;
+
+export const researchExpectation = z
+  .strictObject({
+    scope: z.strictObject({
+      types: z.array(z.string().min(1)).optional(),
+      years: z
+        .strictObject({ from: z.number().int().optional(), to: z.number().int().optional() })
+        .optional(),
+      orgs: z.array(z.string().min(1)).optional(),
+    }),
+    gold: z.array(researchDocument).default([]),
+    tempting: z.array(researchDocument.extend({ why: z.string().min(1) })).default([]),
+    keyFacts: z
+      .array(z.strictObject({ fact: z.string().min(1), pattern }))
+      .max(6)
+      .default([]),
+    entities: z.array(researchEntity).min(1).max(20).optional(),
+    subQuestions: z
+      .array(z.strictObject({ question: z.string().min(1), pattern }))
+      .max(6)
+      .optional(),
+    firstSearchThin: z.boolean().optional(),
+  })
+  .refine(
+    (r) =>
+      (r.gold.length > 0 && r.keyFacts.length > 0) ||
+      (r.entities?.length ?? 0) > 0 ||
+      (r.scope.orgs?.length ?? 0) > 0,
+    'a research expectation needs gold documents with key facts, or the entities it expects',
+  );
 export type ResearchExpectation = z.infer<typeof researchExpectation>;
 
 export const testCase = z.preprocess(

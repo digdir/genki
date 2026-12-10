@@ -41,6 +41,7 @@
     "parity": "npm run parity --workspace apps/parity --",
     "elements:build": "tsx --tsconfig scripts/tsconfig.element-docs.json --conditions=source scripts/element-docs.ts",
     "atlas:build": "tsx --conditions=source scripts/build-atlas.ts",
+    "eval:arms": "tsx --conditions=source packages/eval/src/scripts/compare-arms.ts",
     "atlas:test": "vitest run scripts/",
     "verify": "node scripts/verify.ts",
     "content:rewrap": "tsx --conditions=source scripts/content-rewrap.ts",
