@@ -709,10 +709,18 @@ describe('knowledge.ingest and knowledge.index', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let embedding = () => {};
+    const heldEmbedding = new Promise<void>((resolve) => {
+      embedding = resolve;
+    });
     try {
       const s = await scenario({}, undefined, {
         builtWith: { model: 'fake/small', dimensions: 3 },
-        embedWait: (texts) => (texts.some((t) => t.includes('Holdt')) ? held : Promise.resolve()),
+        embedWait: (texts) => {
+          if (!texts.some((t) => t.includes('Holdt'))) return Promise.resolve();
+          embedding();
+          return held;
+        },
         progress,
       });
       await s.file('a.md', '# A\n\nInnhold i a.');
@@ -748,6 +756,7 @@ describe('knowledge.ingest and knowledge.index', () => {
       expect(lines[0]?.storeMs).toBeGreaterThan(0);
 
       // The held job's embed waits at least this long, and its time lands in the minute it ends.
+      await heldEmbedding;
       await new Promise((resolve) => setTimeout(resolve, 50));
       release();
       await Promise.all(jobs);
