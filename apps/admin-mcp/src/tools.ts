@@ -137,6 +137,7 @@ interface TimelineStep {
   warning?: true;
   model?: string;
   tokens?: number;
+  iteration?: number;
   blocks: TimelineBlock[];
   reads?: { chunks: ReadChunk[]; auto?: true }[];
   raw?: unknown;
@@ -1167,14 +1168,42 @@ interface Attribution {
 
 export const diagnose = (timeline: Timeline, attribution?: Attribution) => {
   const findings: string[] = [];
-  const failed = timeline.steps.find((s) => s.state === 'failed');
-  if (timeline.status === 'failed' || failed) {
-    const error = failed?.blocks.find((b) => b.kind === 'error')?.text;
+  const cancelled = timeline.status === 'cancelled';
+  const waiting = timeline.status === 'interrupted';
+  if (cancelled)
+    findings.push(
+      `Cancelled after ${timeline.durationSeconds} s: the person or the client stopped it, so the steps after that did not run.`,
+    );
+  if (waiting)
+    findings.push(
+      'Waiting for a person to answer an approval or a question; it goes on when they do.',
+    );
+  const failed =
+    timeline.steps.find((s) => s.type === 'error' && s.state === 'failed') ??
+    (timeline.status === 'completed'
+      ? undefined
+      : timeline.steps.find((s) => s.state === 'failed'));
+  if (timeline.status === 'failed' || (failed && !cancelled)) {
+    const quoted = failed?.blocks.find((b) => b.kind === 'quote')?.text;
+    const error =
+      failed?.blocks.find((b) => b.kind === 'error')?.text ??
+      ([failed?.summary, quoted].filter(Boolean).join(' ') || undefined);
     findings.push(
       `Failed${failed ? ` at step "${failed.title}"` : ''}${error ? `: ${short(error, 300)}` : ''}.`,
     );
   }
-  if (attribution) {
+  const searched = timeline.steps.some(
+    (s) => s.type === 'search' || s.type === 'read' || (s.reads?.length ?? 0) > 0,
+  );
+  if (
+    timeline.status === 'completed' &&
+    !searched &&
+    timeline.steps.some((s) => s.iteration !== undefined)
+  )
+    findings.push(
+      'No search: the agent answered without searching or reading, from the conversation or the model alone.',
+    );
+  if (attribution && !cancelled && !waiting) {
     if (attribution.searches.length && attribution.pool.length === 0)
       findings.push(
         `Retrieval miss: ${attribution.searches.length} searches found nothing. Check the datasets, filters and the search queries: ${attribution.searches
@@ -1223,7 +1252,7 @@ const explainRun = tool({
   name: 'explain_run',
   title: 'Explain a run',
   description:
-    'Diagnose a run from its timeline: whether and where it failed, whether search found nothing or found sources it never read, which steps warned, and where the time went. Uses the search attribution too when the person may see it. Read get_run for the details behind each finding.',
+    'Diagnose a run from its timeline: whether, where and why it failed or was cancelled, whether it searched at all, whether search found nothing or found sources it never read, which steps warned, and where the time went. Uses the search attribution too when the person may see it. Read get_run for the details behind each finding.',
   kind: 'read',
   args: z.strictObject({
     id: z.string().min(1).describe('The run id from list_runs or run_playground'),

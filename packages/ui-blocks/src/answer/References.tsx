@@ -101,6 +101,7 @@ export const References = ({
                         </>
                       )}
                       {pages ? ` ${pages}.` : ''}
+                      {reference.credit ? ` ${reference.credit}` : ''}
                       {reference.url ? (
                         <>
                           {' '}

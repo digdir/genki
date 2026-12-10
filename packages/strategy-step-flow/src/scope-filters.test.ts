@@ -523,12 +523,59 @@ describe('scope from the question', () => {
     expect(listedDocs?.unmatched).toEqual(['Ukjent etat']);
     expect(listedDocs?.selection).toEqual({
       type: ['Evaluering'],
-      orgs_long: ['Udir', 'Utdanningsdirektoratet'],
-      orgs_short: ['Udir', 'Utdanningsdirektoratet'],
+      orgs_long: ['Utdanningsdirektoratet'],
+      orgs_short: ['Udir'],
     });
     expect(JSON.stringify(out.result)).toContain(
       'Ukjent etat matched no value in the dataset, so the search for it ran without that filter. Do not say the sources lack it',
     );
+  });
+
+  it('keeps the known agencies first beside an unknown one, and adds only the documents that name the unknown one', async () => {
+    const retrieval = withFacets(corpusRetrieval(['nav23', 'difi22', 'mentor23', 'udir24']));
+    const scope = {
+      ...evaluations,
+      filters: { types: ['Evaluering'], orgs: ['Difi', 'Skolen'] },
+    };
+
+    const out = await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
+
+    const found = (documentsNotice(out.events)?.documents as { id: string }[]).map((d) => d.id);
+    expect(found).toEqual(['difi22', 'udir24']);
+  });
+
+  it('with only unknown agencies, keeps the documents that name them when any does', async () => {
+    const retrieval = withFacets(corpusRetrieval());
+    const scope = { ...evaluations, filters: { types: ['Evaluering'], orgs: ['Skolen'] } };
+
+    const out = await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
+
+    const found = (documentsNotice(out.events)?.documents as { id: string }[]).map((d) => d.id);
+    expect(found).toEqual(['udir24']);
+  });
+
+  it('matches an agency the dataset stores as its acronym followed by its long name, such as «NAV Arbeids- og velferdsetaten»', () => {
+    const known = ['NAV Arbeids- og velferdsetaten', 'Skatteetaten'];
+
+    expect(knownValues(['NAV'], known)).toEqual(['NAV Arbeids- og velferdsetaten']);
+    expect(knownValues(['Arbeids- og velferdsetaten'], known)).toEqual([
+      'NAV Arbeids- og velferdsetaten',
+    ]);
+    expect(knownValues(['Skatteetatens'], known)).toEqual(['Skatteetaten']);
+  });
+
+  it('matches an everyday agency name such as «Lånekassen» or «Husbanken» to the longer name the dataset knows', () => {
+    const known = [
+      'Statens lånekasse for utdanning',
+      'Den norske stats husbank',
+      'Norges Bank',
+      'Skatteetaten',
+    ];
+
+    expect(matchValues(['Lånekassen', 'Husbanken', 'Banken'], known)).toEqual({
+      matched: ['Statens lånekasse for utdanning', 'Den norske stats husbank'],
+      unmatched: ['Banken'],
+    });
   });
 
   it('takes the filters from the question when the plan names none', async () => {

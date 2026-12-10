@@ -250,7 +250,7 @@ A project groups the caller's own conversations under a name and a goal. On each
 | `DELETE /api/projects/{id}`           |                                   | `{ success: true, threads }`                |
 | `PUT /api/conversations/{id}/project` | `{ "projectId": string \| null }` | `{ conversation: Conversation }`            |
 
-- `UserProject` is `{ id, name, goal, created, updated, documents? }`. `name` is 1 to 100 characters and `goal` 1 to 4,000, after trimming; longer or empty answers `400 invalid_length`. `PUT` takes only `name` and `goal`; any other key answers `400 unknown_field`.
+- `UserProject` is `{ id, name, goal, created, updated, documents? }`. `name` is 1 to 100 characters and `goal` 1 to 4,000, after trimming; longer or empty answers `400 invalid_length`. A `goal` with an ID number, a phone number, an email address or an account number answers `400 goal_has_personal_data`. `PUT` takes only `name` and `goal`; any other key answers `400 unknown_field`.
 - A conversation is in at most one project. `PUT /api/conversations/{id}/project` moves it into one of the caller's projects, or out with `null`; it gets the goal from its next question, and earlier answers do not change.
 - Deleting a project puts its conversations back in no project, and `threads` says how many. They answer without the goal from their next question. It also deletes the project's own documents.
 
@@ -472,7 +472,7 @@ A service can end an answer with two or three questions the reader may ask next,
 
 ### Memory
 
-«Om deg» and what the assistant remembers of the caller in one service ([ADR 0088](adr/0088-a-login-s-memory-in-a-service.md)). Off unless the service has `spec.memory`; learning also waits until the user sets `remember`. Always the caller's own: another login's memory answers the same 404 as one that does not exist. Every route takes `?service=<id>`; a service without `spec.memory` answers `404 memory_off`.
+«Om deg» and what the assistant remembers of the caller in one service ([ADR 0088](adr/0088-a-login-s-memory-in-a-service.md)). Off unless the service has `spec.memory`; learning also waits until the user sets `remember`. Always the caller's own: another login's memory answers the same 404 as one that does not exist. Every route takes `?service=<id>`. A service without `spec.memory` answers `404 memory_off` to every change; `GET` and both `DELETE`s still work while the login has memory stored there (`GET` with `offers` both false), and answer `404 memory_off` once nothing is stored.
 
 | Route                      | Body                                                                    | Answer                                                                                                                                                                                          |
 | -------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

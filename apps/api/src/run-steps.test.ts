@@ -508,7 +508,7 @@ describe('the run mapper', () => {
   it('fills the answer block with the answer text and source titles, not raw JSON', () => {
     const result = mapRun(ragRun()).steps.at(-1);
 
-    expect(result).toMatchObject({ type: 'result', summary: 'Svar med 1 kilde' });
+    expect(result).toMatchObject({ type: 'result', summary: 'Svar med 1 dokument' });
     expect(result?.blocks).toEqual([
       { kind: 'answer', text: 'Svaret [1].', sources: ['Rapport om veiledning'] },
     ]);
@@ -524,7 +524,7 @@ describe('the run mapper', () => {
       ['search', 'Feilet, brukte rekkefølgen fra søket'],
       ['read', '2 tekstbiter fra 2 dokumenter'],
       ['model', 'gpt-test · 900 inn, 40 ut'],
-      ['result', 'Svar med 1 kilde'],
+      ['result', 'Svar med 1 dokument'],
     ]);
     const [, plan, search, rerank, , model] = mapper.steps;
     expect(plan).toMatchObject({ at: 0.01, durationSeconds: 0.4, tokens: 150, model: 'planner' });
@@ -1245,21 +1245,24 @@ describe('the run mapper', () => {
     });
   });
 
-  it('shows a failed follow-up model as a warning step with the error, not as «Ingen forslag»', () => {
+  it('shows failed follow-up models as a partial warning step, never a failed one, with the error only for people with details', () => {
     seq = 0;
-    const run = mapRun([
+    const events = [
       notice(0, {
         stage: 'follow-ups',
         model: 'billig',
         questions: 0,
         failed: [{ model: 'billig', error: 'model billig does not support reasoning' }],
       }),
-    ]);
+    ];
+    const run = mapRun(events, { details: true });
+
+    expect(mapRun(events).steps[0]?.blocks).toEqual([]);
 
     expect(run.steps[0]).toMatchObject({
       title: 'Foreslo oppfølgingsspørsmål',
       summary: 'Modellen feilet',
-      state: 'failed',
+      state: 'partial',
       warning: true,
       blocks: [{ kind: 'error', items: [['billig', 'model billig does not support reasoning']] }],
     });
@@ -1281,6 +1284,99 @@ describe('the run mapper', () => {
       title: 'Foreslo oppfølgingsspørsmål',
       summary: 'Ingen forslag',
     });
+  });
+
+  it('names a cleared context and the plan coverage instead of showing them as unknown events', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, {
+        stage: 'context-cleared',
+        iteration: 1,
+        results: 3,
+        'tokens-before': 40000,
+        'tokens-after': 9000,
+      }),
+      notice(1, { stage: 'plan-coverage', questions: 3, uncovered: [] }),
+    ]).steps;
+
+    expect(steps.map((s) => [s.title, s.summary])).toEqual([
+      ['Ryddet i konteksten', 'Tok ut 3 verktøysvar, 40\u00a0000 til 9\u00a0000 tokens'],
+      ['Dekning av planen', 'Alle 3 delspørsmål har kilde'],
+    ]);
+  });
+
+  it('counts a partial verifier outcome, a missing sub-question and an unmatched filter value as warnings', () => {
+    seq = 0;
+    const run = mapRun([
+      notice(0, { stage: 'verifier', outcome: 'partial', claims: 2, removed: 1, gaps: [] }),
+      notice(1, {
+        kind: 'coverage',
+        coverage: [{ question: 'Hva sier KI-rådet?', status: 'missing', documents: 0 }],
+      }),
+      notice(2, { kind: 'retrieval', queries: ['frist'], hits: [], unmatched: ['NAVs'] }),
+    ]);
+
+    expect(run.stats().warnings).toEqual([
+      'Delvis svar: noe mangler eller ble tatt ut',
+      '1 delspørsmål mangler kilde.',
+      'Fant ikke NAVs i datasettet, så det ble søkt uten filter for dem.',
+    ]);
+  });
+
+  it('shows the applied settings only to people with details', () => {
+    seq = 0;
+    const events = [
+      at(
+        0,
+        'x.settings.applied',
+        { effective: { 'retrieval.retrieveTopK': { value: 30, source: 'call' } } },
+        'audit',
+      ),
+    ];
+
+    expect(mapRun(events, { details: true }).steps[0]).toMatchObject({
+      title: 'Innstillinger',
+      summary: '1 innstilling satt',
+      blocks: [{ kind: 'kv', rows: [['retrieval.retrieveTopK', '30 (fra kallet)']] }],
+    });
+    expect(mapRun(events).steps).toEqual([]);
+  });
+
+  it('shows removed claims only to people with details', () => {
+    seq = 0;
+    const events = [
+      notice(0, {
+        stage: 'verifier',
+        outcome: 'partial',
+        claims: 2,
+        removed: 1,
+        gaps: [],
+        removedClaims: ['Fristen er alltid 30 dager.'],
+      }),
+    ];
+    const label = (details: boolean) =>
+      mapRun(events, { details }).steps[0]?.blocks.some((b) => b.label === 'Tatt ut av svaret');
+
+    expect(label(true)).toBe(true);
+    expect(label(false)).toBe(false);
+  });
+
+  it('shows a verifier notice without removed claims as before', () => {
+    seq = 0;
+    const step = mapRun(
+      [notice(0, { stage: 'verifier', outcome: 'partial', claims: 2, removed: 1, gaps: [] })],
+      { details: true },
+    ).steps[0];
+
+    expect(step?.blocks).toEqual([
+      {
+        kind: 'kv',
+        rows: [
+          ['Påstander', '2'],
+          ['Tatt ut', '1'],
+        ],
+      },
+    ]);
   });
 
   it('shows a checked row as «Rad sjekket» with its document and place, not as an unknown event', () => {

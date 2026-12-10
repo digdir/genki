@@ -3,11 +3,12 @@ import type { Block, BlockContext } from '../blocks.js';
 import type { FlowChunk, FlowDocument, FlowRetrieval } from '../services.js';
 import { chunkSchema, retrievalFor } from './retrieval.js';
 import {
+  mentions,
   namedTypes,
   scopeFieldParams,
   scopeFilters,
   scopeLabel,
-  scopeLookups,
+  scopeLookupGroups,
   scopeSchema,
   scopeSummary,
   unmatchedNote,
@@ -225,13 +226,31 @@ const scopeCounts = (
     : {}),
 });
 
-const byField = (scoped: ScopeFilters, params: z.infer<typeof documentsParams>) => ({
+const byField = (
+  scoped: ScopeFilters,
+  params: z.infer<typeof documentsParams>,
+  documents: FlowDocument[],
+) => ({
   ...(scoped.types.length > 0 && params.typeField ? { [params.typeField]: scoped.types } : {}),
   ...(scoped.years.length > 0 && params.yearField
     ? { [params.yearField]: scoped.years.map(String) }
     : {}),
-  ...Object.fromEntries(scoped.organisationFields.map((field) => [field, scoped.orgs])),
+  ...Object.fromEntries(
+    scoped.organisationFields.flatMap((field) => {
+      const own = new Set(documents.flatMap((d) => valuesOf(d.fields?.[field])));
+      const values = scoped.orgs.filter((org) => own.has(org));
+      return values.length > 0 ? [[field, values]] : [];
+    }),
+  ),
 });
+
+const documentText = (d: FlowDocument) =>
+  [d.title ?? '', ...Object.values(d.fields ?? {}).flatMap(valuesOf)].join(' ');
+
+const naming = (documents: FlowDocument[], names: string[]) =>
+  names.length === 0
+    ? []
+    : documents.filter((d) => names.some((name) => mentions(documentText(d), name)));
 
 const listScoped = async (
   retrieval: FlowRetrieval & Required<Pick<FlowRetrieval, 'documents'>>,
@@ -244,23 +263,38 @@ const listScoped = async (
 ) => {
   const among = hitIds ?? ids;
   if (hitIds && hitIds.length === 0) return [];
-  const lists = await Promise.all(
-    scopeLookups(scoped, base).map((filters) =>
-      retrieval.documents(
-        {
-          ...(among.length > 0 ? { ids: among } : {}),
-          filters,
-          limit: among.length > 0 ? Math.min(among.length, 1000) : params.limit,
-        },
-        signal,
-      ),
-    ),
-  );
   const rank = new Map(among.map((id, i) => [id, i]));
-  const found = unique(lists.flat());
-  return among.length > 0
-    ? found.toSorted((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity))
-    : found;
+  const ranked = (found: FlowDocument[]) =>
+    among.length > 0
+      ? found.toSorted((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity))
+      : found;
+  const list = async (lookups: Record<string, unknown>[]) =>
+    ranked(
+      unique(
+        (
+          await Promise.all(
+            lookups.map((filters) =>
+              retrieval.documents(
+                {
+                  ...(among.length > 0 ? { ids: among } : {}),
+                  filters,
+                  limit: among.length > 0 ? Math.min(among.length, 1000) : params.limit,
+                },
+                signal,
+              ),
+            ),
+          )
+        ).flat(),
+      ),
+    );
+  const groups = scopeLookupGroups(scoped, base);
+  const [primary, wider] = await Promise.all([list(groups.primary), list(groups.wider)]);
+  const unknownOrgs = scoped.unmatched.orgs;
+  if (scoped.orgs.length === 0) {
+    const named = naming(primary, unknownOrgs);
+    return named.length > 0 ? named : primary;
+  }
+  return unique([...primary, ...(unknownOrgs.length > 0 ? naming(wider, unknownOrgs) : wider)]);
 };
 
 const listed = (documents: FlowDocument[]) =>
@@ -331,7 +365,7 @@ export const documentsBlock: Block<
           count: documents.length,
           documents: listed(documents),
           scope,
-          selection: byField(scoped, params),
+          selection: byField(scoped, params, matched),
           ...(unmatched.length > 0 ? { unmatched } : {}),
         },
       };

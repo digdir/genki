@@ -9,10 +9,11 @@ Generated from [cbom-baseline.json](cbom-baseline.json) by `node scripts/cbom.ts
 | HMAC-SHA256              | `apps/api`, `packages/composition`, `packages/identity` and 2 more | message authentication                                        | quantum-safe           |
 | MD5                      | `packages/valuehash`                                               | hashing                                                       | weak, not for security |
 | ML-DSA-87                | `scripts`                                                          | key generation                                                | quantum-safe           |
+| ML-KEM-1024              | `scripts`                                                          | key generation                                                | quantum-safe           |
 | RS256                    | `apps/api`, `packages/identity`                                    | key generation, key import, token signing, token verification | classical              |
 | RSA                      | `scripts`                                                          | key generation                                                | classical              |
-| RSA-OAEP-SHA256          | `scripts`                                                          | key wrapping                                                  | classical              |
 | SHA-1                    | `packages/operations`, `packages/valuehash`                        | hashing                                                       | weak, not for security |
 | SHA-256                  | `apps/admin-mcp`, `apps/api`, `apps/assistant` and 21 more         | hashing                                                       | quantum-safe           |
 | unresolved (jose)        | `packages/identity`                                                | key import, token signing, token verification                 | unknown                |
 | unresolved (node:crypto) | `scripts`                                                          | signing                                                       | unknown                |
+| X25519                   | `scripts`                                                          | key generation                                                | classical              |

@@ -156,11 +156,18 @@ const nothingReadSupports = (workspace: Workspace) => {
   return read.length > 0 && read.every((id) => workspace.nonSupporting.has(id));
 };
 
-export const settleCitations = (answer: string, workspace: Workspace): CitationSettlement => {
+export const settleCitations = (
+  answer: string,
+  workspace: Workspace,
+  keep: { noAnswerText?: string | undefined; declines?: boolean } = {},
+): CitationSettlement => {
   if (validateCitations(answer, workspace.citationIndex).grounded)
     return { action: 'keep', reason: 'cited' };
+  if (keep.noAnswerText !== undefined && answer.trim() === keep.noAnswerText.trim())
+    return { action: 'keep', reason: 'no-answer-text' };
   // A refusal opens with its decline; a caveat further on is part of an answer (#1257).
   const refusal = opensWithDecline(answer);
+  if (refusal && keep.declines) return { action: 'keep', reason: 'declined', refusal };
   return { ...settle(answer, workspace, refusal), refusal };
 };
 

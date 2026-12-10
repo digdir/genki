@@ -22,6 +22,8 @@ export interface FlowChunk {
   concernedYear?: number;
   /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
   own?: 'conversation' | 'kept';
+  kind?: 'lookup';
+  credit?: { text: string; licence?: string; url?: string };
   score?: number;
   rerankScore?: number;
 }

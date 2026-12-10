@@ -12,6 +12,7 @@ import { createAdmin } from './admin.js';
 import {
   answerDocumentOf,
   answerFileName,
+  answerIn,
   answerMarkdown,
   answerRenderMax,
   type AnswerReference,
@@ -840,5 +841,53 @@ describe('downloading an answer', () => {
     const conversation = await b.threadOf('kari');
     const res = await b.call(`/api/conversations/${conversation}/answers/run-1/document`, 'nobody');
     expect(res.status).toBe(401);
+  });
+});
+
+describe('the question an answer document is titled by', () => {
+  const owner = { tenant: '991825827', user: 'kari' };
+  const asked = async (messages: NewMessage[], task: string) => {
+    const store = new InMemoryConversationStore(() => 1_765_000_000_000);
+    const thread = await store.create(owner, { agentId: 'assistent', userId: 'kari' });
+    for (const message of messages) await store.append(owner, thread.id, message);
+    return (await answerIn(store, owner, thread.id, task))?.question;
+  };
+
+  it('a refined answer is titled by the question of the answer it refines, never by the chip', async () => {
+    const question = await asked(
+      [
+        { role: 'user', task: 'run-1', text: 'Hva sier Digdirs årsrapport om KI?' },
+        { role: 'assistant', task: 'run-1', text: 'Svar [1].' },
+        {
+          role: 'user',
+          task: 'run-2',
+          text: 'Tabell',
+          input: { refine: { of: 'run-1', ask: 'table' } },
+        },
+        { role: 'assistant', task: 'run-2', text: '| A | B |' },
+        {
+          role: 'user',
+          task: 'run-3',
+          text: 'Kortere',
+          input: { refine: { of: 'run-2', ask: 'shorter' } },
+        },
+        { role: 'assistant', task: 'run-3', text: '| A |' },
+      ],
+      'run-3',
+    );
+
+    expect(question).toBe('Hva sier Digdirs årsrapport om KI?');
+  });
+
+  it('a research answer started from a sent plan with no plan turn before it is titled by the research question', async () => {
+    const question = await asked(
+      [
+        { role: 'user', task: 'run-1', text: planned, input: { plan } },
+        { role: 'assistant', task: 'run-1', text: researchText },
+      ],
+      'run-1',
+    );
+
+    expect(question).toBe('Hva sier kommunene om bruk av kunstig intelligens?');
   });
 });

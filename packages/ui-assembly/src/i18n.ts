@@ -75,6 +75,14 @@ const nbAssembly = defineNamespace({
   stepRerankResults: 'Valgte ut det som svarer på spørsmålet',
   stepReportGaps: 'Det jeg ikke fant',
   stepGenerateResponse: 'Skrev svaret',
+  stepOutOfTime: 'Tiden gikk ut',
+  stepCheckSkipped: 'Hoppet over kontrollen, tiden var ute',
+  stepClaimsRemoved: 'Fjernet påstander kildene ikke støtter',
+  stepDraftDiscarded: 'Forkastet et utkast',
+  stepAnswerCut: 'Svaret ble kuttet',
+  stepReadFailed: 'Noe kunne ikke leses',
+  memorySaveFailed: 'Endringen ble ikke lagret. Prøv igjen.',
+  memoryLoadFailed: 'Fikk ikke hentet det nyeste. Viser det vi hadde.',
 });
 
 const enAssembly = {
@@ -140,6 +148,14 @@ const enAssembly = {
   stepRerankResults: 'Picked what answers the question',
   stepReportGaps: 'What I did not find',
   stepGenerateResponse: 'Wrote the answer',
+  stepOutOfTime: 'Ran out of time',
+  stepCheckSkipped: 'Skipped the check, out of time',
+  stepClaimsRemoved: 'Removed claims the sources do not support',
+  stepDraftDiscarded: 'Discarded a draft',
+  stepAnswerCut: 'The answer was cut short',
+  stepReadFailed: 'Some of it could not be read',
+  memorySaveFailed: 'The change was not saved. Try again.',
+  memoryLoadFailed: 'Could not get the latest. Showing what we had.',
 } satisfies Translation<typeof nbAssembly>;
 
 export const nb = defineCatalogue({ ...uiBlocksNb, assembly: nbAssembly });

@@ -281,7 +281,7 @@ const excerptPageRule =
 
 export const citationInstruction = `When making claims based on the provided sources, cite them using [N] notation where N is the source number. Every factual claim should have at least one citation. Place citations immediately after the relevant statement. ${pageRule}`;
 
-export const excerptCitationInstruction = `Each excerpt in the context has its own number. When making claims based on the provided sources, cite the excerpt the claim rests on using [N] notation, where N is that excerpt's number. ${sentenceRule} Cite the excerpt, not the document as a whole: when two sentences rest on different excerpts, each cites its own, even when the excerpts come from the same document. Every factual claim should have at least one citation. Place citations immediately after the relevant statement. ${excerptPageRule}`;
+export const excerptCitationInstruction = `Each excerpt in the context has its own number. When making claims based on the provided sources, cite the excerpt the claim rests on using [N] notation, where N is that excerpt's number. ${sentenceRule} Cite the excerpt, not the document as a whole: when two sentences rest on different excerpts, each cites its own, even when the excerpts come from the same document. Refer to an excerpt only through its [N]: never name it in the text, as in "excerpt 4" or "utdrag 4". Every factual claim should have at least one citation. Place citations immediately after the relevant statement. ${excerptPageRule}`;
 
 export const ambiguityInstruction =
   'If the sources contain multiple plausible values, labels, or interpretations, do not hide the ambiguity. Compare the user’s wording to the source labels, preserve the source terminology, and explicitly mention ambiguity when the question is underspecified. Do not silently collapse distinct source labels into one concept. Do not merge or arithmetic-combine values from different labels, sentences, or chunks unless the source explicitly states that they belong together. If one label is clearly the closest semantic match, use it and state that label in the answer. If different chunks describe different scopes or definitions, explain that difference instead of producing a single blended number.';
@@ -341,6 +341,9 @@ export const remainingBudgetNote = (parts: readonly (readonly [string, number, n
 export const readBeforeAnswerNudge =
   'You answered from the search results without reading any document. Search results are only titles and snippets, not evidence. Read the hits you mean to use with read_chunks, then answer from what you read.';
 
+export const readUnreadHitsNudge = (titles: string[]) =>
+  `Your answer uses documents you only saw in the search results: ${titles.map((t) => JSON.stringify(t)).join(', ')}. A search result is not evidence. Read the parts you use with read_chunks, then answer only from what you read.`;
+
 export const readBeforeDeclineNudge =
   'You declined without reading any document. Search results are only titles and snippets, so they cannot show that the sources lack the answer. Read the best hits with read_chunks first. If they do not answer the question, say so, and say what the closest documents you read do cover, with citations.';
 
@@ -394,7 +397,7 @@ const languageMarkers: Record<AnswerLanguage, Set<string>> = {
   ),
 };
 
-export const questionLanguage = (text: string, fallback: unknown = 'nb'): AnswerLanguage => {
+export const markedLanguage = (text: string): AnswerLanguage | undefined => {
   const words = text.toLowerCase().match(/[a-zæøåòé]+/g) ?? [];
   const score = (l: AnswerLanguage) => words.filter((w) => languageMarkers[l].has(w)).length;
   const nb = score('nb');
@@ -403,8 +406,11 @@ export const questionLanguage = (text: string, fallback: unknown = 'nb'): Answer
   if (en > nb && en > nn) return 'en';
   if (nn > nb && nn >= en && nn > 0) return 'nn';
   if (nb > 0 && nb >= en) return 'nb';
-  return fallback === 'nn' || fallback === 'en' ? fallback : 'nb';
+  return undefined;
 };
+
+export const questionLanguage = (text: string, fallback: unknown = 'nb'): AnswerLanguage =>
+  markedLanguage(text) ?? (fallback === 'nn' || fallback === 'en' ? fallback : 'nb');
 
 export const noToolCallNudge =
   'You produced a response WITHOUT searching the knowledge base. You must answer ONLY from retrieved documents, never from prior knowledge — so you MUST search FIRST. Emit an actual search tool call now; do not answer from memory and do not write the query as prose, pseudo-code, a `[SEARCH]` block, or `<tool_code>`.';

@@ -1,6 +1,7 @@
 import type { ApiClient } from '../../api';
 import type { Recipe } from '../../api/recipes';
 import { applySpec } from '../../data/service-definition';
+import { keepOwnInstructions } from '../../data/service-languages';
 import { writeToTestEdition } from '../catalogue/test-edition';
 import { firstReadyRecipe } from '../service-v3/recommended';
 import { recommendedDraft } from '../service-v3/recommended-draft';
@@ -46,8 +47,8 @@ export const bindTechnique = (
     api,
     tenant,
     service,
-    () => ({
-      strategy: bindingOf(technique, technique.presets[0]?.id ?? ''),
+    (spec) => ({
+      strategy: keepOwnInstructions(spec, bindingOf(technique, technique.presets[0]?.id ?? '')),
     }),
     reason,
   );

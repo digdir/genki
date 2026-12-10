@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
@@ -60,6 +60,23 @@ const newDraft = async () => {
   await screen.findByRole('textbox', { name: 'Navn' }, { timeout: 10_000 });
   return run;
 };
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView ??= () => undefined;
+  window.matchMedia ??= (media: string) =>
+    ({
+      matches: false,
+      media,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }) as unknown as MediaQueryList;
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
@@ -249,6 +266,71 @@ describe('a new service in v3', { timeout: 30_000 }, () => {
     });
     ask();
     await waitFor(() => expect(writes.filter((w) => /assistant/.test(w))).toHaveLength(1));
+  });
+
+  it("an owner's instructions survive choosing a technique", async () => {
+    const { saved } = await newDraft();
+    const own = (await screen.findByRole('textbox', {
+      name: /^Egne instruksjoner/,
+    })) as HTMLTextAreaElement;
+    fireEvent.change(own, { target: { value: 'Svar kort og høflig.' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Bytt teknikk' }, { timeout: 8000 }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bytt teknikk' });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /^AgentDigdir/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Bruk denne' }));
+    await waitFor(
+      () =>
+        expect(JSON.stringify(saved.at(-1)?.definition.spec.strategy)).toMatch(
+          /"flow":"[^"]*agent/,
+        ),
+      { timeout: 8000 },
+    );
+    const strategy = saved.at(-1)?.definition.spec.strategy;
+    expect(Object.values(strategy?.config.languageInstructions ?? {})).toContain(
+      'Svar kort og høflig.',
+    );
+    const section = document.getElementById('omrade-instructions') as HTMLElement;
+    const after = within(section).getByRole('textbox', {
+      name: /^Egne instruksjoner/,
+    }) as HTMLTextAreaElement;
+    expect(after.value).toBe('Svar kort og høflig.');
+  });
+
+  it('an accepted Spør rewrite changes the instructions the owner sees', async () => {
+    const { saved } = await newDraft();
+    const section = document.getElementById('omrade-instructions') as HTMLElement;
+    const own = (await within(section).findByRole('textbox', {
+      name: /^Egne instruksjoner/,
+    })) as HTMLTextAreaElement;
+    fireEvent.change(own, { target: { value: 'Svar kort og høflig.' } });
+    const opener = await waitFor(
+      () =>
+        screen.queryByRole('complementary') ??
+        screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }),
+      { timeout: 10000 },
+    );
+    if (opener.tagName !== 'ASIDE') fireEvent.click(opener);
+    const rail = await screen.findByRole('complementary', {}, { timeout: 10000 });
+    fireEvent.click(within(rail).getByRole('tab', { name: 'Hjelp med oppsettet' }));
+    fireEvent.click(await within(rail).findByRole('button', { name: 'Forbedre instruksjonene' }));
+    const card = await within(rail).findByRole(
+      'article',
+      { name: 'Forslag: Instruksjoner' },
+      { timeout: 10000 },
+    );
+    fireEvent.click(within(card).getByRole('button', { name: 'Bruk' }));
+    const improved = 'Svar kort og høflig.\n\nNår du er usikker, si det. Ikke gjett.';
+    await waitFor(() => expect(own.value).toBe(improved));
+    await waitFor(
+      () =>
+        expect(
+          Object.values(saved.at(-1)?.definition.spec.strategy.config.languageInstructions ?? {}),
+        ).toContain(improved),
+      { timeout: 5000 },
+    );
+    expect(JSON.stringify(saved.at(-1)?.definition.spec.strategy.config)).not.toContain(
+      '"instructions"',
+    );
   });
 
   it('the way of working says what it does by default in one closed fold-out, «Leser høyst 6 utdrag»', async () => {

@@ -11,7 +11,7 @@ import {
   retentionPolicy,
 } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
-import { runDocumentFolder } from './run-documents.js';
+import { runDocumentFolder, serviceDocumentFolder } from './run-documents.js';
 import { retentionFor } from './retention-policy.js';
 import { purgeExpired, scheduleRetention } from './retention.js';
 import { InMemoryTraceDeliveries } from './trace-deliveries.js';
@@ -426,6 +426,48 @@ describe('purging uploaded documents', () => {
     await purgeExpired({ ...deps, documents: blobs });
 
     expect(await blobs.head(key)).toBeDefined();
+  });
+
+  it("keeps a pinned version's, a variant's and a service folder's upload by the service's own retention, never the tenant default", async () => {
+    const { deps } = await setup(
+      [],
+      [capability('vedtak', 'high', { 'retention.class': 'transient' })],
+    );
+    const blobs = blobsFrom(100);
+    const keys = [];
+    for (const folder of [
+      runDocumentFolder(`${tenant}/vedtak/default@3`),
+      runDocumentFolder(`${tenant}/vedtak/kort`),
+      serviceDocumentFolder(`${tenant}/vedtak/default.research@3`),
+    ]) {
+      const key = { tenant, path: `${folder}/a/brev.txt` };
+      await blobs.put(key, new Uint8Array([1]), 'text/plain');
+      keys.push(key);
+    }
+
+    await purgeExpired({ ...deps, documents: blobs });
+
+    for (const key of keys) expect(await blobs.head(key)).toBeDefined();
+  });
+
+  it("purges a service folder's upload by the shortest retention among the service's variants", async () => {
+    const short = capability('svar', 'minimal');
+    const long = capability('svar', 'high');
+    const variant = {
+      ...long,
+      capability: {
+        ...long.capability,
+        descriptor: { ...long.capability.descriptor, id: `${tenant}/svar/lang` },
+      },
+    } as CompiledCapability;
+    const { deps } = await setup([], [variant, short]);
+    const blobs = blobsFrom(91);
+    const key = { tenant, path: `${serviceDocumentFolder(`${tenant}/svar/lang`)}/a/brev.txt` };
+    await blobs.put(key, new Uint8Array([1]), 'text/plain');
+
+    await purgeExpired({ ...deps, documents: blobs });
+
+    expect(await blobs.head(key)).toBeUndefined();
   });
 
   it('documents of a conversation erased as idle are deleted in the same run', async () => {

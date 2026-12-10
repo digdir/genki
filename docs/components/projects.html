@@ -147,7 +147,9 @@
                 the house style and the answer language, so the organisation's text comes last and
                 wins. remote-agent does not get it. It adds no model call. The service's input
                 checks read the goal with the question, and its personal-data rule masks the goal as
-                it masks the question.
+                it masks the question. A goal with an ID number, a phone number, an email address or
+                an account number is refused when it is saved (<code>goal_has_personal_data</code>),
+                so a service that refuses personal data cannot refuse every question in the project.
               </li>
               <li>
                 A thread is in at most one project, of its own owner. With «Prosjekter» on, a thread

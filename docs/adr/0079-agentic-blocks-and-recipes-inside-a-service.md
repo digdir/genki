@@ -105,4 +105,4 @@ The builder assistant proposes at all three levels (ADR 0026).
 ## Verified by
 
 - The agent@2 block builds the agent-loop config: `packages/strategy-step-flow/src/techniques.test.ts` "agent@2 turns its typed params and slot fills into the agent-loop config"
-- The source-check@1 block keeps only supported claims: `packages/strategy-step-flow/src/techniques.test.ts` "source-check keeps only the claims the sources support and cites them"
+- The source-check@1 block keeps only supported claims: `packages/strategy-step-flow/src/techniques.test.ts` "source-check keeps only the claims the sources support, cites them and says how many it removed"
