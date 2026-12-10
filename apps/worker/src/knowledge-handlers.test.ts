@@ -171,6 +171,9 @@ const scenario = async (
     copy?: Omit<CopyListingOptions, 'earlierIds'>;
     /** Holds an embedding call until it resolves. */
     embedWait?: (texts: string[]) => Promise<void>;
+    /** Holds each source load, and each write into the generation, until it resolves. */
+    loadWait?: () => Promise<void>;
+    storeWait?: () => Promise<void>;
     /** Collects the options each index job opens its embedder with. */
     opened?: unknown[];
     /** Collects the worker's log lines. */
@@ -208,8 +211,15 @@ const scenario = async (
   const sentTo: { queue: string; data: Record<string, string>; startAfter?: Date }[] = [];
   const sentAgain: { queue: string; data: Record<string, string>; startAfter: Date }[] = [];
   const failing = { load: false };
+  const records = knowledgeRecordsOf(writer());
   const work = knowledgeWork({
-    records: knowledgeRecordsOf(writer()),
+    records: {
+      ...records,
+      replace: async (...args) => {
+        await extra.storeWait?.();
+        return records.replace(...args);
+      },
+    },
     knowledge: {
       send: async (queue, data, options) => {
         sent.push(data as Record<string, string>);
@@ -258,10 +268,11 @@ const scenario = async (
       const listing = await knowledgeListingOf(pipeline, sourceOptions ?? { folderRoot }, scope, s);
       return {
         ...listing,
-        load: (record) =>
-          failing.load
-            ? Promise.reject(new Error('the file share went away'))
-            : listing.load(record),
+        load: async (record) => {
+          if (failing.load) throw new Error('the file share went away');
+          await extra.loadWait?.();
+          return listing.load(record);
+        },
       };
     },
     embedder: (d, _ctx, request) => {
@@ -721,6 +732,9 @@ describe('knowledge.ingest and knowledge.index', () => {
           embedding();
           return held;
         },
+        // The fetch and the write each take a known time, so their sums never round to 0 on a fast runner.
+        loadWait: () => new Promise((resolve) => setTimeout(resolve, 20)),
+        storeWait: () => new Promise((resolve) => setTimeout(resolve, 20)),
         progress,
       });
       await s.file('a.md', '# A\n\nInnhold i a.');
@@ -752,8 +766,8 @@ describe('knowledge.ingest and knowledge.index', () => {
       ]);
       expect(lines[0]?.chunks).toBeGreaterThan(0);
       // The stored job's fetch and its write into Postgres reach the line (issue 1376).
-      expect(lines[0]?.fetchMs).toBeGreaterThan(0);
-      expect(lines[0]?.storeMs).toBeGreaterThan(0);
+      expect(lines[0]?.fetchMs).toBeGreaterThanOrEqual(15);
+      expect(lines[0]?.storeMs).toBeGreaterThanOrEqual(15);
 
       // The held job's embed waits at least this long, and its time lands in the minute it ends.
       await heldEmbedding;
