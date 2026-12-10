@@ -301,8 +301,7 @@ const typeNames: Record<string, string> = {
   'text/markdown': 'Markdown',
   'text/csv': 'CSV',
   'application/json': 'JSON',
-  'text/html': 'HTML',
-  'application/xhtml+xml': 'HTML',
+  'application/xhtml+xml': 'XHTML',
 };
 const typeName = (type: string) => typeNames[type] ?? (type.split('/')[1] ?? type).toUpperCase();
 
@@ -1423,7 +1422,7 @@ export const useAssistant = ({
         onAdd: addFiles,
         onRemove: (id) => setPicked((before) => before.filter((one) => one.item.id !== id)),
         accept: uploads.accepts.join(','),
-        types: [...new Set(uploads.accepts.map(typeName))],
+        types: uploads.accepts.map(typeName),
         maxBytes: uploads.maxBytes,
       }
     : undefined;

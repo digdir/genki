@@ -54,8 +54,6 @@ export const keptAccept = [
   '.md',
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'text/html',
-  'application/xhtml+xml',
   'text/plain',
   'text/markdown',
 ].join(',');
