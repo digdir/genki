@@ -113,9 +113,8 @@ describe('Slik behandles data', () => {
         .getAllByRole('columnheader')
         .map((h) => h.textContent),
     ).toEqual(['Modell', 'Hvor data behandles', 'Drives av']);
-    const line = screen.getAllByText(nb('about.dhStoredByGenki'));
-    expect(line).toHaveLength(1);
-    expect(line[0]!.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const line = screen.getByText(nb('about.dhStoredByGenki'));
+    expect(line.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(table.textContent).not.toMatch(/Nederland|90 dager/);
   });
 
