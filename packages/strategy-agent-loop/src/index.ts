@@ -1331,7 +1331,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             ? (noAnswerIn(language) ?? honestMisses[language])
             : turn.content;
         if (!blank(answer)) yield { type: 'kernel.part.delta', data: { text: answer } };
-        fallbackMessages = initialMessages;
+        // A retry keeps a citable tool result and its [T1] marker.
+        fallbackMessages = toolSources.length ? messages : initialMessages;
         finalized = true;
         break;
       }
