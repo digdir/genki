@@ -535,7 +535,8 @@ export const armsPreamble = (options: ArmsOptions, plan: ArmsPlan, cost: CostEst
 ];
 
 export const missingModelsMessage = (options: ArmsOptions, listed: string[]) => {
-  const missing = [options.baseline.model, options.candidate.model].filter(
+  const judgeOnGenki = options.judge?.url === options.genkiUrl ? [options.judge.model] : [];
+  const missing = [options.baseline.model, options.candidate.model, ...judgeOnGenki].filter(
     (model) => !listed.includes(model),
   );
   return missing.length === 0

@@ -169,6 +169,54 @@ describe('the comparison runner', () => {
     expect(err.join('\n')).toContain('ka-agent-test__other');
   });
 
+  it("stops before any paid call when the judge's model on genki is not listed by /v1/models", async () => {
+    const { err, io: sink } = io();
+    let connected = false;
+
+    const code = await runArmsCli(
+      ['--smoke', '--yes', '--judge-model', 'eval-judge__default', '--judge-family', 'qwen'],
+      sink,
+      load,
+      () => {
+        connected = true;
+        return { ask: answering({}) };
+      },
+      async () => bothModels,
+      today,
+    );
+
+    expect(code).toBe(2);
+    expect(connected).toBe(false);
+    expect(err.join('\n')).toContain('does not list eval-judge__default');
+  });
+
+  it('leaves the judge out of the /v1/models check when it runs on another host', async () => {
+    const { err, io: sink } = io();
+
+    const code = await runArmsCli(
+      [
+        '--smoke',
+        '--judge-model',
+        'sigma2-qwen3.8-27b',
+        '--judge-family',
+        'qwen',
+        '--judge-url',
+        'https://gateway.example',
+      ],
+      sink,
+      load,
+      () => {
+        throw new Error('must not connect');
+      },
+      async () => bothModels,
+      today,
+    );
+
+    expect(code).toBe(2);
+    expect(err.join('\n')).not.toContain('does not list');
+    expect(err.join('\n')).toContain('Add --yes');
+  });
+
   it('stops before any paid call when /v1/models cannot be listed', async () => {
     const { err, io: sink } = io();
     let connected = false;
