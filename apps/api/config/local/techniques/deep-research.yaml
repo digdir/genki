@@ -162,6 +162,7 @@ spec:
                   onError: stop
                   input:
                     text: '{{brief.response}}'
+                    citations: '{{brief.citations}}'
                     chunks: '{{ranked.contextChunks}}'
                     query: '{{scope.query ?? input.query}}'
                     citeBy: excerpt
@@ -432,6 +433,7 @@ spec:
                           onError: stop
                           input:
                             text: '{{report.response}}'
+                            citations: '{{report.citations}}'
                             chunks: '{{excerpts.contextChunks}}'
                             query: '{{scope.query ?? input.query}}'
                             citeBy: excerpt
@@ -618,6 +620,7 @@ spec:
                       default: { text: '', citations: [] }
                       input:
                         text: '{{summary.response}}'
+                        citations: '{{summary.citations}}'
                         chunks: '{{table.chunks}}'
                         query: '{{scope.query ?? input.query}}'
                         citeBy: excerpt

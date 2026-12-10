@@ -26,6 +26,7 @@ const checkInput = z.looseObject({
   query: z.string().nullish(),
   citeBy: z.enum(['document', 'excerpt']).nullish(),
   cut: z.boolean().nullish(),
+  citations: z.array(z.looseObject({ index: z.number(), chunkId: z.string() })).nullish(),
 });
 
 const checkParams = z.strictObject({
@@ -85,6 +86,19 @@ const markedInOrder = (text: string, chunks: FlowChunk[], citeBy: 'document' | '
   };
 };
 
+const markersByPosition = (
+  text: string,
+  citations: { index: number; chunkId: string }[],
+  chunks: FlowChunk[],
+) => {
+  const position = new Map(chunks.map((c, i) => [c.chunkId, i + 1]));
+  const byMarker = new Map(citations.map((c) => [c.index, position.get(c.chunkId)]));
+  return text.replace(/\[(\d+)\]/g, (whole, n: string) => {
+    const at = byMarker.get(Number(n));
+    return at === undefined ? whole : `[${at}]`;
+  });
+};
+
 export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof checkParams>> = {
   name: 'source-check',
   version: '1',
@@ -99,6 +113,9 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
   }),
   run: async function* (ctx, input, params) {
     const chunks = input.chunks ?? [];
+    const written = input.citations
+      ? markersByPosition(input.text, input.citations, chunks)
+      : input.text;
     const index = new Map(chunks.map((c, i) => [i + 1, c.chunkId]));
     const evidence = capEvidence(
       chunks.map((c, i) => ({
@@ -108,18 +125,18 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
         markers: [i + 1],
       })),
     );
-    const lines = segmentAnswer(input.text);
+    const lines = segmentAnswer(written);
     const verdicts = [];
     for (const batch of verdictBatches(lines)) {
       const reply = yield* callModel(
         asVerifier(ctx),
-        verifierRequest(input.query ?? input.text, batch, evidence, params.temperature),
+        verifierRequest(input.query ?? written, batch, evidence, params.temperature),
       );
       verdicts.push({ lines: batch, verdict: parseVerdict(reply.content, evidence) });
     }
     const verdict = mergeVerdicts(verdicts);
     const checked = verifiedAnswer(
-      input.text,
+      written,
       verdict,
       {
         evidence: new Set(evidence.map((e) => e.id)),

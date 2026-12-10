@@ -643,6 +643,69 @@ describe('deep-research', () => {
     );
   });
 
+  it.each(['answer', 'report', 'answer-table'] as const)(
+    'a marker in the synthesized text points at the excerpt it was written from, also after renumbering (%s)',
+    async (format) => {
+      const excerpts = new Map<string, string>();
+      const writer = (request: ChatRequest) => {
+        const numbered = [
+          ...lastPrompt(request).matchAll(
+            /\[(\d+)\] <untrusted_data kind="source" id="([^"]+)">[\s\S]*?```\n\n([^\n]*)/g,
+          ),
+        ];
+        for (const [, , id, text] of numbered) excerpts.set(id as string, text as string);
+        return numbered
+          .slice(1)
+          .map(([, n, , text]) => `${(text as string).replace(/\.$/, '')} [${n}].`)
+          .join(' ');
+      };
+      const verifier = (request: ChatRequest) => {
+        const prompt = lastPrompt(request);
+        const sources = [...prompt.matchAll(/kind="source" id="([^"]+)"[^>]*>\n([^\n]*)/g)];
+        const verdict = JSON.parse(scripted(() => true)(request)) as {
+          supported: { id: number; sources: string[] }[];
+        };
+        for (const [, id, segment] of prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)) {
+          const said = (segment as string).replace(/ \[\d+\]/g, '');
+          const from = sources.filter((x) => x[2] === said).map((x) => x[1] as string);
+          const judged = verdict.supported.find((v) => v.id === Number(id));
+          if (from.length && judged) judged.sources = from;
+        }
+        return JSON.stringify(verdict);
+      };
+      const model = (request: ChatRequest) =>
+        request.jsonSchema?.name === 'answer_verdict'
+          ? verifier(request)
+          : request.jsonSchema
+            ? scripted(() => true)(request)
+            : writer(request);
+      const models = fakeModels({ primary: [model], cheap: [model] });
+
+      const out = await run(
+        {
+          flows: [technique],
+          entry: 'deep-research@1',
+          steering: approved(format),
+          models,
+          retrieval: kudosRetrieval(),
+        },
+        ask(afterStart),
+      );
+
+      const answer = (out.result as Part[]).find(
+        (p) => p.body.kind === 'text' && Array.isArray(p.meta?.citations),
+      );
+      const text = answer?.body.kind === 'text' ? answer.body.text : '';
+      const citations = answer?.meta?.citations as { index: number; chunkId: string }[];
+      const pointed = [...text.matchAll(/([^.\]]+?) \[(\d+)\]\./g)].map(([, said, n]) => ({
+        said: `${(said as string).trim()}.`,
+        excerpt: excerpts.get(citations.find((c) => c.index === Number(n))?.chunkId ?? ''),
+      }));
+      expect(pointed.length).toBeGreaterThan(0);
+      for (const { said, excerpt } of pointed) expect(excerpt).toBe(said);
+    },
+  );
+
   it('runs row extraction, cell checks and the summary check on the preset verifier model and the summary on the service model', async () => {
     const retrieval = retrievalOver(docs(2));
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
