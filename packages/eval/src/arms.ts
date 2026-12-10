@@ -129,11 +129,23 @@ export const pairwiseSummary = (
 
 interface ChatTable {
   columns: { key: string; label: string }[];
-  rows: { cells: Record<string, { value: unknown }> }[];
+  rows: { cells: Record<string, { value: unknown; sources?: unknown }> }[];
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const citedCells = (table: ChatTable) => {
+  const cites: Record<string, Record<string, string[]>> = {};
+  table.rows.forEach((row, r) => {
+    for (const c of table.columns) {
+      const sources = row.cells[c.key]?.sources;
+      if (Array.isArray(sources) && sources.length > 0)
+        (cites[String(r)] ??= {})[c.key] = sources.map((_, i) => String(i + 1));
+    }
+  });
+  return cites;
+};
 
 const tableFigure = (table: ChatTable): Figure => ({
   title: { nb: 'Tabell', en: 'Table' },
@@ -148,6 +160,7 @@ const tableFigure = (table: ChatTable): Figure => ({
         }),
       ),
     ),
+    ...(Object.keys(citedCells(table)).length > 0 ? { cites: citedCells(table) } : {}),
   },
   source: { cite: { nb: 'Svaret', en: 'The answer' } },
 });
@@ -162,7 +175,7 @@ const chatTableOf = (value: unknown): ChatTable | undefined => {
   );
   const rows = value.rows.flatMap((r) =>
     isRecord(r) && isRecord(r.cells)
-      ? [{ cells: r.cells as Record<string, { value: unknown }> }]
+      ? [{ cells: r.cells as Record<string, { value: unknown; sources?: unknown }> }]
       : [],
   );
   return { columns, rows };
@@ -319,7 +332,11 @@ export const compareArms = async (
         }
       for (const r of [a, b]) {
         records.push(r);
-        await deps.record?.(r);
+        try {
+          await deps.record?.(r);
+        } catch (error) {
+          deps.log?.(`${item.testCase.id} #${repeat + 1}: recording failed (${messageOf(error)})`);
+        }
       }
       deps.log?.(
         `${item.testCase.id} #${repeat + 1}: ${[a, b]
@@ -511,6 +528,21 @@ export const armsPreamble = (options: ArmsOptions, plan: ArmsPlan, cost: CostEst
       ]
     : []),
 ];
+
+export const judgeApiKey = (
+  judgeUrl: string,
+  genkiUrl: string,
+  keys: { genki?: string | undefined; judge?: string | undefined },
+) => {
+  const key = judgeUrl === genkiUrl ? (keys.judge ?? keys.genki) : keys.judge;
+  if (!key)
+    throw new Error(
+      judgeUrl === genkiUrl
+        ? 'GENKI_API_KEY is not set'
+        : `JUDGE_API_KEY is not set; the genki key is never sent to ${judgeUrl}`,
+    );
+  return key;
+};
 
 export const judgeFamilyClash = (options: ArmsOptions) =>
   options.judge !== undefined && options.served.map(familyOf).includes(options.judge.family);

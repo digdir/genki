@@ -6,6 +6,7 @@ import {
   chatObservation,
   compareArms,
   estimateArmsCost,
+  judgeApiKey,
   pairwiseSummary,
   parseArmsArgs,
   planArms,
@@ -15,7 +16,8 @@ import {
   type ArmsDeps,
 } from './arms.js';
 import type { JudgeModel } from './evaluators.js';
-import { parseTestSetYaml, type TestSet } from './schema.js';
+import { researchChecks, researchMetrics } from './research.js';
+import { parseTestSetYaml, testCase, type TestSet } from './schema.js';
 
 const testsets = join(import.meta.dirname, '..', 'testsets');
 const load = (file: string) =>
@@ -40,10 +42,11 @@ const answering =
     seconds: 10,
   });
 
-const sykefravaer = (set: TestSet) => ({
-  set,
-  testCase: set.spec.cases.find((c) => c.id === 'cmp-sykefravaer-2024-sju-virksomheter')!,
-});
+const sykefravaer = (set: TestSet) => {
+  const found = set.spec.cases.find((c) => c.id === 'cmp-sykefravaer-2024-sju-virksomheter');
+  if (!found) throw new Error('the sykefravaer case is missing');
+  return { set, testCase: found };
+};
 
 describe('planning a two-arm comparison', () => {
   it('runs eight comparison cases once in smoke mode', () => {
@@ -194,7 +197,7 @@ describe('comparing two arms', () => {
       {
         ask: async (arm) => {
           if (arm.id === 'candidate') throw new Error('deadline');
-          return answering({ baseline: full })(arm, plan.cases[0]!.testCase);
+          return answering({ baseline: full })(arm, sykefravaer(comparison).testCase);
         },
       },
       ctx,
@@ -202,6 +205,39 @@ describe('comparing two arms', () => {
 
     expect(report.candidate.delivered).toBe(0);
     expect(report.reasons.join(' ')).toContain('delivered 0 of 1');
+  });
+});
+
+describe('the judge key', () => {
+  const keys = { genki: 'g', judge: 'j' };
+
+  it('sends the genki API key only to the genki host', () => {
+    expect(judgeApiKey('https://g.example', 'https://g.example', { genki: 'g' })).toBe('g');
+    expect(judgeApiKey('https://other.example', 'https://g.example', keys)).toBe('j');
+    expect(() => judgeApiKey('https://other.example', 'https://g.example', { genki: 'g' })).toThrow(
+      /JUDGE_API_KEY/,
+    );
+  });
+});
+
+describe('a failing recorder', () => {
+  it('does not stop the run and the report is still produced', async () => {
+    const logged: string[] = [];
+    const report = await compareArms(
+      { cases: [sykefravaer(comparison)], repeats: 1, pairwise: false },
+      { baseline, candidate },
+      {
+        ask: answering({ baseline: 'Skatteetaten 5,7.', candidate: 'Politiet 6,1.' }),
+        record: async () => {
+          throw new Error('langfuse down');
+        },
+        log: (line) => logged.push(line),
+      },
+      ctx,
+    );
+
+    expect(report.baseline.delivered).toBe(1);
+    expect(logged.join(' ')).toContain('recording failed (langfuse down)');
   });
 });
 
@@ -237,6 +273,37 @@ describe('pairwise summary', () => {
 });
 
 describe('reading a chat answer', () => {
+  it('counts a cited table cell toward a key fact', async () => {
+    const keyFactCase = testCase.parse({
+      id: 'kf',
+      split: 'validation',
+      input: 'Hva er sykefraværet?',
+      type: 'criteria',
+      expected: {
+        criteria: { criteria: 'Nevner tallet' },
+        research: {
+          scope: {},
+          gold: [{ document: 'kudos:a', title: 'A', type: 'Evaluering', year: 2023 }],
+          keyFacts: [{ fact: 'Mattilsynet 6,4', pattern: '6,4' }],
+        },
+      },
+    });
+    const body = (sources: unknown[]) => ({
+      choices: [{ message: { role: 'assistant', content: 'Se tabellen.' } }],
+      table: {
+        columns: [{ key: 'value', label: 'Sykefravær' }],
+        rows: [{ cells: { value: { value: '6,4 %', sources } } }],
+      },
+    });
+    const recall = async (sources: unknown[]) =>
+      (await researchChecks().evaluate(keyFactCase, chatObservation(body(sources)), ctx)).find(
+        (s) => s.metric === researchMetrics.keyFactRecall,
+      )?.value;
+
+    expect(await recall([])).toBe(0);
+    expect(await recall([{ id: 'c1' }])).toBe(1);
+  });
+
   it('turns the table of a chat answer into rows the entity check reads', () => {
     const o = chatObservation({
       choices: [{ message: { role: 'assistant', content: 'Se tabellen.' } }],

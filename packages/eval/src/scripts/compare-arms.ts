@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   chatObservation,
+  judgeApiKey,
   runArmsCli,
   type Arm,
   type ArmRecord,
@@ -61,7 +62,10 @@ const genkiAsk = (options: ArmsOptions) => {
 const openAiJudge = (options: ArmsOptions): ArmsDeps['judge'] => {
   const judge = options.judge;
   if (!judge) return undefined;
-  const key = process.env.JUDGE_API_KEY ?? env('GENKI_API_KEY');
+  const key = judgeApiKey(judge.url, options.genkiUrl, {
+    genki: process.env.GENKI_API_KEY,
+    judge: process.env.JUDGE_API_KEY,
+  });
   return {
     id: judge.model,
     family: judge.family,
