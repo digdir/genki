@@ -1045,7 +1045,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return { path, mediaType: upload.mediaType, body: upload.body };
     };
 
-    // A file is the run's input: text as it is, PDF and Word read to text by the same intake as a
+    // A file is the run's input: text as it is, PDF, Word and HTML read to text by the same intake as a
     // question's files, checked by content first (ADR 0077).
     const fileParts = async (
       principal: Principal,

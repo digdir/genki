@@ -800,7 +800,7 @@ describe('the parts of a Word file sent with a question (#1524)', () => {
   });
 });
 
-/** A digdir.no page as www.digdir.no served it, with its form tokens blanked (#1527). */
+/** A digdir.no page as www.digdir.no served it, with its form and verification tokens blanked (#1527). */
 const rammeverk = new Uint8Array(
   readFileSync(
     new URL(
@@ -898,7 +898,7 @@ describe('an HTML file is told by its type, not its bytes (#1527)', () => {
     );
   });
 
-  it('the run steps name the HTML reader, not the Word reader, and count no pictures', async () => {
+  it('the run steps name the HTML reader, not the Word reader', async () => {
     const { run, blobs } = setup();
 
     const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
