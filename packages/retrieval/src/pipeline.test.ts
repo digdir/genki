@@ -625,7 +625,7 @@ describe('retrieval pipeline', () => {
     expect(result.trace.expansion.rerank).toMatchObject({ status: 'reranked', candidates: 2 });
   });
 
-  it('the text sent to the reranker carries the chunk\'s heading path when it has one', async () => {
+  it("the text sent to the reranker carries the chunk's heading path when it has one", async () => {
     const k = knowledgeStub((r) => (r.profile === 'content' ? ['c10', 'c4'] : []));
     const rr = rerankStub((r) => r.documents.map((_, i) => ({ index: i, score: i, rank: i + 1 })));
 
