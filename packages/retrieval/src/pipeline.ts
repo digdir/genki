@@ -193,8 +193,7 @@ const rerankText = (
   query: string,
   config: RetrievalConfig['rerank'],
 ) => {
-  // A chunk cut from conversion parts names its headings, outermost first, as the context line it
-  // was embedded with does (issue 1237); an older chunk names them in its metadata.
+  // A parts chunk names its headings in headingPath, an older one in metadata (issue 1237).
   const path = headingPathOf(chunk.fields.headingPath);
   const headers = path
     ? `${path.join(' > ')}\n\n`

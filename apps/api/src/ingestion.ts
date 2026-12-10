@@ -657,10 +657,7 @@ export class IngestionService {
     by: string;
     reason: string;
     ifVersion?: number;
-    /**
-     * Saved by an engine switch that rebuilt the dataset's generation with this chunking, or rolled
-     * it back: the chunking then follows the generation, so its lock does not hold (issue 1237).
-     */
+    /** An engine switch's rebuild or roll back: the chunking follows the generation (issue 1237). */
     rechunk?: true;
   }): Promise<PipelineResult> {
     return this.#serial(async () => {

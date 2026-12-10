@@ -122,10 +122,7 @@ export interface EngineSwitchSpec {
   reason?: string;
   embedding?: DatasetEmbedding;
   options?: Record<string, unknown>;
-  /**
-   * A rebuild on the dataset's own endpoint on the knowledge database: the chunking its generation
-   * is filled with, which activating saves on the dataset's pipelines (issue 1237).
-   */
+  /** A rebuild's chunking, saved on the pipelines when it is activated (issue 1237). */
   chunking?: PipelineSpec['chunking'];
   /** A rebuild: each pipeline's chunking when it started, which rolling back saves again. */
   replacedChunking?: { pipeline: string; chunking: PipelineSpec['chunking'] }[];
@@ -557,8 +554,7 @@ export const createEngineSwitchesModule =
       const target = endpointFor(tenant, to);
       if (!target) throw new Refusal(404, t('operations.switchUnknownEngine', { to }));
       const own = target.id === item.spec.endpoint;
-      // A new chunking rebuilds the dataset in a new generation beside its active one: on its own
-      // endpoint, and only on the knowledge database, which keeps generations (issue 1237).
+      // A rebuild stays on its own endpoint on the knowledge database (issue 1237).
       if (body.chunking && !(own && onKnowledge(target.id)))
         throw new Refusal(409, t('operations.switchChunkingOwnEngine'), 'to');
       if (own && !body.chunking) throw new Refusal(409, t('operations.switchSameEngine'));
@@ -1177,10 +1173,7 @@ export const createEngineSwitchesModule =
       };
     };
 
-    /**
-     * Saves each pipeline of a rebuilt dataset with the chunking its active generation was filled
-     * with, so its runs chunk as that generation keeps (issue 1237). Saves nothing already so.
-     */
+    /** Saves each pipeline with the chunking its active generation keeps (issue 1237). */
     const rechunk = async (
       scope: string,
       spec: EngineSwitchSpec,

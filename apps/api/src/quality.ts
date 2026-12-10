@@ -647,11 +647,7 @@ export const createQualityModule =
           return c.json(caseView(testCase.parse(added)), 201);
         });
 
-        /**
-         * The candidate an eval run reads in place of a dataset's active generation: an engine
-         * switch's, once it is ready, for someone who manages the datasets of the organisation that
-         * owns the dataset (ADR 0042: a service reads a candidate only in an eval run).
-         */
+        /** A ready engine switch's generation, for a manager of the dataset's datasets (ADR 0042). */
         const switchRead = async (
           c: Context,
           named: string,

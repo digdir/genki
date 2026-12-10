@@ -32,10 +32,7 @@ const withinContext = (port: KnowledgePort, ctx: PortContext): KnowledgePort => 
   };
 };
 
-/**
- * A generation of a dataset a run reads in place of the active one, such as an engine switch's
- * (ADR 0042: a service reads a candidate only in an eval run), with the embedding it was filled with.
- */
+/** A generation a run reads in place of the active one, with its embedding (ADR 0042). */
 export interface GenerationRead {
   dataset: string;
   /** The endpoint the generation is on, such as an engine switch's; the dataset's own when left out. */
@@ -47,10 +44,7 @@ export interface GenerationRead {
 
 const generationReadPrefix = `${INTERNAL_GRANT_PREFIX}read-generation:`;
 
-/**
- * The principal with a grant to read one generation of a dataset. An internal grant: a token or an
- * API key never carries one (identity strips the prefix), so only the platform hands it out.
- */
+/** Grants reading a generation; tokens and API keys never carry `grant:` scopes. */
 export const withGenerationRead = (principal: Principal, read: GenerationRead): Principal => ({
   ...principal,
   scopes: [

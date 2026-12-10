@@ -173,10 +173,7 @@ export interface KnowledgeHandlerDeps {
    * embedding come from the switch, since the catalog still names the previous engine (ADR 0025).
    */
   switchDataset?(run: IngestionExecution, signal: AbortSignal): Promise<DatasetConfig | undefined>;
-  /**
-   * The chunking of the engine switch a run names, when the switch rebuilds its dataset with a new
-   * one; none for any other run, which chunks as its pipeline says (issue 1237).
-   */
+  /** The chunking of a rebuild the run's engine switch makes; none otherwise (issue 1237). */
   switchChunking?(run: IngestionExecution): Promise<unknown>;
   /** Makes a generation that does not exist yet, standalone, as the knowledge server's owner. */
   prepare?(dataset: DatasetConfig, generation: string): Promise<void>;
@@ -345,10 +342,7 @@ const recipeChunking = (chunking: ChunkDocumentConfig | typeof copiedChunking) =
       }
     : chunking;
 
-/**
- * The pipeline's spec at the version its run was started with; a run of an engine switch that
- * rebuilds its dataset chunks with the switch's chunking instead (issue 1237).
- */
+/** The run's pipeline spec, with a rebuilding switch's chunking (issue 1237). */
 const specOf = async (deps: KnowledgeHandlerDeps, run: IngestionExecution) => {
   const parsed = pipelineSpec.safeParse(await deps.pipeline(run));
   if (!parsed.success) throw new Error(`pipeline ${run.pipeline} v${run.pipelineVersion} is gone`);
