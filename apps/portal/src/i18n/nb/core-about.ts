@@ -81,8 +81,7 @@ export const about = defineNamespace({
   dhPdf: 'Last ned som PDF',
   dhPdfHelp: 'Velg «Lagre som PDF» i utskriftsvinduet.',
   dhModelsHeading: 'Modellene',
-  dhStoredByGenki:
-    'Spørsmål og svar lagres av genki i Azure, Nederland, i 90 dager som standard.',
+  dhStoredByGenki: 'Spørsmål og svar lagres av genki i Azure, Nederland, i 90 dager som standard.',
   dhModelsLabel: 'Modellene og hvor de behandler data',
   dhModelsSignIn: 'Logg inn for å se hver modell dere kan bruke, og hvor den behandler data.',
   dhModelsLoading: 'Henter modellene',
