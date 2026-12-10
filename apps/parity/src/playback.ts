@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -74,7 +74,7 @@ export const requestHash = (path: string, body: JsonValue) => {
     body && typeof body === 'object' && !Array.isArray(body)
       ? Object.fromEntries(hashedFields.flatMap((f) => (f in body ? [[f, body[f]]] : [])))
       : body;
-  return createHash('sha256')
+  return hasher('content')
     .update(JSON.stringify(canonical({ endpoint: endpointOf(path), fields })))
     .digest('hex');
 };

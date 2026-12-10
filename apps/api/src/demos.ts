@@ -1,4 +1,5 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -722,7 +723,7 @@ export const mayViewDemos = (principal: Principal) => isOperator(principal);
 
 export const mayEditDemos = (principal: Principal) => isOperator(principal);
 
-export const recorderKeyDigest = (key: string) => createHash('sha256').update(key).digest('hex');
+export const recorderKeyDigest = (key: string) => hasher('secretDigest').update(key).digest('hex');
 
 export const isRecorderKey = (presented: string | undefined, digest: string | undefined) => {
   if (!presented || !digest || !/^[0-9a-f]{64}$/.test(digest)) return false;

@@ -45,6 +45,13 @@ input: A descriptor, a catalogue endpoint and typed input
 output: The typed result, usage and the count of dropped fields
 replaces: []
 edges:
+  - to: crypto-policy
+    label: Algorithms by purpose
+    kind: call
+    target: call
+    witness:
+      file: packages/operations/src/encoding.ts
+      imports: '@genai/crypto-policy'
   - to: kernel
     label: The gate, closed shapes and credentials
     kind: call

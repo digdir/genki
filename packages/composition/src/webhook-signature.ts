@@ -1,9 +1,10 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
+import { hmacFor } from '@genai/crypto-policy/node';
 
 export const SIGNATURE_HEADER = 'genai-signature';
 
 export const signWebhook = (secret: string, timestamp: number, body: string) =>
-  `t=${timestamp},v1=${createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex')}`;
+  `t=${timestamp},v1=${hmacFor('webhookSignature', secret).update(`${timestamp}.${body}`).digest('hex')}`;
 
 export const verifyWebhookSignature = (
   secret: string,

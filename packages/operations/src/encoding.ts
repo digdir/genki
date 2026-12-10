@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { encodeBase64, isMediaInput, type MediaInput } from '@genai/kernel';
 import type { RequestEncoding, ResponseEncoding } from './descriptor.js';
 
@@ -104,7 +104,7 @@ export const encodeBody = (
 const digest = (mediaType: string, bytes: Uint8Array) => ({
   mediaType,
   bytes: bytes.byteLength,
-  sha256: createHash('sha256').update(bytes).digest('hex'),
+  sha256: hasher('content').update(bytes).digest('hex'),
 });
 
 const added = (out: Record<string, unknown>, name: string, value: unknown) => {

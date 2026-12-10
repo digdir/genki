@@ -113,6 +113,9 @@
       "path": "packages/valuehash"
     },
     {
+      "path": "packages/crypto-policy"
+    },
+    {
       "path": "packages/client"
     },
     {

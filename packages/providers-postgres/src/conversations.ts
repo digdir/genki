@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   activeLeaf,
   answersTask,
@@ -56,7 +56,7 @@ export const threadScope = (conversation: string) => `thread:${conversation}`;
 const seqOf = (id: string) => Number(id.slice(id.lastIndexOf('.') + 1));
 
 const hashOwner = (owner: Owner) =>
-  createHash('sha256').update(`${owner.tenant}\u0000${owner.user}`).digest('hex');
+  hasher('content').update(`${owner.tenant}\u0000${owner.user}`).digest('hex');
 
 export class PostgresConversationStore implements ConversationStore {
   constructor(

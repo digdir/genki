@@ -36,38 +36,26 @@
       "evidence": {
         "occurrences": [
           {
-            "location": "apps/api/src/bff/sessions.ts",
-            "line": 131,
+            "location": "packages/crypto-policy/src/node.ts",
+            "line": 56,
             "symbol": "createCipheriv",
             "additionalContext": "node:crypto"
           },
           {
-            "location": "apps/api/src/bff/sessions.ts",
-            "line": 140,
-            "symbol": "createDecipheriv",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/providers-postgres/src/crypto.ts",
-            "line": 28,
-            "symbol": "createCipheriv",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/providers-postgres/src/crypto.ts",
-            "line": 36,
+            "location": "packages/crypto-policy/src/node.ts",
+            "line": 68,
             "symbol": "createDecipheriv",
             "additionalContext": "node:crypto"
           },
           {
             "location": "scripts/security-sweep.ts",
-            "line": 393,
+            "line": 399,
             "symbol": "createCipheriv",
             "additionalContext": "node:crypto"
           },
           {
             "location": "scripts/security-sweep.ts",
-            "line": 402,
+            "line": 408,
             "symbol": "createDecipheriv",
             "additionalContext": "node:crypto"
           }
@@ -104,8 +92,8 @@
       "evidence": {
         "occurrences": [
           {
-            "location": "apps/api/src/platform-login.ts",
-            "line": 105,
+            "location": "packages/crypto-policy/src/node.ts",
+            "line": 36,
             "symbol": "hkdfSync",
             "additionalContext": "node:crypto"
           },
@@ -117,7 +105,7 @@
           },
           {
             "location": "scripts/security-sweep.ts",
-            "line": 385,
+            "line": 391,
             "symbol": "hkdfSync",
             "additionalContext": "node:crypto"
           }
@@ -154,25 +142,7 @@
       "evidence": {
         "occurrences": [
           {
-            "location": "apps/api/src/bff/bff.ts",
-            "line": 667,
-            "symbol": "createHmac",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/sink-labels.ts",
-            "line": 172,
-            "symbol": "createHmac",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/composition/src/webhook-signature.ts",
-            "line": 6,
-            "symbol": "createHmac",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/identity/src/altinn-people.ts",
+            "location": "packages/crypto-policy/src/node.ts",
             "line": 28,
             "symbol": "createHmac",
             "additionalContext": "node:crypto"
@@ -204,12 +174,6 @@
           {
             "location": "packages/operations/src/module.ts",
             "line": 138,
-            "symbol": "createHmac",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/providers-langfuse/src/exporter.ts",
-            "line": 84,
             "symbol": "createHmac",
             "additionalContext": "node:crypto"
           }
@@ -325,7 +289,7 @@
         "occurrences": [
           {
             "location": "scripts/security-sweep.ts",
-            "line": 360,
+            "line": 366,
             "symbol": "generateKeyPairSync",
             "additionalContext": "node:crypto"
           }
@@ -550,38 +514,8 @@
             "additionalContext": "node:crypto"
           },
           {
-            "location": "apps/api/src/app-guests.ts",
-            "line": 219,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/assembly.ts",
-            "line": 35,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/bff/bff.ts",
-            "line": 186,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/bff/bff.ts",
-            "line": 195,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
             "location": "apps/api/src/bff/oidc.ts",
             "line": 43,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/bff/sessions.ts",
-            "line": 53,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
@@ -592,98 +526,8 @@
             "additionalContext": "node:crypto"
           },
           {
-            "location": "apps/api/src/block-bundles.ts",
-            "line": 13,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/block-frame-runtime.ts",
-            "line": 71,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/definition-subject.ts",
-            "line": 15,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/demo-director-routes.ts",
-            "line": 165,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/demo-director.ts",
-            "line": 39,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/demos.ts",
-            "line": 725,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/design-connector/grants.ts",
-            "line": 61,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/design-connector/oauth.ts",
-            "line": 89,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
             "location": "apps/api/src/design-connector/oauth.ts",
             "line": 92,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/design-connector/oauth.ts",
-            "line": 93,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/design-connector/oauth.ts",
-            "line": 97,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/draft-runner.ts",
-            "line": 507,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/live-drafts/module.ts",
-            "line": 75,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/look-stylesheets.ts",
-            "line": 46,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/schemas.ts",
-            "line": 425,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/api/src/themes.ts",
-            "line": 201,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
@@ -694,68 +538,20 @@
             "additionalContext": "webcrypto"
           },
           {
-            "location": "apps/parity/src/playback.ts",
-            "line": 77,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "apps/portal/src/screens/design/definitions.ts",
-            "line": 64,
-            "symbol": "subtle.digest",
-            "additionalContext": "webcrypto"
-          },
-          {
-            "location": "apps/worker/src/hostname-dns.ts",
-            "line": 40,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
             "location": "examples/team-frontend/genki.ts",
             "line": 121,
             "symbol": "subtle.digest",
             "additionalContext": "webcrypto"
           },
           {
-            "location": "packages/composition/src/lookup-text.ts",
-            "line": 11,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/composition/src/operation-try.ts",
-            "line": 67,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/composition/src/state-accounts-rows.ts",
-            "line": 50,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/eval/src/drafting.ts",
-            "line": 130,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/guardrails/src/answer-language.ts",
-            "line": 124,
+            "location": "packages/crypto-policy/src/index.ts",
+            "line": 100,
             "symbol": "subtle.digest",
             "additionalContext": "webcrypto"
           },
           {
-            "location": "packages/identity/src/altinn-people.ts",
-            "line": 56,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/identity/src/api-keys.ts",
-            "line": 86,
+            "location": "packages/crypto-policy/src/node.ts",
+            "line": 25,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
@@ -832,12 +628,6 @@
             "additionalContext": "node:crypto"
           },
           {
-            "location": "packages/jobs/src/trigger-runs.ts",
-            "line": 14,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
             "location": "packages/kernel/src/kernel.ts",
             "line": 121,
             "symbol": "subtle.digest",
@@ -848,24 +638,6 @@
             "line": 200,
             "symbol": "subtle.digest",
             "additionalContext": "webcrypto"
-          },
-          {
-            "location": "packages/operations/src/contract.ts",
-            "line": 431,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/operations/src/encoding.ts",
-            "line": 107,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/operations/src/module.ts",
-            "line": 36,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
           },
           {
             "location": "packages/operations/src/module.ts",
@@ -882,12 +654,6 @@
           {
             "location": "packages/port-blob/src/native-output.ts",
             "line": 85,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/port-embedding/src/testing.ts",
-            "line": 11,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
@@ -910,18 +676,6 @@
             "additionalContext": "node:crypto"
           },
           {
-            "location": "packages/providers-langfuse/src/sink.ts",
-            "line": 12,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/providers-langfuse/src/spans.ts",
-            "line": 44,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
             "location": "packages/providers-pgvector/src/partitions.ts",
             "line": 275,
             "symbol": "createHash",
@@ -930,36 +684,6 @@
           {
             "location": "packages/providers-pgvector/src/private-space.ts",
             "line": 152,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/providers-postgres/src/conversations.ts",
-            "line": 59,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/providers-postgres/src/leader-lease.ts",
-            "line": 5,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/providers-postgres/src/rewrap.ts",
-            "line": 83,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/providers-postgres/src/user-memory.ts",
-            "line": 34,
-            "symbol": "createHash",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "packages/providers-postgres/src/user-projects.ts",
-            "line": 25,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
@@ -1006,6 +730,12 @@
             "additionalContext": "node:crypto"
           },
           {
+            "location": "scripts/pqc-check.ts",
+            "line": 312,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
             "location": "scripts/review-cross.ts",
             "line": 890,
             "symbol": "createHash",
@@ -1019,13 +749,13 @@
           },
           {
             "location": "scripts/security-sweep.ts",
-            "line": 317,
+            "line": 323,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
           {
             "location": "scripts/security-sweep.ts",
-            "line": 382,
+            "line": 388,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
@@ -1162,7 +892,7 @@
         "occurrences": [
           {
             "location": "scripts/security-sweep.ts",
-            "line": 359,
+            "line": 365,
             "symbol": "generateKeyPairSync",
             "additionalContext": "node:crypto"
           }

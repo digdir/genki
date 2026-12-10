@@ -5,6 +5,7 @@ import {
   httpAltinnPeople,
   peopleFromTestData,
   personKeys,
+  personKeySecretsFromEnv,
   withoutTrailingSlashes,
   type AltinnPeople,
   type IdentityTestDataInput,
@@ -190,5 +191,92 @@ describe('the directory in front of Altinn', () => {
     });
     expect((await directory.read(ORG)).people[0]?.id).toBe(ORG);
     expect((await directory.read(OTHER)).people[0]?.id).toBe(OTHER);
+  });
+});
+
+describe('versions of the access person key', () => {
+  const v1 = 'a'.repeat(32);
+  const v2 = 'b'.repeat(32);
+
+  it('keeps the ids of version 1 exactly as before versions existed', () => {
+    expect(personKeys([{ version: 1, secret: v1 }])('01017012345')).toBe(
+      personKeys(v1)('01017012345'),
+    );
+    expect(personKeys(v1)('01017012345')).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+
+  it('keys with the newest version, tags its ids with that version and still knows the older ones', () => {
+    const ring = personKeys([
+      { version: 1, secret: v1 },
+      { version: 2, secret: v2 },
+    ]);
+    const id = ring('01017012345');
+    expect(id).toMatch(/^2\.[A-Za-z0-9_-]{22}$/);
+    expect(ring.all?.('01017012345')).toEqual([id, personKeys(v1)('01017012345')]);
+  });
+
+  it('keys with the version ACCESS_PERSON_KEY_SECRET_ACTIVE names while a newer one only matches', () => {
+    const { secrets, active } = personKeySecretsFromEnv({
+      ACCESS_PERSON_KEY_SECRET: v1,
+      ACCESS_PERSON_KEY_SECRET_2: v2,
+      ACCESS_PERSON_KEY_SECRET_ACTIVE: '1',
+    });
+    const ring = personKeys(secrets, active);
+    expect(ring('01017012345')).toBe(personKeys(v1)('01017012345'));
+    expect(ring.all?.('01017012345')).toHaveLength(2);
+  });
+
+  it('lists former ids beside the current one when a person is read', async () => {
+    const ring = personKeys([
+      { version: 1, secret: v1 },
+      { version: 2, secret: v2 },
+    ]);
+    const people = await peopleFromTestData(testData, { resource: RESOURCE, key: ring }).list(ORG);
+    const first = people.find((p) => p.id === ring('01017012345'));
+    expect(first?.formerIds).toEqual([personKeys(v1)('01017012345')]);
+  });
+
+  it('version 1 keeps the raw secret, whitespace and all, so ids never change on deploy', () => {
+    const stored = `${v1}\n`;
+    const { secrets } = personKeySecretsFromEnv({ ACCESS_PERSON_KEY_SECRET: stored });
+    expect(secrets).toEqual([{ version: 1, secret: stored }]);
+    expect(personKeys(secrets)('01017012345')).toBe(personKeys(stored)('01017012345'));
+    expect(personKeySecretsFromEnv({ ACCESS_PERSON_KEY_SECRET: ' \n' }).secrets).toEqual([
+      { version: 1, secret: ' \n' },
+    ]);
+  });
+
+  it('refuses a person key setting whose name is not a version from 2 to 65535', () => {
+    for (const name of [
+      'ACCESS_PERSON_KEY_SECRET_1',
+      'ACCESS_PERSON_KEY_SECRET_02',
+      'ACCESS_PERSON_KEY_SECRET_65536',
+    ])
+      expect(() => personKeySecretsFromEnv({ [name]: v1 })).toThrow('is not a person key setting');
+  });
+
+  it('ignores settings that only start with the person key name and end in a word, not a number', () => {
+    expect(
+      personKeySecretsFromEnv({
+        ACCESS_PERSON_KEY_SECRET: v1,
+        ACCESS_PERSON_KEY_SECRET_NEW: 'x',
+        ACCESS_PERSON_KEY_SECRET_FILE: '/run/secrets/key',
+      }).secrets,
+    ).toEqual([{ version: 1, secret: v1 }]);
+  });
+
+  it('refuses the same secret under two versions and an active version whose secret is not set', () => {
+    expect(() =>
+      personKeys([
+        { version: 1, secret: v1 },
+        { version: 2, secret: v1 },
+      ]),
+    ).toThrow('is the same secret as version 1');
+    expect(() =>
+      personKeySecretsFromEnv({
+        ACCESS_PERSON_KEY_SECRET: v1,
+        ACCESS_PERSON_KEY_SECRET_ACTIVE: '2',
+      }),
+    ).toThrow('names version 2, whose secret is not set');
   });
 });
