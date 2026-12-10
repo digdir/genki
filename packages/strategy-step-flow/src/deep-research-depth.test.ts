@@ -415,11 +415,12 @@ describe('deep research goes deep, not wide', () => {
     expect(json).toContain('"maxTokens":12000');
   });
 
-  it('caps the shipped presets at 8 and 20 kroner', () => {
+  it('caps the shipped presets at 8, 20 and 12 kroner', () => {
     const presets = shipped.spec.technique?.presets ?? [];
     expect(presets.map((p) => [p.id, p.budget?.kr])).toEqual([
       ['standard', 8],
       ['bred', 20],
+      ['per-entity', 12],
     ]);
   });
 });

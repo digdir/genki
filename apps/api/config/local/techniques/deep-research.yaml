@@ -75,6 +75,42 @@ spec:
           nb: Ber brukeren om en annen form, får brukeren den.
           en: A format the user asks for wins.
         x-order: 5
+      perEntity:
+        type: boolean
+        default: false
+        x-label:
+          nb: Én rad per virksomhet
+          en: One row per organisation
+        x-help:
+          nb: Når spørsmålet nevner virksomheter, søkes og leses dokumentene til hver av dem for seg, og hver får en rad, også når tallet ikke er oppgitt.
+          en: When the question names organisations, the documents of each are searched and read on their own, and each gets a row, also when the figure is not stated.
+        x-order: 6
+      maxEntities:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 12
+        x-label:
+          nb: Høyst antall virksomheter
+          en: Most organisations
+        x-help:
+          nb: Nevner spørsmålet flere, sier svaret hvilke som ikke ble lest.
+          en: When the question names more, the answer says which were not read.
+        x-order: 7
+        x-advanced: true
+      excerptsPerEntity:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 8
+        x-label:
+          nb: Utdrag per virksomhet
+          en: Excerpts per organisation
+        x-help:
+          nb: Så mange av de beste utdragene fra dokumentene til hver virksomhet leses.
+          en: This many of the best excerpts from the documents of each organisation are read.
+        x-order: 8
+        x-advanced: true
   technique:
     origin: deep-research@1
     purpose: documents
@@ -93,6 +129,12 @@ spec:
         models: { verifier: foundry-openai/gpt-5.4-mini }
         rounds: 3
         budget: { kr: 20, seconds: 285 }
+      - id: per-entity
+        title: { nb: Per virksomhet, en: Per organisation }
+        settings: { perEntity: true }
+        models: { verifier: foundry-openai/gpt-5.4-mini }
+        rounds: 2
+        budget: { kr: 12, seconds: 285 }
   steps:
     - id: scope
       name: Avgrens spørsmålet
@@ -108,6 +150,8 @@ spec:
         format: '{{settings.format}}'
         secondsPerQuestion: 5
         screening: true
+        perEntity: '{{settings.perEntity}}'
+        maxEntities: '{{settings.maxEntities}}'
         typeField: type
         yearField: concerned_years
         organisationFields: [orgs_long, orgs_short]
@@ -143,7 +187,7 @@ spec:
             chunks: '{{search.chunks}}'
         - id: by-format
           name: Velg svarformen
-          switchOn: scope.format
+          switchOn: scope.shape ?? scope.format
           cases:
             - when: answer
               steps:
@@ -207,6 +251,198 @@ spec:
                         meta: { citeBy: excerpt }
                       params:
                         sources: cited
+            - when: per-entity
+              steps:
+                - id: entity-columns
+                  name: Velg kolonnene
+                  switchOn: settings.columns.0 ?? ''
+                  cases:
+                    - when: ''
+                      steps:
+                        - id: entity-proposed
+                          name: Foreslå kolonnene
+                          block: extract@1
+                          onError: use-default
+                          default:
+                            columns:
+                              - { nb: Hva dokumentene sier, en: What the documents say }
+                          input:
+                            prompt: >-
+                              Choose the columns of a table that answers the question below, one row per
+                              organisation. Give two to five short column names, each in Norwegian bokmål (nb)
+                              and English (en), without a column for the organisation itself. Use the names the
+                              question gives, if it gives any.
+
+
+                              Question: {{scope.query ?? input.query}}
+                          params:
+                            name: columns
+                            temperature: 0
+                            schema:
+                              type: object
+                              properties:
+                                columns:
+                                  type: array
+                                  items:
+                                    type: object
+                                    properties:
+                                      nb: { type: string }
+                                      en: { type: string }
+                                    required: [nb, en]
+                                    additionalProperties: false
+                              required: [columns]
+                              additionalProperties: false
+                - id: per-entity
+                  name: Les hver virksomhet
+                  onError: skip
+                  forEach:
+                    in: scope.entities
+                    as: entity
+                    steps:
+                      - id: entity-search
+                        name: Søk i dokumentene til virksomheten
+                        block: retrieve@1
+                        input:
+                          query: '{{scope.query ?? input.query}}'
+                          queries:
+                            - '{{scope.scope.term ?? scope.query ?? input.query}}'
+                            - '{{entity}} {{scope.scope.term}}'
+                          scope:
+                            term: '{{scope.scope.term}}'
+                            filters:
+                              orgs: ['{{entity}}']
+                              types: '{{scope.scope.filters.types}}'
+                              years: '{{scope.scope.filters.years}}'
+                        params:
+                          typeField: type
+                          yearField: concerned_years
+                          organisationFields: [orgs_long, orgs_short]
+                      - id: entity-best
+                        name: Velg de beste utdragene
+                        block: rerank@1
+                        input:
+                          query: '{{scope.query ?? input.query}}'
+                          chunks: '{{entity-search.chunks}}'
+                        params:
+                          contextTopK: '{{settings.excerptsPerEntity}}'
+                          maxContextLength: 40000
+                      - id: entity-found
+                        name: Sjekk at noe ble funnet
+                        switchOn: entity-best.contextChunks.length ?? 0
+                        cases:
+                          - when: 0
+                            steps:
+                              - id: entity-none
+                                name: Ingenting å lese
+                                block: template@1
+                                input: { text: '' }
+                        else:
+                          - id: entity-row
+                            name: Hent ut raden
+                            block: extract@1
+                            input:
+                              prompt: >-
+                                Fill one row of a table for the organisation «{{entity}}». The columns are, in
+                                this order: {{entity-proposed.columns ?? settings.columns}}. Give exactly one
+                                short value per column, in the same order, in the language of the question,
+                                with its unit and the year it is for when the excerpts give them. Use only what
+                                the excerpts say about «{{entity}}» itself: an excerpt about another
+                                organisation does not count. Leave a value empty when the excerpts do not state
+                                it, and never guess.
+
+
+                                Question: {{scope.query ?? input.query}}
+                              chunks: '{{entity-best.contextChunks}}'
+                            params:
+                              name: row
+                              role: verifier
+                              temperature: 0
+                              schema:
+                                type: object
+                                properties:
+                                  values:
+                                    type: array
+                                    items: { type: string }
+                                required: [values]
+                                additionalProperties: false
+                      - id: entity-check
+                        name: Sjekk cellene mot kildene
+                        block: cell-check@1
+                        input:
+                          row: '{{entity-row ?? entity-none}}'
+                          chunks: '{{entity-best.contextChunks}}'
+                          labels: '{{entity-proposed.columns ?? settings.columns}}'
+                          document: '{{entity}}'
+                          query: '{{scope.query ?? input.query}}'
+                          carry:
+                            chunks: '{{entity-best.contextChunks}}'
+                            queries: '{{entity-search.queries}}'
+                - id: entity-table
+                  name: Sett opp tabellen
+                  block: entity-table@1
+                  input:
+                    entities: '{{scope.entities}}'
+                    cut: '{{scope.entitiesCut}}'
+                    items: '{{per-entity}}'
+                    labels: '{{entity-proposed.columns ?? settings.columns}}'
+                    labelsEn: '{{settings.columnsEn}}'
+                - id: entity-summary
+                  name: Skriv oppsummeringen
+                  block: synthesize@1
+                  onError: use-default
+                  default: { response: '' }
+                  input:
+                    query: '{{scope.query ?? input.query}}'
+                    contextDocs: '{{entity-table.contextDocs}}'
+                  params:
+                    answerLength: short
+                    generationPrompt: >-
+                      A table under your answer has one row per organisation the question names, with a
+                      source for every cell. Write a short summary of what the organisations' documents say
+                      together about the question, in two to four sentences, in the language of the question.
+                      Cite the numbered excerpts with [N], and keep each figure with the organisation its
+                      excerpt is about. Do not repeat the table row by row; refer to it as «(figur 1)». Do not
+                      repeat the search note below: it is shown above your summary.
+
+
+                      Search note: {{entity-table.note}}
+
+
+                      Excerpts:
+
+                      {context}
+
+
+                      Question: {question}
+                - id: entity-summary-check
+                  name: Sjekk oppsummeringen mot kildene
+                  block: source-check@1
+                  onError: use-default
+                  default: { text: '', citations: [] }
+                  input:
+                    text: '{{entity-summary.response}}'
+                    citations: '{{entity-summary.citations}}'
+                    chunks: '{{entity-table.chunks}}'
+                    query: '{{scope.query ?? input.query}}'
+                    citeBy: excerpt
+                - id: entity-figure
+                  name: Lag figuren
+                  block: research-figure@1
+                  input:
+                    table: '{{entity-table}}'
+                    text: '{{entity-summary-check.text}}'
+                    citations: '{{entity-summary-check.citations}}'
+                  params:
+                    title: { nb: Funn per virksomhet, en: Findings per organisation }
+                    per: organisations
+                - id: entity-answer
+                  name: Svar
+                  block: answer@1
+                  input:
+                    text: '{{entity-table.note}}{{entity-figure.text}}'
+                    chunks: '{{entity-figure.chunks}}'
+                    citations: '{{entity-figure.citations}}'
+                    meta: { citeBy: excerpt }
           else:
             - id: find
               name: Velg dokumentene

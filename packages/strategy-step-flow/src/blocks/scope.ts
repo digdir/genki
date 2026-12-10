@@ -1,5 +1,6 @@
 import {
   maxPlanQuestions,
+  maxScopeFilterItems,
   planOf,
   scopeOf,
   scopeFormats,
@@ -37,6 +38,8 @@ const scopeParams = z.strictObject({
   screening: z.boolean().default(false),
   temperature: z.number().min(0).max(2).default(0),
   format: z.enum(['auto', ...scopeFormats]).default('auto'),
+  perEntity: z.boolean().default(false),
+  maxEntities: z.number().int().min(1).max(maxScopeFilterItems).default(12),
   ...scopeFieldParams,
 });
 
@@ -207,16 +210,25 @@ export const candidateCount = async (
   }
 };
 
+export const entitiesOf = (
+  params: Pick<ScopeParams, 'perEntity' | 'maxEntities'>,
+  scope: Pick<ResearchScope, 'format' | 'filters'>,
+) => {
+  const named = params.perEntity && scope.format !== 'answer' ? (scope.filters.orgs ?? []) : [];
+  return { entities: named.slice(0, params.maxEntities), cut: named.slice(params.maxEntities) };
+};
+
 const estimateOf = async (
   ctx: BlockContext,
   params: ScopeParams,
-  scope: Pick<ResearchScope, 'format' | 'subQuestions'>,
+  scope: Pick<ResearchScope, 'format' | 'subQuestions' | 'filters'>,
   count = params.maxDocuments,
 ) => {
-  const cost = formatCosts[scope.format];
-  const documents = Math.min(count, params.maxDocuments);
+  const entities = entitiesOf(params, scope).entities.length || undefined;
+  const cost = formatCosts[entities === undefined ? scope.format : 'answer-table'];
+  const documents = entities ?? Math.min(count, params.maxDocuments);
   const reads = scope.format !== 'answer';
-  const screened = reads && params.screening;
+  const screened = reads && params.screening && entities === undefined;
   const primary = (await priceOf(ctx, ctx.config.model?.primary)) ?? measuredPrices.primary;
   const verifier =
     (await priceOf(ctx, roleModel(ctx, 'verifier'))) ??
@@ -239,7 +251,7 @@ const estimateOf = async (
   const seconds =
     (params.baseSeconds ?? cost.seconds.base) +
     (params.secondsPerDocument ?? cost.seconds.perDocument) * documents +
-    (reads ? params.secondsPerQuestion * scope.subQuestions.length : 0) +
+    (reads ? params.secondsPerQuestion * (entities ?? scope.subQuestions.length) : 0) +
     (screened ? screeningCost.seconds : 0);
   return { kr: Math.round(kr * 10) / 10, seconds: Math.round(seconds), exact: kr };
 };
@@ -254,6 +266,10 @@ export const plannedRun = async (
   params: ScopeParams,
   scope: Pick<ResearchScope, 'format' | 'subQuestions' | 'filters'>,
 ) => {
+  if (entitiesOf(params, scope).entities.length > 0) {
+    const estimate = await estimateOf(ctx, params, scope);
+    return { estimate: { kr: estimate.kr, seconds: estimate.seconds }, limit: params.maxDocuments };
+  }
   const counted = await candidateCount(ctx, params, scope);
   let limit = Math.min(counted || params.maxDocuments, params.maxDocuments);
   let estimate = await estimateOf(ctx, params, scope, limit);
@@ -284,12 +300,24 @@ const scopeFromPlan = (plan: ResearchPlan): ResearchScope | undefined => {
   });
 };
 
-const running = (query: string, scope?: ResearchScope, started = false, limit?: number) => ({
-  next: 'run' as ScopeNext,
-  query: (started ? scope?.question : undefined) ?? query,
-  ...(scope ? { scope, format: scope.format } : {}),
-  ...(limit === undefined ? {} : { limit }),
-});
+const running = (
+  params: ScopeParams,
+  query: string,
+  scope?: ResearchScope,
+  started = false,
+  limit?: number,
+) => {
+  const named = scope ? entitiesOf(params, scope) : { entities: [], cut: [] };
+  return {
+    next: 'run' as ScopeNext,
+    query: (started ? scope?.question : undefined) ?? query,
+    ...(scope ? { scope, format: scope.format } : {}),
+    ...(limit === undefined ? {} : { limit }),
+    ...(named.entities.length > 0
+      ? { shape: 'per-entity', entities: named.entities, entitiesCut: named.cut }
+      : {}),
+  };
+};
 
 const draftOf = (content: string): Record<string, unknown> | undefined => {
   try {
@@ -354,12 +382,12 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
     const edited = planOf(input.plan);
     if (edited) {
       const scope = scopeFromPlan(edited);
-      if (!scope) return running(input.query);
+      if (!scope) return running(params, input.query);
       const planned = await plannedRun(ctx, params, scope);
       const estimated = { ...scope, estimate: planned.estimate };
       return scope.ambiguity
         ? card(estimated)
-        : running(input.query, estimated, true, planned.limit);
+        : running(params, input.query, estimated, true, planned.limit);
     }
     const context = historyText(input.history);
     const reply = yield* callModel(asPlanner(ctx), {
@@ -383,10 +411,10 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
       maxTokens: 1200,
     });
     const drafted = scopeOfDraft(draftOf(reply.content), input.query, params);
-    if (!drafted) return running(input.query);
+    if (!drafted) return running(params, input.query);
     const planned = await plannedRun(ctx, params, drafted);
     const scope = { ...drafted, estimate: planned.estimate };
     if (params.card === 'always' || scope.ambiguity) return card(scope);
-    return running(input.query, scope, false, planned.limit);
+    return running(params, input.query, scope, false, planned.limit);
   },
 };

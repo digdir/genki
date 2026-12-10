@@ -53,6 +53,7 @@ const plugins: PluginSchemas = {
     'source-check@1',
     'cell-check@1',
     'research-figure@1',
+    'entity-table@1',
     'plan@1',
     'refine@1',
     'scope@1',

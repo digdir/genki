@@ -33,12 +33,33 @@ const figureInput = z.looseObject({
   chunks: z.array(chunkSchema).nullish(),
 });
 
-const figureParams = z.strictObject({ title: z.string().min(1).optional() });
+const figureParams = z.strictObject({
+  title: z
+    .union([z.string().min(1), z.strictObject({ nb: z.string().min(1), en: z.string().min(1) })])
+    .optional(),
+  per: z.enum(['documents', 'organisations']).default('documents'),
+});
+
+const organisationsCite = (table: FlowTable, skipped: string[]) => {
+  const rows = table.rows.length;
+  const documents = new Set(
+    table.rows.flatMap((row) =>
+      Object.values(row.cells).flatMap((cell) =>
+        cell.sources.flatMap((s) => (s.document ? [s.document] : [])),
+      ),
+    ),
+  ).size;
+  return {
+    nb: `Kilde: ${documents} ${documents === 1 ? 'dokument' : 'dokumenter'} fra ${rows} ${rows === 1 ? 'virksomhet' : 'virksomheter'}.${skipped.length ? ` Ikke lest: ${skipped.length}.` : ''}`,
+    en: `Source: ${documents} ${documents === 1 ? 'document' : 'documents'} from ${rows} ${rows === 1 ? 'organisation' : 'organisations'}.${skipped.length ? ` Not read: ${skipped.length}.` : ''}`,
+  };
+};
 
 /** The figure of a checked table: a cell keeps its value only with an excerpt that was read. */
 export const figureFromTable = (
   table: FlowTable,
   title: FigureText,
+  per: 'documents' | 'organisations' = 'documents',
 ): { figure: Figure | undefined; cited: string[] } => {
   const cites: FigureCites = {};
   const cited: string[] = [];
@@ -76,10 +97,13 @@ export const figureFromTable = (
       cites,
     },
     source: {
-      cite: {
-        nb: `Kilde: ${read} ${read === 1 ? 'dokument' : 'dokumenter'}.${skipped.length ? ` Kunne ikke lese: ${skipped.join(', ')}.` : ''}`,
-        en: `Source: ${read} ${read === 1 ? 'document' : 'documents'}.${skipped.length ? ` Could not read: ${skipped.join(', ')}.` : ''}`,
-      },
+      cite:
+        per === 'organisations'
+          ? organisationsCite(table, skipped)
+          : {
+              nb: `Kilde: ${read} ${read === 1 ? 'dokument' : 'dokumenter'}.${skipped.length ? ` Kunne ikke lese: ${skipped.join(', ')}.` : ''}`,
+              en: `Source: ${read} ${read === 1 ? 'document' : 'documents'}.${skipped.length ? ` Could not read: ${skipped.join(', ')}.` : ''}`,
+            },
     },
   });
   return { figure, cited: [...new Set(cited)] };
@@ -107,8 +131,12 @@ export const researchFigureBlock: Block<
     if (!isTable(input.table)) throw new Error('research-figure@1 needs the output of table@1');
     const table = input.table;
     const given = params.title ?? table.title;
-    const title = given ? both(given) : { nb: 'Funn per dokument', en: 'Findings per document' };
-    const { figure, cited } = figureFromTable(table, title);
+    const title = given
+      ? typeof given === 'string'
+        ? both(given)
+        : given
+      : { nb: 'Funn per dokument', en: 'Findings per document' };
+    const { figure, cited } = figureFromTable(table, title, params.per);
     const pool = new Map<string, FlowChunk>();
     for (const c of input.chunks ?? []) pool.set(c.chunkId, c);
     const own =

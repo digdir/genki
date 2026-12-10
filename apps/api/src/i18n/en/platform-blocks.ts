@@ -85,6 +85,9 @@ export const platformBlocks = {
     "Calls a reviewed kind of model operation on one of the service's models, with values from the flow. It runs under the service's guardrails and is masked, metered and audited.",
   blockCellCheckName: 'Check the cells against the sources',
   blockCellCheckDescription: 'Empties a table cell its own excerpts do not support.',
+  blockEntityTableName: 'Make a table per organisation',
+  blockEntityTableDescription:
+    'Builds one row per organisation from a loop over the organisations, and says what was not stated or not read.',
   blockResearchFigureName: 'Make a figure with sources',
   blockResearchFigureDescription:
     'Shows an extracted table as a figure, with the source of each cell.',
