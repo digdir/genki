@@ -225,6 +225,29 @@ describe('agent retrieval factory', () => {
     ]);
   });
 
+  it('a search with sources searches the narrowed knowledge, and refuses sources it cannot narrow to', async () => {
+    const all = stub();
+    const some = stub();
+    const asked: (readonly string[])[] = [];
+    const agent = createAgentRetrieval({
+      knowledge: all.knowledge,
+      config: metadataOnly,
+      narrow: (ids) => {
+        asked.push(ids);
+        return ids.includes('eu') ? undefined : some.knowledge;
+      },
+    });
+
+    await agent.search(['årsverk'], { sources: ['project'] }, signal);
+    await expect(agent.search(['årsverk'], { sources: ['eu'] }, signal)).rejects.toThrow(
+      'no such source: eu',
+    );
+
+    expect(asked).toEqual([['project'], ['eu']]);
+    expect(some.searches.length).toBeGreaterThan(0);
+    expect(all.searches).toEqual([]);
+  });
+
   it('reads chunks and ranges with their content', async () => {
     const s = stub();
     const agent = createAgentRetrieval({ knowledge: s.knowledge });

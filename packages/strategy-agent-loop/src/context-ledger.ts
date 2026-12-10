@@ -1,4 +1,5 @@
 import { untrustedData, type ChatMessage } from '@genai/port-model';
+import { shownTitle } from './source-list.js';
 import type { Chunk, Workspace } from './workspace.js';
 
 export const contextPolicies = ['keep-all', 'ledger'] as const;
@@ -22,13 +23,16 @@ const noteOf = (content: string) => {
   return text.length > noteChars ? `${text.slice(0, noteChars)}...` : text;
 };
 
-const entryOf = (chunk: Chunk): LedgerEntry => ({
-  chunkId: chunk.chunkId,
-  ...(chunk.document === undefined ? {} : { document: chunk.document }),
-  ...(chunk.position === undefined ? {} : { position: chunk.position }),
-  ...(chunk.title === undefined ? {} : { title: chunk.title }),
-  note: noteOf(chunk.content),
-});
+const entryOf = (chunk: Chunk): LedgerEntry => {
+  const title = shownTitle(chunk);
+  return {
+    chunkId: chunk.chunkId,
+    ...(chunk.document === undefined ? {} : { document: chunk.document }),
+    ...(chunk.position === undefined ? {} : { position: chunk.position }),
+    ...(title === undefined ? {} : { title }),
+    note: noteOf(chunk.content),
+  };
+};
 
 export const ledgerText = (entries: LedgerEntry[]) =>
   `Read earlier; the full text is cleared from the context and kept in the evidence ledger. Cite by chunk_id as before, and do not read these again.` +

@@ -97,6 +97,12 @@ export const agentTools: ToolSpec[] = [
           items: { type: 'string' },
           description: 'Search queries to execute against the document collection',
         },
+        sources: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional ids of the sources to search, as the list of sources in "About this service" names them, such as "project" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused.',
+        },
         page: {
           type: 'integer',
           description:

@@ -201,7 +201,10 @@ import {
 } from './knowledge-context.js';
 import { sharedRecipeFinder } from './recipe-shares.js';
 import {
+  datasetPorts,
+  narrowedKnowledge,
   openRetrievalPorts,
+  runSourcesOf,
   nothingToSearch,
   searchesAnything,
   usingRetrievalPorts,
@@ -370,7 +373,7 @@ export interface RuntimeInput {
   /** Each person's own kept documents, searched in their own chat turns (ADR 0077). */
   keptDocuments?: Pick<
     KeptDocumentStore,
-    'userOf' | 'touch' | 'markTurn' | 'conversationFiles' | 'deleting'
+    'userOf' | 'touch' | 'markTurn' | 'conversationFiles' | 'deleting' | 'list' | 'listProject'
   >;
   /** Sends `kept.read` for a conversation file its run embedded, so the worker writes it (#1170). */
   sendKeptRead?: (job: KeptJob) => Promise<unknown>;
@@ -804,6 +807,7 @@ export const createRuntime = async (input: RuntimeInput) => {
         id: dataset,
         knowledge: port,
         ...(known?.name ? { name: known.name } : {}),
+        ...(known?.description ? { description: known.description } : {}),
         ...(known?.valueTypes ? { valueTypes: known.valueTypes } : {}),
         ...(lastImport ? { lastImport: () => lastImport(id) } : {}),
       };
@@ -883,9 +887,11 @@ export const createRuntime = async (input: RuntimeInput) => {
         );
         if (nothingToSearch(config as RuntimeConfig, ports)) return undefined;
         return {
-          ...createAgentRetrieval(ports),
+          ...createAgentRetrieval({ ...ports, narrow: (ids) => narrowedKnowledge(ports, ids) }),
+          // The card's facts are the datasets'; the person's own files are listed per run (#1528).
           sourceFacts: (facts, signal) =>
-            sourceFacts(factSources(ports.sources), ports.filters, facts, signal),
+            sourceFacts(factSources(datasetPorts(ports.sources)), ports.filters, facts, signal),
+          runSources: () => runSourcesOf(ports),
         };
       },
     }),

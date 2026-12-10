@@ -5,7 +5,13 @@ import type { KnowledgePort } from '@genai/port-knowledge';
 import type { PrivateHit, PrivateReach } from '@genai/providers-pgvector';
 import { describe, expect, it } from 'vitest';
 import { keptKnowledge, keptSource, keptTitle, type KeptSearchDeps } from './kept-search.js';
-import { openRetrievalPorts, searchesAnything } from './retrieval-ports.js';
+import { conversationSource } from './conversation-files.js';
+import {
+  narrowedKnowledge,
+  openRetrievalPorts,
+  runSourcesOf,
+  searchesAnything,
+} from './retrieval-ports.js';
 
 const digdir = '991825827';
 const nav = '889640782';
@@ -114,6 +120,8 @@ const setUp = async () => {
       userOf: (login, create) => store.userOf(login, create),
       touch: (...args) => store.touch(...args),
       deleting: (tenant) => store.deleting(tenant),
+      list: (tenant, user) => store.list(tenant, user),
+      listProject: (tenant, user, project) => store.listProject(tenant, user, project),
       markTurn: async (tenant, task, thread) => {
         marked.push(task);
         await store.markTurn(tenant, task, thread);
@@ -530,5 +538,191 @@ describe("searching a project's documents in a run (#1188)", () => {
     expect(await keptKnowledge(ctx, { uploads: { kept: false } }, deps)).toBeUndefined();
     expect(await keptKnowledge(ctx, {}, deps)).toBeUndefined();
     expect(reads).toEqual([]);
+  });
+});
+
+describe("the run's source list and choosing sources (#1528)", () => {
+  const project = 'pRoSjEkT1';
+  const inProject = { thread: 'thread-1', project };
+  const both = { uploads: { kept: true, projectDocuments: true } };
+  const withDataset = { ...both, knowledge: { datasets: [{ dataset: 'kudos' }] } };
+
+  /** Kari's own file, a file in her project, and files she may not read. */
+  const withFiles = async () => {
+    const set = await setUp();
+    const { store } = set;
+    const kariUser = (await store.userOf({ tenant: digdir, issuer, subject: 'kari' }, false)) ?? '';
+    const ingridUser =
+      (await store.userOf({ tenant: digdir, issuer, subject: 'ingrid' }, false)) ?? '';
+    const kariInNav = (await store.userOf({ tenant: nav, issuer, subject: 'kari' }, false)) ?? '';
+    const add = async (
+      tenant: string,
+      id: string,
+      user: string,
+      name: string,
+      extra: { project?: string; status?: 'ready' | 'reading' } = {},
+    ) => {
+      await store.add(tenant, {
+        id,
+        user,
+        name,
+        mediaType: 'application/pdf',
+        size: 10,
+        ...(extra.project ? { project: extra.project } : {}),
+      });
+      if (extra.status !== 'reading') await store.settle(tenant, id, { status: 'ready' });
+    };
+    await add(digdir, '44444444-4444-4444-8444-444444444444', kariUser, '28045427.pdf', {
+      project,
+    });
+    await add(digdir, '55555555-5555-4555-8555-555555555555', kariUser, 'annet-prosjekt.pdf', {
+      project: 'other',
+    });
+    await add(digdir, '66666666-6666-4666-8666-666666666666', ingridUser, 'ingrid.pdf');
+    await add(nav, '77777777-7777-4777-8777-777777777777', kariInNav, 'nav-fil.pdf');
+    await add(digdir, '88888888-8888-4888-8888-888888888888', kariUser, 'leses-ennå.pdf', {
+      status: 'reading',
+    });
+    const { space, reads } = privateSpace([
+      {
+        tenant: digdir,
+        scope: `user:${kariUser}`,
+        document: set.kariDoc.id,
+        position: 0,
+        text: 'Ferieplanen for juli',
+      },
+      {
+        tenant: digdir,
+        scope: `project:${project}`,
+        document: '44444444-4444-4444-8444-444444444444',
+        position: 0,
+        text: 'Faktura og ferieplan for prosjektet',
+      },
+    ]);
+    return { ...set, deps: { ...set.deps, reads: space }, reads, kariUser };
+  };
+
+  const opened = async (deps: KeptSearchDeps, config: unknown = withDataset, extra = {}) =>
+    openRetrievalPorts(
+      context(kari, { ...inProject, ...extra }, { kudos: dataset('kudos', 'Kudos-ferieplan') }),
+      config as never,
+      {},
+      deps,
+    );
+
+  it("the run's source list names the project's documents and the person's own, each under its own id", async () => {
+    const { deps, kariDoc } = await withFiles();
+
+    const sources = await runSourcesOf(await opened(deps));
+
+    expect(sources).toEqual([
+      { id: 'kudos', kind: 'dataset' },
+      {
+        id: 'own',
+        kind: 'own',
+        files: [{ document: `@kept::${kariDoc.id}`, name: 'Kari sin sykemelding.pdf' }],
+      },
+      {
+        id: 'project',
+        kind: 'project',
+        files: [{ document: '@kept::44444444-4444-4444-8444-444444444444', name: '28045427.pdf' }],
+      },
+    ]);
+  });
+
+  it("the service card names only documents the run may read (another user's, another project's and another tenant's never)", async () => {
+    const { deps } = await withFiles();
+
+    const names = JSON.stringify(await runSourcesOf(await opened(deps)));
+
+    expect(names).not.toContain('annet-prosjekt');
+    expect(names).not.toContain('ingrid.pdf');
+    expect(names).not.toContain('nav-fil');
+    // Not read yet, so nothing in it can be found.
+    expect(names).not.toContain('leses-ennå');
+    // Outside the project's thread the project's files are not listed.
+    const outside = await runSourcesOf(await opened(deps, withDataset, { project: undefined }));
+    expect(outside.map((s) => s.id)).toEqual(['kudos', 'own']);
+  });
+
+  it('the service card leaves out a document being deleted', async () => {
+    const { deps, store, kariUser } = await withFiles();
+    await store.markProjectDeleting(digdir, kariUser, project);
+
+    const sources = await runSourcesOf(await opened(deps));
+
+    expect(sources.find((s) => s.id === 'project')?.files).toEqual([]);
+  });
+
+  it('a turn whose service card names a kept file is hidden from operators even when it read none', async () => {
+    const { deps, marked } = await withFiles();
+
+    await runSourcesOf(await opened(deps, withDataset, { task: 'task-5' }));
+
+    expect(marked).toEqual(['task-5']);
+  });
+
+  it('a turn whose list names no kept file is not marked', async () => {
+    const { deps, marked } = await setUp();
+
+    await runSourcesOf(await opened(deps, { uploads: { projectDocuments: true } }));
+
+    expect(marked).toEqual([]);
+  });
+
+  it('search with sources searches only those sources, and attached and conversation files always', async () => {
+    const { deps } = await withFiles();
+    const ports = await opened(deps);
+    const searched: string[] = [];
+    const watched = (id: string, port: (typeof ports.sources)[string]) => ({
+      ...dataset(id, `${id} ferieplan`),
+      info: () => port.info(),
+      searchMany: async (requests: { query: string }[]) => {
+        searched.push(id);
+        return requests.map(() => ({ hits: [] }));
+      },
+      search: async () => {
+        searched.push(id);
+        return { hits: [] };
+      },
+    });
+    ports.sources[conversationSource] = watched(conversationSource, dataset('c', 'c'));
+    ports.sources.kudos = watched('kudos', dataset('kudos', 'k'));
+
+    const knowledge = narrowedKnowledge(ports, ['project']);
+    const found = await knowledge?.search({ query: 'ferieplan' });
+
+    expect(searched).toEqual([conversationSource]);
+    expect(found?.hits.map((h) => h.id)).toEqual(['@kept::44444444-4444-4444-8444-444444444444#0']);
+  });
+
+  it("searching the project source reads none of the person's own documents", async () => {
+    const { deps, reads } = await withFiles();
+    const ports = await opened(deps);
+
+    const found = await narrowedKnowledge(ports, ['project'])?.search({ query: 'ferieplan' });
+
+    expect(reads.at(-1)).toBe(`search:${digdir}:project:${project}`);
+    expect(JSON.stringify(found)).not.toContain('Ferieplanen for juli');
+  });
+
+  it('a narrowed search keeps the ids a full search gives, so a later read finds its hits', async () => {
+    const { deps } = await withFiles();
+    const ports = await opened(deps);
+
+    const narrowed = await narrowedKnowledge(ports, ['own', 'project'])?.search({
+      query: 'ferieplan',
+    });
+    const full = await ports.knowledge.search({ query: 'ferieplan' });
+
+    const keptIds = (hits: { id: string }[] = []) =>
+      hits.map((h) => h.id).filter((id) => id.startsWith('@kept::'));
+    expect(keptIds(narrowed?.hits).sort()).toEqual(keptIds(full.hits).sort());
+  });
+
+  it('gives no narrowed search for an id that is not a source of the run', async () => {
+    const { deps } = await withFiles();
+
+    expect(narrowedKnowledge(await opened(deps), ['kudos', 'eu'])).toBeUndefined();
   });
 });

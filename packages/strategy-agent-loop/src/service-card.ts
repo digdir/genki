@@ -1,9 +1,15 @@
+import { untrustedData } from '@genai/port-model';
 import { norwegianDate } from './prompts.js';
 import type { SourceFactsReport } from './source-facts.js';
-import type { AgentRetrieval } from './workspace.js';
+import { fileSourceLine, firstSentence } from './source-list.js';
+import type { AgentRetrieval, RunSource } from './workspace.js';
 
 export interface CardSource {
+  /** The id `search` narrows to with `sources` (#1528). */
+  id: string;
   name: string;
+  /** The first sentence of the dataset's description. */
+  description?: string;
   inScope: boolean;
   documents?: number;
   years?: { field: string; from: string; to: string };
@@ -22,6 +28,11 @@ export interface ServiceCard extends CardFacts {
   languages: readonly string[];
   filtered: boolean;
   today: Date;
+  /**
+   * The run's sources, read fresh on every run; their files are listed by name (#1528). Without it
+   * the run knows no ids, and `search` cannot be narrowed.
+   */
+  runSources?: RunSource[];
 }
 
 const languageNames: Record<string, string> = {
@@ -38,8 +49,11 @@ export const cardSourcesOf = (facts: SourceFactsReport[]): CardSource[] =>
       .sort();
     const from = years[0];
     const to = years.at(-1);
+    const description = fact.description?.trim() ? firstSentence(fact.description) : undefined;
     return {
+      id: fact.id,
       name: fact.name ?? fact.id,
+      ...(description ? { description } : {}),
       inScope: fact.inScope,
       ...(fact.documents === undefined ? {} : { documents: fact.documents }),
       ...(fact.yearField && from && to ? { years: { field: fact.yearField, from, to } } : {}),
@@ -66,7 +80,8 @@ export const collectCardFacts = async (
 };
 
 const sourceLine = (source: CardSource) => {
-  if (!source.inScope) return `- ${JSON.stringify(source.name)}: outside the active filters`;
+  const named = `- ${JSON.stringify(source.id)}: ${JSON.stringify(source.name)}`;
+  if (!source.inScope) return `${named}, outside the active filters`;
   const parts = [
     source.documents === undefined
       ? 'number of documents unknown'
@@ -79,19 +94,41 @@ const sourceLine = (source: CardSource) => {
         ]
       : []),
   ];
-  return `- ${JSON.stringify(source.name)}: ${parts.join(', ')}`;
+  return `${named}, ${parts.join(', ')}.${source.description ? ` ${source.description}` : ''}`;
 };
+
+/** The card's list of sources: its datasets, then the project's files and the person's own. */
+const sourceLines = (card: ServiceCard) => {
+  const known = new Set(card.sources.map((s) => s.id));
+  const listed = card.runSources ?? [];
+  return [
+    ...card.sources.map(sourceLine),
+    // A dataset the facts left out is still a source the search can be narrowed to.
+    ...listed
+      .filter((s) => s.kind === 'dataset' && !known.has(s.id))
+      .map((s) => `- ${JSON.stringify(s.id)}`),
+    ...listed.filter((s) => s.kind !== 'dataset').map(fileSourceLine),
+  ];
+};
+
+const choosingNote =
+  'search takes sources, a list of these ids, to search only those; without it, it searches all of them. Files attached to this conversation are always searched.';
+
+const missingNote =
+  'Excerpts come from a search over these sources, or from files attached to this conversation. A listed file that no search found is still there: the search did not find it.';
 
 export const serviceCardText = (card: ServiceCard, forAnswer = false): string => {
   const languages = card.languages.map((l) => languageNames[l] ?? l);
+  const lines = sourceLines(card);
   return [
     'About this service:',
     `You are the service ${JSON.stringify(card.name)}.${card.purpose?.trim() ? ` Its purpose: ${card.purpose.trim()}` : ''}`,
     `When the user says "du", "dere" or "you", they mean this service${card.searchable ? ' and its document collection' : ''}, not this conversation.${card.searchable ? ' A question such as "what is the newest document you have" asks about the collection.' : ''}`,
-    ...(card.sources.length
+    ...(lines.length
       ? [
           `Its document collection${card.filtered ? ', within the active filters' : ''}:`,
-          ...card.sources.map(sourceLine),
+          untrustedData('sources', lines.join('\n')),
+          ...(card.runSources?.length ? [...(forAnswer ? [] : [choosingNote]), missingNote] : []),
         ]
       : []),
     ...(card.filterFields.length && !forAnswer

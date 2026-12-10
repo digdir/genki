@@ -1,5 +1,10 @@
 import { keepsOwnDocuments, projectDocumentsOn, searchesKeptDocuments } from '@genai/definitions';
-import { keptLoginOf, type KeptDocumentStore, type KeptLogin } from '@genai/jobs';
+import {
+  keptLoginOf,
+  type KeptDocument,
+  type KeptDocumentStore,
+  type KeptLogin,
+} from '@genai/jobs';
 import type { InvocationContext } from '@genai/kernel';
 import type { Hit, KnowledgePort, SearchRequest } from '@genai/port-knowledge';
 import { privateSearchLimit, type PrivateHit, type PrivateReach } from '@genai/providers-pgvector';
@@ -23,7 +28,10 @@ export interface KeptSearchDeps {
    * `markTurn` hides the run, and its conversation, from others once it read a kept chunk.
    * `deleting` names the documents whose chunks stay until the delete job has run: no read gets them.
    */
-  store: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn' | 'deleting'>;
+  store: Pick<
+    KeptDocumentStore,
+    'userOf' | 'touch' | 'markTurn' | 'deleting' | 'list' | 'listProject'
+  >;
   /** The question's vector with the model kept documents are embedded with, through the gate. */
   embed?(
     ctx: InvocationContext,
@@ -86,6 +94,19 @@ export const keptScopesOf = (ctx: InvocationContext, user: string, config: unkno
   ...(ctx.project !== undefined && projectDocumentsOn(config) ? [`project:${ctx.project}`] : []),
 ];
 
+/** The two kinds of kept files a run may read, each a source of its own (#1528 Q9). */
+export type KeptKind = 'own' | 'project';
+
+/**
+ * The kept documents' port, with the files a run may read listed by kind, and a port over one kind.
+ * `files` marks the turn kept as a read does once it names a file: the names reach the model, so
+ * the turn is hidden from operators even when it reads none (#1528 Q3).
+ */
+export interface KeptPort extends KnowledgePort {
+  files(): Promise<{ kind: KeptKind; files: KeptDocument[] }[]>;
+  only(kind: KeptKind): KnowledgePort | undefined;
+}
+
 /**
  * A knowledge port over the person's own kept documents and their project's, or undefined when this
  * run may not read them or they have none. Every read is scoped to the user id the verified login was
@@ -95,7 +116,7 @@ export const keptKnowledge = async (
   ctx: InvocationContext,
   config: unknown,
   deps: KeptSearchDeps | undefined,
-): Promise<KnowledgePort | undefined> => {
+): Promise<KeptPort | undefined> => {
   if (!deps || !searchesKept(config)) return undefined;
   const login = keptLoginOfRun(ctx);
   if (!login) return undefined;
@@ -103,7 +124,8 @@ export const keptKnowledge = async (
   if (!user) return undefined;
   const scopes = keptScopesOf(ctx, user, config);
   if (scopes.length === 0) return undefined;
-  const reach: PrivateReach = { tenant: login.tenant, scopes };
+  const scopeOf = (kind: KeptKind) =>
+    scopes.find((s) => s.startsWith(kind === 'own' ? 'user:' : 'project:'));
   const now = deps.now ?? (() => new Date());
   let marked = false;
   /** A document marked for deletion is gone at once from every answer, before its chunks are (#1171). */
@@ -131,52 +153,85 @@ export const keptKnowledge = async (
       marked = true;
     }
   };
-  const search = async (request: { query: string; limit?: number }) => {
-    const embedded = request.query.trim() ? await deps.embed?.(ctx, request.query) : undefined;
-    // While a document is being deleted its chunks still rank: ask for as many as the space gives
-    // (50) and fill the limit with the live ones among them. One with 50 or more matching chunks
-    // can still crowd them out until its delete job has run.
-    const deleting = await gone();
-    const limit = request.limit ?? 10;
-    const found = await deps.reads.search(reach, {
-      query: request.query,
-      ...(embedded ? { vector: embedded.vector, model: embedded.model } : {}),
-      ...(deleting.size > 0
-        ? { limit: privateSearchLimit }
-        : request.limit === undefined
-          ? {}
-          : { limit: request.limit }),
-    });
-    const hits =
-      deleting.size === 0
-        ? found
-        : found.filter((hit) => !deleting.has(hit.document)).slice(0, limit);
-    await used(hits);
-    return { hits: hits.map(hitOf), found: hits.length };
-  };
-  return {
-    info: () => ({
-      id: keptSource,
-      residency: 'norway',
-      filters: {},
-      profiles: ['content'],
-      capabilities: ['search.hybrid', 'search.text', 'fetch', 'range'],
-    }),
-    search: (request) => (contentOnly(request) ? search(request) : Promise.resolve({ hits: [] })),
-    searchMany: (requests) =>
-      Promise.all(
-        requests.map((r) => (contentOnly(r) ? search(r) : Promise.resolve({ hits: [] }))),
-      ),
-    fetch: async (ids) => {
-      const hits = await live(await deps.reads.fetch(reach, ids));
+  const portOver = (reach: PrivateReach): KnowledgePort => {
+    const search = async (request: { query: string; limit?: number }) => {
+      const embedded = request.query.trim() ? await deps.embed?.(ctx, request.query) : undefined;
+      // While a document is being deleted its chunks still rank: ask for as many as the space gives
+      // (50) and fill the limit with the live ones among them. One with 50 or more matching chunks
+      // can still crowd them out until its delete job has run.
+      const deleting = await gone();
+      const limit = request.limit ?? 10;
+      const found = await deps.reads.search(reach, {
+        query: request.query,
+        ...(embedded ? { vector: embedded.vector, model: embedded.model } : {}),
+        ...(deleting.size > 0
+          ? { limit: privateSearchLimit }
+          : request.limit === undefined
+            ? {}
+            : { limit: request.limit }),
+      });
+      const hits =
+        deleting.size === 0
+          ? found
+          : found.filter((hit) => !deleting.has(hit.document)).slice(0, limit);
       await used(hits);
-      return hits.map(hitOf);
-    },
-    range: async (document, from, to) => {
-      const hits = await live(await deps.reads.range(reach, document, from, to));
-      await used(hits);
-      return hits.map(hitOf);
-    },
-    facets: async () => ({}),
+      return { hits: hits.map(hitOf), found: hits.length };
+    };
+    return {
+      info: () => ({
+        id: keptSource,
+        residency: 'norway',
+        filters: {},
+        profiles: ['content'],
+        capabilities: ['search.hybrid', 'search.text', 'fetch', 'range'],
+      }),
+      search: (request) => (contentOnly(request) ? search(request) : Promise.resolve({ hits: [] })),
+      searchMany: (requests) =>
+        Promise.all(
+          requests.map((r) => (contentOnly(r) ? search(r) : Promise.resolve({ hits: [] }))),
+        ),
+      fetch: async (ids) => {
+        const hits = await live(await deps.reads.fetch(reach, ids));
+        await used(hits);
+        return hits.map(hitOf);
+      },
+      range: async (document, from, to) => {
+        const hits = await live(await deps.reads.range(reach, document, from, to));
+        await used(hits);
+        return hits.map(hitOf);
+      },
+      facets: async () => ({}),
+    };
   };
+  const port = portOver({ tenant: login.tenant, scopes });
+  let listed: Promise<{ kind: KeptKind; files: KeptDocument[] }[]> | undefined;
+  const files = async () => {
+    const kinds = (['own', 'project'] as const).filter((kind) => scopeOf(kind));
+    const found = await Promise.all(
+      kinds.map(async (kind) => ({
+        kind,
+        files: (kind === 'own'
+          ? await deps.store.list(login.tenant, user)
+          : await deps.store.listProject(login.tenant, user, ctx.project ?? '')
+        ).filter((d) => d.status === 'ready'),
+      })),
+    );
+    if (found.some((k) => k.files.length > 0) && !marked) {
+      await deps.store.markTurn(ctx.tenant, ctx.task, ctx.thread);
+      marked = true;
+    }
+    return found;
+  };
+  return Object.assign(port, {
+    // Listed once per run, and again after a failure: a failed mark is tried on the next call.
+    files: () =>
+      (listed ??= files().catch((error: unknown) => {
+        listed = undefined;
+        throw error;
+      })),
+    only: (kind: KeptKind) => {
+      const scope = scopeOf(kind);
+      return scope ? portOver({ tenant: login.tenant, scopes: [scope] }) : undefined;
+    },
+  });
 };

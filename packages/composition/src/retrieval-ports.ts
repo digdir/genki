@@ -1,6 +1,6 @@
 import type { Input, Ref } from '@genai/contracts';
 import type { InvocationContext, Strategy } from '@genai/kernel';
-import { combineKnowledge, type KnowledgePort } from '@genai/port-knowledge';
+import { combineKnowledge, combinedDocument, type KnowledgePort } from '@genai/port-knowledge';
 import type { ModelPort } from '@genai/port-model';
 import type { RerankPort } from '@genai/port-rerank';
 import { fromFilterMap } from '@genai/retrieval';
@@ -10,7 +10,15 @@ import {
   conversationSource,
   type ConversationFileDeps,
 } from './conversation-files.js';
-import { keptKnowledge, keptSource, searchesKept, type KeptSearchDeps } from './kept-search.js';
+import type { RunSource } from '@genai/strategy-agent-loop';
+import {
+  keptKnowledge,
+  keptSource,
+  searchesKept,
+  type KeptKind,
+  type KeptPort,
+  type KeptSearchDeps,
+} from './kept-search.js';
 
 interface KnowledgeConfig {
   datasets?: { dataset: string }[];
@@ -86,6 +94,8 @@ export const openRetrievalPorts = async (
   return {
     knowledge,
     sources,
+    // Only when it is searched: a dataset with the same id keeps its place, as above.
+    ...(own && sources[keptSource] === own ? { kept: own } : {}),
     ...(rerank ? { rerank } : {}),
     ...(model ? { model } : {}),
     config: config.knowledge?.retrieval ?? {},
@@ -138,3 +148,83 @@ export const usingRetrievalPorts = <C>(strategy: Strategy<C>): Strategy<C> => ({
   },
   run: (ctx, input, config) => strategy.run(ctx, withFixedFilters(input, config), config),
 });
+
+type OpenedPorts = { sources: Record<string, KnowledgePort>; kept?: KeptPort };
+
+/** A dataset's own key among the ports: kept documents and conversation files start with `@`. */
+const isDataset = (key: string) => !key.startsWith('@');
+
+/** The ports of the service's datasets, without the person's own files (#1528). */
+export const datasetPorts = (sources: Record<string, KnowledgePort>) =>
+  Object.fromEntries(Object.entries(sources).filter(([key]) => isDataset(key)));
+
+/**
+ * The sources a run may read, each with the id `search` narrows to (#1528): the service's datasets
+ * by their key, and the kept files as `own` and `project`, listed by name, newest first. Listing a
+ * file marks the turn kept, as reading one does. A conversation's files are no source to choose:
+ * they are always searched.
+ */
+export const runSourcesOf = async (ports: OpenedPorts): Promise<RunSource[]> => {
+  const datasets: RunSource[] = Object.keys(ports.sources)
+    .filter(isDataset)
+    .map((id) => ({ id, kind: 'dataset' }));
+  const kept = ports.kept ? await ports.kept.files() : [];
+  return [
+    ...datasets,
+    ...kept.map(({ kind, files }) => ({
+      id: kind,
+      kind,
+      files: files.map((f) => ({
+        document: combinedDocument(ports.sources, keptSource, f.id),
+        name: f.name,
+      })),
+    })),
+  ];
+};
+
+/** A port that is searched for nothing and reads as before, so the ids its hits had stay the same. */
+const unsearched = (port: KnowledgePort): KnowledgePort => ({
+  info: () => port.info(),
+  search: async () => ({ hits: [], found: 0 }),
+  searchMany: async (requests) => requests.map(() => ({ hits: [], found: 0 })),
+  fetch: (ids) => port.fetch(ids),
+  range: (document, from, to) => port.range(document, from, to),
+  facets: (fields, filters) => port.facets(fields, filters),
+  ...(port.parts ? { parts: port.parts.bind(port) } : {}),
+  ...(port.resolveCitations ? { resolveCitations: port.resolveCitations.bind(port) } : {}),
+});
+
+/**
+ * The run's knowledge searched only in the sources `ids` names (#1528), or undefined when one of
+ * them is no source of this run. Every port keeps its place, so a hit has the id a search of all
+ * of them gives it, and a later read finds it. The conversation's own files are always searched.
+ */
+export const narrowedKnowledge = (
+  ports: OpenedPorts,
+  ids: readonly string[],
+): KnowledgePort | undefined => {
+  const chosen = new Set(ids);
+  const keptKinds = (['own', 'project'] as const).filter((kind) => chosen.has(kind));
+  const known = (id: string) =>
+    (isDataset(id) && id in ports.sources) ||
+    ((id === 'own' || id === 'project') && ports.kept?.only(id as KeptKind) !== undefined);
+  if (!ids.every(known)) return undefined;
+  const gated = Object.fromEntries(
+    Object.entries(ports.sources).map(([key, port]): [string, KnowledgePort] => {
+      if (!isDataset(key) && port !== ports.kept) return [key, port];
+      if (port === ports.kept) {
+        const [only] = keptKinds;
+        return [
+          key,
+          keptKinds.length === 2
+            ? port
+            : only
+              ? (ports.kept.only(only) ?? unsearched(port))
+              : unsearched(port),
+        ];
+      }
+      return [key, chosen.has(key) ? port : unsearched(port)];
+    }),
+  );
+  return combineKnowledge(gated);
+};

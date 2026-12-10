@@ -206,6 +206,16 @@
                 the thread's project owned by the caller.
               </li>
               <li>
+                An agent-loop service tells the model which files the project has: its service card
+                lists the project's documents as the source <code>project</code> and «Dine
+                dokumenter» as <code>own</code>, by file name, at most 30 each, beside each dataset
+                with the first sentence of its description. The model can search only some of them
+                with <code>sources</code>, such as only the project's files for «hva står i
+                fakturaen?». The model reads a project excerpt under its file name; the answer, the
+                run's steps and the audit still say «Eget dokument». A turn whose card names a file
+                is hidden from operators as if it had read one (genki#1528).
+              </li>
+              <li>
                 They are kept documents with the project (ADR 0077): stored at
                 <code>projects/p-&lt;project-id&gt;/&lt;document-id&gt;/</code>, their chunks tagged
                 <code>project:&lt;project-id&gt;</code>, deleted in the kept documents' order, and
@@ -593,6 +603,10 @@
           <div class="wide open-questions">
             <h2>Open questions</h2>
             <ul>
+              <li>
+                Single-call services do not list the project's files to the model yet, and no
+                technique can search one named file: both wait for a later issue (genki#1528).
+              </li>
               <li>Does the goal win over «Om deg» once «Om deg» reaches the model?</li>
               <li>
                 Open in the left panel board: should «Tråder» stay the panel's heading now that it
