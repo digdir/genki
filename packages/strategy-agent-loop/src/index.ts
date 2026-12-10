@@ -83,7 +83,13 @@ import {
   soundsLikeRefusal,
 } from './citation-backfill.js';
 import { attachedChunks, attachedNote } from './attached.js';
-import { isLookup, lookupRecord, lookupLabel, uncitedLookups } from './lookups.js';
+import {
+  isLookup,
+  lookupRecord,
+  lookupLabel,
+  plainSourceRecord,
+  uncitedLookups,
+} from './lookups.js';
 import {
   chunkIdsToMarkers,
   documentKey,
@@ -1494,14 +1500,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               };
             }
             for (const s of (result.sources ?? []).filter((s) => !claimsToolId(s) && !isLookup(s)))
-              extraSources.push({
-                chunkId: s.id,
-                ...(s.title === undefined ? {} : { title: s.title }),
-                ...(s.url === undefined ? {} : { url: s.url }),
-                ...(s.text === undefined ? {} : { text: s.text }),
-                ...(s.document === undefined ? {} : { document: s.document }),
-                ...(s.position === undefined ? {} : { position: s.position }),
-              });
+              extraSources.push(plainSourceRecord(s));
           }
         }
         const cited =

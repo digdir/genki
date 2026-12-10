@@ -207,7 +207,20 @@ const findSubject = (args: Input, l: 'nb' | 'en') =>
     args.committee ? `${l === 'nb' ? 'komité' : 'committee'} ${args.committee}` : undefined,
   ]
     .filter(Boolean)
-    .join(', ') || (l === 'nb' ? 'alle saker og spørsmål' : 'all cases and questions');
+    .join(', ') || everything(args.kind, l);
+
+const everything = (kind: Input['kind'], l: 'nb' | 'en') =>
+  kind === 'case'
+    ? l === 'nb'
+      ? 'alle saker'
+      : 'all cases'
+    : kind === 'question'
+      ? l === 'nb'
+        ? 'alle skriftlige spørsmål'
+        : 'all written questions'
+      : l === 'nb'
+        ? 'alle saker og spørsmål'
+        : 'all cases and questions';
 
 const counted = (label: string, total: number, shown: number, l: 'nb' | 'en') => {
   const found = l === 'nb' ? `${total} treff` : `${total} ${total === 1 ? 'match' : 'matches'}`;
@@ -438,10 +451,10 @@ export const stortingetTool = (deps: StortingetToolDeps): BuiltinTool<Input> => 
         ? `${found.questions.total} written questions match; the newest ${found.questions.hits.length} are listed.`
         : undefined,
     ].filter(Boolean);
-    const none = (found.cases?.total ?? 0) + (found.questions?.total ?? 0) === 0;
     const caseHits = found.cases?.hits.map(caseHit);
     const questionHits = found.questions?.hits.map(questionHit);
     const total = (found.cases?.total ?? 0) + (found.questions?.total ?? 0);
+    const none = total === 0;
     const only = total === 1 ? (caseHits?.[0] ?? questionHits?.[0]) : undefined;
     const source = lookup(args, {
       title: both(

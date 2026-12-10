@@ -535,7 +535,10 @@ const fromChunks = (chunks: readonly ApiChunk[], corpus?: CorpusProfile): Source
     const documentId = chunk.docNum ?? chunk.chunkId;
     let document = documents.get(documentId);
     if (!document) {
-      const url = chunk.docNum ? documentLink(corpus, chunk.docNum) : undefined;
+      const url =
+        chunk.docNum && !chunk.docNum.startsWith('tool:')
+          ? documentLink(corpus, chunk.docNum)
+          : undefined;
       document = {
         index: documents.size + 1,
         title: chunk.docTitle?.trim() ?? '',

@@ -261,6 +261,9 @@ describe('the stortinget tool', () => {
     expect(found.period).toEqual({ from: '2023-2024', to: '2026-2027' });
     expect(found.not_stored).toEqual(['2024-2025']);
     expect(found.note).toMatch(/no data for 2024-2025/);
+    const lookup = (await call({ action: 'find', words: 'KI' })).sources?.[0]?.lookup;
+    expect(lookup?.text.nb).toContain('Ingen data for 2024-2025.');
+    expect(lookup?.text.en).toContain('No data for 2024-2025.');
     expect(textOf(notFound)).toMatch(/2024-2025 not stored/);
   });
 
@@ -394,6 +397,9 @@ describe('the stortinget tool', () => {
     const one = await call({ action: 'find', kind: 'question', session: ['2025-2026'] });
 
     expect(many.sources?.[0]?.url).toBe('https://data.stortinget.no/');
+    expect(one.sources?.[0]?.lookup?.title.nb).toBe(
+      'Stortinget, sesjon 2025-2026: alle skriftlige spørsmål',
+    );
     expect(one.sources?.[0]?.url).toBe(
       'https://www.stortinget.no/no/Saker-og-publikasjoner/Sporsmal/Skriftlige-sporsmal-og-svar/Skriftlig-sporsmal/?qnid=109001',
     );

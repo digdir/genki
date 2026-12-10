@@ -774,6 +774,45 @@ describe('a source from a tool', () => {
     ).toEqual(['Svaret kom i to deler.', '{"question":{"id":107546,"title":"Om K…']);
   });
 
+  it('says it shows the source, not a document, when a chip opens a tool’s source', async () => {
+    drawTool({
+      target: { chunkId: 'kudos::2021-9' },
+      citations: cite('kudos::2021-9', 'tool:run-1:1'),
+    });
+    await frame();
+    fireEvent.click(screen.getByRole('button', { name: `Oppslag 2, i ${lookup.title}` }));
+    await frame();
+    expect(document.querySelector('output')?.textContent).toBe(`Viser kilden ${lookup.title}.`);
+  });
+
+  it('shows a value nested deeper than six levels as its JSON text, an empty list, object or null as a dash', () => {
+    const deep = { a: { b: { c: { d: { e: { f: { g: 'bunn' } } } } } } };
+    const shaped: SourceDocument = {
+      ...result,
+      excerpts: [
+        { chunkId: 'tool:run-1:2', text: JSON.stringify({ deep, tom: [], ingen: {}, null: null }) },
+      ],
+    };
+    render(<DocumentView sources={[shaped]} target={{ chunkId: 'tool:run-1:2' }} />);
+    const passage = passageOf(/bunn/);
+    expect(passage.querySelector('dd code')?.textContent).toBe('{"f":{"g":"bunn"}}');
+    const value = (term: string) =>
+      [...passage.querySelectorAll('dt')].find((dt) => dt.textContent === term)?.nextElementSibling
+        ?.textContent;
+    expect([value('tom'), value('ingen'), value('null')]).toEqual(['–', '–', '–']);
+  });
+
+  it('draws a list of objects with more than eight keys as a list, not a table too wide to read', () => {
+    const wide = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`k${i}`, i]));
+    const listed: SourceDocument = {
+      ...result,
+      excerpts: [{ chunkId: 'tool:run-1:2', text: JSON.stringify({ rader: [wide, wide] }) }],
+    };
+    render(<DocumentView sources={[listed]} target={{ chunkId: 'tool:run-1:2' }} />);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(document.querySelectorAll('.uib-document-view-tool-list > li')).toHaveLength(2);
+  });
+
   it('links a tool result to its address in a new tab when it has one', () => {
     const linked = { ...result, url: 'https://data.example.no/sak/107546' };
     render(<DocumentView sources={[linked]} target={{ chunkId: 'tool:run-1:2' }} />);
