@@ -169,6 +169,29 @@ describe('the comparison runner', () => {
     expect(err.join('\n')).toContain('ka-agent-test__other');
   });
 
+  it('stops before any paid call when /v1/models cannot be listed', async () => {
+    const { err, io: sink } = io();
+    let connected = false;
+
+    const code = await runArmsCli(
+      ['--smoke', '--yes', '--no-pairwise'],
+      sink,
+      load,
+      () => {
+        connected = true;
+        return { ask: answering({}) };
+      },
+      async () => {
+        throw new Error('GENKI_API_KEY is not set');
+      },
+      today,
+    );
+
+    expect(code).toBe(2);
+    expect(connected).toBe(false);
+    expect(err.join('\n')).toContain('could not list models');
+  });
+
   it('refuses a judge of the same family as a model under test', async () => {
     const { err, io: sink } = io();
 
