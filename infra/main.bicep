@@ -496,6 +496,7 @@ module postgres 'modules/postgres.bicep' = if (infra && deployDatabases) {
     highAvailability: postgresHighAvailability
     maintenanceWindow: postgresMaintenanceWindow
     maxConnections: postgresConnections.maxConnections[postgresSkuName]
+    sslMinProtocolVersion: 'TLSv1.3'
     databaseNames: [platformDatabase]
     delegatedSubnetId: infra ? network!.outputs.postgresSubnetId : ''
     privateDnsZoneId: infra ? network!.outputs.postgresDnsZoneId : ''
