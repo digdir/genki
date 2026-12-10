@@ -1174,6 +1174,34 @@ describe('a source from the wire', () => {
     ).toBe('https://data.example.no/');
   });
 
+  it('builds no link from the collection’s templates for a tool’s chunk in a stored turn', async () => {
+    const tool = {
+      chunkId: 'tool:run-1:1',
+      docTitle: 'Stortinget',
+      docNum: 'tool:run-1:1',
+      contentMarkdown: 'Sak.',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Sak', tags: ['corpus:kudos'], created: 1 },
+          messages: [
+            { id: 'q', role: 'user', text: 'Sak?', created: 1, chunks: [] },
+            { id: 'a', role: 'assistant', text: 'Saken [1].', created: 2, chunks: [tool] },
+          ],
+        }),
+      ),
+    );
+    const linked = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      profile: { corpora: { kudos: { documentLinks: { any: 'https://example.org/d/{id}' } } } },
+    });
+    const sources = (await linked.loadThread('t1')).turns[0]?.answer?.sources;
+    expect(sources?.map((source) => source.url)).toEqual([undefined]);
+  });
+
   it('links each document of a stored turn of chunks from the collection’s templates', async () => {
     vi.stubGlobal(
       'fetch',

@@ -4042,6 +4042,10 @@
           "type": "array",
           "items": {}
         },
+        "chunks": {
+          "type": "array",
+          "items": {}
+        },
         "source": {
           "type": "string"
         },

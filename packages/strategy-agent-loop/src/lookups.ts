@@ -65,7 +65,7 @@ export const plainSourceRecord = (s: Source): SourceRecord => ({
   ...(s.position === undefined ? {} : { position: s.position }),
 });
 
-/** Any source a tool gave, as the agent loop and a step flow's tool step both list it. */
+/** Any source a tool gave, built as the agent loop builds a lookup and a plain source. */
 export const toolGivenRecord = (s: Source, language: string): SourceRecord =>
   isLookup(s) ? lookupRecord(s, language) : plainSourceRecord(s);
 
