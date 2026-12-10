@@ -656,8 +656,8 @@ export const createQualityModule =
           const item = at > 0 ? deps.catalog.get('dataset', named.slice(0, at)) : undefined;
           const n = named.slice(at + 1);
           const notFound = () =>
-            problem(c, 404, 'Fant ikke søkemotorbyttet', [
-              { path: 'engineSwitch', message: `no engine switch ${named}` },
+            problem(c, 404, t('problems.evalSwitchNotFound', { named }), [
+              { path: 'engineSwitch', message: t('problems.evalSwitchNotFound', { named }) },
             ]);
           if (!item || !/^\d+$/.test(n)) return { response: notFound() };
           const owner = item.scope === platformScope ? deps.platformTenant : item.scope;
@@ -666,7 +666,10 @@ export const createQualityModule =
           const lacking = acting
             ? refusedRight(c, acting, owner, 'manage-datasets')
             : problem(c, 403, 'Ikke tillatt', [
-                { path: 'engineSwitch', message: `only ${owner} manages ${item.id}` },
+                {
+                  path: 'engineSwitch',
+                  message: t('problems.evalSwitchOwner', { owner, id: item.id }),
+                },
               ]);
           if (lacking) return { response: lacking };
           const short = item.id.startsWith(`${item.scope}/`)
@@ -689,9 +692,17 @@ export const createQualityModule =
             return { response: notFound() };
           if (spec.state !== 'ready')
             return {
-              response: problem(c, 409, 'Søkemotorbyttet er ikke klart til å sammenlignes', [
-                { path: 'engineSwitch', message: `the engine switch is ${spec.state}, not ready` },
-              ]),
+              response: problem(
+                c,
+                409,
+                t('problems.evalSwitchNotReady', { state: String(spec.state) }),
+                [
+                  {
+                    path: 'engineSwitch',
+                    message: t('problems.evalSwitchNotReady', { state: String(spec.state) }),
+                  },
+                ],
+              ),
             };
           const embedding = spec.embedding ?? (item.spec.embedding as GenerationRead['embedding']);
           return {
@@ -715,7 +726,7 @@ export const createQualityModule =
             return problem(c, 400, 'Ugyldig forespørsel', [
               {
                 path: 'engineSwitch',
-                message: 'engineSwitch names a switch as <dataset>:<number>',
+                message: t('problems.evalSwitchInvalid'),
               },
             ]);
           const switched = data.engineSwitch

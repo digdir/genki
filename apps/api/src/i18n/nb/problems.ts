@@ -160,6 +160,10 @@ export const problems = defineNamespace({
   draftNotFound: 'Tjenesten har ikke noe utkast',
   draftOtherService:
     'Utkastet gjelder en annen virksomhet eller tjeneste enn den det er lagret for',
+  evalSwitchNotFound: 'Fant ikke søkemotorbyttet {named}',
+  evalSwitchNotReady: 'Søkemotorbyttet er {state}, ikke klart til å sammenlignes',
+  evalSwitchOwner: 'Bare {owner} forvalter {id}',
+  evalSwitchInvalid: 'engineSwitch navngir et bytte som dokumentsamling:nummer',
   datasetDocumentsQueryUnsupported:
     'Søkemotoren bak dokumentsamlingen kan ikke søke i dokumenttitler',
   datasetDocumentsSortUnsupported:
