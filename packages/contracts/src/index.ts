@@ -322,8 +322,8 @@ export interface QuestionReading {
   waitedMs: number;
   files: {
     name: string;
-    /** Who read the file, when the worker said: Docling, the PDF's text layer, or mammoth for Word. */
-    by?: 'docling' | 'text-layer' | 'mammoth';
+    /** Who read the file, when the worker said: Docling, the PDF's text layer, mammoth for Word, or the HTML reader. */
+    by?: 'docling' | 'text-layer' | 'mammoth' | 'html';
     /** From the upload until the worker had the file to read: a retried job counts its earlier tries. */
     queuedMs?: number;
     /** From then until the text was read, before the worker wrote its parts and reading. */

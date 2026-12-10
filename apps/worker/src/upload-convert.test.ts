@@ -800,7 +800,7 @@ describe('the parts of a Word file sent with a question (#1524)', () => {
   });
 });
 
-/** A digdir.no page as www.digdir.no served it, kept byte for byte (#1527). */
+/** A digdir.no page as www.digdir.no served it, with its form tokens blanked (#1527). */
 const rammeverk = new Uint8Array(
   readFileSync(
     new URL(
@@ -876,5 +876,37 @@ describe('an HTML file sent with a question (#1527)', () => {
       'an upload is cut without its parts',
       { tenant, reason: 'too_large' },
     ]);
+  });
+});
+
+describe('an HTML file is told by its type, not its bytes (#1527)', () => {
+  const tookOf = async (blobs: BlobStore, folder: string) => {
+    const found = await blobs.get({ tenant, path: `${folder}/${uploadTookName}` });
+    return found ? uploadTook.parse(JSON.parse(new TextDecoder().decode(found.body))) : undefined;
+  };
+
+  it('a page kept as text/html is read as HTML even when %PDF- stands near its top', async () => {
+    const { run } = setup();
+    const page = new TextEncoder().encode(
+      '<!DOCTYPE html><html><head><title>%PDF-1.7 forklart</title></head><body><h1>PDF</h1><p>Tekst om formatet.</p></body></html>',
+    );
+
+    const { reading } = await run('pdf.html', page, 'text/html');
+
+    expect(reading && 'pages' in reading ? reading.pages[0]?.text : reading).toContain(
+      'Tekst om formatet.',
+    );
+  });
+
+  it('the run steps name the HTML reader, not the Word reader, and count no pictures', async () => {
+    const { run, blobs } = setup();
+
+    const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
+
+    expect(await tookOf(blobs, folder)).toMatchObject({ by: 'html', busyWaits: 0 });
+    expect(reading && 'skipped' in reading ? reading.skipped : reading).toEqual({
+      pages: [],
+      images: 0,
+    });
   });
 });

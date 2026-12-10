@@ -423,7 +423,7 @@ describe("a kept piece's heading path (#1377)", () => {
 });
 
 describe('how a kept HTML file is cut (#1527)', () => {
-  /** A digdir.no page as www.digdir.no served it, kept byte for byte. */
+  /** A digdir.no page as www.digdir.no served it, with its form tokens blanked. */
   const rammeverk = new Uint8Array(
     readFileSync(
       new URL(

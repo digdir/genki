@@ -25,7 +25,7 @@ import {
   type UploadReading,
   type UploadTook,
 } from '@genai/jobs';
-import { convertedTypes, docxType, pdfType, readMedia } from '@genai/adapter-openai';
+import { docxType, pdfType, readMedia } from '@genai/adapter-openai';
 import {
   deleteConversationDocuments,
   fileInputOf,
@@ -38,6 +38,8 @@ import { kernelTaskReader, toTimeline } from './timeline.js';
 
 // The text types the API reads itself; PDF and Word need a worker.
 const textTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+/** The types the worker reads, written out so a change to `convertedTypes` shows here. */
+const readByWorker = [pdfType, docxType, 'text/html', 'application/xhtml+xml'];
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
@@ -209,7 +211,7 @@ describe('documents an employee attaches to a question', () => {
           accepts: ['text/plain', 'application/pdf', 'image/png', 'text/markdown; charset=utf-8'],
         },
       }),
-    ).toEqual([...textTypes, ...convertedTypes]);
+    ).toEqual([...textTypes, ...readByWorker]);
     expect(runtimeDocumentTypes({ input: { accepts: ['text/plain'] } })).toEqual([]);
   });
 
@@ -220,7 +222,7 @@ describe('documents an employee attaches to a question', () => {
       exposure: { chat: true },
       input: { accepts: ['text/plain'] },
     };
-    const every = [...textTypes, ...convertedTypes];
+    const every = [...textTypes, ...readByWorker];
     const [row] = modelRowsFromDefinition({ metadata: { tenant: digdir, id: 'svar' }, spec });
 
     expect(runtimeDocumentTypes(spec)).toEqual(every);
@@ -253,7 +255,7 @@ describe('documents an employee attaches to a question', () => {
     const accepts = ['text/plain', 'application/pdf'];
     expect(
       runtimeDocumentTypes({ knowledge: { runtimeDocuments: true }, input: { accepts } }),
-    ).toEqual([...textTypes, ...convertedTypes]);
+    ).toEqual([...textTypes, ...readByWorker]);
     // klarsprak is published with `knowledge.runtimeDocuments: true` and no `uploads`.
     const { send, model } = await boot();
     const res = await send(
@@ -301,7 +303,7 @@ describe('documents an employee attaches to a question', () => {
     };
 
     expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents).toEqual({
-      accepts: [...textTypes, ...convertedTypes],
+      accepts: [...textTypes, ...readByWorker],
       max_bytes: 10 * 1024 * 1024,
       max_count: 5,
     });
@@ -848,7 +850,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     });
 
     expect(files.documents).toEqual({
-      accepts: [...textTypes, ...convertedTypes],
+      accepts: [...textTypes, ...readByWorker],
       maxBytes: 10 * 1024 * 1024,
       maxCount: 5,
     });

@@ -352,9 +352,9 @@ export const readUpload = async (
   told?: (how: Pick<UploadTook, 'by' | 'busyWaits'>) => void,
 ): Promise<UploadReading | undefined> => {
   const { bytes } = upload;
-  const pdf = isPdf(bytes);
-  // An HTML page by the type it was kept with, as its parts are picked (#1527).
-  const html = !pdf && htmlTypes.has(bareType(upload.mediaType));
+  // An HTML page by the type it was kept with, before its bytes, as its parts are picked (#1527).
+  const html = htmlTypes.has(bareType(upload.mediaType));
+  const pdf = !html && isPdf(bytes);
   if (!pdf && !html && !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]))
     return { refused: 'unsupported_document_type' };
   if (pdf && (await deps.pdfNeedsPassword(bytes))) return { refused: 'document_encrypted' };
@@ -412,12 +412,15 @@ export const readUpload = async (
     text: text.trim(),
   }));
   if (pages.every((p) => p.text === '')) return { refused: 'document_no_text' };
-  told?.({ by: viaDocling ? 'docling' : pdf ? 'text-layer' : 'mammoth', busyWaits });
+  told?.({
+    by: viaDocling ? 'docling' : pdf ? 'text-layer' : html ? 'html' : 'mammoth',
+    busyWaits,
+  });
   return {
     pages: pages.filter((p) => p.text !== ''),
     skipped: {
       pages: pdf ? pages.flatMap((p) => (p.text === '' && p.page ? [p.page] : [])) : [],
-      images: pdf ? picturesIn(conversion.output) : docxPictures(bytes),
+      images: pdf ? picturesIn(conversion.output) : html ? 0 : docxPictures(bytes),
     },
   };
 };

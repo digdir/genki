@@ -1522,6 +1522,19 @@ describe('the reading step of a question that waited on its files (#1316)', () =
     ]);
   });
 
+  it('an HTML file’s reading step names the HTML reader (#1527)', () => {
+    const [first] = mapRun(
+      readRun({
+        waitedMs: 3_000,
+        files: [{ name: 'side.html', by: 'html', queuedMs: 0, readMs: 1_000, busyWaits: 0 }],
+      }),
+    ).steps;
+
+    expect(first?.blocks).toEqual([
+      { kind: 'kv', rows: [['side.html', 'HTML-leseren · 1 s · i kø 0 s']] },
+    ]);
+  });
+
   it('an erased run’s reading step leaves the file name out', () => {
     const live = mapRun(readRun(byDocling), { erased: true }).steps;
     seq = 0;

@@ -48,7 +48,7 @@ import { mediaTypeCovers } from '@genai/kernel';
 import { blobPart, readablePart, type BlobInfo, type BlobStore } from '@genai/port-blob';
 import { parse as parseYaml } from 'yaml';
 
-/** Text the API reads itself, and PDF and Word, which the worker reads (ADR 0077). */
+/** Text the API reads itself, and PDF, Word and HTML, which the worker reads (ADR 0077). */
 const readableTypes = new Set([
   'text/plain',
   'text/markdown',
@@ -57,7 +57,7 @@ const readableTypes = new Set([
   ...convertedTypes,
 ]);
 
-/** Every document type genki reads, not `input.accepts`; PDF and Word only with a worker (#1312). */
+/** Every document type genki reads, not `input.accepts`; PDF, Word and HTML only with a worker (#1312). */
 export const runtimeDocumentTypes = (
   spec: unknown,
   { converted = true }: { converted?: boolean } = {},
@@ -160,9 +160,9 @@ export const deleteConversationDocuments = async (
   return deleted;
 };
 
-/** How the API has the worker read a PDF or Word file, and how long a question waits for it. */
+/** How the API has the worker read a PDF, Word or HTML file, and how long a question waits for it. */
 export interface UploadReader {
-  /** Sends `upload.convert`; without it, PDF and Word cannot be read here. */
+  /** Sends `upload.convert`; without it, PDF, Word and HTML cannot be read here. */
   convert?: (job: UploadConvertJob) => Promise<void>;
   /** 2 minutes: Azure's ingress ends a request at 240 s, and the answer needs the rest (ADR 0077). */
   waitMs?: number;
@@ -173,7 +173,7 @@ export interface UploadReader {
 
 const unavailable: DocumentProblem = {
   code: 'documents_not_accepted',
-  message: 'PDF and Word files cannot be read right now. Try again later.',
+  message: 'PDF, Word and HTML files cannot be read right now. Try again later.',
   status: 400,
 };
 

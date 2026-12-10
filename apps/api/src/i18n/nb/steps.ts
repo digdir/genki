@@ -88,6 +88,7 @@ export const steps = defineNamespace({
   readingByDocling: 'Docling',
   readingByTextLayer: 'Tekstlaget i PDF-en',
   readingByMammoth: 'Word-leseren',
+  readingByHtml: 'HTML-leseren',
   readingByWorker: 'Lest av arbeideren',
   readingQueued: 'i kø {seconds} s',
   readingBusy: { one: '{count} gang opptatt', other: '{count} ganger opptatt' },
