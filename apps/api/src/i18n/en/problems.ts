@@ -164,6 +164,7 @@ export const problems = {
   evalSwitchNotFound: 'No engine switch {named}',
   evalSwitchNotReady: 'The engine switch is {state}, not ready to compare',
   evalSwitchOwner: 'Only {owner} manages {id}',
+  evalRepeatsInvalid: 'repeats is a whole number from 1 to 20',
   evalSwitchInvalid: 'engineSwitch names a switch as dataset:number',
   datasetDocumentsQueryUnsupported: "The dataset's search engine cannot search document titles",
   datasetDocumentsSortUnsupported: "The dataset's search engine cannot sort documents by {sort}",

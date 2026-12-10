@@ -4,6 +4,7 @@ import { draftServiceOf, originOf, trialOrigins } from './draft-runner.js';
 import { isInternalService } from '@genai/definitions';
 import type { Principal } from '@genai/contracts';
 import {
+  candidateData,
   caseExpectation,
   caseFrom,
   caseView,
@@ -752,6 +753,18 @@ export const createQualityModule =
             return problem(c, 400, 'Ugyldig forespørsel', [
               { path: 'cases', message: 'cases is a non-empty list of case ids' },
             ]);
+          // Repeats answer each case more than once, so a compare reads their mean (issue 1237).
+          if (
+            data.repeats !== undefined &&
+            !(
+              Number.isInteger(data.repeats) &&
+              Number(data.repeats) >= 1 &&
+              Number(data.repeats) <= 20
+            )
+          )
+            return problem(c, 400, 'Ugyldig forespørsel', [
+              { path: 'repeats', message: t('problems.evalRepeatsInvalid') },
+            ]);
           const set = await deps.evalStores.testSets.get(tenant, setId);
           const owner = set?.spec.service;
           const ownerShown =
@@ -815,9 +828,10 @@ export const createQualityModule =
               only,
               {
                 trace: data.trace === true,
+                ...(data.repeats !== undefined ? { repeats: Number(data.repeats) } : {}),
                 // The data it read, so a compare with a run of the active generation says so.
                 ...(switched
-                  ? { data: `${switched.read.dataset}@${switched.read.generation}` }
+                  ? { data: candidateData(switched.read.dataset, switched.read.generation) }
                   : {}),
               },
             );

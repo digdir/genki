@@ -5134,6 +5134,35 @@ describe('comparing two test runs case by case', () => {
   });
 });
 
+describe('an eval run with repeats', () => {
+  it('an eval run with repeats answers every case that many times', async () => {
+    const env = await boot();
+    const started = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      repeats: 3,
+    });
+    expect(started.status).toBe(202);
+    await env.settled();
+    const stored = await env.platform.evalStores.runs.get(String(started.body.id));
+    const cases = new Set(stored?.run.results.map((r) => r.case));
+    expect(cases.size).toBeGreaterThan(0);
+    expect(stored?.run).toMatchObject({ repeats: 3, status: 'completed' });
+    expect(stored?.run.results).toHaveLength(cases.size * 3);
+    expect(stored?.run.progress).toEqual({ done: cases.size * 3, total: cases.size * 3 });
+  });
+
+  it('refuses repeats that are not a whole number from 1 to 20', async () => {
+    const env = await boot();
+    for (const repeats of [0, 21, 1.5, '3']) {
+      const refused = await env.send('POST', `${services}/eval-runs`, 'kari', {
+        testSet: 'svar-frister',
+        repeats,
+      });
+      expect(refused.status).toBe(400);
+    }
+  });
+});
+
 describe("an eval run that reads an engine switch's generation", () => {
   const candidate = 'g-20261209-ab12cd';
   /** The dataset rebuilt: the first the organisation sees in the catalog. */
@@ -5208,18 +5237,29 @@ describe("an eval run that reads an engine switch's generation", () => {
     await runPublished(env);
     expect(principals.length).toBeGreaterThan(0);
     expect(principals.flatMap(generationReadsOf)).toEqual([]);
-    // A switch that is not ready has no generation to read yet.
+  });
+
+  it('an eval run naming an engine switch that is not ready is refused, since it has no generation to read yet', async () => {
     const running = await withSwitch('running');
     const refused = await running.send('POST', `${services}/eval-runs`, 'kari', {
       testSet: 'svar-frister',
       engineSwitch: `${kudos}:1`,
     });
     expect(refused.status).toBe(409);
+  });
+
+  it('an eval run naming an engine switch that does not exist, or not as text, is refused', async () => {
+    const env = await withSwitch();
     const unknown = await env.send('POST', `${services}/eval-runs`, 'kari', {
       testSet: 'svar-frister',
       engineSwitch: `${kudos}:9`,
     });
     expect(unknown.status).toBe(404);
+    const malformed = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      engineSwitch: 9,
+    });
+    expect(malformed.status).toBe(400);
   });
 
   it('an eval run naming an engine switch is refused for someone who only manages services', async () => {
@@ -5239,6 +5279,27 @@ describe("an eval run that reads an engine switch's generation", () => {
     expect(plain.status).toBe(202);
   });
 
+  it("an eval run that reads a switch's generation is never the version in use's baseline", async () => {
+    const env = await withSwitch();
+    const switched = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}:1`,
+    });
+    expect(switched.status).toBe(202);
+    await env.settled();
+    const draft = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      version: 'draft',
+      definition: structuredClone(service),
+    });
+    await env.settled();
+    const compared = await env.send(
+      'GET',
+      `${services}/eval-runs/compare?candidate=${String(draft.body.id)}`,
+    );
+    expect(compared.status).toBe(404);
+  });
+
   it("an eval run that reads a switch's generation records it in its provenance, so a compare sees different data", async () => {
     const env = await withSwitch();
     const baseline = await runPublished(env);
@@ -5249,7 +5310,7 @@ describe("an eval run that reads an engine switch's generation", () => {
     await env.settled();
     const candidateRun = String(started.body.id);
     const stored = await env.platform.evalStores.runs.get(candidateRun);
-    expect(stored?.run.provenance.data).toBe(`${kudos}@${candidate}`);
+    expect(stored?.run.provenance.data).toBe(`candidate:${kudos}@${candidate}`);
     expect((await env.platform.evalStores.runs.get(baseline))?.run.provenance.data).toBe('live');
     const metric = Object.keys(stored?.run.metrics ?? {})[0] ?? '';
     const compared = await env.send(

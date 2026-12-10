@@ -163,6 +163,7 @@ export const problems = defineNamespace({
   evalSwitchNotFound: 'Fant ikke søkemotorbyttet {named}',
   evalSwitchNotReady: 'Søkemotorbyttet er {state}, ikke klart til å sammenlignes',
   evalSwitchOwner: 'Bare {owner} forvalter {id}',
+  evalRepeatsInvalid: 'repeats er et heltall fra 1 til 20',
   evalSwitchInvalid: 'engineSwitch navngir et bytte som dokumentsamling:nummer',
   datasetDocumentsQueryUnsupported:
     'Søkemotoren bak dokumentsamlingen kan ikke søke i dokumenttitler',

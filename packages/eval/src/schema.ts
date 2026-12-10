@@ -382,6 +382,14 @@ export const evalRun = z.strictObject({
 });
 export type EvalRun = z.infer<typeof evalRun>;
 
+/** The provenance data of a run that read a candidate generation, not the one in use (ADR 0042). */
+export const candidateData = (dataset: string, generation: string) =>
+  `candidate:${dataset}@${generation}`;
+
+/** Whether a run read a candidate generation: such a run is no evidence for a gate. */
+export const readsCandidate = (run: Pick<EvalRun, 'provenance'>) =>
+  run.provenance.data.startsWith('candidate:');
+
 export const runState = (run: Pick<EvalRun, 'status'>): EvalRunState => run.status ?? 'completed';
 
 export const sumUsage = (parts: UsageSummary[]): UsageSummary => ({
