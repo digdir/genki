@@ -87,8 +87,7 @@ export const withoutFileNames = (sources: RunSource[] | undefined) => {
   const names = [
     ...new Set((sources ?? []).flatMap((s) => (s.files ?? []).map((f) => f.name))),
   ].filter((n) => n.trim().length > 0);
-  // Whole names only, as written or JSON-escaped: a file named «a» leaves «faktura» as it is.
-  // And as a planner's query is normalised, so «28045427.pdf» goes in «28045427 pdf» too.
+  // Whole names only, as written, JSON-escaped or normalised: «a» leaves «faktura» as it is.
   const forms = [
     ...new Set(names.flatMap((n) => [n, JSON.stringify(n).slice(1, -1), normalizeQueryText(n)])),
   ]

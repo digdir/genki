@@ -700,8 +700,7 @@ const searchKey = (
     ...(sources?.length ? [sources] : []),
   ]);
 
-/** The refusal of a search that names a source the run's list does not have (#1528). */
-// The given ids are not repeated: one may be part of a file name, which the steps must not show.
+/** A search's refusal of an unknown source, without the id, which may hold a file name (#1528). */
 const unknownSourceMessage = (known: string[]) =>
   'Unknown source: search not run. ' +
   (known.length
