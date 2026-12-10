@@ -1,6 +1,6 @@
-import { Button, Tag, Textarea } from '@digdir/designsystemet-react';
+import { Button, Skeleton, Tag, Textarea } from '@digdir/designsystemet-react';
 import { ArrowUpIcon, SparklesIcon } from '@navikt/aksel-icons';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AssistantProposal } from '../../api/assistant';
 import { Icon } from '../../components/Icon';
 import {
@@ -36,6 +36,26 @@ const DiffRows = ({ rows, label }: { rows: ProposalRow[]; label: string }) => (
         </p>
       ),
     )}
+  </div>
+);
+
+const More = ({ thinking }: { thinking: boolean }) => {
+  const t = useT();
+  return (
+    <>
+      {thinking ? (
+        <p className="v3-ask-waiting" role="status">
+          {t('v3Ask.thinking')}
+        </p>
+      ) : null}
+      <Skeleton className="v3-ask-more" variant="text" width={thinking ? '80%' : '40%'} />
+    </>
+  );
+};
+
+const Thinking = () => (
+  <div className="v3-ask-reply" aria-busy>
+    <More thinking />
   </div>
 );
 
@@ -146,8 +166,14 @@ export const AskPane = () => {
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (rail.askTopic) input.current?.focus();
+    input.current?.focus({ preventScroll: true });
   }, [rail.askTopic]);
+  useLayoutEffect(() => {
+    const box = input.current;
+    if (!box) return;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+  }, [text]);
   const scope = `${tenant}/${id}`;
   const decisions = useSyncExternalStore(askDecisions.subscribe, () => askDecisions.read(scope));
   const entries = Object.values(assistant.entries).sort((a, b) => order(a.id) - order(b.id));
@@ -155,9 +181,10 @@ export const AskPane = () => {
   const busy = assistant.pending || assistant.streaming;
   const improveLabel = t('v3Ask.improve');
 
+  const last = entries.at(-1);
   useEffect(() => {
     scrollRailToEnd(end.current);
-  }, [entries.length, improve.status]);
+  }, [entries.length, improve.status, last?.streaming, last?.proposals.length]);
 
   const startImprove = () => {
     if (!readOnly && improve.status === 'idle')
@@ -222,7 +249,7 @@ export const AskPane = () => {
   };
 
   const improveCard = () => {
-    if (improve.status === 'busy') return <p className="v3-ask-waiting">{t('v3Ask.thinking')}</p>;
+    if (improve.status === 'busy') return <Thinking />;
     if (improve.status !== 'open' && improve.status !== 'applied') return null;
     const after = improve.data.after;
     return (
@@ -266,18 +293,17 @@ export const AskPane = () => {
           <div key={entry.id} className="v3-ask-turn">
             {entry.message ? <p className="v3-ask-you">{entry.message}</p> : null}
             {entry.text || entry.streaming ? (
-              <div className="v3-ask-reply">
-                {entry.text ? (
-                  entry.text.split('\n\n').map((part, i) => <p key={i}>{part}</p>)
-                ) : (
-                  <p className="v3-ask-waiting">{t('v3Ask.thinking')}</p>
-                )}
+              <div className="v3-ask-reply" aria-busy={entry.streaming || undefined}>
+                {entry.text
+                  .split('\n\n')
+                  .flatMap((part, i) => (part ? [<p key={i}>{part}</p>] : []))}
+                {entry.streaming ? <More thinking={!entry.text} /> : null}
               </div>
             ) : null}
             {entry.questions.length && !entry.streaming && !readOnly ? (
               <Questions entry={entry} onSend={(answers) => assistant.answer(entry, answers)} />
             ) : null}
-            {entry.streaming ? null : entry.proposals.map((p) => proposalCard(entry, p))}
+            {entry.proposals.map((p) => proposalCard(entry, p))}
             {entry.rejected.map((r) => (
               <p key={`${r.code}-${r.attempted}`} className="v3-ask-note">
                 {t('v3Ask.rejected', { what: r.attempted, reason: r.reason })}
@@ -317,7 +343,7 @@ export const AskPane = () => {
           <Textarea
             ref={input}
             data-size="sm"
-            rows={1}
+            rows={3}
             aria-label={t('v3Ask.composerLabel')}
             placeholder={rail.askQuestion ?? t('v3Ask.composer')}
             value={text}
