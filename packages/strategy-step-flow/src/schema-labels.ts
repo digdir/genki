@@ -201,7 +201,8 @@ const nb = {
   excerpts: { label: 'Utdrag per dokument i silingen' },
   excerptChars: { label: 'Tegn per utdrag i silingen' },
   keepWhenNone: { label: 'Behold så mange av de beste når silingen ville tømt listen' },
-  mergeVersionsBy: { label: 'Slå sammen versjoner med samme tittel og felt' },
+  keepWhenNoneFloor: { label: 'Laveste relevans for dem som da beholdes' },
+  mergeVersionsBy: { label: 'Slå sammen versjoner med like felt og nesten samme tittel' },
   card: {
     label: 'Planen vises',
     values: { always: 'Alltid', ambiguous: 'Når et ord kan bety to ting' },
@@ -352,7 +353,8 @@ const en: Record<keyof typeof nb, LabelText> = {
   excerpts: { label: 'Excerpts per document in screening' },
   excerptChars: { label: 'Characters per excerpt in screening' },
   keepWhenNone: { label: 'Keep this many of the best when screening would empty the list' },
-  mergeVersionsBy: { label: 'Merge versions with the same title and fields' },
+  keepWhenNoneFloor: { label: 'Lowest relevance for those kept then' },
+  mergeVersionsBy: { label: 'Merge versions with the same fields and nearly the same title' },
   card: {
     label: 'Show the plan',
     values: { always: 'Always', ambiguous: 'When a word can mean two things' },
@@ -394,6 +396,7 @@ export const blockSchemaLabels: SchemaLabels = {
     excerpts: { 'x-advanced': true },
     excerptChars: { 'x-advanced': true },
     keepWhenNone: { 'x-advanced': true },
+    keepWhenNoneFloor: { 'x-advanced': true },
     mergeVersionsBy: { 'x-advanced': true },
     fills: { 'x-widget': 'map' },
     tool: {

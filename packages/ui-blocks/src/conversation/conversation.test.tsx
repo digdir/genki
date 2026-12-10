@@ -768,6 +768,29 @@ describe('following an answer on its way', () => {
     element.remove();
   });
 
+  it('as the answer ends, moves at most a third of a view toward its end, so the last lines read stay in sight', () => {
+    const ends = (grownTo: number) => {
+      const { element, box } = column();
+      const streaming: ConversationAnswer = { ...answer, id: 'a2', status: 'streaming' };
+      const { rerender, unmount } = render(
+        <Conversation turns={[question, streaming]} scrollContainer={{ current: element }} />,
+      );
+      box.top = 900;
+      box.height = grownTo;
+      rerender(
+        <Conversation
+          turns={[question, { ...streaming, status: 'complete' }]}
+          scrollContainer={{ current: element }}
+        />,
+      );
+      unmount();
+      element.remove();
+      return box.top;
+    };
+    expect(ends(2400)).toBe(1067);
+    expect(ends(1500)).toBe(1000);
+  });
+
   it('leaves a thread that opens with no answer on its way where it is', () => {
     const { element, box } = column();
     box.top = 0;

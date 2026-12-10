@@ -8,6 +8,8 @@ import {
   serviceDefinition,
   stepFlowDefinition,
   techniqueGuarantees,
+  techniqueLimits,
+  techniquePreset,
   toCapabilities,
   validateDefinition,
   type PluginSchemas,
@@ -199,16 +201,15 @@ describe('techniques', () => {
     }
   });
 
-  it('ka-agent «Rimelige kontroller» judges and verifies on a free gateway model and stops when the plan has sources', () => {
+  it('ka-agent «Rimelige kontroller» judges and verifies on a free gateway model and stops when the model answers', () => {
     const cheap = compiled(technique('ka-agent'), 'low-cost-checks');
 
     expect(cheap.models).toEqual({
       judge: 'ai-gateway/sigma2-qwen3.8-27b',
       verifier: 'ai-gateway/sigma2-qwen3.8-27b',
     });
-    expect(cheap.fills.stopRule).toBe('plan-covered@1');
+    expect(cheap.fills.stopRule).toBe('model-answers@1');
     expect(cheap.agents.research).toMatchObject({
-      stopRule: 'plan-covered',
       verification: 'final',
       budget: { reads: 20, seconds: 150, searches: 30, readChars: 90000 },
     });
@@ -590,6 +591,18 @@ describe('a service binding a technique', () => {
         budget: { searches: 30, reads: 20, readChars: 16000, seconds: 150 },
       });
     expect(config).toMatchObject({ preset: 'fast', answer });
+  });
+
+  it('refuses budget.seconds above the 300 seconds every run stops at, in presets and limits', () => {
+    const message = 'budget.seconds can be at most 300: every run stops after 300 seconds';
+
+    expect(techniquePreset.safeParse({ id: 'slow', budget: { seconds: 300 } }).success).toBe(true);
+    expect(
+      techniquePreset.safeParse({ id: 'slow', budget: { seconds: 301 } }).error?.issues[0]?.message,
+    ).toBe(message);
+    expect(techniqueLimits.safeParse({ budget: { seconds: 301 } }).error?.issues[0]?.message).toBe(
+      message,
+    );
   });
 
   it('refuses an answer setting above the technique limit', () => {

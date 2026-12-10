@@ -27,7 +27,9 @@ import {
   type ConversationPieces,
   type KeptDocumentStore,
   runDocumentFolder,
+  runDocumentServiceFolder,
   runDocumentsFolder,
+  serviceDocumentFolder,
   uploadFolder,
   uploadPartsName,
   uploadReading,
@@ -147,7 +149,7 @@ export const deleteConversationDocuments = async (
   serviceFolders: Iterable<string> = [],
 ): Promise<number> => {
   const segment = conversationSegment(conversation);
-  const folders = new Set(serviceFolders);
+  const folders = new Set([...serviceFolders].flatMap((f) => [f, runDocumentServiceFolder(f)]));
   let deleted = 0;
   for (const blob of await blobs.list(tenant, `${runDocumentsFolder}/`)) {
     const parts = blob.path.split('/');
@@ -370,11 +372,21 @@ export const runtimeDocumentStore = (
     let stopped = false;
     if (documents.some(converted) && !reader.convert)
       return { reading: [], parts: Promise.resolve(unavailable), discard };
-    const capabilityFolder = runDocumentFolder(capability);
+    const capabilityFolder = serviceDocumentFolder(capability);
     const conversationName = conversation && safeConversation(conversation);
     const folder = conversationName
       ? `${capabilityFolder}/conversations/c-${conversationName}`
       : capabilityFolder;
+    const threadFolders = conversationName
+      ? [
+          ...new Set([
+            folder,
+            `${runDocumentFolder(capability)}/conversations/c-${conversationName}`,
+          ]),
+        ]
+      : [];
+    const ownFile = (f: { folder?: string }) =>
+      f.folder !== undefined && runDocumentServiceFolder(f.folder) === capabilityFolder;
     const sleep = reader.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     const now = reader.now ?? Date.now;
     const waitMs = reader.waitMs ?? uploadWaitMs;
@@ -472,16 +484,17 @@ export const runtimeDocumentStore = (
       // Only this service's own: a conversation is not bound to one service, and another service's
       // file is neither searched nor named here (#1170).
       const searched = ((await files?.store.conversationFiles(tenant, conversation)) ?? []).filter(
-        (f) => f.folder?.startsWith(`${folder}/`),
+        ownFile,
       );
       const searchedFolders = new Set(searched.map((f) => f.folder));
       const byUpload = new Map<string, BlobInfo[]>();
-      for (const blob of await blobs.list(tenant, `${folder}/`)) {
-        const rest = blob.path.slice(folder.length + 1).split('/');
-        if (rest.length < 2) continue;
-        const upload = `${folder}/${rest[0]}`;
-        byUpload.set(upload, [...(byUpload.get(upload) ?? []), blob]);
-      }
+      for (const at of threadFolders)
+        for (const blob of await blobs.list(tenant, `${at}/`)) {
+          const rest = blob.path.slice(at.length + 1).split('/');
+          if (rest.length < 2) continue;
+          const upload = `${at}/${rest[0]}`;
+          byUpload.set(upload, [...(byUpload.get(upload) ?? []), blob]);
+        }
       /** An upload's own file, the one blob directly in its folder, and the name it was kept by. */
       const originalOf = (upload: string) =>
         byUpload.get(upload)?.find((b) => !b.path.slice(upload.length + 1).includes('/'));
@@ -704,7 +717,7 @@ export const runtimeDocumentStore = (
       searchedDocuments: async () =>
         conversation && files
           ? (await files.store.conversationFiles(tenant, conversation))
-              .filter((f) => f.folder?.startsWith(`${folder}/`))
+              .filter(ownFile)
               .map((f) => ({
                 name: storedDocumentName(f.name),
                 state: f.status === 'ready' ? ('searched' as const) : ('reading' as const),

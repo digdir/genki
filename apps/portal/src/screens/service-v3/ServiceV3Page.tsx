@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { sharedInstructionsOf } from '../../data/service-languages';
+import { ownInstructionsOf } from '../../data/service-languages';
 import { navigate, useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { usePortalFormat } from '../../format';
@@ -204,7 +204,7 @@ export const ServiceV3Page = ({
         setAskQuestion(improve ? undefined : question);
         show('ask');
         if (readOnly) return;
-        if (improve) void startImprove(sharedInstructionsOf(definitionRef.current.spec));
+        if (improve) void startImprove(ownInstructionsOf(definitionRef.current.spec));
       },
       showRun: (taskId) => {
         setRun(taskId);

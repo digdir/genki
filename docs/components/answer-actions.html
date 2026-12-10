@@ -374,6 +374,11 @@
             <h2>What is built</h2>
             <ul>
               <li>
+                The hosted assistant draws no refine chips under an answer with figures, so a
+                rewrite cannot drop its table. The type chip names the type in the plural where the
+                collection's profile gives one, «Bare årsrapporter».
+              </li>
+              <li>
                 Designsystemet's <code>Dropdown</code> for «Kopier», a tertiary small trigger with
                 its choices as buttons, not <code>role="menu"</code>. A choice closes the menu
                 before the app copies. «Lenke til tråden» is left out where the app gives no link.
@@ -398,7 +403,10 @@
                 The refine chips are Designsystemet's <code>Chip.Button</code> in a labelled group.
                 The app sends the rewrite as <code>genai_refine</code> on the answer's run. Every
                 service with sources can rewrite, not only the <code>sparring</code>
-                technique, and the server refuses a refine of an answer without sources.
+                technique, and the server refuses a refine of an answer without sources. A refined
+                answer keeps its sources' year, version, lookup credit and own-file mark, says how
+                many unsupported claims it removed and when it was cut, and is titled by the
+                question it refines when saved.
               </li>
               <li>
                 The follow-up chips are Designsystemet's <code>Chip.Button</code> in a labelled

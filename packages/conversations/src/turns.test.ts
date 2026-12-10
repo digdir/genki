@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryConversationStore } from './store.js';
+import { activeBranch } from './branches.js';
 import { conversationTurns } from './turns.js';
 import { userKey } from './routes.js';
 
@@ -105,7 +106,7 @@ describe('conversation turns for MCP', () => {
     });
   });
 
-  it('leaves a stopped answer out of the history the next question gets, and keeps it in the thread', async () => {
+  it('leaves a stopped answer and its question out of the history the next question gets, and keeps both in the thread', async () => {
     const store = new InMemoryConversationStore();
     const turns = conversationTurns(
       store,
@@ -125,11 +126,12 @@ describe('conversation turns for MCP', () => {
     const again = await turns.open(request(), { conversationId: opened.id, agentId: 'a' });
     const stored = await store.messages({ tenant: '991825827', user: userKey(key) }, opened.id);
 
-    expect(again).toMatchObject({ history: [{ role: 'user', text: 'Spørsmål' }] });
+    expect(again).toMatchObject({ history: [] });
+    expect(stored?.slice(-2).map((m) => m.text)).toEqual(['Spørsmål', 'Svaret begy']);
     expect(stored?.at(-1)).toMatchObject({ text: 'Svaret begy', task: 't1', stopped: true });
   });
 
-  it('leaves a failed answer out of the history the next question gets, and keeps it in the thread', async () => {
+  it('leaves a failed answer and its question out of the history the next question gets, and keeps both in the thread', async () => {
     const store = new InMemoryConversationStore();
     const turns = conversationTurns(
       store,
@@ -149,8 +151,84 @@ describe('conversation turns for MCP', () => {
     const again = await turns.open(request(), { conversationId: opened.id, agentId: 'a' });
     const stored = await store.messages({ tenant: '991825827', user: userKey(key) }, opened.id);
 
-    expect(again).toMatchObject({ history: [{ role: 'user', text: 'Spørsmål' }] });
+    expect(again).toMatchObject({ history: [] });
+    expect(stored?.slice(-2).map((m) => m.text)).toEqual(['Spørsmål', 'Delvis']);
     expect(stored?.at(-1)).toMatchObject({ task: 't1', failure: { code: 'model_error' } });
+  });
+
+  it('after Stop, the next question gets earlier answered turns but not the stopped question', async () => {
+    const store = new InMemoryConversationStore();
+    const turns = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const opened = await turns.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await turns.append(request(), opened.id, { role: 'user', text: 'Første', task: 't1' });
+    await turns.append(request(), opened.id, { role: 'assistant', text: 'Svar', task: 't1' });
+    await turns.append(request(), opened.id, { role: 'user', text: 'Avbrutt', task: 't2' });
+    await turns.append(request(), opened.id, {
+      role: 'assistant',
+      text: '',
+      task: 't2',
+      stopped: true,
+    });
+
+    const again = await turns.open(request(), { conversationId: opened.id, agentId: 'a' });
+
+    expect(again).toMatchObject({
+      history: [
+        { role: 'user', text: 'Første' },
+        { role: 'assistant', text: 'Svar' },
+      ],
+    });
+  });
+
+  it('two questions in flight keep both answers on the thread', async () => {
+    const store = new InMemoryConversationStore();
+    const turns = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const opened = await turns.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await turns.append(request(), opened.id, { role: 'user', text: 'Q1', task: 't1' });
+    await turns.append(request(), opened.id, { role: 'user', text: 'Q2', task: 't2' });
+    await turns.append(request(), opened.id, { role: 'assistant', text: 'A1', task: 't1' });
+    await turns.append(request(), opened.id, { role: 'assistant', text: 'A2', task: 't2' });
+
+    const stored = await store.messages({ tenant: '991825827', user: userKey(key) }, opened.id);
+    const again = await turns.open(request(), { conversationId: opened.id, agentId: 'a' });
+
+    expect(
+      activeBranch(stored ?? [])
+        .map((m) => m.text)
+        .slice(-4),
+    ).toEqual(['Q1', 'Q2', 'A1', 'A2']);
+    expect(again).toMatchObject({
+      history: [{ text: 'Q1' }, { text: 'Q2' }, { text: 'A1' }, { text: 'A2' }],
+    });
+  });
+
+  it('gives a thread started with another service no history, so its answers stay with that service', async () => {
+    const store = new InMemoryConversationStore();
+    const turns = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const opened = await turns.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await turns.append(request(), opened.id, { role: 'user', text: 'Spørsmål', task: 't1' });
+    await turns.append(request(), opened.id, { role: 'assistant', text: 'Svar', task: 't1' });
+
+    const elsewhere = await turns.open(request(), { conversationId: opened.id, agentId: 'b' });
+    const same = await turns.open(request(), { conversationId: opened.id, agentId: 'a' });
+
+    expect(elsewhere).toMatchObject({ ok: true, history: [] });
+    expect(same).toMatchObject({ history: [{ text: 'Spørsmål' }, { text: 'Svar' }] });
   });
 
   it('gives refine no cited answer from a failed answer', async () => {

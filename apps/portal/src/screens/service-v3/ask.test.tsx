@@ -292,6 +292,147 @@ describe('Spør', () => {
   );
 });
 
+const streamingTurn = () => {
+  let push: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      push = controller;
+    },
+  });
+  const send = (event: string, data: unknown) =>
+    push?.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+  const override = (url: string, method: string) =>
+    method === 'POST' && url.endsWith('/assistant/turns')
+      ? new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      : undefined;
+  return { override, send, close: () => push?.close() };
+};
+
+const askAndWait = async (
+  override?: (url: string, method: string) => Response | undefined,
+  extras: Parameters<typeof renderLive>[1] = setup([], []),
+) => {
+  await renderLive('#/services/rapportassistenten/setup', extras, override);
+  const pane = await openAsk();
+  const box = within(pane).getByRole('textbox', { name: 'Spørsmål om tjenesten' });
+  fireEvent.change(box, { target: { value: 'Gjør svarene kortere.' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  return pane;
+};
+
+describe('Spør while it works', () => {
+  it('the Spør input takes focus when the chat opens', { timeout: 40000 }, async () => {
+    await renderLive('#/services/rapportassistenten/setup', setup([], []));
+    const pane = await openAsk();
+    const box = within(pane).getByRole('textbox', { name: 'Spørsmål om tjenesten' });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
+  it('the Spør input starts with room for three lines', { timeout: 40000 }, async () => {
+    await renderLive('#/services/rapportassistenten/setup', setup([], []));
+    const pane = await openAsk();
+    const box = within(pane).getByRole('textbox', { name: 'Spørsmål om tjenesten' });
+    expect(box.getAttribute('rows')).toBe('3');
+  });
+
+  it(
+    'shows the question and that it is thinking until the first words arrive',
+    { timeout: 40000 },
+    async () => {
+      const turn = streamingTurn();
+      const pane = await askAndWait(turn.override);
+      expect(await within(pane).findByText('Gjør svarene kortere.')).toBeTruthy();
+      expect(within(pane).getByRole('status').textContent).toBe('Tenker …');
+      turn.send('delta', { text: 'Svarene er lange.' });
+      await within(pane).findByText('Svarene er lange.');
+      expect(within(pane).queryByText('Tenker …')).toBeNull();
+      turn.close();
+    },
+  );
+
+  it('the answer streams into the chat as it arrives', { timeout: 40000 }, async () => {
+    const turn = streamingTurn();
+    const pane = await askAndWait(turn.override);
+    turn.send('delta', { text: 'Svarene ' });
+    expect(await within(pane).findByText('Svarene')).toBeTruthy();
+    turn.send('delta', { text: 'er lange.' });
+    expect(await within(pane).findByText('Svarene er lange.')).toBeTruthy();
+    expect(pane.querySelector('.v3-ask-reply[aria-busy]')).not.toBeNull();
+    turn.close();
+  });
+
+  it(
+    'a proposal shows as soon as it arrives, before the answer is done',
+    { timeout: 40000 },
+    async () => {
+      const turn = streamingTurn();
+      const pane = await askAndWait(turn.override);
+      turn.send('delta', { text: 'Jeg foreslår nye instruksjoner.' });
+      const draft = { spec: { strategy: { config: { instructions: 'Gammel.' } } } };
+      turn.send('proposal', { ...reply(draft).proposals[0], appliedToDraft: false });
+      expect(
+        await within(pane).findByRole('article', { name: /^Forslag: / }, { timeout: 10000 }),
+      ).toBeTruthy();
+      expect(pane.querySelector('.v3-ask-reply[aria-busy]')).not.toBeNull();
+      turn.close();
+    },
+  );
+});
+
+describe('Spør when a turn fails or is refused', () => {
+  it('a refused turn leaves no empty answer behind', { timeout: 40000 }, async () => {
+    const pane = await askAndWait(undefined, {
+      features: {
+        flags: { tenant: {} },
+        playground: { runs: [] },
+        assistant: { status: 'budget_exhausted' },
+      },
+    });
+    expect(await within(pane).findByText('Dagens grense for Spør er brukt opp.')).toBeTruthy();
+    expect(within(pane).queryByText('Gjør svarene kortere.')).toBeNull();
+    expect(within(pane).queryByText('Tenker …')).toBeNull();
+  });
+
+  it(
+    'a turn that fails before any words arrive leaves no empty answer behind',
+    {
+      timeout: 40000,
+    },
+    async () => {
+      const pane = await askAndWait((url, method) =>
+        method === 'POST' && url.endsWith('/assistant/turns')
+          ? new Response(JSON.stringify({ title: 'Bad Gateway', status: 502 }), {
+              status: 502,
+              headers: { 'content-type': 'application/problem+json' },
+            })
+          : undefined,
+      );
+      expect(await within(pane).findByText('Spør er ikke tilgjengelig akkurat nå.')).toBeTruthy();
+      expect(within(pane).queryByText('Gjør svarene kortere.')).toBeNull();
+      expect(within(pane).queryByText('Tenker …')).toBeNull();
+    },
+  );
+
+  it(
+    'a turn that breaks off keeps the words that arrived and stops looking busy',
+    {
+      timeout: 40000,
+    },
+    async () => {
+      const turn = streamingTurn();
+      const pane = await askAndWait(turn.override);
+      turn.send('delta', { text: 'Svarene er lange.' });
+      await within(pane).findByText('Svarene er lange.');
+      turn.close();
+      expect(await within(pane).findByText('Spør er ikke tilgjengelig akkurat nå.')).toBeTruthy();
+      expect(within(pane).getByText('Svarene er lange.')).toBeTruthy();
+      expect(within(pane).getByText('Gjør svarene kortere.')).toBeTruthy();
+      expect(pane.querySelector('.v3-ask-reply[aria-busy]')).toBeNull();
+      expect(within(pane).queryByText('Tenker …')).toBeNull();
+    },
+  );
+});
+
 describe('Spør in I bruk', () => {
   it(
     'offers no way to ask, no «Forbedre» and no «Bruk» in the read-only I bruk',

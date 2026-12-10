@@ -11,6 +11,7 @@ import {
   type StrategyRef,
 } from '../../data/service-definition';
 import { datasetsOf, serviceFromTemplate, toolRef } from '../../data/service-form';
+import { keepOwnInstructions } from '../../data/service-languages';
 import { newDraftId } from '../services/draft-id';
 
 export interface PickableService {
@@ -131,7 +132,7 @@ export const applyProposal = (spec: ServiceSpec, proposal: Proposal): SpecPatch 
     };
   if (proposal.kind === 'skill')
     return { skills: [...(spec.skills ?? []).filter((s) => s !== proposal.ref), proposal.ref] };
-  return { strategy: recipeStrategy(proposal.recipe) };
+  return { strategy: keepOwnInstructions(spec, recipeStrategy(proposal.recipe)) };
 };
 
 export const undoPatch = (before: ServiceSpec, change: SpecPatch): SpecPatch =>
@@ -167,7 +168,7 @@ export const undoProposal =
       return (before.skills ?? []).includes(proposal.ref)
         ? {}
         : { skills: (now.skills ?? []).filter((s) => s !== proposal.ref) };
-    return sameJson(now.strategy, recipeStrategy(proposal.recipe))
+    return sameJson(now.strategy, keepOwnInstructions(before, recipeStrategy(proposal.recipe)))
       ? { strategy: before.strategy }
       : {};
   };

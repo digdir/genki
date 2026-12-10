@@ -132,6 +132,9 @@ spec:
 
             - Bruk kilder for alle sentrale påstander.
 
+            - Skriv bare ut fra utdrag du har lest. Et søketreff viser bare at et dokument finnes:
+            les det før du bruker det i svaret.
+
             - Sett kildehenvisningen rett etter påstanden den støtter, mens du skriver. Ikke samle
             kildene til slutt i svaret.
 
@@ -288,7 +291,6 @@ spec:
         fills:
           verifier: verify-claims-final@1
           roundCheck: empty@1
-          stopRule: plan-covered@1
         settings:
           research.instructions: *recommendedInstructions
           research.writer: *recommendedWriter
@@ -338,6 +340,7 @@ spec:
     ownOrganisationOnly: true
   steps:
     - id: research
+      name: Søk og les
       block: agent@2
       input:
         query: '{{input.query}}'

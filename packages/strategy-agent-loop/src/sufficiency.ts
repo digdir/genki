@@ -879,15 +879,15 @@ export interface ClarificationRequest {
 }
 
 export const clarificationRequest = (d: SufficiencyDecision): ClarificationRequest => ({
-  question:
-    d.clarificationQuestion ??
-    (d.missingInfo[0] !== undefined
-      ? `I need one clarification before I continue: ${d.missingInfo[0]}`
-      : undefined) ??
-    (d.reasoning || 'Can you clarify what you mean?'),
+  question: d.clarificationQuestion?.trim() ?? '',
   options: d.options?.length ? d.options : null,
-  'context-summary': d.contextSummary ?? (d.reasoning || 'The current request is still ambiguous.'),
+  'context-summary': d.contextSummary?.trim() ?? '',
 });
+
+export const asksWithoutQuestion = (d: SufficiencyDecision): SufficiencyDecision =>
+  d.suggestedStrategy === 'ask-clarification' && !d.clarificationQuestion?.trim()
+    ? { ...d, suggestedStrategy: 're-search' }
+    : d;
 
 export const shadowGateDecision = (w: Workspace): SufficiencyDecision | undefined => {
   const d = w.shadowDecisions.at(-1);

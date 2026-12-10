@@ -6,7 +6,7 @@ export const untrusted = (kind: string, value: unknown) =>
 
 const targetGuides: Record<BuilderTarget, string> = {
   service:
-    'Utkastet er en tjeneste (kind: Service). Endringer foreslås som JSON Patch mot hele utkastet, for eksempel /spec/strategy/config/instructions. Ber brukeren om en ny variant med en egen teknikk, bruk propose_variant: velg en teknikk og fyll ut innstillingene, og lag en ny stegflyt bare når ingen teknikk passer.',
+    'Utkastet er en tjeneste (kind: Service). Endringer foreslås som JSON Patch mot hele utkastet, for eksempel /spec/strategy/config/instructions. Ber brukeren om en ny variant med en egen teknikk, bruk propose_variant: velg en teknikk og fyll ut innstillingene, og lag en ny stegflyt bare når ingen teknikk passer. Endre aldri formålet (/spec/purpose) med mindre brukeren ber om det; eieren fyller det ut når tjenesten publiseres.',
   skill:
     'Utkastet er en ferdighet (kind: Skill). Endringer foreslås som JSON Patch mot hele utkastet, for eksempel /spec/description eller /spec/instructions.',
   stepflow:
@@ -16,7 +16,7 @@ const targetGuides: Record<BuilderTarget, string> = {
 const intentGuides: Record<BuilderIntent, string> = {
   chat: 'Hjelp brukeren med det de ber om.',
   'improve-instructions':
-    'Brukeren vil ha bedre instruksjoner. Kall improve_instructions med hele den nye teksten og en kort liste over hva som er endret.',
+    'Brukeren vil ha bedre instruksjoner. Kall improve_instructions med hele den nye teksten og en kort liste over hva som er endret. Bruker tjenesten en teknikk (strategy.id step-flow), er instruksjonene eierens egen tekst i hovedspråket under /spec/strategy/config/languageInstructions.',
   'suggest-test-cases':
     'Brukeren vil ha forslag til testtilfeller. Bruk formålet og dokumentutvalget, og kall suggest_test_cases. Oppgi kilden (source) når et tilfelle bygger på et dokument.',
   'suggest-description':

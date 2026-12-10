@@ -49,13 +49,13 @@
           },
           {
             "location": "scripts/security-sweep.ts",
-            "line": 263,
+            "line": 399,
             "symbol": "createCipheriv",
             "additionalContext": "node:crypto"
           },
           {
             "location": "scripts/security-sweep.ts",
-            "line": 286,
+            "line": 408,
             "symbol": "createDecipheriv",
             "additionalContext": "node:crypto"
           }
@@ -100,6 +100,12 @@
           {
             "location": "scripts/content-rewrap.ts",
             "line": 39,
+            "symbol": "hkdfSync",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/security-sweep.ts",
+            "line": 391,
             "symbol": "hkdfSync",
             "additionalContext": "node:crypto"
           }
@@ -267,6 +273,45 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ml-kem-1024",
+      "name": "ML-KEM-1024",
+      "description": "ML-KEM-1024 key encapsulation (FIPS 203)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "parameterSetIdentifier": "1024",
+          "cryptoFunctions": ["keygen"],
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/security-sweep.ts",
+            "line": 366,
+            "symbol": "generateKeyPairSync",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "ML-KEM"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "quantum-safe"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/algorithm/rs256",
       "name": "RS256",
       "description": "RSASSA-PKCS1-v1_5 with SHA-256 (JWS)",
@@ -395,51 +440,6 @@
         {
           "name": "genki:purpose",
           "value": "key generation"
-        },
-        {
-          "name": "genki:quantum",
-          "value": "classical"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crypto/algorithm/rsa-oaep-sha256",
-      "name": "RSA-OAEP-SHA256",
-      "description": "RSAES-OAEP with SHA-256",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "pke",
-          "padding": "oaep",
-          "cryptoFunctions": ["encrypt"],
-          "nistQuantumSecurityLevel": 0
-        }
-      },
-      "evidence": {
-        "occurrences": [
-          {
-            "location": "scripts/security-sweep.ts",
-            "line": 269,
-            "symbol": "publicEncrypt",
-            "additionalContext": "node:crypto"
-          },
-          {
-            "location": "scripts/security-sweep.ts",
-            "line": 282,
-            "symbol": "privateDecrypt",
-            "additionalContext": "node:crypto"
-          }
-        ]
-      },
-      "properties": [
-        {
-          "name": "genki:family",
-          "value": "RSA"
-        },
-        {
-          "name": "genki:purpose",
-          "value": "key wrapping"
         },
         {
           "name": "genki:quantum",
@@ -730,6 +730,12 @@
             "additionalContext": "node:crypto"
           },
           {
+            "location": "scripts/pqc-check.ts",
+            "line": 312,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
             "location": "scripts/review-cross.ts",
             "line": 890,
             "symbol": "createHash",
@@ -743,13 +749,19 @@
           },
           {
             "location": "scripts/security-sweep.ts",
-            "line": 253,
+            "line": 323,
+            "symbol": "createHash",
+            "additionalContext": "node:crypto"
+          },
+          {
+            "location": "scripts/security-sweep.ts",
+            "line": 388,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           },
           {
             "location": "scripts/sweep-triage.ts",
-            "line": 35,
+            "line": 36,
             "symbol": "createHash",
             "additionalContext": "node:crypto"
           }
@@ -859,6 +871,45 @@
         {
           "name": "genki:quantum",
           "value": "unknown"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/x25519",
+      "name": "X25519",
+      "description": "X25519 key agreement",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "curve": "Curve25519",
+          "cryptoFunctions": ["keygen"],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "scripts/security-sweep.ts",
+            "line": 365,
+            "symbol": "generateKeyPairSync",
+            "additionalContext": "node:crypto"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "genki:family",
+          "value": "ECDH"
+        },
+        {
+          "name": "genki:purpose",
+          "value": "key generation"
+        },
+        {
+          "name": "genki:quantum",
+          "value": "classical"
         }
       ]
     }
