@@ -15,6 +15,8 @@ export interface SourceFactsQuery {
 export interface SourceFactsReport {
   id: string;
   name?: string;
+  /** The dataset's own description, as its owner wrote it: untrusted data (#1528). */
+  description?: string;
   inScope: boolean;
   documents?: number;
   lastImport?: string;

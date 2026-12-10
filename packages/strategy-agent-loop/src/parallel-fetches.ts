@@ -17,6 +17,7 @@ const keyOf = (fetch: PlannedFetch) => {
         fetch.queries,
         fetch.options.userIntent ?? null,
         fetch.options.filters ?? null,
+        fetch.options.sources ?? null,
       ]);
     case 'read':
       return JSON.stringify(['read', fetch.chunkIds]);
@@ -99,7 +100,7 @@ export const parallelRetrieval = (
   const wrapped = Object.create(retrieval) as AgentRetrieval;
   wrapped.search = (
     queries: string[],
-    options: { filters?: FilterField[]; userIntent?: string },
+    options: { filters?: FilterField[]; userIntent?: string; sources?: string[] },
     s: AbortSignal,
   ) => take({ op: 'search', queries, options }, () => retrieval.search(queries, options, s));
   wrapped.read = (chunkIds: string[], s: AbortSignal) =>

@@ -124,6 +124,8 @@ export interface RetrievalFactoryOptions {
   now?: () => number;
   filters?: Record<string, FilterInput>;
   detectionUse?: 'boost' | 'hint';
+  /** The knowledge searching only `ids`, with the ids `knowledge` gives; undefined if one is unknown. */
+  narrow?: (ids: readonly string[]) => KnowledgePort | undefined;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -339,10 +341,11 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
     userIntent: string | undefined,
     filters: Record<string, FilterInput> | undefined,
     signal: AbortSignal,
+    knowledge: KnowledgePort = options.knowledge,
   ) => {
     signal.throwIfAborted();
     const result = await retrieve({
-      knowledge: options.knowledge,
+      knowledge,
       ...optional('rerank', options.rerank),
       ...optional('model', options.model),
       queries,
@@ -464,14 +467,18 @@ export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
   return {
     search: async (
       queries: string[],
-      opts: { filters?: FilterSelection[]; userIntent?: string },
+      opts: { filters?: FilterSelection[]; userIntent?: string; sources?: readonly string[] },
       signal: AbortSignal,
     ): Promise<{ chunks: SearchHitSummary[]; attribution?: RetrievalAttribution }> => {
+      const narrowed = opts.sources?.length ? options.narrow?.(opts.sources) : undefined;
+      if (opts.sources?.length && !narrowed)
+        throw new Error(`no such source: ${opts.sources.join(', ')}`);
       const result = await backend.run(
         queries,
         opts.userIntent,
         backend.toFilters(opts.filters, textFieldsOf(options.knowledge)),
         signal,
+        narrowed,
       );
       const snippetQuery = opts.userIntent ?? queries.join(' ');
       return {

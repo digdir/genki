@@ -505,6 +505,16 @@
                 technique that searches: agent-loop, rag-single-shot and step-flow.
               </li>
               <li>
+                An agent-loop service tells the model which of the reader's documents it may search:
+                its service card lists them as the source <code>own</code> by file name, at most 30,
+                and <code>search</code> can be narrowed to them. The model reads an excerpt under
+                its file name and may name the file in the answer; the run's steps and the audit say
+                «Eget dokument», and a turn whose card names a file is hidden from operators (<a
+                  href="https://github.com/digdir/genki/issues/1528"
+                  >genki#1528</a
+                >).
+              </li>
+              <li>
                 A kept document is cut by section, as a conversation file too big for the prompt is
                 (<a href="https://github.com/digdir/genki/issues/1309">genki#1309</a>): a PDF
                 Docling read from its parts, a PDF read by its text layer a page at a time, plain

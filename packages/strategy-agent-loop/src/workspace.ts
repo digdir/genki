@@ -49,6 +49,8 @@ export interface ChunkSummary {
   snippet?: string;
   /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
   own?: 'conversation' | 'kept';
+  /** A kept file's name, for the model's view only; steps keep «Eget dokument» (#1528). */
+  fileName?: string;
 }
 
 export interface Chunk extends ChunkSummary {
@@ -118,10 +120,19 @@ export interface PartsAround {
   cut: boolean;
 }
 
+/** A source the run may read, which `search` can be narrowed to by its id (#1528). */
+export interface RunSource {
+  id: string;
+  kind: 'dataset' | 'project' | 'own';
+  /** The files, newest first; `document` is the key their chunks carry. */
+  files?: { document: string; name: string }[];
+}
+
 export interface AgentRetrieval {
   search(
     queries: string[],
-    options: { filters?: FilterField[]; userIntent?: string },
+    /** `sources` narrows the search to these ids of `runSources`; without it, every source. */
+    options: { filters?: FilterField[]; userIntent?: string; sources?: string[] },
     signal: AbortSignal,
   ): Promise<SearchOutcome>;
   read(chunkIds: string[], signal: AbortSignal): Promise<Chunk[]>;
@@ -157,6 +168,8 @@ export interface AgentRetrieval {
     signal: AbortSignal,
   ): Promise<Record<string, { value: string; count: number }[]>>;
   sourceFacts?(request: SourceFactsQuery, signal: AbortSignal): Promise<SourceFactsReport[]>;
+  /** The sources this run may read, read fresh on every run: never cached across runs (#1528). */
+  runSources?(signal: AbortSignal): Promise<RunSource[]>;
 }
 
 export interface BudgetLimits {
@@ -300,6 +313,8 @@ export class Workspace {
   readCharsUsed = 0;
   contextDocs: Chunk[] = [];
   lastUserIntent: string | undefined;
+  /** The ids of the run's sources, which `search`'s `sources` may name (#1528). */
+  sourceIds: string[] = [];
   queryIntent: QueryIntent | undefined;
   evidencePlan: EvidencePlan | undefined;
   pendingEval: Chunk[] = [];

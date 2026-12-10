@@ -1,4 +1,5 @@
 import { numberSentences, quoteOf, untrustedData, type TextQuote } from '@genai/port-model';
+import { shownTitle } from './source-list.js';
 
 export interface Citation {
   index: number;
@@ -120,6 +121,8 @@ interface Numberable {
   document?: string;
   url?: string;
   title?: string | undefined;
+  /** A kept file's name, shown to the model in place of its title (#1528). */
+  fileName?: string;
   publisher?: string | undefined;
   page?: number;
   pageEnd?: number;
@@ -159,7 +162,7 @@ export const numberByDocument = <C extends Numberable>(docs: C[]) => {
       .map((g, i) => {
         const first = g[0] as C;
         const text = g.map((c) => pageLine(c) + stripPageMarkers(c.content)).join('\n\n');
-        return `[${i + 1}] ${untrustedData('source', text, { id: documentKey(first), title: first.title, publisher: first.publisher })}`;
+        return `[${i + 1}] ${untrustedData('source', text, { id: documentKey(first), title: shownTitle(first), publisher: first.publisher })}`;
       })
       .join('\n\n'),
     index: new Map(ordered.map((g, i) => [i + 1, (g[0] as C).chunkId])) as CitationIndex,
@@ -178,7 +181,7 @@ export const numberByExcerpt = <C extends Numberable>(docs: C[], numberOf?: Exce
     context: ordered
       .map(
         (c, i) =>
-          `[${numbers[i]}] ${untrustedData('source', numberSentences(excerptText(c.content)), { id: documentKey(c), title: c.title, publisher: c.publisher, ...pageAttribute(c) })}`,
+          `[${numbers[i]}] ${untrustedData('source', numberSentences(excerptText(c.content)), { id: documentKey(c), title: shownTitle(c), publisher: c.publisher, ...pageAttribute(c) })}`,
       )
       .join('\n\n'),
     index: new Map(ordered.map((c, i) => [numbers[i] as number, c.chunkId])) as CitationIndex,

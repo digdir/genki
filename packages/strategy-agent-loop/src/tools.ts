@@ -26,6 +26,7 @@ import { buildEvidencePlan } from './read-signals.js';
 import { json } from './structured.js';
 import { skillsSection } from './skills.js';
 import type { SourceRecord } from './sources.js';
+import { shownTitle, titleText, unknownSources } from './source-list.js';
 import { citesTools, toolResultsContext } from './tool-sources.js';
 import {
   defaultSearchDisplayLimit,
@@ -223,6 +224,7 @@ export const retrievalHits = (chunks: ChunkSummary[]): RetrievalHit[] =>
 
 const searchArgs = z.object({
   queries: z.array(z.string()).min(1),
+  sources: z.array(z.string()).optional(),
   page: z.coerce.number().int().min(1).max(1000).optional(),
   filter_by: z
     .object({
@@ -462,7 +464,7 @@ const documentBlock = (
   const more = hits.length - shown.length;
   return [
     `${n}. doc_num=${first.document ?? ''}` +
-      (first.title ? ` title="${first.title}"` : '') +
+      titleText(shownTitle(first)) +
       publisherText(first) +
       publishedText(first.publishedAt) +
       (first.url ? ` url=${first.url}` : '') +
@@ -534,7 +536,7 @@ export const formatReadResult = (
       (numberOf ? ` cite_as=[${numberOf(c.chunkId)}]` : '') +
       ` doc_num=${c.document ?? ''} chunk_index=${c.position ?? ''}` +
       pageText(c) +
-      (c.title ? ` title="${c.title}"` : '') +
+      titleText(shownTitle(c)) +
       publisherText(c) +
       (c.url ? ` url=${c.url}` : '') +
       ` ---\n${c.content}`,
@@ -687,8 +689,23 @@ const thrown = (
   };
 };
 
-const searchKey = (queries: string[], filters: FilterField[] | undefined) =>
-  JSON.stringify([queries, (filters ?? []).map((f) => [f.field, f.selectedOptions, f.valueType])]);
+const searchKey = (
+  queries: string[],
+  filters: FilterField[] | undefined,
+  sources: string[] | undefined = undefined,
+) =>
+  JSON.stringify([
+    queries,
+    (filters ?? []).map((f) => [f.field, f.selectedOptions, f.valueType]),
+    ...(sources?.length ? [sources] : []),
+  ]);
+
+/** A search's refusal of an unknown source, without the id, which may hold a file name (#1528). */
+const unknownSourceMessage = (known: string[]) =>
+  'Unknown source: search not run. ' +
+  (known.length
+    ? `The sources are ${known.map((id) => JSON.stringify(id)).join(', ')}.`
+    : 'This service has no sources to choose from: search without sources.');
 
 const filtersOf = (args: z.infer<typeof searchArgs>): FilterField[] | undefined =>
   args.filter_by?.fields.map((f) => ({
@@ -704,8 +721,11 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
   if (!args.success)
     return { content: 'Invalid search arguments: queries must be a non-empty list of strings.' };
   const filters = filtersOf(args.data);
+  const chosen = args.data.sources?.length ? args.data.sources : undefined;
+  const unknown = unknownSources(chosen ?? [], workspace.sourceIds);
+  if (unknown.length) return { content: unknownSourceMessage(workspace.sourceIds) };
   const page = args.data.page ?? 1;
-  const key = searchKey(args.data.queries, filters);
+  const key = searchKey(args.data.queries, filters, chosen);
   const previous = workspace.lastSearchWindow;
   if (page > 1 && previous?.key === key)
     return {
@@ -726,7 +746,10 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
   if (budget.searchExhausted) return { content: searchBudgetExhaustedMessage(budget) };
   const errors = filterErrors(filters ?? []);
   if (errors.length) return { content: `Invalid filter_by, search not run: ${errors.join(' ')}` };
-  const options = workspace.lastUserIntent ? { userIntent: workspace.lastUserIntent } : {};
+  const options = {
+    ...(workspace.lastUserIntent ? { userIntent: workspace.lastUserIntent } : {}),
+    ...(chosen ? { sources: chosen } : {}),
+  };
   let outcome;
   try {
     outcome = await retrieval.search(
@@ -832,6 +855,7 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
     retrieved: retrievalHits(effective),
     search: {
       queries: args.data.queries,
+      ...(chosen ? { sources: chosen } : {}),
       ...(page > 1 ? { page } : {}),
       ...(!fellBack && searched?.length ? { filters: searched } : {}),
       ...(fellBack ? { fellBack } : {}),
@@ -982,7 +1006,11 @@ const chunkIdPlan = (workspace: Workspace, chunkIds: string[], budget: BudgetSta
 };
 
 export type PlannedFetch =
-  | { op: 'search'; queries: string[]; options: { userIntent?: string; filters?: FilterField[] } }
+  | {
+      op: 'search';
+      queries: string[];
+      options: { userIntent?: string; filters?: FilterField[]; sources?: string[] };
+    }
   | { op: 'read'; chunkIds: string[] }
   | { op: 'range'; document: string; from: number; to: number }
   | { op: 'parts'; chunkId: string; read: PartReadKind; n: number; budget: number };
@@ -998,14 +1026,17 @@ export const plannedFetches = (
     const args = searchArgs.safeParse(raw);
     if (!args.success || budget.searchExhausted) return [];
     const filters = filtersOf(args.data);
+    const chosen = args.data.sources?.length ? args.data.sources : undefined;
+    if (unknownSources(chosen ?? [], workspace.sourceIds).length) return [];
     if (
       (args.data.page ?? 1) > 1 &&
-      workspace.lastSearchWindow?.key === searchKey(args.data.queries, filters)
+      workspace.lastSearchWindow?.key === searchKey(args.data.queries, filters, chosen)
     )
       return [];
     if (filterErrors(filters ?? []).length) return [];
     const options = {
       ...(workspace.lastUserIntent ? { userIntent: workspace.lastUserIntent } : {}),
+      ...(chosen ? { sources: chosen } : {}),
       ...(filters?.length ? { filters } : {}),
     };
     return [{ op: 'search', queries: args.data.queries, options }];

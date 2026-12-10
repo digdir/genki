@@ -499,6 +499,13 @@
           },
           "description": "Search queries to execute against the document collection"
          },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
+         },
          "page": {
           "type": "integer",
           "description": "Which page of documents to show, from 1. Repeat the same queries and filter_by with the next page to see documents the first page left out; that does not use a search."
@@ -698,6 +705,13 @@
            "type": "string"
           },
           "description": "Search queries to execute against the document collection"
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
          },
          "page": {
           "type": "integer",
@@ -1068,6 +1082,13 @@
            "type": "string"
           },
           "description": "Search queries to execute against the document collection"
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
          },
          "page": {
           "type": "integer",
@@ -1890,6 +1911,13 @@
           },
           "description": "Search queries to execute against the document collection"
          },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
+         },
          "page": {
           "type": "integer",
           "description": "Which page of documents to show, from 1. Repeat the same queries and filter_by with the next page to see documents the first page left out; that does not use a search."
@@ -2097,6 +2125,13 @@
            "type": "string"
           },
           "description": "Search queries to execute against the document collection"
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
          },
          "page": {
           "type": "integer",
@@ -2475,6 +2510,13 @@
            "type": "string"
           },
           "description": "Search queries to execute against the document collection"
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
          },
          "page": {
           "type": "integer",
@@ -3368,6 +3410,13 @@
           },
           "description": "Search queries to execute against the document collection"
          },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
+         },
          "page": {
           "type": "integer",
           "description": "Which page of documents to show, from 1. Repeat the same queries and filter_by with the next page to see documents the first page left out; that does not use a search."
@@ -3583,6 +3632,13 @@
            "type": "string"
           },
           "description": "Search queries to execute against the document collection"
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
          },
          "page": {
           "type": "integer",
@@ -3969,6 +4025,13 @@
            "type": "string"
           },
           "description": "Search queries to execute against the document collection"
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
          },
          "page": {
           "type": "integer",
@@ -4805,6 +4868,13 @@
           },
           "description": "Search queries to execute against the document collection"
          },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
+         },
          "page": {
           "type": "integer",
           "description": "Which page of documents to show, from 1. Repeat the same queries and filter_by with the next page to see documents the first page left out; that does not use a search."
@@ -5028,6 +5098,13 @@
            "type": "string"
           },
           "description": "Search queries to execute against the document collection"
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
          },
          "page": {
           "type": "integer",
@@ -5422,6 +5499,13 @@
            "type": "string"
           },
           "description": "Search queries to execute against the document collection"
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
          },
          "page": {
           "type": "integer",
@@ -6210,6 +6294,13 @@
           },
           "description": "Search queries to execute against the document collection"
          },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
+         },
          "page": {
           "type": "integer",
           "description": "Which page of documents to show, from 1. Repeat the same queries and filter_by with the next page to see documents the first page left out; that does not use a search."
@@ -6441,6 +6532,13 @@
            "type": "string"
           },
           "description": "Search queries to execute against the document collection"
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Optional ids of the sources to search, as the list of sources in \"About this service\" names them, such as \"project\" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused."
          },
          "page": {
           "type": "integer",

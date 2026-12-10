@@ -72,6 +72,7 @@ import {
   toolsOnlyPromptSections,
 } from './prompts.js';
 import { cardFactsCache, collectCardFacts, serviceCardText } from './service-card.js';
+import { recordedSearchArgs, withFileNames, withoutFileNames } from './source-list.js';
 import { executionMetadata, judgedInsufficient } from './execution.js';
 import { evaluateRead, type ReadSignal } from './read-signals.js';
 import {
@@ -823,7 +824,22 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     workspace.attached = attachedChunks(input);
     const retrievalRequest = readRetrievalRequest(input);
     const activeFilters = activeFiltersOf(retrievalRequest);
-    const searchable = await options.retrieval(ctx, config, retrievalRequest);
+    const opened = await options.retrieval(ctx, config, retrievalRequest);
+    // Read fresh on every run, never from the card cache: the files change between turns (#1528).
+    let sourcesError: string | undefined;
+    const runSources = opened?.runSources
+      ? await opened.runSources(ctx.signal).catch((error: unknown) => {
+          if (ctx.signal.aborted) throw error;
+          sourcesError = error instanceof Error ? error.message : String(error);
+          return undefined;
+        })
+      : undefined;
+    const searchable = opened && runSources ? withFileNames(opened, runSources) : opened;
+    workspace.sourceIds = (runSources ?? []).map((s) => s.id);
+    const recorded = withoutFileNames(runSources);
+    // The card then names no files and search takes no sources: the audit log says why.
+    if (sourcesError)
+      yield { type: 'x.sources.error', audience: 'audit', data: { error: sourcesError } };
     const retrieval = searchable ?? withoutDataset;
     let turnRetrieval = retrieval;
     const ledger = settings.context === 'ledger' ? new ContextLedger() : undefined;
@@ -947,6 +963,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       languages: Array.isArray(config.languages) ? (config.languages as string[]) : [],
       filtered: activeFilters.length > 0,
       today: clock(),
+      ...(runSources ? { runSources } : {}),
     };
     const serviceCard = serviceCardText(card);
     const initialMessages: ChatMessage[] = [
@@ -1340,7 +1357,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       if (!blank(turn.content))
         yield {
           type: 'kernel.notice',
-          data: { event: 'agent/thinking', iteration, reasoning: turn.content },
+          data: { event: 'agent/thinking', iteration, reasoning: recorded(turn.content) },
         };
       // Apply the previous turn's read check before this turn's tools and gates.
       const checkedFirst = await applyReadCheck();
@@ -1368,7 +1385,13 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             event: 'tool/call',
             'tool-call': {
               tool: call.name,
-              args: args.ok ? args.value : call.arguments,
+              args: recorded(
+                args.ok
+                  ? call.name === 'search'
+                    ? recordedSearchArgs(args.value, workspace.sourceIds)
+                    : args.value
+                  : call.arguments,
+              ),
               iteration,
             },
           },
@@ -1399,11 +1422,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
               workspace,
             );
           if (outcome.planned)
-            yield { type: 'kernel.notice', data: { kind: 'plan', ...outcome.planned } };
+            yield { type: 'kernel.notice', data: { kind: 'plan', ...recorded(outcome.planned) } };
           if (outcome.retrieved)
             yield {
               type: 'kernel.notice',
-              data: { kind: 'retrieval', hits: outcome.retrieved, ...outcome.search },
+              data: { kind: 'retrieval', hits: outcome.retrieved, ...recorded(outcome.search) },
             };
           if (outcome.searchError)
             yield {
@@ -1510,10 +1533,16 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           });
         toolCalls.push({
           tool: call.name,
-          args: args.ok ? args.value : call.arguments,
+          args: recorded(
+            args.ok
+              ? call.name === 'search'
+                ? recordedSearchArgs(args.value, workspace.sourceIds)
+                : args.value
+              : call.arguments,
+          ),
           'ok?': args.ok,
           'duration-ms': Date.now() - started,
-          'result-summary': content.slice(0, 400),
+          'result-summary': recorded(content).slice(0, 400),
         });
       }
       turnRetrieval = retrieval;
