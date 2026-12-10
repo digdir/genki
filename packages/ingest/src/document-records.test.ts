@@ -532,6 +532,92 @@ describe('the index job', () => {
       expect(again.embedded).toHaveLength(1);
     });
   });
+
+  describe('step timing (issue 1376)', () => {
+    /** Indexes one record on a clock that only the fakes move, and answers the ms told per step. */
+    const timedSteps = async (copied: boolean) => {
+      let clock = 0;
+      const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+      const steps: Record<string, number> = {};
+      try {
+        const records = {
+          find: async () => ({
+            number: '6',
+            dataset: 'digdir/docs',
+            id: 'a',
+            record: { path: '/docs/a.md' },
+            state: null,
+            change: 1,
+            gone: 0,
+          }),
+          heldVectors: async () => {
+            clock += 1;
+            return new Map();
+          },
+          replace: async () => {
+            clock += 300;
+            return true;
+          },
+          fail: async () => undefined,
+          writable: async () => true,
+        } as unknown as DocumentRecords;
+        await indexRecord({
+          records,
+          listing: {
+            deletes: 'listed',
+            load: async () => {
+              clock += 40;
+              return copied
+                ? {
+                    copied: {
+                      id: 'a',
+                      fields: {},
+                      chunks: [{ id: 'c', position: 0, text: 'En kopiert bit.' }],
+                      phrases: [],
+                    },
+                  }
+                : {
+                    key: 'a',
+                    docNum: 'a',
+                    texts: ['# A\n\nInnhold.'],
+                    stored: () => ({ id: 'a', title: 'A' }),
+                    storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+                  };
+            },
+          },
+          dataset: 'digdir/docs',
+          run: 'run-1',
+          record: '6',
+          generation: 'g-1',
+          chunking: {
+            strategy: { kind: 'header-based' },
+            minimumLength: 1,
+            maximumLength: 4000,
+            metadataStyle: 'pr',
+          },
+          embedder: {
+            info: () => ({ id: 'fake', dimensions: 2 }),
+            embed: async (inputs: string[]) => {
+              clock += 200;
+              return { vectors: inputs.map(() => [0.1, 0.2]) };
+            },
+          } as unknown as EmbeddingPort,
+          onStep: (step, ms) => void (steps[step] = (steps[step] ?? 0) + ms),
+        });
+      } finally {
+        now.mockRestore();
+      }
+      return steps;
+    };
+
+    it("a job's fetch, embed and store time reach onStep, the generation's write included", async () => {
+      expect(await timedSteps(false)).toEqual({ fetch: 40, embed: 200, store: 301 });
+    });
+
+    it("a copied document's embed and store time reach onStep", async () => {
+      expect(await timedSteps(true)).toEqual({ fetch: 40, embed: 200, store: 300 });
+    });
+  });
 });
 
 describe('chunks by section from conversion parts (issue 636)', () => {

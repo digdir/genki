@@ -171,6 +171,9 @@ const scenario = async (
     copy?: Omit<CopyListingOptions, 'earlierIds'>;
     /** Holds an embedding call until it resolves. */
     embedWait?: (texts: string[]) => Promise<void>;
+    /** Holds each source load, and each write into the generation, until it resolves. */
+    loadWait?: () => Promise<void>;
+    storeWait?: () => Promise<void>;
     /** Collects the options each index job opens its embedder with. */
     opened?: unknown[];
     /** Collects the worker's log lines. */
@@ -208,8 +211,15 @@ const scenario = async (
   const sentTo: { queue: string; data: Record<string, string>; startAfter?: Date }[] = [];
   const sentAgain: { queue: string; data: Record<string, string>; startAfter: Date }[] = [];
   const failing = { load: false };
+  const records = knowledgeRecordsOf(writer());
   const work = knowledgeWork({
-    records: knowledgeRecordsOf(writer()),
+    records: {
+      ...records,
+      replace: async (...args) => {
+        await extra.storeWait?.();
+        return records.replace(...args);
+      },
+    },
     knowledge: {
       send: async (queue, data, options) => {
         sent.push(data as Record<string, string>);
@@ -258,10 +268,11 @@ const scenario = async (
       const listing = await knowledgeListingOf(pipeline, sourceOptions ?? { folderRoot }, scope, s);
       return {
         ...listing,
-        load: (record) =>
-          failing.load
-            ? Promise.reject(new Error('the file share went away'))
-            : listing.load(record),
+        load: async (record) => {
+          if (failing.load) throw new Error('the file share went away');
+          await extra.loadWait?.();
+          return listing.load(record);
+        },
       };
     },
     embedder: (d, _ctx, request) => {
@@ -709,10 +720,21 @@ describe('knowledge.ingest and knowledge.index', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let embedding = () => {};
+    const heldEmbedding = new Promise<void>((resolve) => {
+      embedding = resolve;
+    });
     try {
       const s = await scenario({}, undefined, {
         builtWith: { model: 'fake/small', dimensions: 3 },
-        embedWait: (texts) => (texts.some((t) => t.includes('Holdt')) ? held : Promise.resolve()),
+        embedWait: (texts) => {
+          if (!texts.some((t) => t.includes('Holdt'))) return Promise.resolve();
+          embedding();
+          return held;
+        },
+        // The fetch and the write each take a known time, so their sums never round to 0 on a fast runner.
+        loadWait: () => new Promise((resolve) => setTimeout(resolve, 20)),
+        storeWait: () => new Promise((resolve) => setTimeout(resolve, 20)),
         progress,
       });
       await s.file('a.md', '# A\n\nInnhold i a.');
@@ -720,6 +742,8 @@ describe('knowledge.ingest and knowledge.index', () => {
       const { run, sent } = await ingestOnly(s);
       const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
       const jobs = sent.map((data) => index(job(knowledgeIndexQueue.name, data)));
+      // The job that is not held has ended, its counts in the minute, before the minute is logged.
+      await Promise.race(jobs);
       await vi.waitFor(async () => expect(await reportOf(run)).toMatchObject({ stored: 1 }));
 
       vi.advanceTimersByTime(60_000);
@@ -731,14 +755,28 @@ describe('knowledge.ingest and knowledge.index', () => {
           stored: 1,
           chunks: expect.any(Number),
           active: 1,
+          // The job that stored has ended; the held one is still active.
+          jobs: 1,
+          waiting: 0,
+          kept: 0,
+          fetchMs: expect.any(Number),
+          embedMs: expect.any(Number),
+          storeMs: expect.any(Number),
         },
       ]);
       expect(lines[0]?.chunks).toBeGreaterThan(0);
+      // The stored job's fetch and its write into Postgres reach the line (issue 1376).
+      expect(lines[0]?.fetchMs).toBeGreaterThanOrEqual(15);
+      expect(lines[0]?.storeMs).toBeGreaterThanOrEqual(15);
 
+      // The held job's embed waits at least this long, and its time lands in the minute it ends.
+      await heldEmbedding;
+      await new Promise((resolve) => setTimeout(resolve, 50));
       release();
       await Promise.all(jobs);
       vi.advanceTimersByTime(60_000);
       expect(lines[1]).toMatchObject({ stored: 1, active: 0 });
+      expect(lines[1]?.embedMs).toBeGreaterThanOrEqual(40);
 
       vi.advanceTimersByTime(60_000);
       expect(lines).toHaveLength(2);

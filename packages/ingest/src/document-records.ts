@@ -196,7 +196,23 @@ export interface IndexRecordOptions {
    * nothing (ADR 0042). Without it, such a file fails the job.
    */
   pending?: (files: { name: string; sha256: string }[]) => Promise<void>;
+  /** Told how long the job's fetch, embedding and store took, each time one ends (issue 1376). */
+  onStep?: (step: 'fetch' | 'embed' | 'store', ms: number) => void;
 }
+
+/** A step of `writeRecord`, timed for the run's progress line whether it ends or throws. */
+const timed = async <T>(
+  options: Pick<IndexRecordOptions, 'onStep'>,
+  step: 'fetch' | 'embed' | 'store',
+  run: () => Promise<T> | T,
+): Promise<T> => {
+  const start = performance.now();
+  try {
+    return await inStep(step, run);
+  } finally {
+    options.onStep?.(step, performance.now() - start);
+  }
+};
 
 /**
  * `knowledge.index`: replaces one document from its record, or deletes it and keeps its tombstone
@@ -266,13 +282,13 @@ const applied = (done: boolean) => {
     );
 };
 
-/** Writes a record's result into the generation, as the step store (issue 1486). */
+/** Writes a record's result into the generation, as the step store, timed (issues 1486, 1376). */
 const stored = (
   options: IndexRecordOptions,
   record: IndexRecord,
   result: Parameters<DocumentRecords['replace']>[2],
 ) =>
-  inStep('store', async () =>
+  timed(options, 'store', async () =>
     applied(await options.records.replace(record, options.generation, result)),
   );
 
@@ -288,7 +304,9 @@ const writeCopied = async (
     return 'skipped';
   }
   const embedder = options.embedder;
-  const written = embedder ? await inStep('embed', () => embedIndexDocument(doc, embedder)) : doc;
+  const written = embedder
+    ? await timed(options, 'embed', () => embedIndexDocument(doc, embedder))
+    : doc;
   await stored(options, record, { document: written });
   options.onStored?.(written.chunks.length);
   return 'stored';
@@ -302,10 +320,10 @@ const writeRecord = async (
   let document: SourceDocument;
   try {
     // The innermost step names a failure: a converter's error inside the load keeps convert.
-    const listed = await inStep('fetch', () => options.listing.load(record.record));
+    const listed = await timed(options, 'fetch', () => options.listing.load(record.record));
     if ('copied' in listed) return await writeCopied(options, record, listed.copied);
     const prepare = listed.prepare;
-    document = prepare ? await inStep('fetch', () => prepare.call(listed)) : listed;
+    document = prepare ? await timed(options, 'fetch', () => prepare.call(listed)) : listed;
   } catch (error) {
     if (!(error instanceof PageGone) || options.listing.deletes !== 'crawled') throw error;
     record = await options.records.gone(record, options.run);
@@ -354,10 +372,10 @@ const writeRecord = async (
   // Chunks whose text the generation already holds for the document keep their vectors (issue 749).
   const embedder = options.embedder;
   const held = embedder
-    ? await inStep('store', () => options.records.heldVectors(record, options.generation))
+    ? await timed(options, 'store', () => options.records.heldVectors(record, options.generation))
     : undefined;
   const written = embedder
-    ? await inStep('embed', () => embedIndexDocument(doc, embedder, undefined, held))
+    ? await timed(options, 'embed', () => embedIndexDocument(doc, embedder, undefined, held))
     : doc;
   await stored(options, record, { document: written });
   options.onStored?.(
