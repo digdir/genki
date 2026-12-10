@@ -812,8 +812,7 @@ export const knowledgeWork = (
         const found = await record();
         if (found) await deps.records.keepFirstFetch?.(found, sha256);
       },
-      // The job after the parts wait reads the kept page instead of fetching it again (issue 1376);
-      // a record the generation holds is fetched, so a website's re-check still finds its 404.
+      // The kept page, unless the generation holds the record, so a re-check still fetches (#1376).
       ...(generation && outputs.read
         ? {
             read: async (sha256: string) => {

@@ -5183,8 +5183,7 @@ describe('HTML parts (issue 1306)', () => {
       const { run } = await ingest(s);
       await work(s);
 
-      // The first job has nothing kept; the one after the parts wait is given the kept page. That a
-      // source then fetches nothing is tested with each source in packages/ingest.
+      // Only the job after the parts wait is given the kept page.
       expect(kept).toEqual([undefined, new TextDecoder().decode(bytes)]);
       expect(await chunks(s.generation)).not.toEqual([]);
       vi.advanceTimersByTime(60_000);

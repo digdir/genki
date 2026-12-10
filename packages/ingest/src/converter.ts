@@ -72,10 +72,7 @@ export interface DocumentConverter {
    * job.
    */
   html?(file: DocumentFile & { sha256: string }): Promise<ConvertedParts | undefined>;
-  /**
-   * The bytes of the page the record's first fetch kept for its parts, when they are kept and hash
-   * to that fetch's sha256 (issue 1376): a source reads them instead of fetching the page again.
-   */
+  /** The page bytes the first fetch kept, when they hash to its sha256 (#1376). */
   kept?(): Promise<Uint8Array | undefined>;
 }
 

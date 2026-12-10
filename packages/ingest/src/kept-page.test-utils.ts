@@ -1,10 +1,6 @@
 import { ConversionPending, type DocumentConverter } from './converter.js';
 
-/**
- * A converter as an index job reads html-parts pages with (issue 1376): the first read of a page
- * keeps its bytes and waits on its parts; once `derive` is called, as the convert job does, the page
- * is read, and `kept` gives the bytes the first read kept.
- */
+/** An html-parts converter: keeps the first read and waits until `derive` (#1376). */
 export const keptPageConverter = () => {
   let kept: Uint8Array | undefined;
   let derived = false;

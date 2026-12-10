@@ -45,11 +45,7 @@ const minuteCounts = {
   storeMs: 0,
 };
 
-/**
- * The once-a-minute `knowledge run progress` line of each run this worker writes: documents stored,
- * jobs ended, and the time they spent fetching, embedding and storing, summed over the minute
- * (issue 1376). It names runs and datasets only, never a document, URL or path.
- */
+/** Each run's once-a-minute `knowledge run progress` line: counts and step times, no URL (#1376). */
 export const runProgress = (log: ProgressLog, everyMs = 60_000): RunProgress => {
   const runs = new Map<string, Tally>();
   const flush = () => {
@@ -116,10 +112,7 @@ export const runProgress = (log: ProgressLog, everyMs = 60_000): RunProgress => 
   };
 };
 
-/**
- * The once-a-minute `host pacer` line of each host this worker's pacer gave turns to: its requests,
- * the time they waited for their turns, and its refusals (issue 1376). It names the host only.
- */
+/** Each paced host's once-a-minute `host pacer` line: requests, waits, refusals (#1376). */
 export const hostProgress = (
   pacer: Pick<HostPacer, 'tally'>,
   log: ProgressLog,
