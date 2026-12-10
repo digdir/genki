@@ -732,7 +732,7 @@ const keptWork =
         keptReadWork({
           store: db.keptDocuments,
           blobs: uploadBlobs,
-          read: (bytes, deadline, signal, onOutput) =>
+          read: (file, deadline, signal, onOutput) =>
             readUpload(
               {
                 blobs: uploadBlobs,
@@ -742,7 +742,7 @@ const keptWork =
                 concurrency: 1,
                 log,
               },
-              bytes,
+              file,
               deadline,
               signal,
               Date.now,

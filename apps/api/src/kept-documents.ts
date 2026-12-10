@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
-import { checkContent, docxType, pdfType, uploadLimits } from '@genai/adapter-openai';
+import {
+  checkContent,
+  docxType,
+  htmlType,
+  pdfType,
+  uploadLimits,
+  xhtmlType,
+} from '@genai/adapter-openai';
 import type { Principal } from '@genai/contracts';
 import {
   keptFolderOf,
@@ -49,6 +56,9 @@ export const keptProblemType = 'urn:genai:problem:kept-documents';
 export const keptTypes: Record<string, string> = {
   '.pdf': pdfType,
   '.docx': docxType,
+  '.html': htmlType,
+  '.htm': htmlType,
+  '.xhtml': xhtmlType,
   '.txt': 'text/plain',
   '.md': 'text/markdown',
 };
@@ -85,9 +95,17 @@ const problem = (
     'content-type': 'application/problem+json',
   });
 
-const attachment = (name: string) => {
+/** Types a browser would run if it drew them: their original is only ever downloaded (#1527). */
+const downloadOnlyTypes = new Set([htmlType, xhtmlType]);
+
+/**
+ * How an original is sent: HTML as an attachment, so a stored page never runs in genki's origin,
+ * the rest inline for the client to open at a cited page (#1527).
+ */
+const disposition = (mediaType: string, name: string) => {
   const ascii = name.replace(/[^A-Za-z0-9._-]/g, '_');
-  return `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  const how = downloadOnlyTypes.has(mediaType) ? 'attachment' : 'inline';
+  return `${how}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 };
 
 /** The upload's request may hold one file of the intake's size, and the form around it. */
@@ -287,7 +305,7 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         return c.body(new Uint8Array(stored.body), 200, {
           'content-type': found.mediaType,
           'content-length': String(stored.body.byteLength),
-          'content-disposition': attachment(found.name || 'dokument'),
+          'content-disposition': disposition(found.mediaType, found.name || 'dokument'),
           'x-content-type-options': 'nosniff',
           'content-security-policy': "sandbox; default-src 'none'",
           'cache-control': 'private, no-store',

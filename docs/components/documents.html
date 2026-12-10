@@ -494,12 +494,15 @@
               <li>The words are the block's own catalogue, in bokmål and English.</li>
               <li>
                 Behind <code>OwnDocuments</code>, the platform keeps a reader's documents per
-                organisation: <code>/api/kept-documents</code> lists, uploads (PDF, Word, text and
-                Markdown, up to 10 MiB), opens at a cited page with <code>#page=N</code>, and
-                deletes them. A service with <code>uploads.kept</code> on searches them in the
-                reader's own chat turns, beside its datasets. A service owner turns it on with
-                «Brukernes egne dokumenter», under «Valg for Samtale» in Utforming (genki#1374),
-                only for a technique that searches: agent-loop, rag-single-shot and step-flow.
+                organisation: <code>/api/kept-documents</code> lists, uploads (PDF, Word, HTML, text
+                and Markdown, up to 10 MiB), opens at a cited page with <code>#page=N</code>, and
+                deletes them. An HTML original is only downloaded, never drawn, so a stored page
+                runs no script in genki (<a href="https://github.com/digdir/genki/issues/1527"
+                  >genki#1527</a
+                >). A service with <code>uploads.kept</code> on searches them in the reader's own
+                chat turns, beside its datasets. A service owner turns it on with «Brukernes egne
+                dokumenter», under «Valg for Samtale» in Utforming (genki#1374), only for a
+                technique that searches: agent-loop, rag-single-shot and step-flow.
               </li>
               <li>
                 A kept document is cut by section, as a conversation file too big for the prompt is
@@ -509,6 +512,10 @@
                 own parts, a Word file the same ones a dataset's Word file gets, made by the same
                 function as there (<a href="https://github.com/digdir/genki/issues/1524"
                   >genki#1524</a
+                >). An HTML or XHTML page is cut by section from its <code>html-parts</code>, its
+                main text only, without scripts, menus or cookie banner (<a
+                  href="https://github.com/digdir/genki/issues/1527"
+                  >genki#1527</a
                 >); a file whose parts fail is cut at its headings as before. A piece is up to 4,000
                 characters, where a kept document's were about 1,500 before. A piece starts with its
                 heading path, never the file's name, and a PDF's piece cites the page it starts on,

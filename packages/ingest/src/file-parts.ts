@@ -43,12 +43,20 @@ const isHtml = (bytes: Uint8Array) => {
   return /^<(?:!doctype html|html)[\s>]/.test(afterXml);
 };
 
-const markdownTypes = new Set(['text/markdown', 'text/x-markdown']);
+/** The media types that pick a format whatever the bytes look like; other text types pick none. */
+const typeFormats: Record<string, PartsFormat> = {
+  'text/markdown': 'markdown',
+  'text/x-markdown': 'markdown',
+  'text/html': 'html',
+  'application/xhtml+xml': 'html',
+};
 
-/** A file's parts format: a text media type picks markdown or nothing, else its bytes pick. */
+/** A file's parts format: a media type of `typeFormats` picks its own, another text type none, else its bytes pick. */
 export const partsFormatOf = (bytes: Uint8Array, mediaType?: string): PartsFormat | undefined => {
   const type = (mediaType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
-  if (type.startsWith('text/')) return markdownTypes.has(type) ? 'markdown' : undefined;
+  const named = typeFormats[type];
+  if (named) return named;
+  if (type.startsWith('text/')) return undefined;
   if (looksLikePdf(bytes)) return 'pdf';
   if (isZip(bytes)) return 'docx';
   if (isHtml(bytes)) return 'html';

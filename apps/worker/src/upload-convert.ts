@@ -182,6 +182,11 @@ export const docxPictures = (bytes: Uint8Array) => {
 const startsWith = (bytes: Uint8Array, prefix: number[]) =>
   prefix.every((byte, i) => bytes[i] === byte);
 
+/** The media types read as an HTML page (#1527). */
+const htmlTypes = new Set(['text/html', 'application/xhtml+xml']);
+const bareType = (mediaType?: string) =>
+  (mediaType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+
 const isPdf = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-', 0, 'latin1');
 
@@ -224,9 +229,11 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       const started = now();
       let output: Uint8Array | undefined;
       let how: Pick<UploadTook, 'by' | 'busyWaits'> | undefined;
+      // The type the API kept it with: HTML is told from other text by it, not by its bytes (#1527).
+      const mediaType = stored.info.contentType;
       const reading = await readUpload(
         deps,
-        stored.body,
+        { bytes: stored.body, mediaType },
         deadline,
         job.signal,
         now,
@@ -256,7 +263,7 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       const parts =
         'refused' in reading
           ? undefined
-          : await partsOfUpload(deps, { bytes: stored.body, output }, (reason) =>
+          : await partsOfUpload(deps, { bytes: stored.body, mediaType, output }, (reason) =>
               deps.log?.('an upload is cut without its parts', { tenant, reason }),
             );
       if (parts)
@@ -334,7 +341,8 @@ export const partsOfUpload = async (
 /** The file's reading, or undefined when the attempt was stopped before it was read. Kept documents read through it too. */
 export const readUpload = async (
   deps: UploadConvertDeps,
-  bytes: Uint8Array,
+  /** The file, and the media type it was kept with, which tells an HTML page from other text. */
+  upload: { bytes: Uint8Array; mediaType?: string },
   deadline: number,
   signal: AbortSignal,
   now: () => number,
@@ -343,18 +351,23 @@ export const readUpload = async (
   /** Told who read a file that gave text, and Docling's busy waits on the way (#1316). */
   told?: (how: Pick<UploadTook, 'by' | 'busyWaits'>) => void,
 ): Promise<UploadReading | undefined> => {
+  const { bytes } = upload;
   const pdf = isPdf(bytes);
-  if (!pdf && !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]))
+  // An HTML page by the type it was kept with, as its parts are picked (#1527).
+  const html = !pdf && htmlTypes.has(bareType(upload.mediaType));
+  if (!pdf && !html && !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]))
     return { refused: 'unsupported_document_type' };
   if (pdf && (await deps.pdfNeedsPassword(bytes))) return { refused: 'document_encrypted' };
   // Named by what its content is, since the converters go by the extension before the type.
   const file = pdf
     ? { name: 'upload.pdf', bytes, mimetype: 'application/pdf' }
-    : {
-        name: 'upload.docx',
-        bytes,
-        mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      };
+    : html
+      ? { name: 'upload.html', bytes, mimetype: 'text/html' }
+      : {
+          name: 'upload.docx',
+          bytes,
+          mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        };
   // Docling first when the worker has it, until the text layer's share of the wait; whatever it
   // cannot do in that time, the text layer reads.
   let gaveUp = false;

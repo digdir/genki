@@ -9,8 +9,10 @@ export const mediaLimits = uploadLimits;
 
 export const pdfType = 'application/pdf';
 export const docxType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-/** Types the worker reads to text before the question runs (ADR 0077). */
-export const convertedTypes: readonly string[] = [pdfType, docxType];
+export const htmlType = 'text/html';
+export const xhtmlType = 'application/xhtml+xml';
+/** Types the worker reads to text before the question runs (ADR 0077): PDF, Word and HTML (#1527). */
+export const convertedTypes: readonly string[] = [pdfType, docxType, htmlType, xhtmlType];
 
 export interface RuntimeDocument {
   name: string;
@@ -135,7 +137,7 @@ export const checkContent = (
       message: `${name} is protected by a password. Remove the password and send it again.`,
       status: 422,
     };
-  const text = type.startsWith('text/') || type === 'application/json';
+  const text = type.startsWith('text/') || type === 'application/json' || type === xhtmlType;
   const known = signatures[type];
   if (text ? readableText(body) : !known || known(body)) return undefined;
   return {

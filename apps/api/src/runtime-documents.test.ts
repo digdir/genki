@@ -25,7 +25,7 @@ import {
   type UploadReading,
   type UploadTook,
 } from '@genai/jobs';
-import { docxType, pdfType, readMedia } from '@genai/adapter-openai';
+import { convertedTypes, docxType, pdfType, readMedia } from '@genai/adapter-openai';
 import {
   deleteConversationDocuments,
   fileInputOf,
@@ -209,7 +209,7 @@ describe('documents an employee attaches to a question', () => {
           accepts: ['text/plain', 'application/pdf', 'image/png', 'text/markdown; charset=utf-8'],
         },
       }),
-    ).toEqual([...textTypes, pdfType, docxType]);
+    ).toEqual([...textTypes, ...convertedTypes]);
     expect(runtimeDocumentTypes({ input: { accepts: ['text/plain'] } })).toEqual([]);
   });
 
@@ -220,13 +220,22 @@ describe('documents an employee attaches to a question', () => {
       exposure: { chat: true },
       input: { accepts: ['text/plain'] },
     };
-    const every = [...textTypes, pdfType, docxType];
+    const every = [...textTypes, ...convertedTypes];
     const [row] = modelRowsFromDefinition({ metadata: { tenant: digdir, id: 'svar' }, spec });
 
     expect(runtimeDocumentTypes(spec)).toEqual(every);
     expect(row?._documents).toEqual({ accepts: every });
     // PDF and Word only where a worker reads them.
     expect(runtimeDocumentTypes(spec, { converted: false })).toEqual(textTypes);
+  });
+
+  it('HTML is offered in a chat only where a worker reads it', () => {
+    const spec = { uploads: { conversation: true }, exposure: { chat: true } };
+    expect(runtimeDocumentTypes(spec)).toEqual(
+      expect.arrayContaining(['text/html', 'application/xhtml+xml']),
+    );
+    expect(runtimeDocumentTypes(spec, { converted: false })).not.toContain('text/html');
+    expect(runtimeDocumentTypes(spec, { converted: false })).not.toContain('application/xhtml+xml');
   });
 
   it("the builder's preview offers the same file types the API takes", () => {
@@ -244,7 +253,7 @@ describe('documents an employee attaches to a question', () => {
     const accepts = ['text/plain', 'application/pdf'];
     expect(
       runtimeDocumentTypes({ knowledge: { runtimeDocuments: true }, input: { accepts } }),
-    ).toEqual([...textTypes, pdfType, docxType]);
+    ).toEqual([...textTypes, ...convertedTypes]);
     // klarsprak is published with `knowledge.runtimeDocuments: true` and no `uploads`.
     const { send, model } = await boot();
     const res = await send(
@@ -292,7 +301,7 @@ describe('documents an employee attaches to a question', () => {
     };
 
     expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents).toEqual({
-      accepts: [...textTypes, pdfType, docxType],
+      accepts: [...textTypes, ...convertedTypes],
       max_bytes: 10 * 1024 * 1024,
       max_count: 5,
     });
@@ -839,7 +848,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     });
 
     expect(files.documents).toEqual({
-      accepts: [...textTypes, pdfType, docxType],
+      accepts: [...textTypes, ...convertedTypes],
       maxBytes: 10 * 1024 * 1024,
       maxCount: 5,
     });

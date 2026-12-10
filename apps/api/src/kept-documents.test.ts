@@ -715,3 +715,82 @@ describe("a project's own documents (#1188)", () => {
     });
   });
 });
+
+describe('an HTML file kept in Mine dokumenter (#1527)', () => {
+  const page =
+    '<!DOCTYPE html><html><body><main><h1>Rammeverk</h1><p>Hoveddeler.</p></main></body></html>';
+  const html = (name = 'rammeverk.html', body: Uint8Array = new TextEncoder().encode(page)) =>
+    new File([new Uint8Array(body)], name, { type: 'text/html' });
+  const keep = async (b: Awaited<ReturnType<typeof boot>>, file: File, path?: string) => {
+    const res = await b.upload('kari', file, {}, path);
+    expect(res.status).toBe(202);
+    return (await res.json()) as { id: string; mediaType: string };
+  };
+  const project = async (b: Awaited<ReturnType<typeof boot>>) =>
+    (
+      (await (
+        await b.call('/api/projects', 'kari', { body: { name: 'Utredning', goal: 'Svar kort.' } })
+      ).json()) as { project: { id: string } }
+    ).project.id;
+  /** The original as both routes send it: «Mine dokumenter» and a project's own documents. */
+  const opened = async (b: Awaited<ReturnType<typeof boot>>, file: File) => {
+    const own = await keep(b, file);
+    const p = await project(b);
+    const inProject = await keep(b, file, `/api/projects/${p}/documents`);
+    return [
+      await b.call(`/api/kept-documents/${own.id}/file`, 'kari'),
+      await b.call(`/api/projects/${p}/documents/${inProject.id}/file`, 'kari'),
+    ];
+  };
+
+  it('.html, .htm and .xhtml are kept as HTML', async () => {
+    const b = await boot();
+    expect((await keep(b, html('rammeverk.html'))).mediaType).toBe('text/html');
+    expect((await keep(b, html('rammeverk.HTM'))).mediaType).toBe('text/html');
+    expect((await keep(b, html('rammeverk.xhtml'))).mediaType).toBe('application/xhtml+xml');
+  });
+
+  it('an HTML file that is not UTF-8 is refused at upload', async () => {
+    const b = await boot();
+    // «Hoveddelene på norsk» in Latin-1: its å is one byte, never valid UTF-8.
+    const latin1 = new Uint8Array(
+      Buffer.from(page.replace('Hoveddeler.', 'Delene på norsk.'), 'latin1'),
+    );
+    for (const name of ['rammeverk.html', 'rammeverk.xhtml']) {
+      const res = await b.upload('kari', html(name, latin1));
+      expect(res.status).toBe(415);
+      expect(await res.json()).toMatchObject({ code: 'unsupported_document_type' });
+    }
+    expect(b.reads).toEqual([]);
+  });
+
+  it('a kept HTML document is downloaded as an attachment, never inline', async () => {
+    const b = await boot();
+    for (const file of [html('rammeverk.html'), html('rammeverk.xhtml')])
+      for (const res of await opened(b, file)) {
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-disposition')).toMatch(
+          /^attachment; filename="rammeverk\./,
+        );
+      }
+  });
+
+  it('every kept original is served with nosniff and a sandbox policy', async () => {
+    const b = await boot();
+    const text = new File([new TextEncoder().encode('Hei')], 'notat.txt', { type: 'text/plain' });
+    for (const file of [pdf(), html(), html('rammeverk.xhtml'), text])
+      for (const res of await opened(b, file)) {
+        expect(res.status).toBe(200);
+        expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(res.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+      }
+  });
+
+  it('a kept PDF still opens inline', async () => {
+    const b = await boot();
+    for (const res of await opened(b, pdf()))
+      expect(res.headers.get('content-disposition')).toMatch(
+        /^inline; filename="Budsjett_2027_Kari\.pdf"/,
+      );
+  });
+});
