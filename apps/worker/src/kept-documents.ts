@@ -51,9 +51,9 @@ export interface KeptChunkWriter {
 export interface KeptReadDeps {
   store: KeptDocumentStore;
   blobs: Pick<BlobStore, 'list' | 'get'>;
-  /** The one intake's reader (`readUpload`): PDF through Docling or the text layer, Word through mammoth. */
+  /** The one intake's reader (`readUpload`): PDF, Word and HTML (#1527). */
   read(
-    bytes: Uint8Array,
+    file: { bytes: Uint8Array; mediaType: string },
     deadline: number,
     signal: AbortSignal,
     /** Given the reader's own output, such as Docling's, when it has one to make parts from. */
@@ -106,9 +106,14 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
         pages: [{ text: new TextDecoder().decode(stored.body) }],
         skipped: { pages: [], images: 0 },
       }
-    : await deps.read(stored.body, deadline, signal, (o) => {
-        output = o;
-      });
+    : await deps.read(
+        { bytes: stored.body, mediaType: document.mediaType },
+        deadline,
+        signal,
+        (o) => {
+          output = o;
+        },
+      );
   if (signal.aborted) return;
   if (!reading) {
     if (now() >= deadline) await timedOut();

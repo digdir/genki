@@ -258,13 +258,13 @@ A project groups the caller's own conversations under a name and a goal. On each
 
 A person signed in with their own login can add documents to one of their projects. Every turn in a conversation of that project, through `/v1` or the hosted assistant, searches them beside the service's datasets where the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`) and its technique searches, and cites them as kept documents are, «Eget dokument» at the page (ADR 0077).
 
-| Call                                              | Body                                    | Answer                                    |
-| ------------------------------------------------- | --------------------------------------- | ----------------------------------------- |
-| `GET /api/projects/{project}/documents`           |                                         | `{ data: [KeptDocument] }`, newest first  |
-| `POST /api/projects/{project}/documents`          | multipart, one file in the field `file` | `202 KeptDocument` with `status: reading` |
-| `GET /api/projects/{project}/documents/{id}`      |                                         | `KeptDocument`                            |
-| `GET /api/projects/{project}/documents/{id}/file` |                                         | the file as uploaded, inline              |
-| `DELETE /api/projects/{project}/documents/{id}`   |                                         | `202`; it leaves the list at once         |
+| Call                                              | Body                                    | Answer                                                  |
+| ------------------------------------------------- | --------------------------------------- | ------------------------------------------------------- |
+| `GET /api/projects/{project}/documents`           |                                         | `{ data: [KeptDocument] }`, newest first                |
+| `POST /api/projects/{project}/documents`          | multipart, one file in the field `file` | `202 KeptDocument` with `status: reading`               |
+| `GET /api/projects/{project}/documents/{id}`      |                                         | `KeptDocument`                                          |
+| `GET /api/projects/{project}/documents/{id}/file` |                                         | the file as uploaded, inline, and HTML as an attachment |
+| `DELETE /api/projects/{project}/documents/{id}`   |                                         | `202`; it leaves the list at once                       |
 
 - Only the caller's own project reaches them: another person's project answers `404 project_not_found`, as one that does not exist does, and so does one deleted while the upload ran. An API key, also one with `X-User-Id`, gets `403` as for kept documents.
 - The limits, refusals, `KeptDocument` and idle clock are those of kept documents (below). `GET /api/kept-documents` never lists a project's documents.
@@ -279,7 +279,7 @@ A person signed in with their own login can add documents to one of their projec
 
 ### Attached documents
 
-- A service takes documents with the question when `GET /v1/models` shows `_documents` on it: `accepts` (the media types this service takes), `max_bytes` (10 MiB) and `max_count` (5). `_documents.accepts` is authoritative; offer only those types. The platform can read `text/plain`, `text/markdown`, `text/csv`, `application/json`, PDF (`application/pdf`) and Word (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`, .docx). A service that takes documents takes all of them, PDF and Word only where a worker reads them; a service's own choice of types can come with #36. A PDF or Word file can also be sent as a `file` content part when the service takes documents of its type.
+- A service takes documents with the question when `GET /v1/models` shows `_documents` on it: `accepts` (the media types this service takes), `max_bytes` (10 MiB) and `max_count` (5). `_documents.accepts` is authoritative; offer only those types. The platform can read `text/plain`, `text/markdown`, `text/csv`, `application/json`, PDF (`application/pdf`), Word (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`, .docx) and HTML (`text/html` and `application/xhtml+xml`). A service that takes documents takes all of them, PDF, Word and HTML only where a worker reads them; a service's own choice of types can come with #36. A PDF, Word or HTML file can also be sent as a `file` content part when the service takes documents of its type.
 - A service that accepts audio or images shows `_media: {accepts, max_bytes, max_count}` (10 MiB, 5). Send them in the last user message as `{ "type": "input_audio", "input_audio": { "data": "<base64>", "format": "wav" } }` or `{ "type": "image_url", "image_url": { "url": "data:image/png;base64,..." } }`, with the same errors as documents.
 - A service whose step flow takes a file shows `_files: {accepts, max_bytes, max_count}` (10 MiB, 5 with audio and images). A step-flow file is checked like a document but goes to its step as it is, not read to text. Send it in the last user message as `{ "type": "file", "file": { "filename": "brev.txt", "file_data": "data:text/plain;base64,..." } }`, with the same errors. The step gets it as `{{input.files.0}}`; it is not given to the model as a source.
 - Send them as `genai_documents: [{ "name": "brev.md", "media_type": "text/markdown", "data": "<base64>" }]` on `POST /v1/chat/completions`. Each file's type is checked from its content, not only from `media_type`. A question takes at most 5 files in all, documents, audio, images and file parts together. Errors:
@@ -305,16 +305,16 @@ A person signed in with their own login can add documents to one of their projec
 
 A person signed in with their own login keeps documents of their own in the organisation they act for, and a service with `uploads.kept` on searches them in that person's own chat turns, beside its datasets (ADR 0077). Nobody else gets them: not a colleague, not an API key (also one that names a user in `x-user-id`), not a Maskinporten client and not an operator, who all get `403` with type `urn:genai:problem:kept-documents-logins-only`. Another user's document answers the same `404` as one that does not exist. Every other error has type `urn:genai:problem:kept-documents` and a `code` where one applies.
 
-| Call                                | Send                                    | Get                                                                     |
-| ----------------------------------- | --------------------------------------- | ----------------------------------------------------------------------- |
-| `GET /api/kept-documents`           |                                         | `{ data: [KeptDocument] }`, newest first                                |
-| `POST /api/kept-documents`          | multipart, one file in the field `file` | `202 KeptDocument` with `status: reading`                               |
-| `GET /api/kept-documents/{id}`      |                                         | `KeptDocument`                                                          |
-| `GET /api/kept-documents/{id}/file` |                                         | the file as uploaded, inline; open a PDF at a cited page with `#page=N` |
-| `DELETE /api/kept-documents/{id}`   |                                         | `202`; it leaves the list at once                                       |
+| Call                                | Send                                    | Get                                                                                                |
+| ----------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `GET /api/kept-documents`           |                                         | `{ data: [KeptDocument] }`, newest first                                                           |
+| `POST /api/kept-documents`          | multipart, one file in the field `file` | `202 KeptDocument` with `status: reading`                                                          |
+| `GET /api/kept-documents/{id}`      |                                         | `KeptDocument`                                                                                     |
+| `GET /api/kept-documents/{id}/file` |                                         | the file as uploaded, inline, and HTML as an attachment; open a PDF at a cited page with `#page=N` |
+| `DELETE /api/kept-documents/{id}`   |                                         | `202`; it leaves the list at once                                                                  |
 
 - A `KeptDocument` is `{ id, name, mediaType, size, status, reason?, createdAt, lastUsed }`. `status` is `reading` while the worker reads it, `ready` once it is searched, or `refused` with a `reason`: `document_encrypted`, `document_no_text`, `unsupported_document_type` or `document_conversion_timeout` (still reading after 15 minutes). Poll the list while one is `reading`.
-- PDF, Word (`.docx`), text and Markdown, up to 10 MiB, checked by their content. Over the limit is `413` with code `document_too_large`, another type `415`, a Word file with a password `422` with type `urn:genai:problem:upload-encrypted`. In lockdown a person who may not use models gets `403` with code `model_use_refused`.
+- PDF, Word (`.docx`), HTML (`.html`, `.htm`, `.xhtml`), text and Markdown, up to 10 MiB, checked by their content. Over the limit is `413` with code `document_too_large`, another type `415`, a Word file with a password `422` with type `urn:genai:problem:upload-encrypted`. In lockdown a person who may not use models gets `403` with code `model_use_refused`.
 - Where this genki keeps no documents (no database, worker or knowledge server), every call answers `503` with type `urn:genai:problem:kept-documents-unavailable`. Hide «Dine dokumenter» then.
 - A frontend signed in through a registered client, such as the hosted assistant, reaches these routes through its `conversations` channel, for its own login only (#1171). The platform login gives a person another subject in each hosted client, so each hosted assistant has its own set.
 - Reading a document into an answer or opening its file restarts its clock: the nightly retention deletes one unused for `uploads.keptIdleDays` (365 days by default).

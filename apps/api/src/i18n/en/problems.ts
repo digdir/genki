@@ -135,7 +135,7 @@ export const problems = {
   keptUnavailable: 'Own documents are not switched on in this environment',
   keptTooLarge: 'A document can be at most {size} MB.',
   keptOneFile: 'Send one document in the field file as multipart/form-data',
-  keptUnsupportedType: 'genki reads PDF, Word, text and Markdown',
+  keptUnsupportedType: 'genki reads PDF, Word, HTML, text and Markdown',
   keptEmpty: 'The document is empty',
   keptEncrypted:
     'The document is protected by a password. Remove the password and upload it again.',

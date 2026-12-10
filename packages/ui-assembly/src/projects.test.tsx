@@ -726,7 +726,7 @@ describe("a project's own documents in the hosted assistant", () => {
     draw(withDocuments());
     await openProject();
     expect(await screen.findByRole('heading', { name: 'Egne dokumenter, 1' })).toBeTruthy();
-    expect(screen.getByText('PDF, Word eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('PDF, Word, HTML eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
     expect(screen.getByText('PDF · 400 kB · Klar')).toBeTruthy();
   });
 
@@ -937,7 +937,7 @@ describe("a project's own documents in the hosted assistant", () => {
     fireEvent.change(screen.getByLabelText(/Hva er målet med prosjektet/), {
       target: { value: 'Svar kort.' },
     });
-    expect(screen.getByText('PDF, Word eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('PDF, Word, HTML eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
     const en = new File(['a'], 'En.pdf', { type: 'application/pdf' });
     const to = new File(['b'], 'To.pdf', { type: 'application/pdf' });
     pick(en, to);

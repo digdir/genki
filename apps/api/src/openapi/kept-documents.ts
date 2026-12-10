@@ -29,6 +29,8 @@ export const KeptDocument = z
     mediaType: z.enum([
       'application/pdf',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/html',
+      'application/xhtml+xml',
       'text/plain',
       'text/markdown',
     ]),
@@ -87,7 +89,7 @@ const projectDocumentRoutes: RouteConfig[] = [
     method: 'post',
     path: '/api/projects/{project}/documents',
     summary:
-      'Add a document to one of your projects: one PDF, Word, text or Markdown file of at most 10 MiB',
+      'Add a document to one of your projects: one PDF, Word, HTML, text or Markdown file of at most 10 MiB',
     description:
       "As `POST /api/kept-documents`, with the project as its scope: the file is stored at `projects/p-<project>/<document>/` and its chunks carry `project:<project>`. Audited with the project's scope, never the file name.",
     request: {
@@ -109,7 +111,9 @@ const projectDocumentRoutes: RouteConfig[] = [
       ),
       404: projectNotFound,
       413: problem('`document_too_large`: over 10 MiB'),
-      415: problem('`unsupported_document_type`: not PDF, Word, text or Markdown by its content'),
+      415: problem(
+        '`unsupported_document_type`: not PDF, Word, HTML, text or Markdown by its content',
+      ),
       422: problem(`${uploadEncryptedType}: \`document_encrypted\`, a Word file with a password`),
       503: unavailable,
     },
@@ -176,6 +180,8 @@ const projectDocumentRoutes: RouteConfig[] = [
           [
             'application/pdf',
             'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'text/html',
+            'application/xhtml+xml',
             'text/plain',
             'text/markdown',
           ].map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),
@@ -222,7 +228,7 @@ export const keptDocumentRoutes: RouteConfig[] = [
   createRoute({
     method: 'post',
     path: '/api/kept-documents',
-    summary: 'Keep a document: one PDF, Word, text or Markdown file of at most 10 MiB',
+    summary: 'Keep a document: one PDF, Word, HTML, text or Markdown file of at most 10 MiB',
     description:
       'The file is checked by its content, stored under a random id for you, and read by the worker into your private space, with no pipeline run: the answer is `reading`, and the list shows `ready` once it is searchable. Audited without the file name. In lockdown it is refused for a person who may not use models.',
     request: {
@@ -242,7 +248,9 @@ export const keptDocumentRoutes: RouteConfig[] = [
         `${keptLoginsOnlyType}: not your own login; or \`model_use_refused\` in lockdown`,
       ),
       413: problem('`document_too_large`: over 10 MiB'),
-      415: problem('`unsupported_document_type`: not PDF, Word, text or Markdown by its content'),
+      415: problem(
+        '`unsupported_document_type`: not PDF, Word, HTML, text or Markdown by its content',
+      ),
       422: problem(`${uploadEncryptedType}: \`document_encrypted\`, a Word file with a password`),
       503: unavailable,
     },
@@ -265,7 +273,7 @@ export const keptDocumentRoutes: RouteConfig[] = [
     path: '/api/kept-documents/{id}/file',
     summary: 'Open your kept document as it was uploaded, to show a cited page',
     description:
-      'The bytes as stored, inline, with x-content-type-options nosniff and a sandbox content security policy. A client opens a PDF at the cited page with `#page=N`. Opening restarts the idle clock.',
+      'The bytes as stored, with x-content-type-options nosniff and a sandbox content security policy. HTML is sent as an attachment, so it is downloaded and never drawn; the rest inline. A client opens a PDF at the cited page with `#page=N`. Opening restarts the idle clock.',
     request: { params: idParam },
     responses: {
       200: {
@@ -274,6 +282,8 @@ export const keptDocumentRoutes: RouteConfig[] = [
           [
             'application/pdf',
             'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'text/html',
+            'application/xhtml+xml',
             'text/plain',
             'text/markdown',
           ].map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),

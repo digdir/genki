@@ -301,6 +301,7 @@ const typeNames: Record<string, string> = {
   'text/markdown': 'Markdown',
   'text/csv': 'CSV',
   'application/json': 'JSON',
+  'application/xhtml+xml': 'XHTML',
 };
 const typeName = (type: string) => typeNames[type] ?? (type.split('/')[1] ?? type).toUpperCase();
 

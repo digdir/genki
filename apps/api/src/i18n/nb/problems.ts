@@ -134,7 +134,7 @@ export const problems = defineNamespace({
   keptUnavailable: 'Egne dokumenter er ikke slått på i dette miljøet',
   keptTooLarge: 'Et dokument kan være på høyst {size} MB.',
   keptOneFile: 'Send ett dokument i feltet file som multipart/form-data',
-  keptUnsupportedType: 'genki leser PDF, Word, tekst og Markdown',
+  keptUnsupportedType: 'genki leser PDF, Word, HTML, tekst og Markdown',
   keptEmpty: 'Dokumentet er tomt',
   keptEncrypted: 'Dokumentet er beskyttet med passord. Fjern passordet og last det opp igjen.',
   keptLockdown: 'Du kan ikke laste opp egne dokumenter mens genki er låst',

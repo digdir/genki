@@ -374,7 +374,7 @@ const polledSources: PolledSource[] =
 if (gatewayUsage.config && !db) log('gateway usage is off: it needs a database');
 const work = [
   ...platformWork,
-  // PDF and Word files sent with a question, read next to their upload (ADR 0077).
+  // PDF, Word and HTML files sent with a question, read next to their upload (ADR 0077).
   uploadConvertWork({
     blobs: new FileSystemBlobStore(blobDir),
     ...(uploadDocling ? { docling: uploadDocling } : {}),
@@ -732,7 +732,7 @@ const keptWork =
         keptReadWork({
           store: db.keptDocuments,
           blobs: uploadBlobs,
-          read: (bytes, deadline, signal, onOutput) =>
+          read: (file, deadline, signal, onOutput) =>
             readUpload(
               {
                 blobs: uploadBlobs,
@@ -742,7 +742,7 @@ const keptWork =
                 concurrency: 1,
                 log,
               },
-              bytes,
+              file,
               deadline,
               signal,
               Date.now,

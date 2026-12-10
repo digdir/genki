@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="nb" dir="ltr" prefix="og: https://ogp.me/ns#">
+<head>
+    <meta charset="utf-8" />
+<meta name="description" content="Hvordan bygge digitale tjenester som kan samhandle? Dette nasjonale arkitekturrammeverket viser deg hvordan du kan jobbe systematisk med arkitektur og hvilke hensyn du må ta for at digitale tjenester skal kunne integreres, gjenbrukes og inngå i sammenhengende tjenester. Målet er et felles digitalt økosystem." />
+<link rel="canonical" href="https://www.digdir.no/digital-samhandling/rammeverk-digital-samhandling/2148" />
+<meta name="format-detection" content="telephone=no" />
+<meta property="og:site_name" content="Digdir" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://www.digdir.no/digital-samhandling/rammeverk-digital-samhandling/2148" />
+<meta property="og:title" content="Rammeverk for digital samhandling" />
+<meta property="og:description" content="Hvordan bygge digitale tjenester som kan samhandle? Dette nasjonale arkitekturrammeverket viser deg hvordan du kan jobbe systematisk med arkitektur og hvilke hensyn du må ta for at digitale tjenester skal kunne integreres, gjenbrukes og inngå i sammenhengende tjenester. Målet er et felles digitalt økosystem." />
+<meta property="og:image" content="https://www.digdir.no/sites/sogn/files/2021-09/To%20personer%20stabler%20en%20ball%20opp%C3%A5%20en%20kloss%20-%20r%C3%B8d%20med%20hvit%20bakgrunn.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="google-site-verification" content="removed" />
+<meta name="MobileOptimized" content="width" />
+<meta name="HandheldFriendly" content="true" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="/profiles/sogn/themes/sogn_theme/img/favicon.svg?itok=" type="image/svg+xml" />
+
+        <title>Rammeverk for digital samhandling | Digdir</title>
+        <link rel="stylesheet" media="all" href="/sites/sogn/files/css/css_2yDvefzWl4lozpg-KLesAFFduPzAUU6TTOL6PJSSA3I.css?delta=0&amp;language=nb&amp;theme=sogn_theme&amp;include=eJxVjVEKwyAQBS-k8UjlaR6aYuKyu0La05cGSsnfMAxMgXhpSBnGUIYyrToFfcET5004T4cSUWnbm0GgqApp9iv-ZpmHzNw3a1yDjXo8vHFn-mK8MNY-Mnqwlzn3a_8Bn2c1vA" />
+<link rel="stylesheet" media="all" href="/sites/sogn/files/css/css_azz3lOeyOM30d2ma3OdLKEJTCVUzSOFdEUnT-eamTGc.css?delta=1&amp;language=nb&amp;theme=sogn_theme&amp;include=eJxVjVEKwyAQBS-k8UjlaR6aYuKyu0La05cGSsnfMAxMgXhpSBnGUIYyrToFfcET5004T4cSUWnbm0GgqApp9iv-ZpmHzNw3a1yDjXo8vHFn-mK8MNY-Mnqwlzn3a_8Bn2c1vA" />
+
+            
+</head>
+<body class="theme-digdir path-node page-node-type-page">
+
+
+        
+        
+                                                                    
+                                    
+            <div id="cookie-consent" class="cookie-banner" tabindex="-1" hidden
+             data-cookie-hash='3fe326a219d5de5e1dfa99d0e8a41b784432c9b57633374de2b7117420c70240'
+                                    data-siteimprove="true"
+                    data-skyra="true"
+                                                    data-enabled-thirdparty="true"
+                        >
+            <div class="container" lang="nb">
+                <section aria-labelledby="samtykkebanner__tittel">
+                    <h2 class="ds-heading" id="samtykkebanner__tittel">
+                        Hva vil du gi oss samtykke til?
+                    </h2>
+                    <p>
+                        Vi bruker informasjonskapsler for å forbedre nettsidene våre. Vi bruker også eksterne tjenester for å vise videoer, infografikk og lignende innhold.
+                    </p>
+                                            <form class="cookie-banner__form">
+                            <p>Du velger selv hva du vil godta.</p>
+                                                            <div class="cookie-banner__option"
+                                     data-siteimprove="true"
+                                     data-skyra="true"
+                                >
+                                    <input type="checkbox"
+                                           id="analytics"
+                                           name="analytics"
+                                           value="analyticsValue"/>
+                                    <div>
+                                        <label class="fds-typography-heading-xxsmall"
+                                               for="analytics">Statistikk og analyse</label>
+                                                                            </div>
+                                </div>
+                                                                                        <div class="cookie-banner__option"
+                                     data-enabled-thirdparty="true"
+                                >
+                                    <input type="checkbox"
+                                           id="thirdparty"
+                                           name="thirdparty"
+                                           value="thirdpartyValue"/>
+                                    <div>
+                                        <label class="fds-typography-heading-xxsmall"
+                                               for="thirdparty">Video, infografikk og lignende</label>
+                                                                            </div>
+                                </div>
+                                                        <div class="buttons">
+                                <button data-cookie-save>
+                                    Lagre valgene mine
+                                </button>
+                                <button data-cookie-reject-all>
+                                    Avslå alle
+                                </button>
+                                <button data-cookie-accept-all>
+                                    Godta alle
+                                </button>
+                            </div>
+                        </form>
+                                        <p class="cookie-banner__footer">
+                        Du kan når som helst endre valgene dine nederst på nettsidene våre.
+                    </p>
+                    <a class="ds-link"
+                       href="https://www.digdir.no/digdir/informasjonskapslar-cookies/707">
+                        Les mer om informasjonskapsler og hvordan vi bruker dem.
+                    </a>
+                </section>
+            </div>
+        </div>
+    
+<div role="navigation" aria-labelledby="skip-to-main">
+    <a id="skip-to-main" href="#main-content" class="visually-hidden jump-to-main">
+        <span>Hopp til hovedinnhold</span>
+    </a>
+</div>
+
+  <div class="dialog-off-canvas-main-canvas" data-off-canvas-main-canvas>
+    <div class="layout-container">
+
+    
+    <header class="header">
+    <div class="header__bar">
+        <div class="container">
+            <div class="header__left">
+                <div class="branding">
+                    <a class="branding__link" href="/" rel="home">
+                        <div class="branding--logo"><img src="/profiles/sogn/themes/sogn_theme/img/logo/logo_sogn.svg?" alt="Forside Digdir" />
+</div>
+
+                    </a>
+                </div>
+            </div>
+            <div class="header__center">
+                            </div>
+            <div class="header__right">
+                                    <button class="header-button header-button--search collapsed"
+                            data-bs-toggle="collapse"
+                            data-bs-target="#search" aria-expanded="false">
+                     <span class="header-button__icons">
+                         <span class="header-button__icon header-button__icon--search far fa-search"></span>
+                         <span class="header-button__icon header-button__icon--close fal fa-times"></span>
+                     </span>
+                        <span class="title">Søk</span>
+                    </button>
+                                <button class="header-button header-button--menu collapsed"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#menu"
+                        aria-expanded="false">
+                    <span class="header-button__icons">
+                        <span class="header-button__icon header-button__icon--bars far fa-bars"></span>
+                        <span class="header-button__icon header-button__icon--close fal fa-times"></span>
+                    </span>
+                    <span class="title">Meny</span>
+                </button>
+                            </div>
+        </div>
+    </div>
+    <div class="header-dropdown header__dropdown" id="header-dropdowns">
+        <div class="header-dropdown__overlay"></div>
+        <div class="header-dropdown__wrapper">
+            <div class="container">
+                                    <div id="search"
+                         class="search-dropdown accordion-collapse collapse"
+                         data-bs-parent="#header-dropdowns">
+                        <div class="search-dropdown__container">
+                            <form class="sogn-header-search-form" data-drupal-selector="sogn-header-search-form" action="/digital-samhandling/rammeverk-digital-samhandling/2148" method="post" id="sogn-header-search-form" accept-charset="UTF-8">
+  <div class="js-form-item form-item form-type-search js-form-type-search form-item-header-search js-form-item-header-search form-no-label">
+      <label for="edit-header-search" class="visually-hidden">Søk</label>
+        <input placeholder="Søk" title="Skriv inn ønskede søkekriterier." data-drupal-selector="edit-header-search" type="search" id="edit-header-search" name="header-search" value="" size="60" maxlength="128" class="form-search" />
+
+        </div>
+<input data-drupal-selector="form-removed" type="hidden" name="form_build_id" value="removed" />
+<input data-drupal-selector="edit-sogn-header-search-form" type="hidden" name="form_id" value="sogn_header_search_form" />
+<div data-drupal-selector="edit-actions" class="form-actions js-form-wrapper form-wrapper" id="edit-actions--2"><input data-drupal-selector="edit-submit" type="submit" id="edit-submit" name="op" value="Søk" class="button js-form-submit form-submit" />
+</div>
+
+</form>
+
+                        </div>
+                    </div>
+                                <div id="menu" class="menu-dropdown accordion-collapse collapse"
+                     data-bs-parent="#header-dropdowns"
+                     lang=nb
+                >
+                    <nav aria-label="Temaoversikt">
+                        <h2 class="menu-dropdown__title fds-typography-heading-medium">Temaoversikt</h2>
+                        <div class="menu-dropdown__body">
+    <div class="row gy-3">
+                    <div class="col-md-12 col-lg-3">
+                <div class="menu-dropdown__header">
+                    <h3 class="menu-dropdown__list-title fds-typography-heading-xsmall"><a href="/sammenhengende-tjenester/sammenhengende-tjenester/3157" lang="nb" data-drupal-link-system-path="node/3157">Sammenhengende tjenester</a></h3>
+                                            <button class="menu-dropdown__toggle far fa-angle-down collapsed"
+                                data-bs-toggle="collapse"
+                                data-bs-target="#menu--level-1--sammenhengende-tjenester"
+                                aria-expanded="false"
+                                aria-label="Åpne/Lukke">
+                        </button>
+                                    </div>
+                <div class="row">
+                    <ul class="menu-dropdown__list collapse"
+                        id="menu--level-1--sammenhengende-tjenester">
+
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/sammenhengende-tjenester/samarbeide-om-sammenhengende-tjenester/763" lang="nb" data-drupal-link-system-path="node/763">Samarbeid i tre faser</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/sammenhengende-tjenester/styring-og-organisering-av-samarbeid/2978" lang="nb" data-drupal-link-system-path="node/2978">Styre og organisere arbeidet</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/handlingsplanen/prioriterte-livshendelser/2594" lang="nb" data-drupal-link-system-path="node/2594">Syv utvalgte livshendelser</a>
+                            </li>
+                                            </ul>
+                </div>
+            </div>
+                    <div class="col-md-12 col-lg-3">
+                <div class="menu-dropdown__header">
+                    <h3 class="menu-dropdown__list-title fds-typography-heading-xsmall"><a href="/digital-samhandling/nasjonal-arkitektur-standarder-og-informasjonsforvaltning/2150" lang="nb" data-drupal-link-system-path="node/2150">Verktøy for samhandling</a></h3>
+                                            <button class="menu-dropdown__toggle far fa-angle-down collapsed"
+                                data-bs-toggle="collapse"
+                                data-bs-target="#menu--level-1--verkty-for-samhandling"
+                                aria-expanded="false"
+                                aria-label="Åpne/Lukke">
+                        </button>
+                                    </div>
+                <div class="row">
+                    <ul class="menu-dropdown__list collapse"
+                        id="menu--level-1--verkty-for-samhandling">
+
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/digital-samhandling/nasjonal-arkitektur-standarder-og-informasjonsforvaltning/2150" lang="nb" data-drupal-link-system-path="node/2150">Felles struktur og arkitektur</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/datadeling/deling-av-data/2243" lang="nb" data-drupal-link-system-path="node/2243">Deling av data</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/informasjonsforvaltning/informasjonsforvaltning/2113" lang="nb" data-drupal-link-system-path="node/2113">Informasjonsforvaltning</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/felleslosninger/fellesloysingar/939" lang="nn" data-drupal-link-system-path="node/939">Fellesløsninger</a>
+                            </li>
+                                            </ul>
+                </div>
+            </div>
+                    <div class="col-md-12 col-lg-3">
+                <div class="menu-dropdown__header">
+                    <h3 class="menu-dropdown__list-title fds-typography-heading-xsmall"><a href="/informasjonssikkerhet/informasjonssikkerhet/882" lang="nb" data-drupal-link-system-path="node/882">Informasjonssikkerhet</a></h3>
+                                            <button class="menu-dropdown__toggle far fa-angle-down collapsed"
+                                data-bs-toggle="collapse"
+                                data-bs-target="#menu--level-1--informasjonssikkerhet"
+                                aria-expanded="false"
+                                aria-label="Åpne/Lukke">
+                        </button>
+                                    </div>
+                <div class="row">
+                    <ul class="menu-dropdown__list collapse"
+                        id="menu--level-1--informasjonssikkerhet">
+
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/informasjonssikkerhet/internkontroll-i-praksis-informasjonssikkerhet/2601" lang="nb" data-drupal-link-system-path="node/2601">Internkontroll</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/informasjonssikkerhet/kompetanse-og-kulturutvikling-innen-informasjonssikkerhet/2187" lang="nb" data-drupal-link-system-path="node/2187">Kompetanse- og kulturutvikling</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/informasjonssikkerhet/dilemmatrening-innen-informasjonssikkerheit/2057" lang="nn" data-drupal-link-system-path="node/2057">Dilemmatrening</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/informasjonssikkerhet/nettverk-informasjonssikkerhet-nifs/2186" lang="nb" data-drupal-link-system-path="node/2186">NIFS - faglig nettverk</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/informasjonssikkerhet/innebygd-informasjonssikkerheit/2146" lang="nn" data-drupal-link-system-path="node/2146">Innebygd info.sikkerhet</a>
+                            </li>
+                                            </ul>
+                </div>
+            </div>
+                    <div class="col-md-12 col-lg-3">
+                <div class="menu-dropdown__header">
+                    <h3 class="menu-dropdown__list-title fds-typography-heading-xsmall"><span lang="nb">Krav og anbefalinger</span></h3>
+                                            <button class="menu-dropdown__toggle far fa-angle-down collapsed"
+                                data-bs-toggle="collapse"
+                                data-bs-target="#menu--level-1--krav-og-anbefalinger"
+                                aria-expanded="false"
+                                aria-label="Åpne/Lukke">
+                        </button>
+                                    </div>
+                <div class="row">
+                    <ul class="menu-dropdown__list collapse"
+                        id="menu--level-1--krav-og-anbefalinger">
+
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/digital-samhandling/krav-og-anbefalingar-innan-digitalisering/2616" lang="nn" data-drupal-link-system-path="node/2616">Alle krav og anbefalinger</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/standarder/referansekatalogen-it-standardar/1480" lang="nn" data-drupal-link-system-path="node/1480">Referansekatalogen for IT-standarder</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="https://www.uutilsynet.no/" lang="nb">Universell utforming</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="https://www.digdir.no/klart-sprak/rettleiar-om-klarsprak-i-utvikling-av-digitale-tenester/3564" title="Rettleiar om klarspråk i utvikling av digitale tenester" lang="nb">Klarspråk som metodeverktøy</a>
+                            </li>
+                                            </ul>
+                </div>
+            </div>
+                    <div class="col-md-12 col-lg-3">
+                <div class="menu-dropdown__header">
+                    <h3 class="menu-dropdown__list-title fds-typography-heading-xsmall"><a href="/digitalisering-og-samordning/rad-om-digitaliseringsarbeid/873" lang="nb" data-drupal-link-system-path="node/873">Råd om digitaliseringsarbeid</a></h3>
+                                            <button class="menu-dropdown__toggle far fa-angle-down collapsed"
+                                data-bs-toggle="collapse"
+                                data-bs-target="#menu--level-1--rd-om-digitaliseringsarbeid"
+                                aria-expanded="false"
+                                aria-label="Åpne/Lukke">
+                        </button>
+                                    </div>
+                <div class="row">
+                    <ul class="menu-dropdown__list collapse"
+                        id="menu--level-1--rd-om-digitaliseringsarbeid">
+
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="https://www.digdir.no/digital-inkludering/digital-inkludering/5760" lang="nb">Digital inkludering</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/digitaliseringsradet/digitaliseringsradet/1877" lang="nb" data-drupal-link-system-path="node/1877">Digitaliseringsrådet</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/prosjektstyring/styring-av-prosjekter/872" lang="nb" data-drupal-link-system-path="node/872">Prosjektveiledning</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/digitalisering-og-samordning/anbefaling-produktorganisering-i-offentlig-sektor/7742" lang="nb" data-drupal-link-system-path="node/7742">Produktorganisering</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/finansiering/finansiering/702" lang="nb" data-drupal-link-system-path="node/702">Finansiering</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="https://ki.norge.no" lang="nb">Kunstig intelligens</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/datadeling/nasjonalt-ressurssenter-deling-og-bruk-av-data/1914" title="Nasjonalt ressurssenter for deling og bruk av data" lang="nb" data-drupal-link-system-path="node/1914">Ressurssenter for deling og bruk av data</a>
+                            </li>
+                                            </ul>
+                </div>
+            </div>
+                    <div class="col-md-12 col-lg-3">
+                <div class="menu-dropdown__header">
+                    <h3 class="menu-dropdown__list-title fds-typography-heading-xsmall"><a href="/innovasjon/innovasjon-i-offentlig-sektor/881" lang="nb" data-drupal-link-system-path="node/881">Innovasjon</a></h3>
+                                            <button class="menu-dropdown__toggle far fa-angle-down collapsed"
+                                data-bs-toggle="collapse"
+                                data-bs-target="#menu--level-1--innovasjon"
+                                aria-expanded="false"
+                                aria-label="Åpne/Lukke">
+                        </button>
+                                    </div>
+                <div class="row">
+                    <ul class="menu-dropdown__list collapse"
+                        id="menu--level-1--innovasjon">
+
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/innovasjon/stimulab/1706" lang="nb" data-drupal-link-system-path="node/1706">Stimulab</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/innovasjon/verktoy-og-metodar-innan-innovasjon/3535" lang="nn" data-drupal-link-system-path="node/3535">Arbeidsmetoder</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/innovasjon/innovasjonsbarometeret/2300" lang="nb" data-drupal-link-system-path="node/2300">Innovasjonsbarometeret</a>
+                            </li>
+                                            </ul>
+                </div>
+            </div>
+                    <div class="col-md-12 col-lg-3">
+                <div class="menu-dropdown__header">
+                    <h3 class="menu-dropdown__list-title fds-typography-heading-xsmall"><a href="/digitalisering-og-samordning/samordning-og-koordinering/1002" lang="nb" data-drupal-link-system-path="node/1002">Samordning og koordinering</a></h3>
+                                            <button class="menu-dropdown__toggle far fa-angle-down collapsed"
+                                data-bs-toggle="collapse"
+                                data-bs-target="#menu--level-1--samordning-og-koordinering"
+                                aria-expanded="false"
+                                aria-label="Åpne/Lukke">
+                        </button>
+                                    </div>
+                <div class="row">
+                    <ul class="menu-dropdown__list collapse"
+                        id="menu--level-1--samordning-og-koordinering">
+
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="https://www.digdir.no/digitalisering-og-samordning/fremtidens-digitale-norge/7014" lang="nb">Følg gjennomføringen av digitaliseringsstrategien </a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/skate/skate/1259" lang="nn" data-drupal-link-system-path="node/1259">Skate</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="https://www.digdir.no/standarder/arkitektur-og-standardiseringsradet/3918" lang="nb">Arkitektur- og standardiseringsrådet</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/internasjonalt-arbeid/internasjonalt-arbeid/4063" lang="nb" data-drupal-link-system-path="node/4063">Internasjonalt</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/digital-identitet/elektronisk-identitet-eid/4047" lang="nb" data-drupal-link-system-path="node/4047">Elektronisk ID (eID)</a>
+                            </li>
+                                            </ul>
+                </div>
+            </div>
+                    <div class="col-md-12 col-lg-3">
+                <div class="menu-dropdown__header">
+                    <h3 class="menu-dropdown__list-title fds-typography-heading-xsmall"><span lang="nb">Oversikter</span></h3>
+                                            <button class="menu-dropdown__toggle far fa-angle-down collapsed"
+                                data-bs-toggle="collapse"
+                                data-bs-target="#menu--level-1--oversikter"
+                                aria-expanded="false"
+                                aria-label="Åpne/Lukke">
+                        </button>
+                                    </div>
+                <div class="row">
+                    <ul class="menu-dropdown__list collapse"
+                        id="menu--level-1--oversikter">
+
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/digitaliseringskonferansen/digitaliseringskonferansen-2027/8464" lang="nb" data-drupal-link-system-path="node/8464">Digitaliseringskonferansen 2027</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/digdir/rapportar/1213" lang="nn" data-drupal-link-system-path="node/1213">Rapporter</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/digdir/arrangementsoversikt/692" lang="nb" data-drupal-link-system-path="node/692">Arrangementer</a>
+                            </li>
+                                                    <li class="menu-dropdown__list-item">
+                                <a href="/digdir/digitalt/1340" lang="nn" data-drupal-link-system-path="node/1340">DigiTalt</a>
+                            </li>
+                                            </ul>
+                </div>
+            </div>
+            </div>
+</div>
+                    </nav>
+                </div>
+            </div>
+        </div>
+    </div>
+    </header>
+
+
+
+    
+
+  
+  
+    <div data-drupal-messages-fallback class="hidden"></div>
+
+      
+
+            <div class="container">
+        
+    
+    <nav  class="breadcrumbs">
+        <ol class="breadcrumbs__list">
+                            <li class="breadcrumbs__item">
+                                            <a class="breadcrumbs__link"
+                           lang=nb href="/">Hjem</a>
+                                    </li>
+                            <li class="breadcrumbs__item">
+                                            <a class="breadcrumbs__link"
+                           lang=nb href="/digital-samhandling/nasjonal-arkitektur-standarder-og-informasjonsforvaltning/2150">Felles arkitektur for samhandling</a>
+                                    </li>
+                            <li class="breadcrumbs__item">
+                                            <a class="breadcrumbs__text" lang=nb href="/digital-samhandling/rammeverk-digital-samhandling/2148"
+                           aria-current='page'>Rammeverk for digital samhandling</a>
+                                    </li>
+                    </ol>
+    </nav>
+
+
+            </div>
+    
+
+<main>
+    <a id="main-content" tabindex="-1"></a>    <div class="layout-content">
+
+        <article class="node node--page node--view-mode-full">
+            
+
+            <div class="node-page">
+
+                <div class="container">
+                    <div class="row justify-content-center">
+                        <div class="col-sm-12 col-lg-9 col-xl-7">
+                            <h1 class="node-page__title fds-typography-heading-xlarge">Rammeverk for digital samhandling </h1>
+
+                                                            <p class="node-page__ingress fds-typography-ingress-medium">Hvordan bygge digitale tjenester som kan samhandle? Dette nasjonale arkitekturrammeverket viser deg hvordan du kan jobbe systematisk med arkitektur og hvilke hensyn du må ta for at digitale tjenester skal kunne integreres, gjenbrukes og inngå i sammenhengende tjenester. Målet er et felles digitalt økosystem.</p>
+                                                        <div class="node-page__date-info">
+                                <span>Opprettet: 03. desember 2020</span>
+                                                                    <span>Sist endret: 29. september 2026 </span>
+                                                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modules node-page__modules">
+                        
+                                                
+
+  
+        
+    
+        
+        
+                    
+        
+        
+        
+        
+        
+<section  class="paragraph paragraph--factbox paragraph--view-mode--full paragraph--template-inline paragraph--grid-7-col-center section section--digdir" >
+            <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-sm-12 col-lg-9 col-xl-7">
+                                                                                    <div class="section__content">
+                                                
+
+<div class="paragraph-factbox">
+            <h4>Opprinnelsen til Rammeverk for digital samhandling </h4><p>EU har utviklet <a href="https://ec.europa.eu/isa2/sites/isa/files/eif_brochure_final.pdf"><strong>European Interoperability Framework (EIF)</strong></a>, et felles rammeverk for digital samhandling. Målet er å fremme digital samhandling på tvers av landegrenser og innenfor hvert enkelt land.</p><p>Norge forpliktet seg til å implementere EIF da vi undertegnet Tallinn-erklæringen i 2017, sammen med EU og andre EFTA-land.</p><p>Som et resultat har Norge etablert sitt eget nasjonale rammeverk for interoperabilitet (NIF- National Interoperability Framework), som i dag heter "Rammeverk for digital samhandling". Den første versjonen ble utarbeidet som et Skate-tiltak i 2018.</p>
+    </div>
+
+                                        </div>
+            </div>
+        </div>
+    </div>
+    </section>
+
+                
+                                                
+
+  
+        
+    
+        
+        
+                    
+        
+        
+        
+        
+        
+<section  class="paragraph paragraph--body paragraph--view-mode--full paragraph--template-inline paragraph--grid-7-col-center section section--digdir" >
+            <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-sm-12 col-lg-9 col-xl-7">
+                                                                                    <div class="section__content">
+                                                
+
+<div class="paragraph-body">
+            <h2>Rammeverkets hoveddeler</h2><h3>Kapabiltetskart for nasjonal arikitektur</h3><p><span><strong>Hva er kapabilitetskartet?</strong></span></p><p><span>Kapabilitetskartet beskriver hva det</span><a href="/node/4165"><span> felles digitale økosystemet i offentlig sektor</span></a><span> må kunne gjøre for å få til digital samhandling og sammenhengende tjenester.</span></p><p><span>En kapabilitet beskriver </span><em><span>hva</span></em><span> som må være mulig, ikke </span><em><span>hvem</span></em><span> som skal gjøre det eller </span><em><span>hvordan</span></em><span>. Kapabiliteter er derfor uavhengige av organisasjon, løsning og teknologi. Det gjør kartet stabilt over tid, selv om løsninger, aktører og teknologi endrer seg.</span></p><p><span>Den lagdelte modellen i rammeverket viser hvilke hensyn du må ta: juridiske, organisatoriske, semantiske, tekniske og styringsmessige. Kapabilitetskartet gjør disse hensynene konkrete ved å beskrive evnene som må være på plass for å ivareta dem.</span><br><a href="https://digdir.github.io/nasjonal-arkitektur/"><span>Kapabilitetskartet er publisert på Github.</span></a></p><p><span><strong>Hvordan er kartet bygget opp?</strong></span></p><p><span>Kartet er organisert i tre nivåer:</span></p><ul><li><span><strong>Nivå 1 – overordnet kapabilitet:</strong> </span><em><span>Nasjonal arkitektur for samhandling</span></em><span>. Dette er den samlede evnen til å sikre samhandling, gjenbruk og felles strategisk retning i det nasjonale digitale økosystemet.</span></li><li><span><strong>Nivå 2 – hovedkapabiliteter:</strong> 13 brede, strategiske områder som strukturerer kartet.</span></li><li><span><strong>Nivå 3 – underkapabiliteter:</strong> mer konkrete evner. Det er på dette nivået kartet kobles til ressurser, tiltak, gap og effektmål.</span></li></ul><p><span><strong>Metamodell</strong></span></p><p><a href="https://digdir.github.io/nasjonal-arkitektur/archimate-report/id-91814cfd070848099d96b5a751963e49/views/id-b513e2dbd37e447184ee9f969874a681.html">Metamodell<span>en</span></a><span> for Nasjonal arkitektur viser kjernebegrepene og hvordan kapabiliteter, ressurser, tiltak, gap, mål og effektmål henger sammen. Den forklarer den grunnleggende strukturen som brukes for å beskrive hva økosystemet må kunne gjøre (kapabiliteter), hvilke ressurser som realiserer kapabilitetene, og hvordan tiltak kan brukes til å lukke gap mellom nåsituasjon og ønsket situasjon.</span></p>
+    </div>
+
+                                        </div>
+            </div>
+        </div>
+    </div>
+    </section>
+
+                
+                                                
+
+  
+        
+    
+        
+        
+                    
+        
+        
+        
+        
+        
+<section  class="paragraph paragraph--image paragraph--view-mode--full paragraph--template-inline paragraph--grid-9-col-center section section--digdir" >
+            <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-sm-12 col-lg-9 col-xl-9">
+                                                                                    <div class="section__content">
+                                                
+
+<div class="paragraph-image">
+    <div class="paragraph-image__item">
+                    
+            
+                                        
+                        
+            <div class="media media--image">
+              <img srcset="/sites/sogn/files/styles/xxxs/public/2026-09/bilde%20%288%29.png?itok=QLsPncu9 320w, /sites/sogn/files/styles/xxs/public/2026-09/bilde%20%288%29.png?itok=cNf-1s1x 640w, /sites/sogn/files/styles/xs/public/2026-09/bilde%20%288%29.png?itok=gaIPvT5J 768w, /sites/sogn/files/styles/sm/public/2026-09/bilde%20%288%29.png?itok=Bkz_n-ZH 1024w, /sites/sogn/files/styles/md/public/2026-09/bilde%20%288%29.png?itok=QRwXCJkn 1366w, /sites/sogn/files/styles/lg/public/2026-09/bilde%20%288%29.png?itok=XoJN0yFp 1600w, /sites/sogn/files/styles/xl/public/2026-09/bilde%20%288%29.png?itok=ckN9DbIv 1920w, /sites/sogn/files/styles/xxl/public/2026-09/bilde%20%288%29.png?itok=eY_IPYE5 2560w, /sites/sogn/files/styles/xxxl/public/2026-09/bilde%20%288%29.png?itok=mBRr9MbB 3840w" sizes="(min-width: 992px) 1024px, 100vw" width="1024" height="682" src="/sites/sogn/files/styles/sm/public/2026-09/bilde%20%288%29.png?itok=Bkz_n-ZH" alt="Modellen for Nasjonal arkitektur viser kjernebegrepene i metamodellen for Nasjonal arkitektur og hvordan kapabiliteter, ressurser, tiltak, gap, mål og effektmål henger sammen." loading="lazy" />
+
+
+
+                                                </div>
+    
+            </div>
+</div>
+
+                                        </div>
+            </div>
+        </div>
+    </div>
+    </section>
+
+                
+                                                
+
+  
+        
+    
+        
+        
+                    
+        
+        
+        
+        
+        
+<section  class="paragraph paragraph--body paragraph--view-mode--full paragraph--template-inline paragraph--grid-7-col-center section section--digdir" >
+            <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-sm-12 col-lg-9 col-xl-7">
+                                                                                    <div class="section__content">
+                                                
+
+<div class="paragraph-body">
+            <h3>Overordnede arkitekturprinsipper</h3><p><span>De </span><a href="/node/1065"><span>overordnede arkitekturprinsippene</span></a><span> for digitalisering av offentlig sektor er en støtte til arbeid med virksomhetsarkitektur og skal bidra til økt samhandlingsevne på tvers av virksomheter og sektorer.</span></p><h3>Lagdelt modell</h3><p><span>Rammeverket definerer digital samhandling som mer enn bare et teknisk spørsmål. </span>Det er andre dimensjoner som er minst like viktige å ivareta når<span> vi utvikler digitale offentlige tjenester. Den lagdelte modellen har som figuren under viser fem områder som vi må ta hensyn til:</span></p>
+    </div>
+
+                                        </div>
+            </div>
+        </div>
+    </div>
+    </section>
+
+                
+                                                
+
+  
+        
+    
+        
+        
+                    
+        
+        
+        
+        
+        
+<section  class="paragraph paragraph--image paragraph--view-mode--full paragraph--template-inline paragraph--grid-9-col-center section section--digdir" >
+            <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-sm-12 col-lg-9 col-xl-9">
+                                                                                    <div class="section__content">
+                                                
+
+<div class="paragraph-image">
+    <div class="paragraph-image__item">
+                    
+            
+                                        
+                        
+            <div class="media media--image">
+              <img srcset="/sites/sogn/files/styles/xxxs/public/2025-08/Ny-EIF_1.png?itok=DygM10ZL 320w, /sites/sogn/files/styles/xxs/public/2025-08/Ny-EIF_1.png?itok=FkNB9bQc 640w, /sites/sogn/files/styles/xs/public/2025-08/Ny-EIF_1.png?itok=FEyO1Lop 768w, /sites/sogn/files/styles/sm/public/2025-08/Ny-EIF_1.png?itok=sX7hq8oR 1024w, /sites/sogn/files/styles/md/public/2025-08/Ny-EIF_1.png?itok=OXkOAQtQ 1366w, /sites/sogn/files/styles/lg/public/2025-08/Ny-EIF_1.png?itok=eiONikuu 1600w, /sites/sogn/files/styles/xl/public/2025-08/Ny-EIF_1.png?itok=SBOkFxL1 1920w, /sites/sogn/files/styles/xxl/public/2025-08/Ny-EIF_1.png?itok=boxo-Piz 2560w, /sites/sogn/files/styles/xxxl/public/2025-08/Ny-EIF_1.png?itok=4Z-DmjI5 3840w" sizes="(min-width: 992px) 1024px, 100vw" width="1024" height="526" src="/sites/sogn/files/styles/sm/public/2025-08/Ny-EIF_1.png?itok=sX7hq8oR" alt="NIF-modell - en norsk tilpasning av EIF-modellen" loading="lazy" />
+
+
+
+                                                </div>
+    
+            </div>
+</div>
+
+                                        </div>
+            </div>
+        </div>
+    </div>
+    </section>
+
+                
+                                                
+
+  
+        
+    
+        
+        
+                    
+        
+        
+        
+        
+        
+<section  class="paragraph paragraph--body paragraph--view-mode--full paragraph--template-inline paragraph--grid-7-col-center section section--digdir" >
+            <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-sm-12 col-lg-9 col-xl-7">
+                                                                                    <div class="section__content">
+                                                
+
+<div class="paragraph-body">
+            <p><span><strong>Juridisk samhandling</strong> skal sikre at organisasjoner som arbeider under ulik lovgivning kan samhandle. For at organisasjoner på tvers i forvaltningen kan utvikle og bruke like tjenester og funksjonalitet må det rettslige grunnlaget for samhandling mellom aktørene være på plass.</span></p><p><em><span>Se spesielt anbefalinger knyttet til </span></em><a href="/node/1057"><em><span>arkitekturprinsipp 3</span></em></a><em><span> og </span></em><a href="/node/1064"><em><span>arkitekturprinsipp 7</span></em></a></p><p><span><strong>Organisatorisk samhandling</strong> handler om hvordan samhandlende virksomheter tilpasser tjenestekjeder/forretningsprosesser, ansvar og forventninger for å oppnå felles mål og fordeler. Området dekker også forventninger til å gjøre tjenester tilgjengelige og brukerorienterte, samt hvilke samhandlingsmodeller og avtaler virksomhetene etablerer knyttet til felles forvaltning.</span></p><p><em><span>Se spesielt anbefalinger knyttet til </span></em><a href="/node/1056"><em><span>arkitekturprinsipp 2</span></em></a><em><span> og </span></em><a href="/node/1063"><em><span>arkitekturprinsipp 6</span></em></a></p><p><span><strong>Semantisk samhandlingsevne</strong> har å gjøre med betydningen av dataelementer, relasjonen mellom dem og formatet informasjonen utveksles på. Det deles i syntaktisk og semantisk aspekt. Semantisk aspekt skal sikre dataenes betydningsinnhold og interne relasjon, som også innebærer begrepsavklaringer som sikrer at alle parter forstår kommunikasjonen. Syntaktisk aspekt refererer til eksakt format og struktur på data som utveksles.</span></p><p><em><span>Se spesielt anbefalinger knyttet til </span></em><a href="/node/1061"><em><span>arkitekturprinsipp 4</span></em></a></p><p><span><strong>Teknisk samhandlingsevne</strong> sikrer at ulike systemer kan integreres. Dette krever teknisk standardisering, noe som i dag blant annet blir understøttet av forskrift om IT-standarder i offentlig forvaltning. Området dekker forhold knyttet til applikasjon, data, teknologi og sikkerhet.</span></p><p><em><span>Se spesielt anbefalinger knyttet til </span></em><a href="/node/1055"><em><span>arkitekturprinsipp 1</span></em></a><em><span> og </span></em><a href="/node/1062"><em><span>arkitekturprinsipp 5</span></em></a></p><p><span><strong>Styring og forvaltning</strong> av integrerbare og sammenhengende offentlige tjenester er det femte området, og løper på tvers av de andre samhandlingsområdene. Det er viktig å komme i gang med avklaringer rundt styring og forvaltning så tidlig som mulig i prosessen ved etablering av nye tjenester. I tillegg vil det være nødvendig å gå mer i dybden etter hvert.</span></p><p><span>Nasjonale offentlige tjenester er et resultat av felles arbeid fra den som etablerer tjenesten, og de som benytter den. Det må derfor opprettes styringsrutiner knyttet til kvalitet, pålitelighet, langsiktighet og endringsdyktighet når man etablerer samarbeid knyttet til sammenhengende offentlige tjenester.</span></p><p><span>Brukerne av de offentlige tjenestene – innbyggere, næringsliv, frivillige organisasjoner eller offentlige etater – er viktige premissgivere og deltakere. De forventer alle at offentlige tjenester fremstår sammenhengende, brukerorienterte, og at informasjon som det offentlige allerede har gjenbrukes. Offentlige tjenester bør derfor designes og tilbys integrerbare, slik at de kan skape sammenheng med andre tjenester.</span></p>
+    </div>
+
+                                        </div>
+            </div>
+        </div>
+    </div>
+    </section>
+
+                
+                                                
+
+  
+        
+    
+        
+        
+                    
+        
+        
+        
+        
+        
+<section  class="paragraph paragraph--body paragraph--view-mode--full paragraph--template-inline paragraph--grid-7-col-center section section--digdir" >
+            <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-sm-12 col-lg-9 col-xl-7">
+                                                                                    <div class="section__content">
+                                                
+
+<div class="paragraph-body">
+            <h3>Veiledning til vurdering av samhandlingsevne</h3><p><span>Når du skal utvikle nye eller endre på eksisterende digitale offentlige tjenester, må du vurdere juridiske, organisatoriske, semantiske og tekniske forhold og hvilken effekt disse har på evne til å samhandle på tvers av offentlig sektor. Denne veilederen er basert på den europeiske "Interoperability Assessment Process".</span><br><a href="/node/1689"><span>Veiledning i hvordan du kan bruke rammeverket ved endring og utvikling av digitale tjenester.</span></a></p>
+    </div>
+
+                                        </div>
+            </div>
+        </div>
+    </div>
+    </section>
+
+                
+                                                
+
+  
+        
+    
+        
+        
+                    
+        
+        
+        
+        
+        
+<section  class="paragraph paragraph--contact paragraph--view-mode--full paragraph--template-inline paragraph--grid-7-col-center section section--digdir" >
+            <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-sm-12 col-lg-9 col-xl-7">
+                                                                        <div class="section__header">
+                                            <h2 class="section__title fds-typography-heading-small">Kontakt</h2>
+    
+                            </div>
+                                                                <div class="section__content">
+                                                
+
+<div class="paragraph-contact">
+    <div class="flex-items flex-items--12">
+                                <div class="paragraph-contact__item flex-item" lang="nb">
+                <h3 class="paragraph-contact__name fds-typography-heading-xsmall">
+                    Nasjonal arkitektur
+                </h3>
+                                                    <div class="paragraph-contact-meta paragraph-contact__email fds-typography-paragraph-medium">
+                        <span class="paragraph-contact-meta__label">E-post: </span><a href="mailto:nasjonalarkitektur@digdir.no">nasjonalarkitektur@digdir.no</a>
+                    </div>
+                                            </div>
+            </div>
+</div>
+
+                                        </div>
+            </div>
+        </div>
+    </div>
+    </section>
+
+                            </div>
+            </div>
+        </article>
+
+            <section class="feedback">
+        <div class="container">
+            <div class="row">
+                <div class="col-sm-12 col-lg-9 col-xl-7">
+                    <form class="difi-feedback-form" data-drupal-selector="feedback-form" action="/digital-samhandling/rammeverk-digital-samhandling/2148" method="post" id="feedback-form" accept-charset="UTF-8">
+  <div id="edit-feedback-alt-header" class="js-form-item form-item form-type-item js-form-type-item form-item-feedback-alt-header js-form-item-feedback-alt-header form-no-label">
+        <p class="difi-feedback-form__alt-heading">Hjelp oss å lage bedre nettsider</p>
+        </div>
+<fieldset class="difi-feedback-form__radios fieldgroup form-composite js-form-item form-item js-form-wrapper form-wrapper" data-drupal-selector="edit-feedback-answer" aria-describedby="edit-feedback-answer--wrapper--description" id="edit-feedback-answer--wrapper">
+      <legend>
+    <span class="fieldset-legend">Fant du det du lette etter?</span>
+  </legend>
+  <div class="fieldset-wrapper">
+          <div id="edit-feedback-answer--wrapper--description" data-drupal-field-elements="description" class="description">Når du svarer på spørsmålet dukker det opp et tekstfelt som må fylles ut.</div>
+                <div id="edit-feedback-answer"><div class="js-form-item form-item form-type-radio js-form-type-radio form-item-feedback-answer js-form-item-feedback-answer">
+        <input class="difi-feedback-form__radios form-radio" data-drupal-selector="edit-feedback-answer-yes" type="radio" id="edit-feedback-answer-yes" name="feedback-answer" value="Yes" />
+
+        <label for="edit-feedback-answer-yes" class="option">Ja</label>
+      </div>
+<div class="js-form-item form-item form-type-radio js-form-type-radio form-item-feedback-answer js-form-item-feedback-answer">
+        <input class="difi-feedback-form__radios form-radio" data-drupal-selector="edit-feedback-answer-no" type="radio" id="edit-feedback-answer-no" name="feedback-answer" value="No" />
+
+        <label for="edit-feedback-answer-no" class="option">Nei</label>
+      </div>
+</div>
+
+          </div>
+</fieldset>
+<div class="difi-feedback-form__hidden js-form-wrapper form-wrapper" data-drupal-selector="edit-initially-hidden" id="edit-initially-hidden"><div id="edit-feedback-text" class="js-form-item form-item form-type-item js-form-type-item form-item-feedback-text js-form-item-feedback-text form-no-label">
+        <p class="difi-feedback-form__text">* obligatorisk felt som du må fylle ut for å sende skjemaet.</p>
+        </div>
+<div class="js-form-item form-item form-type-textarea js-form-type-textarea form-item-feedback-body js-form-item-feedback-body">
+      <label for="edit-feedback-body" class="js-form-required form-required">Tilbakemelding</label>
+        <div>
+  <textarea oninvalid="Drupal.behaviors.sogn_form_error_message(this);" oninput="Drupal.behaviors.sogn_form_error_message(this);" class="difi-feedback-form__body form-textarea required resize-vertical" data-drupal-selector="edit-feedback-body" aria-describedby="edit-feedback-body--description" id="edit-feedback-body" name="feedback-body" rows="5" cols="60" required="required"></textarea>
+</div>
+
+            <div id="edit-feedback-body--description" class="description">
+      Tilbakemeldingen er anonym og vil ikke bli besvart.
+    </div>
+  </div>
+
+
+                    <fieldset  data-drupal-selector="edit-captcha" class="captcha captcha-type-challenge--math" data-nosnippet>
+          <legend class="captcha__title js-form-required form-required">
+            Er du et menneske?
+          </legend>
+                  <div class="captcha__element">
+            <input data-drupal-selector="edit-captcha-sid" type="hidden" name="captcha_sid" value="11674635" />
+<input data-drupal-selector="edit-captcha-token" type="hidden" name="captcha_token" value="removed" />
+<div class="js-form-item form-item form-type-textfield js-form-type-textfield form-item-captcha-response js-form-item-captcha-response">
+      <label for="edit-captcha-response" class="js-form-required form-required">Mattespørsmål (13 + 0 =)</label>
+        <input autocomplete="off" inputmode="numeric" oninvalid="Drupal.behaviors.sogn_form_error_message(this);" oninput="Drupal.behaviors.sogn_form_error_message(this);" data-drupal-selector="edit-captcha-response" aria-describedby="edit-captcha-response--description" type="text" id="edit-captcha-response" name="captcha_response" value="" size="4" maxlength="2" class="form-text required" required="required" />
+
+            <div id="edit-captcha-response--description" class="description">
+      Løs dette enkle mattespørsmålet og skriv inn svaret. For eksempel: For 1+3, skriv inn 4.
+    </div>
+  </div>
+
+          </div>
+                              </fieldset>
+            <div id="edit-feedback-error" class="js-form-item form-item form-type-item js-form-type-item form-item-feedback-error js-form-item-feedback-error form-no-label">
+        <ul class="difi-feedback-form__errors"></ul>
+        </div>
+<input class="difi-feedback-form__btn button js-form-submit form-submit" data-drupal-selector="submit-feedback" type="submit" id="submit-feedback" name="op" value="Send" />
+</div>
+<input data-drupal-selector="form-r4jv6rlhzia6tryrgrhfhmrk1dx8r-cankm3zzunpxe" type="hidden" name="form_build_id" value="form-r4jV6rlhzIa6TRyrGRhfHMRk1DX8r_CaNkM3ZZuNPxE" />
+<input data-drupal-selector="edit-feedback-form" type="hidden" name="form_id" value="feedback_form" />
+
+</form>
+
+                </div>
+            </div>
+        </div>
+    </section>
+
+    </div></main>
+
+
+
+    
+    <footer class="footer" lang=nb>
+    <div class="container">
+        <div class="row">
+                            <div class="col-md-6 col-lg-4">
+                    <div class="footer-item">
+                        <h2 class="footer__title">
+                            Digitaliseringsdirektoratet
+                        </h2>
+                        <div class="footer__body">
+                                                            <ul><li><a href="/digdir/om-digitaliseringsdirektoratet/1547" data-entity-type="node" data-entity-uuid="34e2feec-b1dc-4b8c-aa8b-65ccbedd83a0" data-entity-substitution="canonical">Om Digitaliseringsdirektoratet</a></li><li><a href="https://www.digdir.no/digdir/jobb-i-digdir/6851">Jobb hos oss</a></li><li><a href="/node/1340" data-entity-type="node" data-entity-uuid="2bbd7bf5-d931-4e35-9199-660639d70b6f" data-entity-substitution="canonical">Digitaliseringsbloggen</a></li><li><a href="/digdir/presse/704" data-entity-type="node" data-entity-uuid="44b2331b-819f-417c-afcf-79f1bcd192ed" data-entity-substitution="canonical">For presse</a></li><li><a href="/digdir/personvernombod-i-digitaliseringsdirektoratet/944" data-entity-type="node" data-entity-uuid="ea960ef9-5cac-494c-b458-380924394774" data-entity-substitution="canonical">Personvernombud</a></li><li><a href="/digdir/about-norwegian-digitalisation-agency/887" data-entity-type="node" data-entity-uuid="6eb9d5c7-6551-4e83-9005-ed361db68ca9" data-entity-substitution="canonical">About us</a></li></ul>
+                                                    </div>
+                    </div>
+                </div>
+                            <div class="col-md-6 col-lg-4">
+                    <div class="footer-item">
+                        <h2 class="footer__title">
+                            Kontakt
+                        </h2>
+                        <div class="footer__body">
+                                                            <ul><li>Digitaliseringsdirektoratet</li><li>Org.nr. 991 825 827   </li><li><a href="/digdir/kontakt-oss/943" data-entity-type="node" data-entity-uuid="e064c889-ae94-4c5f-ab92-99e800fed244" data-entity-substitution="canonical">Kontakt oss </a></li></ul><p><a class="footer-icon footer-icon--facebook fab fa-facebook-f" href="https://www.facebook.com/Digitaliseringsdirektoratet/">Facebook</a></p><p><a class="footer-icon fab footer-icon--linkedin fa-linkedin" href="https://www.linkedin.com/company/digitaliseringsdirektoratet">LinkedIn</a></p>
+                                                    </div>
+                    </div>
+                </div>
+                            <div class="col-md-6 col-lg-4">
+                    <div class="footer-item">
+                        <h2 class="footer__title">
+                            Om nettstedet
+                        </h2>
+                        <div class="footer__body">
+                                                            <ul><li><a href="/digdir/personvernerklaering/706" data-entity-type="node" data-entity-uuid="11fcc9b7-aaa3-4709-8468-aea252c637f4" data-entity-substitution="canonical">Personvernerklæring</a></li><li><a href="https://uustatus.no/nb/erklaringer/publisert/3570e0e2-e19d-4f2a-a193-e3a16353e5d9">Tilgjengelighetserklæring</a></li><li><a href="/digdir/informasjonskapslar-cookies/707" data-entity-type="node" data-entity-uuid="65f75230-f4b9-46de-b487-892ab0f04085" data-entity-substitution="canonical">Informasjonskapsler</a></li><li><a href="/sogn/node/691" data-entity-type="node" data-entity-uuid="af3622ee-dc2e-4d7e-9301-88f0ac9c18d1" data-entity-substitution="canonical">Nyhetsarkiv</a></li><li><a href="/digdir/nettstedkart/858" data-entity-type="node" data-entity-uuid="59071895-1824-4526-b283-deae4309f123" data-entity-substitution="canonical">Nettstedkart</a></li><li><div class="footer-edit-cookie"> </div></li></ul>
+                                                    </div>
+                    </div>
+                </div>
+                    </div>
+    </div>
+</footer>
+
+</div>
+
+  </div>
+
+
+<script type="application/json" data-drupal-selector="drupal-settings-json">{"path":{"baseUrl":"\/","pathPrefix":"","currentPath":"node\/2148","currentPathIsAdmin":false,"isFront":false,"currentLanguage":"nb"},"pluralDelimiter":"\u0003","suppressDeprecationErrors":true,"ajaxPageState":{"libraries":"eJxVj1ESgyAQQy8EcqROgFVQBLoLM9rTt9o6Hf-SvOQjDrW5AGMhpFxhMp57RRowY7sFjbYGJmgmia9fOeZGnD90fnbifRgLr6qCMTFqkGv7T4aea7cpSiCvpEz5MRJ5C7eYw-nL6RTtl7dAKxlxHGvTqcAT38CxOqWeUrFISnZptJ6P3jfaVY0","theme":"sogn_theme","theme_token":null},"ajaxTrustedUrl":{"form_action_p_pvdeGsVG5zNF_XLGPTvYSKCf43t8qZYSwcfZl2uzM":true,"\/digital-samhandling\/rammeverk-digital-samhandling\/2148?ajax_form=1":true},"sogn_feedback":{"body_placeholder_yes":"S\u00e5 flott! Hva slags informasjon var du p\u00e5 utkikk etter?","body_placeholder_no":"S\u00e5 synd. Hva slags informasjon var du p\u00e5 utkikk etter?"},"ajax":{"submit-feedback":{"callback":"::setMessage","wrapper":"thanks-message","effect":"fade","event":"click","progress":{"type":"throbber","message":"Vent litt..."},"url":"\/digital-samhandling\/rammeverk-digital-samhandling\/2148?ajax_form=1","httpMethod":"POST","dialogType":"ajax","submit":{"_triggering_element_name":"op","_triggering_element_value":"Send"}}},"user":{"uid":0,"permissionsHash":"3e00577c67c1a8e672cee12462bc1b8ec39b7c7461ea3f9e2e6c6dee2242de48"}}</script>
+<script src="/core/assets/vendor/jquery/jquery.min.js?v=4.0.0"></script>
+<script src="/sites/sogn/files/js/js_u-Ki0_Co5tCjScsayq7dsIQqpfSt_fxIy2iX-tcZ4wk.js?scope=footer&amp;delta=1&amp;language=nb&amp;theme=sogn_theme&amp;include=eJxVi0EOgCAMBD8E8iRToCJYqBZM9PeKxoO3nZmsY0HjZV-BBkhwKNdFLA2l3CptO8o5TCxZVQ5lnBC9BbeYTvojTdG-vc2Y0VQncW2aGDzKL_TXM3UgtkAXXvExHQ"></script>
+
+
+    
+    
+</body>
+</html>

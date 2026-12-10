@@ -1199,6 +1199,28 @@ describe('the playground', () => {
     expect([scanned.status, notPdf.status]).toEqual([422, 415]);
   });
 
+  it('an HTML page tried in the playground is read by the worker, not passed on as markup (#1527)', async () => {
+    const { model, run } = await boot();
+    const page =
+      '<!doctype html><html><body><script>spor()</script>\n% text: Søker: Eksempel IL\n</body></html>';
+
+    const read = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'søknad.html',
+          mediaType: 'text/html',
+          data: Buffer.from(page).toString('base64'),
+        },
+      },
+    });
+
+    const prompt = JSON.stringify(model.seen.at(-1));
+    expect(read.status).toBe(200);
+    expect(prompt).toContain('Søker: Eksempel IL');
+    expect(prompt).not.toContain('spor()');
+  });
+
   it('the playground keeps no file it refused, and no copy of a PDF it read', async () => {
     const { blobs, run } = await boot();
     const before = await blobs.list(tenant);

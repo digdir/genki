@@ -89,6 +89,7 @@ export const steps = {
   readingByDocling: 'Docling',
   readingByTextLayer: "The PDF's text layer",
   readingByMammoth: 'The Word reader',
+  readingByHtml: 'The HTML reader',
   readingByWorker: 'Read by the worker',
   readingQueued: 'queued {seconds} s',
   readingBusy: { one: 'busy {count} time', other: 'busy {count} times' },

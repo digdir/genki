@@ -253,6 +253,7 @@ const readers = {
   docling: 'steps.readingByDocling',
   'text-layer': 'steps.readingByTextLayer',
   mammoth: 'steps.readingByMammoth',
+  html: 'steps.readingByHtml',
 } as const;
 
 /** How the worker read one file, as its `took.json` said; an old worker said nothing. */

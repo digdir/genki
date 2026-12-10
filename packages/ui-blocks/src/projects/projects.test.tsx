@@ -272,7 +272,7 @@ describe('the project form', () => {
     expect(
       screen.getByText('Dokumentene blir kilder i alle trådene i prosjektet. Bare du ser dem.'),
     ).toBeTruthy();
-    expect(screen.getByText('PDF, Word eller tekst. Inntil 20 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('PDF, Word, HTML eller tekst. Inntil 20 MB per fil.')).toBeTruthy();
     expect(screen.getByText('Velg filer')).toBeTruthy();
     expect(screen.queryByText('Ny')).toBeNull();
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -469,7 +469,7 @@ describe('the project page', () => {
     expect(
       screen.getByText('Dokumentene blir kilder i alle trådene i prosjektet. Bare du ser dem.'),
     ).toBeTruthy();
-    expect(screen.getByText('PDF, Word eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('PDF, Word, HTML eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
     expect(screen.getByText('Last opp')).toBeTruthy();
     expect(screen.getByText('PDF · 400 kB · Leses')).toBeTruthy();
     expect(screen.getByText('Word · 1,2 MB · Klar')).toBeTruthy();
