@@ -100,6 +100,20 @@ const withAgentFill = (fill: Record<string, string>) => {
   };
 };
 
+/** Ids that name a test set, gate, step or block, not a text the model or a person reads. */
+const idKeys = new Set(['id', 'testSets', 'gates', 'block', 'origin', 'fills']);
+
+/** Every string in a technique, with its path, leaving out the id references above. */
+const textsOf = (value: unknown, path: string[] = []): { key: string; text: string }[] => {
+  if (typeof value === 'string') return [{ key: path.join('.'), text: value }];
+  if (Array.isArray(value)) return value.flatMap((v, i) => textsOf(v, [...path, String(i)]));
+  if (value && typeof value === 'object')
+    return Object.entries(value).flatMap(([k, v]) =>
+      idKeys.has(k) ? [] : textsOf(v, [...path, k]),
+    );
+  return [];
+};
+
 const kaVocabulary = () =>
   (
     yamlIn('services').find((s) => s.file === 'kunnskapsassistenten.yaml')?.value as {
@@ -125,26 +139,99 @@ describe('techniques', () => {
     for (const { file, value } of seeded) expect(errorsOf(value), file).toEqual([]);
   });
 
-  it('ka-svar classic compiles to the agent-loop config of Kunnskapsassistenten byte for byte, with its excerpt footnotes', () => {
+  it('ka-svar classic compiles to the agent-loop config of Kunnskapsassistenten except its refusal, with its excerpt footnotes', () => {
     const ka = yamlIn('services').find((s) => s.file === 'kunnskapsassistenten.yaml')?.value as {
       spec: { strategy: { id: string; config: Record<string, unknown> } };
     };
 
     const { agents } = compiled(technique('ka-svar'), 'thorough');
+    const { noAnswerText, ...research } = agents.research ?? {};
+    const { noAnswerText: kaNoAnswerText, ...kaConfig } = ka.spec.strategy.config;
 
     expect(ka.spec.strategy.id).toBe('agent-loop');
-    expect(JSON.stringify(agents.research)).toBe(
-      JSON.stringify({ ...ka.spec.strategy.config, citeBy: 'excerpt' }),
+    expect(JSON.stringify(research)).toBe(JSON.stringify({ ...kaConfig, citeBy: 'excerpt' }));
+    expect(kaNoAnswerText).toBe('Kildene i Kudos dekker ikke dette.');
+    expect(noAnswerText).toBe('Kildene dekker ikke dette.');
+  });
+
+  it('no technique names Kudos, Kunnskapsassistenten or a service dataset in its name, purpose or texts', () => {
+    const datasets = yamlIn('services').flatMap(({ value }) =>
+      (
+        (value as { spec?: { knowledge?: { datasets?: { dataset: string }[] } } }).spec?.knowledge
+          ?.datasets ?? []
+      ).flatMap(({ dataset }) => [dataset, dataset.split('/').pop() ?? dataset]),
     );
+    const named = (value: unknown) =>
+      textsOf(value)
+        .filter(
+          ({ text }) =>
+            /kudos|kunnskapsassistent/i.test(text) ||
+            datasets.some((d) => text.toLowerCase().includes(d.toLowerCase())),
+        )
+        .map(({ key }) => key);
+
+    expect(datasets).toContain('digdir/kudos');
+    expect(textsOf(technique('ka-agent')).length).toBeGreaterThan(5);
+    expect(
+      yamlIn('techniques').flatMap(({ file, value }) => named(value).map((k) => `${file}: ${k}`)),
+    ).toEqual([]);
+
+    expect(
+      named({
+        metadata: { id: 'kudos-agent', name: 'Kunnskapsassistenten' },
+        spec: {
+          technique: {
+            testSets: ['ka-kudos-draft'],
+            presets: [{ id: 'kudos', title: { nb: 'Som Kudos' } }],
+          },
+          steps: [{ id: 'outline', input: { prompt: 'Svar ut fra digdir/public-docs.' } }],
+        },
+      }),
+    ).toEqual(['metadata.name', 'spec.technique.presets.0.title.nb', 'spec.steps.0.input.prompt']);
+  });
+
+  it('ka-agent refuses with a text that names no collection in every preset', () => {
+    const ka = technique('ka-agent');
+    const presets = techniqueOf(ka).presets.map((p) => p.id);
+
+    expect(presets).toEqual([
+      'today',
+      'recommended',
+      'recommended-whole-run',
+      'low-cost-checks',
+      'recommended-ledger',
+    ]);
+    for (const preset of presets) {
+      const research = compiled(ka, preset).agents.research;
+      expect(research?.instructions, preset).toContain('«Kildene dekker ikke dette.»');
+      if (preset === 'today') continue;
+      expect(research, preset).toMatchObject({
+        noAnswerText: 'Kildene dekker ikke dette.',
+        declineNote: {
+          searched: 'Jeg søkte etter {queries}.',
+          closest: 'Det nærmeste jeg fant, er {documents}.',
+        },
+      });
+    }
+  });
+
+  it('every ka-agent preset tells the agent to try the fitting tools before it declines', () => {
+    const ka = technique('ka-agent');
+    for (const { id } of techniqueOf(ka).presets)
+      expect(compiled(ka, id).agents.research?.instructions, id).toContain(
+        'Si at kildene ikke dekker spørsmålet først når du har lest de relevante kapitlene og prøvd verktøyene som passer til spørsmålet',
+      );
   });
 
   it('agent@1 classic compiles to the default agent-loop config', () => {
     expect(compiled(technique('agent')).agents.agent).toEqual({ maxIterations: 8 });
   });
 
-  it('ka-agent «Som i dag» compiles to the agent-loop config Kunnskapsassistenten runs today', () => {
+  it('ka-agent «Som i dag» compiles to the agent-loop settings Kunnskapsassistenten runs today, with source-neutral words', () => {
     expect(compiled(technique('ka-agent'), 'today').agents.research).toEqual({
-      instructions: expect.stringMatching(/^## Rolle og oppgave\n[\s\S]*Kudos/),
+      instructions: expect.stringMatching(
+        /^## Rolle og oppgave\n[\s\S]*kildene og verktøyene tjenesten har/,
+      ),
       promptSections: { reasoning: '' },
       budget: { reads: 50, seconds: 200, searches: 100, readChars: 150000 },
       maxIterations: 30,
@@ -167,11 +254,11 @@ describe('techniques', () => {
       maxIterations: 12,
       temperature: 0.3,
       synthesisMaxTokens: 12000,
-      noAnswerText: 'Kildene i Kudos dekker ikke dette.',
+      noAnswerText: 'Kildene dekker ikke dette.',
       readBeforeDecline: true,
       declineNote: {
         searched: 'Jeg søkte etter {queries}.',
-        closest: 'Det nærmeste Kudos har, er {documents}.',
+        closest: 'Det nærmeste jeg fant, er {documents}.',
       },
       instructionsInAnswer: true,
       vocabulary: kaVocabulary(),
@@ -261,7 +348,7 @@ describe('techniques', () => {
     }).agents;
 
     expect(research).toMatchObject({
-      instructions: expect.stringMatching(/Kudos[\s\S]*\n\nSvar kort\.$/),
+      instructions: expect.stringMatching(/tjenesten har[\s\S]*\n\nSvar kort\.$/),
       instructionsInAnswer: true,
       synthesisMaxTokens: 4000,
       strictAnswers: true,
@@ -454,7 +541,7 @@ describe('techniques', () => {
     expect(value.agents.research).toMatchObject({
       ablate: ['read-signal-eval', 'sufficiency-gate'],
       verification: 'final',
-      noAnswerText: 'Kildene i Kudos dekker ikke dette.',
+      noAnswerText: 'Kildene dekker ikke dette.',
     });
     expect(value.config).toEqual({
       flow: 'ka-svar@1',

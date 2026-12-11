@@ -28,14 +28,24 @@ const digdirTechniques: Record<string, Plain> = {
       line: 'Answers fast or thoroughly, shows a plan for broad questions and can rewrite the answer.',
     },
   },
+  'ka-agent': {
+    nb: {
+      name: 'Agent med kontroll',
+      line: 'Agent som søker, leser og svarer med kilder, og kontrollerer påstandene før svaret.',
+    },
+    en: {
+      name: 'Agent with checks',
+      line: 'An agent that searches, reads and answers with sources, and checks the claims before the answer.',
+    },
+  },
   'ka-svar': {
     nb: {
       name: 'KA-svar',
-      line: 'Svarer med kontrollerte kilder, slik Kunnskapsassistenten gjør.',
+      line: 'Søker og leser kort, og svarer med kontrollerte kilder.',
     },
     en: {
       name: 'KA answer',
-      line: 'Answers with checked sources, the way Kunnskapsassistenten does.',
+      line: 'Searches and reads briefly, and answers with checked sources.',
     },
   },
   'fact-check': {
