@@ -167,6 +167,7 @@ import {
 } from './config-store.js';
 import type { DatasetDrops } from './dataset-drops.js';
 import { withDocumentScope } from './document-scope.js';
+import { withLeftOutDocuments } from './left-out.js';
 import { mayUseModels, withModelAdmission } from './lockdown.js';
 import { outsideRun } from './outside-run.js';
 import { operationGovernance } from './operation-governance.js';
@@ -960,32 +961,38 @@ export const createRuntime = async (input: RuntimeInput) => {
       ...(input.agents ? { agents: input.agents } : {}),
     }),
   ].map((strategy) =>
-    withDocumentScope(
+    withLeftOutDocuments(
       (dataset) => knowledge.resolve(dataset),
-      wrap(
-        withHooks(
-          withSourcesSetting(
-            settings,
-            withGuarantees(
-              guardStrategy(withFollowUps(withSettings(settings, strategy), undefined, heldBack), {
-                decisions: true,
-                rules: ruleHooks,
-                answerLanguage: async (ctx, request, config, question) =>
-                  answerLanguageFor(
-                    settings,
-                    ctx,
-                    request,
-                    config,
-                    question,
-                    await preferences.of(ctx.tenant, ctx.principal),
-                  ),
-                houseStyle: (ctx, _request, config, language) =>
-                  houseStyleFor(settings, ctx, config, language),
-              }),
-              guarantees,
+      withDocumentScope(
+        (dataset) => knowledge.resolve(dataset),
+        wrap(
+          withHooks(
+            withSourcesSetting(
+              settings,
+              withGuarantees(
+                guardStrategy(
+                  withFollowUps(withSettings(settings, strategy), undefined, heldBack),
+                  {
+                    decisions: true,
+                    rules: ruleHooks,
+                    answerLanguage: async (ctx, request, config, question) =>
+                      answerLanguageFor(
+                        settings,
+                        ctx,
+                        request,
+                        config,
+                        question,
+                        await preferences.of(ctx.tenant, ctx.principal),
+                      ),
+                    houseStyle: (ctx, _request, config, language) =>
+                      houseStyleFor(settings, ctx, config, language),
+                  },
+                ),
+                guarantees,
+              ),
             ),
+            { hooks: hookRuntime.forContext, invoke: hookRuntime.invoke },
           ),
-          { hooks: hookRuntime.forContext, invoke: hookRuntime.invoke },
         ),
       ),
     ),

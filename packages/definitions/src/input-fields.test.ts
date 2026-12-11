@@ -104,6 +104,12 @@ describe('service input fields', () => {
     ]);
   });
 
+  it('refuses leftOut as a field id: it carries the documents a question leaves out', () => {
+    expect(errorsOf([{ id: 'leftOut', label: 'Utelatt', kind: 'text' }])).toEqual([
+      { path: 'spec.input.fields[0].id', message: 'leftOut is reserved for the platform' },
+    ]);
+  });
+
   it('rejects ids that cannot be read as input.<id> in a step flow', () => {
     expect(errorsOf([{ id: 'Mål-år', label: 'År', kind: 'year' }])[0]?.path).toBe(
       'spec.input.fields[0].id',

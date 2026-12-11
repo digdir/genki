@@ -29,6 +29,8 @@ A playground run whose model or step fails answers `502` as `application/problem
 
 A playground run on a published version that no longer fits the platform, for example one whose strategy version is gone, answers `422` with `type: urn:genai:problem:definition-outdated`, `setup`, `service`, `version`, `latestVersion` and the validation `errors`. The title names the first problem and points to the newest version, in bokmål or English.
 
+A playground run takes `leftOut`, ids of documents the reader's filter keeps that the person took out, with the limits of `genai_left_out` (at most 500 different ids, each 1 to 200 characters once trimmed and not blank); the run leaves them out of every search as `genai_left_out` does for a question, else `400`.
+
 A playground result carries `figures` when the run's tools gave data to show, at most 5 and read as `/v1` reads them, so the answer's «(figur N)» points at figure N ([ADR 0085](../adr/0085-figures-come-from-a-tools-data.md)). The streamed `result` event carries the same.
 
 ## Playground changes on top of a service version

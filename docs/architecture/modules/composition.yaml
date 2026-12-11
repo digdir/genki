@@ -9,8 +9,8 @@ packages:
   - '@genai/composition'
 summary: Builds the kernel and its registries from config and stores, for the API and the worker alike.
 description: One runtime builder that both composition roots call. It builds the model, knowledge,
-  rerank, embedding and tool routers, wraps every service strategy in settings, guardrails, hooks and
-  document scope, applies the catalogs stored as config entries, compiles published services into
+  rerank, embedding and tool routers, wraps every service strategy in settings, guardrails, hooks,
+  document scope and left-out documents, applies the catalogs stored as config entries, compiles published services into
   capabilities with the platform cost limits and quarantines the ones that fail. The API adds HTTP,
   admin modules and platform strategies on top; the worker runs triggers on the same kernel.
 responsibilities:
@@ -19,6 +19,7 @@ responsibilities:
   - Create the one model gate, with lockdown admission, plug-in egress guards and the log for calls
     outside a run (outside-run:<tenant>:<day>)
   - Wrap every service strategy in settings, guardrails, hooks and document scope
+  - Leave the documents a question took out of its filter's selection out of every dataset search
   - Run the raw tier, an operator's descriptor call as a kernel task of its own, in test only, on
     synthetic data with every PII category masked (ADR 0047)
   - Keep the maturity of each operation kind per environment, set by one operator and audited, and the
@@ -50,6 +51,7 @@ files:
   - packages/composition/src/hook-runtime.ts
   - packages/composition/src/settings-runtime.ts
   - packages/composition/src/document-scope.ts
+  - packages/composition/src/left-out.ts
   - packages/composition/src/boot-guard.ts
   - packages/composition/src/outside-run.ts
   - packages/composition/src/operation-try.ts

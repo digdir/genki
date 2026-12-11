@@ -615,6 +615,8 @@ export const batchRuns = (deps: ModuleDeps, leaseOptions: LeaseOptions = {}) => 
       dataset: string;
       filters: Record<string, FilterValue>;
       documents?: string[];
+      /** Documents of the selection the person took out, as a question's `genai_left_out`. */
+      leftOut?: string[];
       prompt?: string;
       input?: Record<string, unknown>;
       sample?: boolean;
@@ -645,6 +647,8 @@ export const batchRuns = (deps: ModuleDeps, leaseOptions: LeaseOptions = {}) => 
       if (error instanceof BatchProblem) throw error;
       throw new BatchProblem(422, messageOf(error), 'filters');
     }
+    const leftOut = new Set(body.leftOut);
+    docs = docs.filter((d) => !leftOut.has(d.id));
     const found = docs.length;
     let excluded: BatchExclusions | undefined;
     if (!body.documents) {

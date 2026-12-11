@@ -209,6 +209,20 @@ describe('@genai/client requests', () => {
     expect(answer.conversationId).toBe('k1');
   });
 
+  it('sends the documents the person left out as genai_left_out beside the filter, and nothing for none', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', apiKey: 'k', fetch: fetchFn });
+    const filters = { fields: [selection('type', ['Evaluering'])] };
+
+    await client.ask({ service: 'ka__default', question: 'Hva?', filters, leftOut: ['16334'] });
+    await client.ask({ service: 'ka__default', question: 'Hva?', filters, leftOut: [] });
+
+    expect(bodyOf(calls[0])).toMatchObject({ filters, genai_left_out: ['16334'] });
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_left_out');
+  });
+
   it('maps the sources to one document each with indexed excerpts and the task id', async () => {
     const { fetchFn } = recording(
       () =>

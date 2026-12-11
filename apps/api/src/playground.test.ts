@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { FIGURES_MIME, type Principal } from '@genai/contracts';
+import { FIGURES_MIME, maxLeftOut, maxLeftOutId, type Principal } from '@genai/contracts';
 import {
   InMemoryDefinitionStore,
   platformSettings,
@@ -1796,6 +1796,84 @@ describe('playground changes on top of a service version', () => {
     expect(res.status).toBe(200);
     expect(searched).toContain('digdir/public-docs');
     expect(searched).not.toContain('digdir/kudos');
+  });
+
+  it("leaves the documents the reader took out of the filter's selection out of the run's search, each id trimmed and sent once", async () => {
+    const { platform, run, search } = await boot();
+    await platform.definitions.publish(ragService('svar'), 'test', 'første');
+
+    const res = await run({
+      setup: { service: { id: 'svar', version: 1 }, output: 'text' },
+      input: { text: 'Hei' },
+      leftOut: ['330296', ' 16334 ', '330296'],
+    });
+    const kudos = search.searches().filter((s) => s.dataset === 'digdir/kudos');
+
+    expect(res.status).toBe(200);
+    expect(kudos.length).toBeGreaterThan(0);
+    for (const s of kudos)
+      expect(s.filters).toMatchObject({ doc_num: { not: ['330296', '16334'] } });
+  });
+
+  it("leaves the documents the reader took out of the filter's selection out of every search of a step flow too", async () => {
+    const { platform, run, search } = await boot();
+    const searchingFlow = {
+      apiVersion: 'genai/v1',
+      kind: 'StepFlow',
+      metadata: { tenant, id: 'sok-flyt', name: 'Søkeflyt' },
+      spec: {
+        purpose: 'Søker',
+        steps: [{ id: 'sok', block: 'retrieve@1', input: { query: '{{input.query}}' } }],
+      },
+    };
+    const base = service('flyt', 'Svar på bokmål.');
+    await platform.definitions.publish(searchingFlow, 'test', 'første');
+    await platform.definitions.publish(
+      {
+        ...base,
+        spec: {
+          ...base.spec,
+          strategy: { id: 'step-flow', version: 1, config: { flow: 'sok-flyt@1' } },
+          knowledge: { datasets: [{ dataset: 'digdir/kudos' }] },
+        },
+      },
+      'test',
+      'første',
+    );
+
+    const res = await run({
+      setup: { service: { id: 'flyt', version: 1 }, output: 'text' },
+      input: { text: 'Hva står i tildelingsbrevet?' },
+      leftOut: ['330296'],
+    });
+    const kudos = search.searches().filter((s) => s.dataset === 'digdir/kudos');
+
+    expect(res.status).toBe(200);
+    expect(kudos.length).toBeGreaterThan(0);
+    for (const s of kudos) expect(s.filters).toMatchObject({ doc_num: { not: ['330296'] } });
+  });
+
+  it(`refuses more than ${maxLeftOut} left-out documents, an empty or blank one, one that is not text and a list that is not one, in the playground before any search, as one error at leftOut`, async () => {
+    const { platform, run, search } = await boot();
+    await platform.definitions.publish(ragService('svar'), 'test', 'første');
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `d${i}`);
+
+    for (const leftOut of [ids(maxLeftOut + 1), [''], ['  '], [1], 'abc']) {
+      const res = await run({
+        setup: { service: { id: 'svar', version: 1 }, output: 'text' },
+        input: { text: 'Hei' },
+        leftOut,
+      });
+
+      expect(res.status, JSON.stringify(leftOut).slice(0, 20)).toBe(400);
+      expect(res.body.errors).toEqual([
+        {
+          path: 'leftOut',
+          message: `leftOut is a list of at most ${maxLeftOut} document ids of 1 to ${maxLeftOutId} characters`,
+        },
+      ]);
+    }
+    expect(search.searches()).toEqual([]);
   });
 
   it('refuses a dataset another tenant owns on top of a service version, before any search or model call', async () => {

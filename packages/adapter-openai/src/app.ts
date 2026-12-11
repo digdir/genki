@@ -45,6 +45,7 @@ import {
   type CitedAnswer,
 } from './plan-refine.js';
 import { readKeep } from './keep.js';
+import { readLeftOut } from './left-out.js';
 import { bodyLimit } from 'hono/body-limit';
 import {
   answerOf,
@@ -1145,6 +1146,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     if (askedPlan.plan) query = planQuery(query, askedPlan.plan);
     const askedKeep = readKeep(body);
     if ('error' in askedKeep) return fail(c, 'invalid_keep', askedKeep.error, 400);
+    const askedLeftOut = readLeftOut(body);
+    if ('error' in askedLeftOut) return fail(c, 'invalid_left_out', askedLeftOut.error, 400);
     const followUps = body[followUpsField] === true ? (true as const) : undefined;
     const askedMode = readMode(body);
     if ('error' in askedMode) return fail(c, askedMode.code, askedMode.error, 400);
@@ -1283,6 +1286,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         data: {
           ...withoutSteering(values),
           ...(askedKeep.keep ? { keep: askedKeep.keep } : {}),
+          ...(askedLeftOut.leftOut
+            ? { leftOut: { documents: askedLeftOut.leftOut, ...askedDatasetOf(body) } }
+            : {}),
           query,
           history,
           ...(askOverrides === undefined ? {} : { overrides: askOverrides }),
@@ -2280,6 +2286,14 @@ const sourcesBundle = (parts: Part[], locale: Locale = 'nb') => {
   const { cited, retrieved } = answerSourcesOf(parts);
   const bundle = citationBundle(cited, sourcesOf(parts), locale);
   return retrieved ? { citations: [], sources: bundle.sources } : bundle;
+};
+
+/** The dataset a question names with `tenant` and `dataset_config_key`, checked by `datasetScope`. */
+const askedDatasetOf = (body: Record<string, unknown>): { dataset?: string } => {
+  const { tenant, dataset_config_key: key } = body;
+  return typeof tenant === 'string' && typeof key === 'string' && tenant && key
+    ? { dataset: `${tenant}/${key}` }
+    : {};
 };
 
 const datasetScope = (body: Record<string, unknown>, entry: ModelEntry): string | undefined => {
