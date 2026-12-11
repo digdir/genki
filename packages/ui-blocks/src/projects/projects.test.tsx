@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { InLocale } from '@genai/i18n/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OwnDocument } from '../documents/Documents.js';
 import type { ThreadItem } from '../threads/types.js';
@@ -250,6 +251,21 @@ describe('the project form', () => {
     expect(counter()?.getAttribute('data-over')).toBe(
       'Målet er for langt. Kort det ned med %d tegn.',
     );
+  });
+
+  it('counts the goal in English with the number on its own, so one is never «1 characters»', () => {
+    const { container } = render(
+      <InLocale locale="en">
+        <ProjectForm onSubmit={async () => undefined} onCancel={() => {}} />
+      </InLocale>,
+    );
+    fireEvent.change(screen.getByLabelText('What is the goal of the project?'), {
+      target: { value: 'x'.repeat(3999) },
+    });
+    // Designsystemet puts the number where %d stands and has no plural forms.
+    const counter = container.querySelector('[data-field="counter"]');
+    expect(counter?.getAttribute('data-under')).toBe('Characters left: %d');
+    expect(counter?.getAttribute('data-over')).toBe('The goal is too long. Characters to cut: %d.');
   });
 
   it('offers the newest threads in no project and moves the picked ones in', async () => {

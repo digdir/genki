@@ -140,8 +140,8 @@ export const enProjects = {
     one: 'The goal can have at most {count} character.',
     other: 'The goal can have at most {count} characters.',
   },
-  goalLeft: '%d characters left',
-  goalOver: 'The goal is too long. Shorten it by %d characters.',
+  goalLeft: 'Characters left: %d',
+  goalOver: 'The goal is too long. Characters to cut: %d.',
   existing: 'Threads you already have',
   optional: 'Optional',
   existingHint:
