@@ -117,6 +117,14 @@ else
   failed=1
 fi
 
+echo "apps image: runs as uid 101, not root"
+if [ "$(docker exec "$name-apps" id -u)" = 101 ]; then
+  echo "ok: uid 101"
+else
+  echo "FAILED: the apps image does not run as uid 101" >&2
+  failed=1
+fi
+
 if [ "$failed" -ne 0 ]; then
   docker logs "$name-apps" >&2
   exit 1

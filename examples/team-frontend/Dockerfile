@@ -4,7 +4,12 @@ WORKDIR /app
 COPY package.json tsconfig.json genki.ts i18n.ts app.ts ./
 RUN npm install --no-save --ignore-scripts --no-audit --no-fund typescript@6.0.3 && npx tsc -p .
 
-FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+FROM nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e
+# Run as nginx (uid 101), as nginx-unprivileged did: its last build is 1.31.7, behind nginx's own image.
+RUN sed -i -e '/^user /d' -e 's#^pid .*#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf && \
+    sed -i '/^http {/a \    client_body_temp_path /tmp/client_temp;\n    proxy_temp_path /tmp/proxy_temp;\n    fastcgi_temp_path /tmp/fastcgi_temp;\n    uwsgi_temp_path /tmp/uwsgi_temp;\n    scgi_temp_path /tmp/scgi_temp;' /etc/nginx/nginx.conf && \
+    chown -R 101:0 /var/cache/nginx /etc/nginx && chmod -R g+w /var/cache/nginx /etc/nginx
+USER 101
 COPY --chmod=755 defaults.envsh /docker-entrypoint.d/15-defaults.envsh
 COPY default.conf.template /etc/nginx/templates/default.conf.template
 COPY index.html styles.css /usr/share/nginx/html/
