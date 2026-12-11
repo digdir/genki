@@ -9,12 +9,12 @@ packages:
   - '@genai/client'
 summary: A small typed TypeScript client for the frontend contract, for Node and browsers.
 description: Wraps the OpenAI-compatible /v1 API with its documented extensions (conversations,
-  filters, per-document sources, live streaming with retract), conversations, facets, datasets and
+  filters, per-document sources, live streaming with retract), conversations, facets, document lists, datasets and
   feedback. No runtime dependencies. A reusable contract suite runs the same checks against any
   platform instance (docs/frontend-contract.md).
 responsibilities:
   - Ask, stream and retract, with the citation rule applied
-  - Conversations, facets, datasets and feedback calls
+  - Conversations, facets, document lists, datasets and feedback calls
   - Reusable frontend contract suite
 files:
   - packages/client/src/client.ts

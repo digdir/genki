@@ -1,4 +1,5 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
+import { maxDocumentQueryLength } from '@genai/port-knowledge';
 import type { PlatformModuleFactory } from './platform-modules.js';
 import { keptDocumentRoutes } from './openapi/kept-documents.js';
 import { memoryRoutes } from './openapi/memory.js';
@@ -102,10 +103,14 @@ const DatasetFilter = z.object({
 const ServiceDataset = z
   .object({
     id: z.string().describe('The dataset id, as in `/api/datasets/{id}`.'),
-    tenant: z.string().describe('The owner tenant: `tenant` for `/api/facets` and the ask body.'),
+    tenant: z
+      .string()
+      .describe('The owner tenant: `tenant` for `/api/facets`, `/api/documents` and the ask body.'),
     'dataset-config-key': z
       .string()
-      .describe('`dataset-config-key` for `/api/facets`, `dataset_config_key` in the ask body.'),
+      .describe(
+        '`dataset-config-key` for `/api/facets` and `/api/documents`, `dataset_config_key` in the ask body.',
+      ),
     filters: z.array(DatasetFilter),
   })
   .openapi('ServiceDataset');
@@ -1194,6 +1199,68 @@ export const frontendRoutes: RouteConfig[] = [
       400: frontendProblem('invalid_request'),
       401: frontendProblem('Invalid or missing credentials'),
       403: frontendProblem('dataset_not_authorized'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/api/documents',
+    summary: 'The documents a filter keeps, a page at a time',
+    request: {
+      query: z.object({
+        tenant: z.string(),
+        'dataset-config-key': z.string(),
+        filter: z.string().optional().describe('JSON, same shape as `filters` in a chat request.'),
+        q: z
+          .string()
+          .max(maxDocumentQueryLength)
+          .optional()
+          .describe(
+            "Keeps the documents whose title, or a value of one of the dataset's declared filter fields other than the document id (`doc_num`), such as the organisation, holds this text, ignoring case. Surrounding spaces are ignored.",
+          ),
+        limit: z
+          .string()
+          .optional()
+          .openapi({ example: '25' })
+          .describe('1 to 100; 50 when left out.'),
+        offset: z
+          .string()
+          .optional()
+          .openapi({ example: '25' })
+          .describe('A multiple of `limit`, at most 100000; 0 when left out.'),
+      }),
+    },
+    responses: {
+      200: json(
+        z.object({
+          documents: z.array(
+            z.object({
+              id: z.string(),
+              title: z.string().optional(),
+              url: z.string().optional(),
+              fields: z
+                .record(z.string(), z.unknown())
+                .describe(
+                  "Only the dataset's declared filter fields, such as the organisation and the year.",
+                ),
+            }),
+          ),
+          total: z
+            .number()
+            .int()
+            .optional()
+            .describe('How many documents the filter and `q` keep, when the index counts them.'),
+          limit: z.number().int(),
+          offset: z.number().int(),
+        }),
+        'One page, in the order of the document ids',
+      ),
+      400: frontendProblem('invalid_request'),
+      401: frontendProblem('Invalid or missing credentials'),
+      403: frontendProblem(
+        'dataset_not_authorized, or forbidden for a member who neither manages the organisation’s datasets or services nor signs in through a frontend registered for it',
+      ),
+      501: frontendProblem('documents_not_supported'),
+      502: frontendProblem('documents_unavailable'),
     },
   }),
   createRoute({

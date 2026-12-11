@@ -2386,7 +2386,7 @@ const documentRoutes: RouteConfig[] = [
           .string()
           .optional()
           .describe(
-            `Searches document titles, at most ${maxDocumentQueryLength} characters, when listing.query is true; for failed and pending documents it matches the id or file name`,
+            `Searches the documents, at most ${maxDocumentQueryLength} characters, when listing.query is true: on the knowledge database their titles and the values of the dataset's declared filter fields other than the document id; for failed and pending documents it matches the id or file name`,
           ),
         sort: z
           .enum(documentSortKeys)
@@ -2435,7 +2435,9 @@ const documentRoutes: RouteConfig[] = [
                 query: z.boolean(),
                 sort: z.array(z.enum(documentSortKeys)),
               })
-              .describe('What the engine can do with the list: search titles, and the sort keys'),
+              .describe(
+                'What the engine can do with the list: search it, and the sort keys; no built-in engine sorts yet',
+              ),
             query: z.string().optional(),
             sort: z
               .object({ key: z.enum(documentSortKeys), order: z.enum(['asc', 'desc']) })
