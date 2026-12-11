@@ -102,6 +102,21 @@
     border-radius: var(--genai-threads-thread-border-radius, var(--ds-border-radius-xl));
     text-decoration: none;
   }
+  /* The title and, for an answer not yet seen, its dot at the line's end. */
+  .uib-threads-thread-line {
+    display: flex;
+    align-items: center;
+    gap: var(--genai-threads-done-gap, var(--ds-size-2));
+    min-inline-size: 0;
+  }
+  .uib-threads-thread-line > .uib-threads-thread-title {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+  .uib-threads-done {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
   /* One line: titles are the person's own questions; the box shows the rest. */
   .uib-threads-thread-title {
     overflow: hidden;
@@ -268,13 +283,14 @@
     border-radius: var(--genai-threads-thread-border-radius, var(--ds-border-radius-xl));
   }
 
-  /* Pinned to neutral, as the board draws it: a list to read, not a column of links. */
+  /* Pinned to neutral, as the board draws it: a list to read, not a column of links. A size under
+     the body's, so a title on its one line shows more of the question before its «…». */
   .uib-threads[data-variant='nav'] .uib-threads-thread {
     padding: var(--genai-threads-thread-padding-block, var(--ds-size-1))
       var(--genai-threads-thread-padding-inline, var(--ds-size-3));
     border-radius: var(--genai-threads-thread-border-radius, var(--ds-border-radius-xl));
     color: var(--genai-threads-thread-color, var(--ds-color-neutral-text-default));
-    font-size: var(--genai-threads-thread-font-size, var(--ds-font-size-3));
+    font-size: var(--genai-threads-thread-font-size, var(--ds-font-size-2));
     line-height: var(--genai-threads-thread-line-height, var(--ds-line-height-md));
   }
 

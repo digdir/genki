@@ -155,7 +155,8 @@ const oneColumnTicks = {
 const nextSideWidth = 252;
 const nextToolsWidth = 482;
 const toolsFloor = 336;
-const filterWidth = 280;
+// kunnskapsassistenten#263's 280 and a size-8 more, so the filter's fields have room.
+const filterWidth = 312;
 
 export interface ShellSizes {
   primaryWidth?: number | undefined;

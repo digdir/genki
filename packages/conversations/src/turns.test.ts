@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryConversationStore } from './store.js';
 import { activeBranch } from './branches.js';
-import { conversationTurns } from './turns.js';
+import { conversationTurns, titleOf } from './turns.js';
 import { userKey } from './routes.js';
 
 const key: Principal = {
@@ -82,6 +82,15 @@ describe('conversation turns for MCP', () => {
         { role: 'assistant', text: 'Svar' },
       ],
     });
+  });
+
+  it('titles a thread with a whole question of up to 120 characters, and cuts a longer one with «…»', () => {
+    const question = 'Hvordan har Digdirs lønnsutgifter utviklet seg fra 2020 til 2024?';
+    expect(titleOf(question)).toBe(question);
+    const long = 'ord '.repeat(40).trim();
+    const title = titleOf(long);
+    expect(title.length).toBeLessThanOrEqual(120);
+    expect(title.endsWith('…')).toBe(true);
   });
 
   it('stores the question when the conversation cannot be titled from it', async () => {

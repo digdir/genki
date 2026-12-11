@@ -188,3 +188,11 @@ describe('the Threads markup', () => {
     },
   );
 });
+
+describe('the rows in the design’s thread list', () => {
+  it('draw a title at a size under the body’s, so one line shows more of the question', () => {
+    expect(css).toMatch(
+      /\.uib-threads\[data-variant='nav'\] \.uib-threads-thread \{[^}]*font-size: var\(--genai-threads-thread-font-size, var\(--ds-font-size-2\)\)/,
+    );
+  });
+});

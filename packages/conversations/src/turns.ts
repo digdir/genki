@@ -93,7 +93,8 @@ const turnOwner = (
     : { owner: { tenant, user }, userId: caller.principal.subject };
 };
 
-const maxTitle = 60;
+// A whole question fits; the title row cuts it to its room, this only stops a pasted page.
+const maxTitle = 120;
 
 export const titleOf = (text: string) => {
   const line = text.trim().split('\n')[0]?.trim() ?? '';

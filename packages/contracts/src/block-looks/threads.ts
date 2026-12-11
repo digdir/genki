@@ -40,6 +40,7 @@ export const threadsLook = {
     '--genai-threads-menu-size': { type: 'size', default: 'size.8' },
     '--genai-threads-meta-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-threads-meta-font-size': { type: 'fontSize', default: 'font-size.1' },
+    '--genai-threads-done-gap': { type: 'size', default: 'size.2' },
     '--genai-threads-meta-gap': { type: 'size', default: 'size.2' },
     '--genai-threads-new-band-background': {
       type: 'surfaceColor',
@@ -81,7 +82,7 @@ export const threadsLook = {
     '--genai-threads-signed-in-padding-block-start': { type: 'size', default: 'size.4' },
     '--genai-threads-thread-border-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-threads-thread-color': { type: 'textColor', default: 'color.neutral.text-default' },
-    '--genai-threads-thread-font-size': { type: 'fontSize', default: 'font-size.3' },
+    '--genai-threads-thread-font-size': { type: 'fontSize', default: 'font-size.2' },
     '--genai-threads-thread-hover-background': {
       type: 'surfaceColor',
       default: 'color.neutral.surface-hover',

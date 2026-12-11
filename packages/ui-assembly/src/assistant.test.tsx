@@ -1673,8 +1673,8 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
         document
           .querySelector<HTMLElement>('.uib-shell')
           ?.style.getPropertyValue('--uib-shell-primary-width');
-      // The threads with the filter's panel in their card, 252 + 280 (kunnskapsassistenten#263).
-      expect(width()).toBe('532px');
+      // The threads with the filter's panel in their card, 252 + 312 (kunnskapsassistenten#263).
+      expect(width()).toBe('564px');
       fireEvent.click(
         within(menu() as HTMLElement).getByRole('link', { name: 'Innstillinger', hidden: true }),
       );
@@ -2368,7 +2368,7 @@ describe('the filter in the next look (dev-filter-panel)', () => {
     ).toBeTruthy();
   });
 
-  // kunnskapsassistenten#263 and #264: the filter 280 wide by standard, the threads 252 to 400.
+  // kunnskapsassistenten#263 and #264: the filter 312 wide by standard, the threads 252 to 400.
   describe('the threads’ and the filter’s widths', () => {
     const drawWidths = (flags: string[] = [], layout = nextLayout) => {
       const kept = new Map<string, unknown>([['flags', flags]]);
@@ -2404,32 +2404,32 @@ describe('the filter in the next look (dev-filter-panel)', () => {
         ?.style.getPropertyValue('--genai-filter-checkboxes-columns');
     const shown = () => within(filterPanel()).findByRole('checkbox', { name: /^Årsrapport/ });
 
-    it('draws the filter 280 wide with its ticks in one column, and the threads 252 beside it', async () => {
+    it('draws the filter 312 wide with its ticks in one column, and the threads 252 beside it', async () => {
       drawWidths();
       await shown();
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 312px)');
       expect(columns()).toBe('1');
-      expect(edge().getAttribute('aria-valuenow')).toBe('532');
+      expect(edge().getAttribute('aria-valuenow')).toBe('564');
     });
 
-    it('lets the reader widen the threads from 252 to 400, the filter staying 280', async () => {
+    it('lets the reader widen the threads from 252 to 400, the filter staying 312', async () => {
       drawWidths();
       await shown();
-      expect(edge().getAttribute('aria-valuemin')).toBe('532');
+      expect(edge().getAttribute('aria-valuemin')).toBe('564');
       fireEvent.keyDown(edge(), { key: 'End' });
-      expect(edge().getAttribute('aria-valuenow')).toBe('680');
+      expect(edge().getAttribute('aria-valuenow')).toBe('712');
       fireEvent.keyDown(edge(), { key: 'ArrowRight', shiftKey: true });
-      expect(edge().getAttribute('aria-valuenow')).toBe('680');
+      expect(edge().getAttribute('aria-valuenow')).toBe('712');
       fireEvent.keyDown(edge(), { key: 'Home' });
-      expect(edge().getAttribute('aria-valuenow')).toBe('532');
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
+      expect(edge().getAttribute('aria-valuenow')).toBe('564');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 312px)');
     });
 
     it('draws the same for a reader who had turned on the old trial «compact-filter»', async () => {
       drawWidths(['compact-filter']);
       await shown();
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
-      expect(edge().getAttribute('aria-valuenow')).toBe('532');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 312px)');
+      expect(edge().getAttribute('aria-valuenow')).toBe('564');
     });
 
     it('keeps the threads alone between 252 and 400 where there is no filter beside them', async () => {
@@ -4850,7 +4850,7 @@ describe('Kilder in the next look', () => {
     });
     await showKilder();
     const shell = document.querySelector<HTMLElement>('.uib-shell');
-    expect(shell?.style.getPropertyValue('--uib-shell-primary-width')).toBe(`${300 + 280}px`);
+    expect(shell?.style.getPropertyValue('--uib-shell-primary-width')).toBe(`${300 + 312}px`);
     expect(shell?.style.getPropertyValue('--uib-shell-main-max-width')).toBe('960px');
     const edge = screen.getByRole('separator', { name: 'Endre bredde på verktøypanelet' });
     expect(edge.getAttribute('aria-valuenow')).toBe('320');
