@@ -78,8 +78,8 @@ const accentPins = [
   '--genai-sources-cited-background',
   '--genai-sources-cited-color',
 ];
-// The disclaimer is grey in kunnskapsassistenten whatever the host's family.
-const neutralPins = ['--genai-sources-disclaimer-color'];
+// The disclaimer and the excerpt bar's ground are neutral whatever the host's family.
+const neutralPins = ['--genai-sources-disclaimer-color', '--genai-sources-ex-nav-background'];
 const warningPins = [
   '--genai-sources-mark-background',
   '--genai-sources-mark-color',
@@ -211,7 +211,7 @@ describe('the lint', () => {
 describe('the Sources styles', () => {
   const flat = sheets.find((sheet) => sheet.path === 'sources/sources.css')?.flat ?? '';
 
-  it('follow the host’s colour family, but for the fifteen deliberate pins', () => {
+  it('follow the host’s colour family, but for the sixteen deliberate pins', () => {
     const uses = genaiUses(flat);
     const pinned = uses
       .filter((use) =>
