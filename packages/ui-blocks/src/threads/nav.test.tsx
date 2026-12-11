@@ -91,10 +91,11 @@ describe('the design’s list, `variant="nav"`', () => {
     expect(row('Retningslinjer for generativ KI').getAttribute('aria-labelledby')).toBeTruthy();
   });
 
-  it('draws «Ny tråd» as its words alone, with no icon', () => {
+  it('draws «Ny tråd» with a plus before its words', () => {
     draw({ variant: 'nav' });
     expect(newThread().textContent).toBe('Ny tråd');
-    expect(newThread().querySelector('svg')).toBeNull();
+    expect(newThread().firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(newThread().querySelectorAll('svg')).toHaveLength(1);
   });
 
   it('keeps «Ny tråd» in a row of its own above the list, which the list scrolls under', () => {

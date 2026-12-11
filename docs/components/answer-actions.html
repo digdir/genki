@@ -40,8 +40,8 @@
             <dl class="facts">
               <dt>UI name</dt>
               <dd>
-                «Kopier» with «Kun svaret», «Svaret med kildeliste» and «Lenke til tråden»; «Nyttig»
-                and «Ikke nyttig»
+                «Kopier» with «Kun svaret», «Svaret med kildeliste» and «Lenke til tråden»; «Svaret
+                var nyttig» and «Svaret var ikke nyttig»; the dialog «Tilbakemelding»
               </dd>
               <dt>Sits in</dt>
               <dd>The last row of the answer</dd>
@@ -92,12 +92,22 @@
                 the app has no link to give.
               </li>
               <li>
-                <strong>Feedback</strong>, after genki's hosted assistant: a thumb up, «Nyttig», and
-                a thumb down, «Ikke nyttig», first in the row as icons, which send the rating on the
-                click; then, under the row, optional reasons for a no, a comment, «Send» and «Hopp
-                over». Off unless the app asks for it with <code>feedback</code>:
-                kunnskapsassistenten took the feedback under each answer out on 6 October 2026,
-                because it adds a lot of noise under every answer, and has it to be rethought.
+                <strong>Feedback</strong>, after genki's hosted assistant: a thumb up, «Svaret var
+                nyttig», and a thumb down, «Svaret var ikke nyttig», first in the row as icons,
+                which send the rating on the click; then, under the row, optional reasons for a no,
+                a comment, «Send» and «Hopp over». Off unless the app asks for it with
+                <code>feedback</code>: kunnskapsassistenten took the feedback under each answer out
+                on 6 October 2026, because it adds a lot of noise under every answer, and has it to
+                be rethought.
+              </li>
+              <li>
+                <strong>Feedback in a dialog</strong>, <code>feedbackForm: 'dialog'</code>, as the
+                dev boards draw it (dev-tilbakemelding-1-rad and -2-dialog): a thumb sends the
+                rating and opens «Tilbakemelding», Designsystemet's <code>Dialog</code>, with
+                «Fortell oss mer» marked «Valgfritt», «Send» and «Avbryt». For a no, the reasons
+                stand above «Fortell oss mer» as «Hva var galt?», marked «Valgfritt»: the same chips
+                as under the row, sent the same way. «Takk for tilbakemeldingen!» stands beside the
+                thumbs once the dialog is closed. The hosted assistant's next look uses it.
               </li>
               <li><strong>Both</strong>, in one row: the thumbs, then «Kopier».</li>
               <li>
@@ -142,7 +152,11 @@
                 comment, and again in full when they are sent or the rating changes; the platform
                 keeps the latest feedback on a run, so the app sends each one as it comes.
                 <code>feedbackStatus</code> is <code>'sending'</code>, <code>'sent'</code> or
-                <code>'failed'</code>. The form scrolls into sight once when the person opens it.
+                <code>'failed'</code>. The form under the row scrolls into sight once when the
+                person opens it; the dialog does not scroll. <code>feedbackForm</code> is
+                <code>'inline'</code>, under the row, or <code>'dialog'</code>.
+                <code>serviceName</code> is the service the thanks under the row names, «tjenesten»
+                without it.
               </li>
               <li>
                 <code>saveProjects</code>, <code>onSaveToProject(projectId)</code> and
@@ -189,7 +203,8 @@
               and reads every token through its own variable, with the token as the fallback. Set
               one on any ancestor to change that detail only. Eight are pinned to neutral on
               purpose, as kunnskapsassistenten and the hosted assistant draw them: the helper text,
-              the rule above the feedback, and the form's ground and field.
+              the rule above the feedback, and the form's ground and field. The dialog's «Send» and
+              «Avbryt» are accent, as the dev board draws them, whatever colour the row has.
             </p>
             <table>
               <thead>
@@ -203,12 +218,18 @@
                 <tr>
                   <td><code>--genai-answer-actions-comment-background</code></td>
                   <td><code>--ds-color-neutral-background-default</code></td>
-                  <td>the comment field's ground</td>
+                  <td>
+                    the comment field's ground under the row; the dialog's field keeps
+                    Designsystemet's
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-comment-radius</code></td>
                   <td><code>--ds-border-radius-xl</code></td>
-                  <td>the corners of the comment field</td>
+                  <td>
+                    the corners of the comment field under the row; the dialog's field keeps
+                    Designsystemet's
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-counter-color</code></td>
@@ -238,27 +259,30 @@
                 <tr>
                   <td><code>--genai-answer-actions-form-actions-gap</code></td>
                   <td><code>--ds-size-2</code></td>
-                  <td>space between «Send» and «Hopp over»</td>
+                  <td>space between «Send» and «Hopp over», or «Send» and «Avbryt»</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-form-background</code></td>
                   <td><code>--ds-color-neutral-background-tinted</code></td>
-                  <td>the form's ground</td>
+                  <td>the ground of the form under the row; the dialog keeps its own</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-form-border-radius</code></td>
                   <td><code>--ds-border-radius-xl</code></td>
-                  <td>the form's corners</td>
+                  <td>the corners of the form under the row; the dialog keeps its own</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-form-gap</code></td>
                   <td><code>--ds-size-2</code></td>
-                  <td>space between the form's parts</td>
+                  <td>
+                    space between the parts of the form under the row; the dialog has
+                    <code>--genai-answer-actions-dialog-gap</code>
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-form-padding</code></td>
                   <td><code>--ds-size-3</code></td>
-                  <td>space inside the form</td>
+                  <td>space inside the form under the row; the dialog keeps its own</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-button-radius</code></td>
@@ -315,23 +339,43 @@
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-row-gap</code></td>
-                  <td><code>--ds-size-2</code></td>
+                  <td><code>--ds-size-2</code>, <code>--ds-size-1</code> with the dialog</td>
                   <td>space between the thumbs, «Kopier» and the app's actions</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-thumbs-gap</code></td>
-                  <td><code>--ds-size-1</code></td>
+                  <td><code>--ds-size-1</code>, <code>--ds-size-0</code> with the dialog</td>
                   <td>space between the thumb up and the thumb down</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-thanks-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>space before the status beside the thumbs, after the thumbs' own gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-thanks-font-size</code></td>
+                  <td><code>--ds-font-size-1</code></td>
+                  <td>«Takk for tilbakemeldingen!» or the failure beside the thumbs</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-dialog-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>
+                    space between the reasons, the comment and the buttons in «Tilbakemelding»
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-status-color</code></td>
                   <td><code>--ds-color-neutral-text-subtle</code></td>
-                  <td>«Takk!» and the other feedback statuses</td>
+                  <td>
+                    «Takk for tilbakemeldingen!» beside the thumbs, with the dialog; a failure there
+                    and the status under the row keep their <code>ValidationMessage</code> colour
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-status-font-size</code></td>
                   <td><code>--ds-font-size-2</code></td>
-                  <td>«Takk!» and the other feedback statuses</td>
+                  <td>the thanks and the failure under the row</td>
                 </tr>
               </tbody>
             </table>
@@ -357,12 +401,16 @@
                 little as it must, and a focus ring a keyboard user sees stays in view too.
               </li>
               <li>
-                Feedback is stored for the service, not for the person, and the form says so after
-                «Send». The comment is at most 300 characters and asks for no personal data.
+                Feedback is stored for the service, not for the person. Under the row, the thanks
+                names the service it makes better, «Takk! Tilbakemeldingen din gjør
+                Kunnskapsassistenten bedre.»; the dialog thanks the person beside the thumbs. The
+                comment is at most 300 characters and asks for no personal data.
               </li>
               <li>
                 When the form closes, after «Send» or «Hopp over», focus goes to the chosen thumb,
-                so it is not lost with the button that had it.
+                so it is not lost with the button that had it. The dialog gives focus to its first
+                reason, «Feil», when it opens for a no, to «Fortell oss mer» for a yes, and back to
+                the chosen thumb when it closes.
               </li>
               <li>
                 The reasons are sent in bokmål whatever language the person reads, as genki stores
@@ -385,19 +433,37 @@
               </li>
               <li>
                 Feedback after the hosted assistant: the thumbs are icon toggle buttons named
-                «Nyttig» and «Ikke nyttig», with a <code>Tooltip</code> and
+                «Svaret var nyttig» and «Svaret var ikke nyttig», with a <code>Tooltip</code> and
                 <code>aria-pressed</code>, the icon filled when chosen; a <code>Fieldset</code> of
                 <code>Chip</code> checkboxes for a no, a <code>Textarea</code> with its count, and a
                 status line.
               </li>
               <li>
-                A click on a thumb sends the rating at once and opens the optional form; the status
-                line says «Takk!» when it is saved. «Send» sends the rating again with the reasons
-                and comment, and the form closes when they are saved. «Hopp over» closes it and
-                sends nothing more. The other thumb changes the rating and sends it with the reasons
-                and comment already sent (the reasons only for a no); the chosen thumb again sends
-                nothing, unless the last send failed. While the app sends, «Send» shows that it is
-                busy and nothing more is sent. When a send failed, the form stays for another try.
+                A click on a thumb sends the rating at once and opens the optional form, saying
+                nothing while it stays open. «Send» sends the rating again with the reasons and
+                comment, and the form closes when they are saved. «Hopp over» closes it and sends
+                nothing more. Only then does the status line thank the person, as a success
+                <code>ValidationMessage</code>; a failed send is a danger one, said at once. The
+                other thumb changes the rating and sends it with the reasons and comment already
+                sent (the reasons only for a no); the chosen thumb again sends nothing, unless the
+                last send failed. While the app sends, «Send» shows that it is busy and nothing more
+                is sent. When a send failed, the form stays for another try.
+              </li>
+              <li>
+                With <code>feedbackForm: 'dialog'</code>, a modal <code>Dialog</code> with a
+                <code>Heading</code>, a <code>Textarea</code> whose <code>Label</code> carries an
+                info <code>Tag</code>, the same count and its note on personal data, and
+                <code>Button</code>s with Aksel's paper plane and cross. For a no, the same
+                <code>Fieldset</code> of <code>Chip</code> checkboxes stands above the field, its
+                legend with the same <code>Tag</code>; a yes has none. The rating is sent on the
+                click, as under the row. «Send» sends the chosen reasons and the comment with it, in
+                the same <code>reasons</code> field and the same bokmål words as the form under the
+                row, and closes the dialog once they are saved; «Avbryt» and the close button close
+                it and send nothing more. A failed send keeps it open and says so in it as a danger
+                <code>ValidationMessage</code>, and «Send» shows that it is busy while the rating is
+                still being sent. The thanks beside the thumbs stay empty while it is open; closed
+                after a failure, they keep the danger <code>ValidationMessage</code>. The block's
+                row then has the board's spacing: the thumbs together and a size-1 to «Kopier».
               </li>
               <li>
                 The refine chips are Designsystemet's <code>Chip.Button</code> in a labelled group.

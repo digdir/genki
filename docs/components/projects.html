@@ -102,7 +102,7 @@
                 which opens the projects page, then the reader's projects, each with a folder, and
                 «Nytt prosjekt» last. The project on screen, or «Nytt prosjekt» while its form is,
                 is marked. Without the projects from the host it is one link with a folder. The
-                folded panel (V4) has «Prosjekter» as a folder under «Ny tråd».
+                folded panel has only «Ny tråd»: no «Prosjekter» folder.
               </li>
               <li>
                 <code>ProjectList</code> («Prosjektene dine»): the projects page «Prosjekter» opens:
@@ -115,7 +115,9 @@
                 prosjektet», «Hva er målet med prosjektet?» with an example goal, and «Tråder du har
                 fra før»: the five newest threads in no project, each with when it changed, a search
                 that finds older ones, and how many are picked. «Endre» opens the same form, «Endre
-                prosjektet», with the name and the goal filled in.
+                prosjektet», with the name and the goal filled in. The goal counts its characters
+                only from 500 left, and over the limit says how many to cut: «Målet er for langt.
+                Kort det ned med 12 tegn.»
               </li>
               <li>
                 <code>ProjectPage</code> (P2): the goal with «Endre», «Tråder i prosjektet» with
@@ -314,6 +316,10 @@
               <code>@layer genai.components</code> and reads every token through its own variable,
               with the token as the fallback. «Prosjekter» in the side panel is pinned to neutral,
               as the threads' rows are, and tinted in the brand's colour where the reader is.
+              Designsystemet's buttons, the form's fields and «Slette prosjektet?» take the corner
+              «Ny tråd» has, <code>--ds-border-radius-xl</code> (kunnskapsassistenten#266); the
+              composer on a project's page and «Egne dokumenter» on the page and the form keep their
+              own, as «Dine dokumenter» does.
             </p>
             <table>
               <thead>
@@ -335,6 +341,15 @@
                   <td>
                     background of «Start en tråd i prosjektet», which stays at the foot of a
                     project's page
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    corners of the buttons on the projects page, a project's page and its form, in
+                    the delete dialog and in «Legg i prosjekt», as «Ny tråd»; not the composer's,
+                    nor those of «Egne dokumenter»
                   </td>
                 </tr>
                 <tr>
@@ -381,6 +396,19 @@
                   <td><code>--genai-projects-current-color</code></td>
                   <td><code>--ds-color-text-default</code></td>
                   <td>its word and folder there</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-dialog-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    corners of «Slette prosjektet?», through Designsystemet's lg, square where the
+                    dialog fills the screen
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-field-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corners of the fields in the project's form</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-focus-offset</code></td>

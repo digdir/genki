@@ -2231,7 +2231,7 @@ export const useAssistant = ({
     reloadProjects,
     projectView: page === 'project' ? projectView : undefined,
     projectGoalInAnswers,
-    /** «Prosjekter»: the projects page, from the side panel or its icon on the rail. */
+    /** «Prosjekter»: the projects page, from the side panel. */
     showProjects: () => {
       setProjectView({ kind: 'list' });
       setPage('project');

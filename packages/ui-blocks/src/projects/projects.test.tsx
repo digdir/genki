@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { InLocale } from '@genai/i18n/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OwnDocument } from '../documents/Documents.js';
 import type { ThreadItem } from '../threads/types.js';
@@ -233,6 +234,38 @@ describe('the project form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Opprett prosjekt' }));
     expect(await screen.findByText('Navnet kan ha høyst 100 tegn.')).toBeTruthy();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('counts the characters left in the goal only from 500 left, and says how much to cut when over', () => {
+    const { container } = render(
+      <ProjectForm onSubmit={async () => undefined} onCancel={() => {}} />,
+    );
+    const goal = screen.getByLabelText('Hva er målet med prosjektet?');
+    // Designsystemet's <ds-field> writes the text from these templates in the browser.
+    const counter = () => container.querySelector('[data-field="counter"]');
+    fireEvent.change(goal, { target: { value: 'x'.repeat(3499) } });
+    expect(counter()).toBeNull();
+    fireEvent.change(goal, { target: { value: 'x'.repeat(3500) } });
+    expect(counter()?.getAttribute('data-limit')).toBe('4000');
+    expect(counter()?.getAttribute('data-under')).toBe('%d tegn igjen');
+    expect(counter()?.getAttribute('data-over')).toBe(
+      'Målet er for langt. Kort det ned med %d tegn.',
+    );
+  });
+
+  it('counts the goal in English with the number on its own, so one is never «1 characters»', () => {
+    const { container } = render(
+      <InLocale locale="en">
+        <ProjectForm onSubmit={async () => undefined} onCancel={() => {}} />
+      </InLocale>,
+    );
+    fireEvent.change(screen.getByLabelText('What is the goal of the project?'), {
+      target: { value: 'x'.repeat(3999) },
+    });
+    // Designsystemet puts the number where %d stands and has no plural forms.
+    const counter = container.querySelector('[data-field="counter"]');
+    expect(counter?.getAttribute('data-under')).toBe('Characters left: %d');
+    expect(counter?.getAttribute('data-over')).toBe('The goal is too long. Characters to cut: %d.');
   });
 
   it('offers the newest threads in no project and moves the picked ones in', async () => {

@@ -4898,6 +4898,13 @@ describe('Kilder in the next look', () => {
 
 // genki takes feedback on a run, so the host is handed the run behind the answer it is on.
 describe('feedback on an answer', () => {
+  // The next look asks for more in a dialog.
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
   const withFeedback = withSetting(state('knowledge-assistant'), 'chat', 'feedback', true).layout;
   const drawWith = (api: AssistantApi, onFeedback: (feedback: AssistantFeedback) => void) =>
     render(
@@ -4912,10 +4919,10 @@ describe('feedback on an answer', () => {
       />,
     );
   // The thumbs stand in the actions' row; the form and the status come under it, in the block.
-  const rate = async () => {
+  const rate = async (name = 'Svaret var nyttig') => {
     const thumbs = await screen.findByRole('group', { name: 'Var svaret nyttig?' });
     await act(async () => {
-      fireEvent.click(within(thumbs).getByRole('button', { name: 'Nyttig' }));
+      fireEvent.click(within(thumbs).getByRole('button', { name }));
     });
     return thumbs.closest('.uib-answer-actions') as HTMLElement;
   };
@@ -4957,8 +4964,6 @@ describe('feedback on an answer', () => {
     expect(given).toEqual([
       { answerId: expect.any(String), runId: 'task-1', rating: 'up', reasons: [], comment: '' },
     ]);
-    await within(group).findByText('Takk!');
-
     fireEvent.change(within(group).getByRole('textbox', { name: 'Kommentar (valgfritt)' }), {
       target: { value: 'Godt svar' },
     });
@@ -4973,9 +4978,25 @@ describe('feedback on an answer', () => {
       reasons: [],
       comment: 'Godt svar',
     });
-    await within(group).findByText(
-      'Takk! Tilbakemeldingen lagres for tjenesten, ikke for deg som person.',
-    );
+  });
+
+  it('thanks no one while the form under the row is still open for a comment', async () => {
+    drawWith(withRun('task-1'), () => {});
+    await ask();
+    const group = await rate();
+    expect(within(group).getByRole('textbox', { name: 'Kommentar (valgfritt)' })).toBeTruthy();
+    expect(within(group).getByRole('status').textContent).toBe('');
+  });
+
+  it('names the service the host draws in the thanks after «Send»', async () => {
+    drawWith(withRun('task-1'), () => {});
+    await ask();
+    const group = await rate();
+    await act(async () => {
+      fireEvent.click(within(group).getByRole('button', { name: 'Send' }));
+    });
+    const thanks = await within(group).findByText('Takk! Tilbakemeldingen din gjør KA bedre.');
+    expect(thanks.closest('.ds-validation-message')?.getAttribute('data-color')).toBe('success');
   });
 
   it('hands the host the run id of a stored answer in a thread opened again', async () => {
@@ -5024,6 +5045,43 @@ describe('feedback on an answer', () => {
     await ask();
     await rate();
     expect(given).toEqual([expect.objectContaining({ runId: 'task-1', rating: 'up' })]);
+  });
+
+  it('asks for more in a «Tilbakemelding» dialog in the next look, and sends the reasons and the comment with the rating', async () => {
+    const given: AssistantFeedback[] = [];
+    render(
+      <Assistant
+        api={withRun('task-1')}
+        layout={fromTemplate('knowledge-assistant-next').layout}
+        service="ka"
+        tenant="digdir"
+        profile={{ assistantName: 'KA' }}
+        threadInUrl
+        onFeedback={(feedback) => void given.push(feedback)}
+      />,
+    );
+    await ask();
+    const group = await rate('Svaret var ikke nyttig');
+    expect(group.getAttribute('data-feedback-form')).toBe('dialog');
+    expect(group.querySelector('.uib-answer-actions-form')).toBeNull();
+    const dialog = within(screen.getByRole('dialog', { name: 'Tilbakemelding' }));
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Mangler kilde' }));
+    fireEvent.change(dialog.getByRole('textbox', { name: /^Fortell oss mer/ }), {
+      target: { value: 'Mangler årstall' },
+    });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole('button', { name: 'Send' }));
+    });
+    expect(given.at(-1)).toEqual(
+      expect.objectContaining({
+        runId: 'task-1',
+        rating: 'down',
+        reasons: ['Mangler kilde'],
+        comment: 'Mangler årstall',
+      }),
+    );
+    await within(group).findByText('Takk for tilbakemeldingen!');
+    expect(screen.queryByRole('dialog', { name: 'Tilbakemelding' })).toBeNull();
   });
 });
 

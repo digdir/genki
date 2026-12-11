@@ -11,7 +11,7 @@ import {
 } from '@navikt/aksel-icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { classes } from '../dom.js';
-import { useFeedback } from './Feedback.js';
+import { useFeedback, type FeedbackForm } from './Feedback.js';
 import { useT } from './i18n.js';
 import type { AnswerCopied, AnswerFeedback, AnswerFeedbackStatus } from './types.js';
 
@@ -40,6 +40,10 @@ export interface AnswerActionsProps {
   onFeedback?: ((feedback: AnswerFeedback) => void) | undefined;
   /** How the app's sending went. */
   feedbackStatus?: AnswerFeedbackStatus | undefined;
+  /** The service the thanks for feedback names; without it, «tjenesten». */
+  serviceName?: string | undefined;
+  /** `dialog`: a thumb opens «Tilbakemelding», as the dev boards draw it. Else the form is under the row. */
+  feedbackForm?: FeedbackForm | undefined;
   /** The app's own actions, after «Kopier». */
   actions?: ReactNode;
   /** At the far end of the row, outside every button. */
@@ -80,6 +84,8 @@ export const AnswerActions = ({
   feedback = false,
   onFeedback,
   feedbackStatus,
+  serviceName,
+  feedbackForm = 'inline',
   actions,
   end,
   color = 'neutral',
@@ -94,7 +100,12 @@ export const AnswerActions = ({
   const [open, setOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const asks = feedback && onFeedback !== undefined;
-  const rating = useFeedback({ status: feedbackStatus, onSend: onFeedback ?? (() => {}) });
+  const rating = useFeedback({
+    status: feedbackStatus,
+    serviceName,
+    onSend: onFeedback ?? (() => {}),
+    form: feedbackForm,
+  });
 
   // The receipt grows the column under a reader at the end; `nearest` moves it no further
   // than it must. A drawn focus ring then takes back what it needs; a pointer draws none.
@@ -152,7 +163,11 @@ export const AnswerActions = ({
   );
 
   return (
-    <div className={classes('uib-answer-actions', className)} data-color={color}>
+    <div
+      className={classes('uib-answer-actions', className)}
+      data-color={color}
+      data-feedback-form={feedbackForm === 'dialog' ? 'dialog' : undefined}
+    >
       <div className="uib-answer-actions-row">
         {asks ? rating.thumbs : null}
         {copies ? (

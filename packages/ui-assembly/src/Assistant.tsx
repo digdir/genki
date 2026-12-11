@@ -75,7 +75,7 @@ import {
 } from '@genai/ui-blocks/seasonal';
 import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import type { TemplateSlotFills } from '@genai/contracts/block-template';
-import { ArrowLeftIcon, FileTextIcon, FolderIcon, PlusIcon } from '@navikt/aksel-icons';
+import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
   lazy,
   startTransition,
@@ -355,6 +355,8 @@ const AnswerRow = ({
         );
       }}
       feedbackStatus={status}
+      {...(a.assistantName ? { serviceName: a.assistantName } : {})}
+      feedbackForm={a.look === 'next' ? 'dialog' : 'inline'}
       actions={search}
     />
   );
@@ -1042,9 +1044,6 @@ const AssistantLayout = ({
   // ── Threads ──
   // With «Prosjekter», a thread in a project is listed on its project's page only (#1172).
   const looseThreads = a.projectsOn ? a.threadRows?.filter((row) => !row.projectId) : a.threadRows;
-  // The folded panel's «Prosjekter»: `page` on the projects page, `true` on a project's page or form.
-  const projectsCurrent: 'page' | 'true' | undefined =
-    a.projectView?.kind === 'list' ? 'page' : a.projectView ? 'true' : undefined;
   const onScreen = a.projectView;
   // P1 to P3: «Prosjekter» over the reader's projects and «Nytt prosjekt», the one on screen marked.
   const projectsLink = a.projectsOn ? (
@@ -1153,28 +1152,8 @@ const AssistantLayout = ({
     </Tooltip>
   );
 
-  // The folded panel (V4): «Ny tråd» as a plus, then «Prosjekter» as a folder.
-  const newThreadRail = (
-    <>
-      {newThreadPlus}
-      {a.projectsOn ? (
-        <Tooltip content={t('projects.heading')} placement="right">
-          <Button
-            variant="tertiary"
-            data-color="neutral"
-            data-size="md"
-            icon
-            className="uib-projects-rail"
-            aria-label={t('projects.heading')}
-            aria-current={projectsCurrent}
-            onClick={() => a.showProjects()}
-          >
-            <FolderIcon aria-hidden />
-          </Button>
-        </Tooltip>
-      ) : null}
-    </>
-  );
+  // The folded panel holds only «Ny tråd» as a plus, beside «Vis tråder og filter».
+  const newThreadRail = newThreadPlus;
 
   // ── Settings, from the primary panel's foot ──
   const foot =
