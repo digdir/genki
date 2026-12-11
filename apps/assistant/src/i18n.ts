@@ -24,6 +24,7 @@ export const nb = defineCatalogue({
     guestLineNoOwner: 'Du er gjest i denne tjenesten.',
     previewOnlyFramed: 'Forhåndsvisningen vises bare i portalen.',
     previewOnlyFramedDetail: 'Åpne tjenesten i portalen, og velg «Prøv» i Utforming.',
+    previewMain: 'Tjenesten i forhåndsvisningen',
   },
 });
 
@@ -50,6 +51,7 @@ export const en = {
     guestLineNoOwner: 'You are a guest in this service.',
     previewOnlyFramed: 'The preview is shown only in the portal.',
     previewOnlyFramedDetail: 'Open the service in the portal, and choose «Try» in Design.',
+    previewMain: 'The service in the preview',
   },
 } satisfies Translation<typeof nb>;
 

@@ -140,6 +140,8 @@ export interface ShellProps {
   mainSize?: Partial<ShellMainSize> | undefined;
   /** The `id` of `<main>`, the target of «Hopp til hovedinnhold». */
   mainId?: string | undefined;
+  /** Names `<main>`, for a page that holds another `<main>` around the frame it is drawn in. */
+  mainLabel?: string | undefined;
   /** The layout to start from, as stored from `onLayoutChange`. Read once. */
   initialLayout?: ShellLayout | undefined;
   /** The reader changed the layout. The host stores it, and passes it back as `initialLayout`. */
@@ -179,6 +181,7 @@ export const Shell = ({
   mainActions,
   mainSize,
   mainId = 'main-content',
+  mainLabel,
   initialLayout,
   onLayoutChange,
   request,
@@ -422,6 +425,7 @@ export const Shell = ({
         <Main
           className={classes('uib-shell-main', mainFocusable && 'ds-focus--inset')}
           id={mainId}
+          aria-label={Main === 'main' ? mainLabel : undefined}
           inert={filled !== undefined}
           // Observes only whether the focus is on the region itself.
           onBlur={(event) => {

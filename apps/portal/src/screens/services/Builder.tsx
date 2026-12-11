@@ -1630,6 +1630,7 @@ export const Builder = ({
         onExitFullscreen={() => go('interface')}
         published={!isNew}
         readOnly={readOnly}
+        inUse={showsInUse}
         previewAddress={(host) =>
           showsInUse && host
             ? t('v3Frame.previewInUse', { address: host })
