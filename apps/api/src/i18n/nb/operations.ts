@@ -23,6 +23,12 @@ export const operations = defineNamespace({
   switchSameEngine: 'Datasettet bruker allerede denne søkemotoren.',
   switchCannotWrite: 'Plattformen kan ikke skrive til denne søkemotoren.',
   switchSharedStorage: 'Søkemotorene deler lagring. Velg en annen søkemotor.',
+  switchChunkingOwnEngine:
+    'En ny oppdeling bygges på nytt i datasettets egen søkemotor på kunnskapsdatabasen.',
+  switchRechunkFailed:
+    'Innlesingene kunne ikke lagres med den forrige oppdelingen. Søkemotoren er ikke byttet tilbake. Prøv igjen.',
+  switchSameChunking: 'Datasettet er allerede delt opp slik.',
+  switchChunkingByPipeline: 'En ny oppdeling bygges av datasettets innlesing, ikke ved kopiering.',
   switchMissingModel: 'Vektormodellen {model} er ikke satt opp på plattformen.',
   switchCopyNeedsSameModel:
     'Kopiering krever samme vektormodell. Nå brukes {current}, den nye søkemotoren bruker {wanted}. Les inn på nytt fra kilden.',
@@ -49,5 +55,7 @@ export const operations = defineNamespace({
     'Innlesingen {pipeline} deler opp etter konverteringens deler, som bare finnes i kunnskapsdatabasen.',
   switchCellarPipeline:
     'Innlesingen {pipeline} leser fra CELLAR, og det kan bare kunnskapsdatabasen fylles fra.',
+  switchStortingetPipeline:
+    'Innlesingen {pipeline} leser fra Stortinget, og det kan bare kunnskapsdatabasen fylles fra.',
   switchRunCancelled: 'Kjøringen {run} ble avbrutt.',
 });

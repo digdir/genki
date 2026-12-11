@@ -106,6 +106,14 @@ param altinnPdpUrl = !empty(altinnPdp) && altinnPdp != 'https://platform.altinn.
 param altinnPdpMaskinportenClientId = readEnvironmentVariable('ALTINN_PDP_MASKINPORTEN_CLIENT_ID', '')
 param maskinportenIssuer = readEnvironmentVariable('MASKINPORTEN_ISSUER', '')
 param maskinportenTokenUrl = readEnvironmentVariable('MASKINPORTEN_TOKEN_URL', '')
+param ansattportenSigningAlgorithms = readEnvironmentVariable('ANSATTPORTEN_SIGNING_ALGORITHMS', '')
+param ansattportenRetireClassicalSignatures = readEnvironmentVariable('ANSATTPORTEN_RETIRE_CLASSICAL_SIGNATURES', '')
+param maskinportenSigningAlgorithms = readEnvironmentVariable('MASKINPORTEN_SIGNING_ALGORITHMS', '')
+param maskinportenRetireClassicalSignatures = readEnvironmentVariable('MASKINPORTEN_RETIRE_CLASSICAL_SIGNATURES', '')
+param hostnameBinderSigningAlgorithms = readEnvironmentVariable('GENAI_HOSTNAME_BINDER_SIGNING_ALGORITHMS', '')
+param hostnameBinderRetireClassicalSignatures = readEnvironmentVariable('GENAI_HOSTNAME_BINDER_RETIRE_CLASSICAL_SIGNATURES', '')
+param demoRecorderSigningAlgorithms = readEnvironmentVariable('GENAI_DEMO_RECORDER_SIGNING_ALGORITHMS', '')
+param demoRecorderRetireClassicalSignatures = readEnvironmentVariable('GENAI_DEMO_RECORDER_RETIRE_CLASSICAL_SIGNATURES', '')
 param altinnPeopleUrl = altinnPeople
 param altinnPeopleMaskinportenClientId = altinnPeopleClient
 param altinnPeopleMaskinportenScope = readEnvironmentVariable('ALTINN_PEOPLE_MASKINPORTEN_SCOPE', '')

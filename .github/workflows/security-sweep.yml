@@ -22,17 +22,38 @@ jobs:
     env:
       MODEL: claude-opus-5-5
       SWEEP_PUBLIC_KEYS: ${{ vars.SECURITY_SWEEP_PUBLIC_KEYS }}
+      SWEEP_STORAGE_ACCOUNT: ${{ vars.SECURITY_SWEEP_STORAGE_ACCOUNT }}
+      SWEEP_WRITER_CLIENT_ID: ${{ vars.SECURITY_SWEEP_WRITER_CLIENT_ID }}
+      SWEEP_TENANT_ID: ${{ vars.SECURITY_SWEEP_TENANT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - id: start
-        name: Refuse to spend anything without a key to seal the findings to
+        name: Refuse to spend anything without a key to seal the findings to and a private store
         shell: bash
         run: |
           node scripts/security-sweep.ts keys
           echo "started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - id: probe_login
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.SECURITY_SWEEP_WRITER_CLIENT_ID }}
+          tenant-id: ${{ vars.SECURITY_SWEEP_TENANT_ID }}
+          allow-no-subscriptions: true
+      - id: probe
+        name: Refuse to spend anything unless the findings can be stored
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          trap 'az account clear' EXIT
+          probe="$RUN_ID-$RUN_ATTEMPT/probe"
+          az storage blob upload --auth-mode login --only-show-errors --no-progress --overwrite false \
+            --account-name "$SWEEP_STORAGE_ACCOUNT" --container-name security-sweep \
+            --name "$probe" --data probe > /dev/null
       - id: login
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -41,7 +62,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_REVIEW_SUBSCRIPTION_ID }}
       - id: pass_tenancy
         continue-on-error: true
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -61,6 +82,7 @@ jobs:
             --max-turns 150
             --max-budget-usd 8
             --allowedTools "Read,Grep,Glob,Bash(git grep:*),Bash(git ls-files:*),Bash(git log:*),Bash(git show:*)"
+            --disallowedTools "Read(~/.azure/**),Read(~/.config/**),Read(~/.claude/**),Read(//proc/**),Read(//etc/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"
             --json-schema '{"type":"object","required":["candidates"],"properties":{"candidates":{"type":"array","items":{"type":"object","required":["title","rule","path","line","problem","evidence"],"properties":{"title":{"type":"string"},"rule":{"type":"string"},"invariant":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"start_line":{"type":"integer"},"problem":{"type":"string"},"evidence":{"type":"string"}}}}}}'
       - if: always()
         env:
@@ -69,7 +91,7 @@ jobs:
       - id: pass_tenancy_retry
         if: steps.pass_tenancy.outcome == 'failure'
         continue-on-error: true
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -86,7 +108,7 @@ jobs:
         run: mv "$EXECUTION" "$RUNNER_TEMP/sweep-tenancy-retry.json" 2>/dev/null || true
       - id: pass_rights
         continue-on-error: true
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -106,6 +128,7 @@ jobs:
             --max-turns 80
             --max-budget-usd 6
             --allowedTools "Read,Grep,Glob,Bash(git grep:*),Bash(git ls-files:*),Bash(git log:*),Bash(git show:*)"
+            --disallowedTools "Read(~/.azure/**),Read(~/.config/**),Read(~/.claude/**),Read(//proc/**),Read(//etc/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"
             --json-schema '{"type":"object","required":["candidates"],"properties":{"candidates":{"type":"array","items":{"type":"object","required":["title","rule","path","line","problem","evidence"],"properties":{"title":{"type":"string"},"rule":{"type":"string"},"invariant":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"start_line":{"type":"integer"},"problem":{"type":"string"},"evidence":{"type":"string"}}}}}}'
       - if: always()
         env:
@@ -114,7 +137,7 @@ jobs:
       - id: pass_rights_retry
         if: steps.pass_rights.outcome == 'failure'
         continue-on-error: true
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -131,7 +154,7 @@ jobs:
         run: mv "$EXECUTION" "$RUNNER_TEMP/sweep-rights-retry.json" 2>/dev/null || true
       - id: pass_secrets
         continue-on-error: true
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -154,7 +177,7 @@ jobs:
       - id: pass_secrets_retry
         if: steps.pass_secrets.outcome == 'failure'
         continue-on-error: true
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -177,7 +200,7 @@ jobs:
       - id: coordinate
         if: ${{ !cancelled() && steps.merge.outputs.count != '' && steps.merge.outputs.count != '0' }}
         continue-on-error: true
-        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -195,10 +218,11 @@ jobs:
             --max-turns 60
             --max-budget-usd 6
             --allowedTools "Read,Grep,Glob,Bash(git grep:*),Bash(git ls-files:*),Bash(git log:*),Bash(git show:*)"
+            --disallowedTools "Read(~/.azure/**),Read(~/.config/**),Read(~/.claude/**),Read(//proc/**),Read(//etc/**),Read(//tmp/**),Read(//home/runner/work/_temp/**)"
             --json-schema '{"type":"object","required":["findings"],"properties":{"findings":{"type":"array","items":{"type":"object","required":["severity","title","rule","path","line","problem","evidence","abuser","reach","fix"],"properties":{"severity":{"enum":["Important","Nit"]},"title":{"type":"string"},"rule":{"type":"string"},"invariant":{"type":"string"},"path":{"type":"string"},"line":{"type":"integer"},"start_line":{"type":"integer"},"problem":{"type":"string"},"evidence":{"type":"string"},"abuser":{"type":"string"},"reach":{"type":"string"},"fix":{"type":"string"}}}}}}'
       - id: seal
         name: Seal the findings to the maintainers' keys
-        if: always() && steps.start.outcome == 'success'
+        if: always() && steps.start.outcome == 'success' && steps.probe.outcome == 'success'
         shell: bash
         env:
           COORDINATE_EXECUTION: ${{ steps.coordinate.outputs.execution_file }}
@@ -215,13 +239,39 @@ jobs:
         run: |
           node scripts/security-sweep.ts seal
           rm -rf .sweep "$RUNNER_TEMP"/sweep-*.json "$RUNNER_TEMP/claude-execution-output.json"
+      - id: store_login
+        if: always() && steps.seal.outcome == 'success'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.SECURITY_SWEEP_WRITER_CLIENT_ID }}
+          tenant-id: ${{ vars.SECURITY_SWEEP_TENANT_ID }}
+          allow-no-subscriptions: true
+      - id: store
+        name: Store the sealed findings in the private container
+        if: always() && steps.store_login.outcome == 'success'
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          az storage blob upload --auth-mode login --only-show-errors --no-progress --overwrite false \
+            --account-name "$SWEEP_STORAGE_ACCOUNT" --container-name security-sweep \
+            --name "$RUN_ID-$RUN_ATTEMPT/security-sweep.sealed.json" --file security-sweep.sealed.json > /dev/null
+          rm -f security-sweep.sealed.json
+      - id: fallback
+        name: Keep the sealed findings as an artifact when they could not be stored
+        if: always() && steps.seal.outcome == 'success' && steps.store.outcome != 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-sweep-sealed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: security-sweep.sealed.json
+          retention-days: 7
+          if-no-files-found: error
       - if: always() && steps.seal.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: security-sweep-${{ github.run_id }}
-          path: |
-            security-sweep.sealed.json
-            security-sweep-run.json
+          path: security-sweep-run.json
           retention-days: 14
           if-no-files-found: error
       - name: Fail the job if the sweep did not finish
@@ -230,6 +280,7 @@ jobs:
         env:
           OUTCOMES: >-
             keys=${{ steps.start.outcome }}
+            probe=${{ steps.probe.outcome }}
             login=${{ steps.login.outcome }}
             tenancy=${{ steps.pass_tenancy.outcome }} tenancy_retry=${{ steps.pass_tenancy_retry.outcome }}
             rights=${{ steps.pass_rights.outcome }} rights_retry=${{ steps.pass_rights_retry.outcome }}
@@ -237,4 +288,6 @@ jobs:
             merge=${{ steps.merge.outcome }}
             coordinate=${{ steps.coordinate.outcome }}
             seal=${{ steps.seal.outcome }}
+            store=${{ steps.store.outcome }}
+            fallback=${{ steps.fallback.outcome }}
         run: node scripts/security-sweep.ts verdict

@@ -11,6 +11,7 @@ import {
   embedIndexDocument,
   isPartsStrategy,
   knowledgeSourceRefusal,
+  pipelineSpec,
   type PipelineSpec,
 } from '@genai/ingest';
 import { onKnowledgeServer } from '@genai/composition';
@@ -121,6 +122,10 @@ export interface EngineSwitchSpec {
   reason?: string;
   embedding?: DatasetEmbedding;
   options?: Record<string, unknown>;
+  /** A rebuild's chunking, saved on the pipelines when it is activated (issue 1237). */
+  chunking?: PipelineSpec['chunking'];
+  /** A rebuild: each pipeline's chunking when it started, which rolling back saves again. */
+  replacedChunking?: { pipeline: string; chunking: PipelineSpec['chunking'] }[];
   estimate: { costNok: Range; durationMinutes: Range };
   progress: SwitchProgress;
   attempt: number;
@@ -169,6 +174,8 @@ export interface EngineSwitchView {
   state: SwitchState;
   reason?: string;
   embedding?: DatasetEmbedding;
+  /** A rebuild on the dataset's own endpoint: the chunking its new generation is filled with. */
+  chunking?: PipelineSpec['chunking'];
   estimate: { costNok: Range; durationMinutes: Range };
   progress: SwitchProgress;
   attempt: number;
@@ -431,7 +438,12 @@ export const createEngineSwitchesModule =
       if (parts) return t('operations.switchPartsPipeline', { pipeline: parts.id });
       // A cellar source fills only a dataset on the knowledge database (issue 1376).
       const cellar = pipelines.find((p) => p.spec.source.kind === 'cellar');
-      return cellar ? t('operations.switchCellarPipeline', { pipeline: cellar.id }) : undefined;
+      if (cellar) return t('operations.switchCellarPipeline', { pipeline: cellar.id });
+      // So does a stortinget source (issue 1322).
+      const stortinget = pipelines.find((p) => p.spec.source.kind === 'stortinget');
+      return stortinget
+        ? t('operations.switchStortingetPipeline', { pipeline: stortinget.id })
+        : undefined;
     };
 
     const exporterOf = (item: CatalogItem, signal: AbortSignal) => {
@@ -536,18 +548,21 @@ export const createEngineSwitchesModule =
       tenant: string,
       item: CatalogItem,
       to: string,
-      body: { embedding?: DatasetEmbedding },
+      body: { embedding?: DatasetEmbedding; chunking?: PipelineSpec['chunking'] },
     ): Promise<Plan> => {
       if (!to) throw new Refusal(400, t('operations.switchChooseEngine'));
       const target = endpointFor(tenant, to);
       if (!target) throw new Refusal(404, t('operations.switchUnknownEngine', { to }));
-      if (target.id === item.spec.endpoint)
-        throw new Refusal(409, t('operations.switchSameEngine'));
+      const own = target.id === item.spec.endpoint;
+      // A rebuild stays on its own endpoint on the knowledge database (issue 1237).
+      if (body.chunking && !(own && onKnowledge(target.id)))
+        throw new Refusal(409, t('operations.switchChunkingOwnEngine'), 'to');
+      if (own && !body.chunking) throw new Refusal(409, t('operations.switchSameEngine'));
       const engine = String(target.spec.engine);
       if (!deps.writers.engines().includes(engine))
         throw new Refusal(409, t('operations.switchCannotWrite'));
       // A built-in engine keeps one store: two pgvector endpoints share the knowledge server.
-      if (engine === sourceEngine(item) && engineOf(deps, engine)?.builtin)
+      if (!own && engine === sourceEngine(item) && engineOf(deps, engine)?.builtin)
         throw new Refusal(409, t('operations.switchSharedStorage'));
       const description = engineOf(deps, engine);
       const needsVectors = description?.writer?.needsVectors ?? false;
@@ -562,25 +577,27 @@ export const createEngineSwitchesModule =
       // A parts pipeline reads parts only the knowledge database has: neither a copy nor a
       // re-ingestion off it leaves a dataset its pipeline can fill (issue 635).
       const parts = knowledge ? undefined : offKnowledgeProblem(pipelines);
-      const copyProblem = knowledge
-        ? (missingModel ??
-          (embedding && !modelAllowed(item, embedding.model)
-            ? t('operations.switchModelResidency', { model: embedding.model })
-            : undefined) ??
-          (!embedding && extras.embedders?.models && modelsFor(item).length === 0
-            ? t('operations.switchNoModelForResidency')
-            : undefined) ??
-          (!copyable(item) ? t('operations.switchKnowledgeCopyExport') : undefined))
-        : (missingModel ??
-          parts ??
-          (current && embedding && current.model !== embedding.model
-            ? t('operations.switchCopyNeedsSameModel', {
-                current: current.model,
-                wanted: embedding.model,
-              })
-            : !readable(item)
-              ? t('operations.switchCannotRead')
-              : undefined));
+      const copyProblem = body.chunking
+        ? t('operations.switchChunkingByPipeline')
+        : knowledge
+          ? (missingModel ??
+            (embedding && !modelAllowed(item, embedding.model)
+              ? t('operations.switchModelResidency', { model: embedding.model })
+              : undefined) ??
+            (!embedding && extras.embedders?.models && modelsFor(item).length === 0
+              ? t('operations.switchNoModelForResidency')
+              : undefined) ??
+            (!copyable(item) ? t('operations.switchKnowledgeCopyExport') : undefined))
+          : (missingModel ??
+            parts ??
+            (current && embedding && current.model !== embedding.model
+              ? t('operations.switchCopyNeedsSameModel', {
+                  current: current.model,
+                  wanted: embedding.model,
+                })
+              : !readable(item)
+                ? t('operations.switchCannotRead')
+                : undefined));
       const reingestProblem =
         missingModel ??
         (pipelines.length === 0
@@ -687,6 +704,7 @@ export const createEngineSwitchesModule =
         state: spec.state,
         ...(spec.reason ? { reason: spec.reason } : {}),
         ...(spec.embedding ? { embedding: spec.embedding } : {}),
+        ...(spec.chunking ? { chunking: spec.chunking } : {}),
         estimate: spec.estimate,
         progress: spec.progress,
         attempt: spec.attempt,
@@ -1155,6 +1173,37 @@ export const createEngineSwitchesModule =
       };
     };
 
+    /** Saves each pipeline with the chunking its active generation keeps (issue 1237). */
+    const rechunk = async (
+      scope: string,
+      spec: EngineSwitchSpec,
+      chunkings: { pipeline: string; chunking: PipelineSpec['chunking'] }[],
+      reason: string,
+    ) => {
+      for (const { pipeline, chunking } of chunkings) {
+        const found = await deps.ingestion.get(scope, spec.dataset, pipeline);
+        if (!found || JSON.stringify(found.spec.chunking) === JSON.stringify(chunking)) continue;
+        const saved = await deps.ingestion.save({
+          scope,
+          dataset: spec.dataset,
+          id: pipeline,
+          spec: { ...found.spec, chunking },
+          by: systemActor,
+          reason,
+          ifVersion: found.version,
+          rechunk: true,
+        });
+        if (!saved.ok) throw new Error(saved.errors.map((e) => e.message).join('; '));
+      }
+    };
+    const rebuiltChunkings = (spec: EngineSwitchSpec) =>
+      spec.chunking
+        ? (spec.replacedChunking ?? []).map((r) => ({
+            pipeline: r.pipeline,
+            chunking: spec.chunking as PipelineSpec['chunking'],
+          }))
+        : [];
+
     /**
      * Publishes the catalog version that names the switch's generation, as the platform with the
      * reason of the person who activated it, once the refresh has run (ADR 0025).
@@ -1165,8 +1214,10 @@ export const createEngineSwitchesModule =
       const decision = spec.decisions.findLast((d) => d.action === 'activate');
       const item = catalog.get('dataset', spec.dataset);
       if (!item || !decision) return;
-      const activated = (published: CatalogItem, before: Record<string, unknown>) =>
-        update(
+      const activated = async (published: CatalogItem, before: Record<string, unknown>) => {
+        // Before the switch is active, so a save that fails is tried again by the next follow.
+        await rechunk(scope, spec, rebuiltChunkings(spec), decision.reason);
+        return update(
           scope,
           entry.id,
           (s) =>
@@ -1188,6 +1239,7 @@ export const createEngineSwitchesModule =
           systemActor,
           decision.reason,
         );
+      };
       // Another instance, or one that stopped after publishing, may have published already: the
       // stored catalog, not this instance's copy, says whether it names the generation.
       const publishedBefore = async () => {
@@ -1503,6 +1555,18 @@ export const createEngineSwitchesModule =
       }
     };
 
+    /** A rebuild's replaced generation, on the same endpoint, once it is no longer kept (issue 1237). */
+    const dropReplaced = async (scope: string, spec: EngineSwitchSpec) => {
+      const generation = spec.previous?.spec.generation;
+      // Never the generation the catalog names, as after a rollback that did not finish.
+      const named = catalog.get('dataset', spec.dataset)?.spec.generation;
+      return typeof generation === 'string' &&
+        generation !== spec.generation &&
+        generation !== named
+        ? drop(scope, spec, { endpoint: spec.from, generation })
+        : undefined;
+    };
+
     const sweep = async () => {
       const stalled = await markStalled();
       if (!(await takeLease())) return { ran: false, stalled, dropped: 0, expired: 0 };
@@ -1519,7 +1583,11 @@ export const createEngineSwitchesModule =
           new Date(spec.previous.keptUntil).getTime() <= now().getTime();
         if (pending.length === 0 && !lapsed) continue;
         const done = await Promise.all(pending.map((c) => drop(entry.scope, spec, c)));
-        const released = lapsed ? await dropPrevious(spec) : undefined;
+        const released = lapsed
+          ? spec.chunking
+            ? await dropReplaced(entry.scope, spec)
+            : await dropPrevious(spec)
+          : undefined;
         dropped += [...done, ...(released ? [released] : [])].filter(
           (c) => c.dropped || c.sent,
         ).length;
@@ -1823,9 +1891,30 @@ export const createEngineSwitchesModule =
               return problem(c, 400, 'Invalid request', [
                 { path: 'documents', message: t('operations.switchCopyDocuments') },
               ]);
+            const parsedChunking =
+              input.chunking === undefined
+                ? undefined
+                : pipelineSpec.shape.chunking.safeParse(input.chunking);
+            if (parsedChunking && !parsedChunking.success)
+              return problem(
+                c,
+                400,
+                'Invalid request',
+                parsedChunking.error.issues.map((i) => ({
+                  path: ['chunking', ...i.path.map(String)].join('.'),
+                  message: i.message,
+                })),
+              );
+            const chunking = parsedChunking?.data;
+            // A copy keeps the chunks its engine holds: only the pipelines chunk anew.
+            if (chunking && method !== 'reingest')
+              return problem(c, 400, 'Invalid request', [
+                { path: 'method', message: t('operations.switchChunkingByPipeline') },
+              ]);
             try {
               const plan = await planFor(g.tenant, item, String(input.to ?? ''), {
                 ...(embedding ? { embedding } : {}),
+                ...(chunking ? { chunking } : {}),
               });
               const problemText = method === 'copy' ? plan.copyProblem : plan.reingestProblem;
               if (problemText) throw new Refusal(409, problemText, 'method');
@@ -1878,6 +1967,18 @@ export const createEngineSwitchesModule =
                 throw new Refusal(409, error instanceof Error ? error.message : String(error));
               }
               const estimate = await estimateFor(g.tenant, item, plan);
+              const replacedChunking = chunking
+                ? (await deps.ingestion.list(g.tenant, item.id))
+                    .filter((p) => p.spec.enabled)
+                    .map((p) => ({ pipeline: p.id, chunking: p.spec.chunking }))
+                : undefined;
+              // A rebuild with the chunking every pipeline already has would build the same chunks.
+              if (
+                replacedChunking?.every(
+                  (r) => JSON.stringify(r.chunking) === JSON.stringify(chunking),
+                )
+              )
+                throw new Refusal(409, t('operations.switchSameChunking'), 'chunking');
               const n =
                 existing.reduce((max, e) => Math.max(max, Number(e.id.split(':').pop()) || 0), 0) +
                 1;
@@ -1893,6 +1994,7 @@ export const createEngineSwitchesModule =
                 reason,
                 ...(plan.embedding ? { embedding: plan.embedding } : {}),
                 ...(datasetOptions ? { options: datasetOptions } : {}),
+                ...(chunking && replacedChunking ? { chunking, replacedChunking } : {}),
                 ...(copy ? { copy } : {}),
                 estimate: {
                   costNok: estimate[method].costNok,
@@ -2314,6 +2416,20 @@ export const createEngineSwitchesModule =
               (history.find((v) => v.version === spec.previous?.catalogVersion)?.spec as
                 Record<string, unknown> | undefined) ?? spec.previous.spec;
             const by = actor(g.principal.actor ?? g.principal);
+            // Pipelines first: a failed save leaves the rebuild active, to roll back again.
+            const rechunked = await rechunk(
+              g.tenant,
+              spec,
+              spec.replacedChunking ?? [],
+              reason,
+            ).then(
+              () => undefined,
+              (error: unknown) => (error instanceof Error ? error.message : String(error)),
+            );
+            if (rechunked !== undefined)
+              return problem(c, 409, t('operations.switchRechunkFailed'), [
+                { path: 'pipelines', message: rechunked },
+              ]);
             let saved: ConfigEntry<unknown> | undefined;
             const result = await publish(
               g.principal,
@@ -2341,13 +2457,16 @@ export const createEngineSwitchesModule =
               },
             );
             c.header('genai-task', result.task);
-            if (!result.ok)
+            if (!result.ok) {
+              // The rebuild stays active, so its pipelines chunk as it was filled again.
+              await rechunk(g.tenant, spec, rebuiltChunkings(spec), reason).catch(() => undefined);
               return problem(
                 c,
                 result.errors.some((e) => e.path === 'if-match') ? 409 : 400,
                 'Den forrige søkemotoren kunne ikke tas i bruk igjen',
                 result.errors.map((e) => ({ path: e.path, message: e.message })),
               );
+            }
             return c.json(viewOf(saved ?? g.entry));
           });
         };

@@ -3,6 +3,7 @@ import { agent2Block } from './blocks/agent2.js';
 import { cellCheckBlock } from './blocks/cell-check.js';
 import { agentBlock, approvalBlock, routeBlock, templateBlock } from './blocks/control.js';
 import { documentsBlock, readDocumentBlock } from './blocks/documents.js';
+import { entityTableBlock } from './blocks/entity-table.js';
 import { classifyBlock, extractBlock, modelBlock } from './blocks/model.js';
 import { callOperationBlock } from './blocks/operation.js';
 import { planBlock } from './blocks/plan.js';
@@ -42,6 +43,7 @@ export const builtinBlocks = () =>
     .register(documentsBlock)
     .register(readDocumentBlock)
     .register(tableBlock)
+    .register(entityTableBlock)
     .register(toolBlock)
     .register(callOperationBlock)
     .register(cellCheckBlock)

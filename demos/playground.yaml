@@ -2,35 +2,31 @@ title: Prøv en tjeneste i prøveområdet
 language: nb-NO
 voice: nb-NO-PernilleNeural
 viewport: [1920, 1080]
-start: https://portal.genki.digdir.cloud/#/playground/backend
+start: https://portal.genki.digdir.cloud/#/playground?service=smoke&edition=live
 signedIn: true
-ready: Endre oppsett
+ready: Start fra
 steps:
   - say: Prøveområdet lar dere stille spørsmål til en tjeneste før den tas i bruk, uten å skrive en linje kode.
     hold: 1
-  - say: Først velger vi hva vi vil prøve. Det kan være et utkast, en publisert versjon eller et eget oppsett med en annen modell.
+  - say: Først velger vi hva vi vil prøve. Her er det tjenesten vår, slik den er i bruk. Vi kunne også startet fra testutgaven med endringer som ikke er publisert.
     do:
-      - [find, role, button, click, --name, Endre oppsett]
-      - [wait, --text, Hva vil du prøve?, --timeout, '30000']
-  - say: Vi velger tjenesten vår og tar oppsettet i bruk.
-    do:
-      - [select, 'select[id$="-svc"]', smoke]
-      - [find, role, button, click, --name, Bruk oppsettet]
+      - [find, text, Start fra, hover, --exact]
+    hold: 1
   - say: Så stiller vi et spørsmål, slik en saksbehandler ville gjort det.
     do:
-      - [find, label, Spørsmål, fill, Hva sier evalueringene om digital veiledning?]
+      - [find, label, Melding, fill, Hva sier evalueringene om digital veiledning?]
       - [find, role, button, click, --name, Send, --exact]
   - say: Svaret bygger på dokumentene tjenesten har tilgang til, og viser kildene, så dere kan sjekke hva det bygger på.
     do:
-      - [wait, --text, Svar laget med KI, --timeout, '120000']
+      - [wait, --text, Totalt, --timeout, '120000']
     hold: 2
-  - say: Under svaret kan dere åpne kjøringen og se hvert steg, hvilken modell som svarte, og hvor mange tokens det brukte.
+  - say: Under svaret ser dere hvor lang tid det tok, hvor mange tokens som gikk med og hva det kostet.
     do:
-      - [find, role, link, hover, --name, Se kjøringen]
-  - say: Et godt spørsmål kan lagres som testtilfelle med ett klikk. Da blir det med i testsettet, og sjekkes hver gang tjenesten endres.
+      - [find, text, Tokens inn / ut, hover, --exact]
+  - say: Et godt spørsmål kan legges til i et testsett med ett klikk. Da blir det med i testsettet, og sjekkes hver gang tjenesten endres.
     do:
-      - [find, role, button, hover, --name, Lagre som testtilfelle]
-  - say: Med Sammenlign kan dere prøve to oppsett side om side, for eksempel to modeller eller to versjoner av tjenesten.
+      - [find, role, button, hover, --name, Legg til i testsett]
+  - say: Med Sammenlign kan dere prøve to oppsett side om side, for eksempel tjenesten slik den er og med en annen modell.
     do:
-      - [find, role, button, hover, --name, Sammenlign]
+      - [find, text, Sammenlign, hover, --exact]
     hold: 1.5

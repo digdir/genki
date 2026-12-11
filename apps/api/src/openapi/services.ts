@@ -1439,7 +1439,10 @@ const PlaygroundResult = z
       z.object({
         chunkId: z.string(),
         title: z.string().optional(),
-        url: z.string().optional(),
+        url: z
+          .string()
+          .optional()
+          .describe('Present only for an http or https link people can open.'),
         text: z.string().optional(),
         headers: z.array(z.string()).optional(),
         page: z.number().int().optional(),
@@ -1448,6 +1451,12 @@ const PlaygroundResult = z
           .string()
           .optional()
           .describe("The chunk's PDF as its document's record names it, for a link to `#page=N`."),
+        elementId: z
+          .string()
+          .optional()
+          .describe(
+            'The id of the element of its web page the chunk starts in, for a link to `url#id`.',
+          ),
         document: z.string().optional(),
         position: z.number().optional(),
         version: z.union([z.string(), z.number()]).optional(),
@@ -1573,6 +1582,17 @@ const DriftItem = z.object({
     .object({ version: z.number().int(), by: z.string(), at: z.string(), reason: z.string() })
     .optional(),
   differences: z.array(z.string()).optional(),
+});
+
+const DatasetDriftItem = z.object({
+  id: z.string(),
+  state: z.enum(['in-sync', 'drifted', 'removed']),
+  published: z
+    .object({ version: z.number().int(), by: z.string(), at: z.string(), reason: z.string() })
+    .optional(),
+  differences: z
+    .array(z.object({ field: z.string(), git: z.unknown(), live: z.unknown() }))
+    .optional(),
 });
 
 export const serviceRoutes: RouteConfig[] = withContentReasons([
@@ -1774,16 +1794,27 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
             description:
               "Send each case's trace to the tenant's trace connection that covers the service, as one experiment. Holdout cases are never sent. The connection's Langfuse judges in use score only a run that is sent",
           }),
+          repeats: z.number().int().min(1).max(20).optional().openapi({
+            description:
+              'How many times each case is answered, 1 by default. A compare reads the mean of each case',
+          }),
+          engineSwitch: z.string().optional().openapi({
+            description:
+              "An engine switch that is ready, as <dataset>:<number>: the run reads the switch's generation of that dataset instead of the active one, and records candidate:<dataset>@<generation> as its provenance data, so it feeds no publishing gate. Needs manage-datasets in the organisation that owns the dataset",
+            example: 'digdir/kudos:3',
+          }),
         }),
       ),
     },
     responses: {
       202: json(z.object({ id: z.string() }), 'Started'),
-      400: problem('Missing test set, invalid split, or a case the test set does not have'),
+      400: problem(
+        'Missing test set, invalid split or repeats, or a case the test set does not have',
+      ),
       ...tenantErrors,
-      404: problem('No such test set or version'),
+      404: problem('No such test set, version or engine switch'),
       409: problem(
-        "The test set has no cases, or the run is sent but no connection covers the service, the service's residency does not allow the connection's, a Langfuse judge taken in use is refused or gone, or the connection's project has active judges genki does not read",
+        "The engine switch is not ready, the test set has no cases, or the run is sent but no connection covers the service, the service's residency does not allow the connection's, a Langfuse judge taken in use is refused or gone, or the connection's project has active judges genki does not read",
       ),
       422: problem('The draft or version cannot run'),
     },
@@ -3577,7 +3608,8 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/operator/definitions/drift',
-    summary: 'Compare the definitions in git with what is published. Operators only',
+    summary:
+      'Compare the definitions and the datasets in git with what is published. Operators only',
     responses: {
       200: json(
         z.object({
@@ -3588,6 +3620,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
           ),
           items: z.array(DriftItem),
           unreadable: z.array(z.object({ file: z.string(), error: z.string() })),
+          datasets: z.array(DatasetDriftItem),
         }),
         'Drift report',
       ),

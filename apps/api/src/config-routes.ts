@@ -45,7 +45,8 @@ import type { EngineDescription } from './knowledge-engines.js';
 import { rightRefused, seesUsage, type Right } from './rights.js';
 import type { GateRegistry, GuardrailRuleRegistry, ScopedResult } from './scoped-registry.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
-import { t } from './i18n/index.js';
+import { negotiate } from '@genai/i18n';
+import { t, translateMessage } from './i18n/index.js';
 import type { DatasetReader } from './dataset-readers.js';
 import { sendDatasetDrop } from './dataset-delete.js';
 import { datasetStatus } from './dataset-status.js';
@@ -255,6 +256,7 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
       ...(input.engineSwitch === true && isEngineSwitchPublisher(principal)
         ? { movedBySwitch: true }
         : {}),
+      ...(Array.isArray(input.fields) ? { fields: input.fields.map(String) } : {}),
     });
     if (!result.ok)
       return {
@@ -662,6 +664,23 @@ export const datasetView = (item: CatalogItem) => {
       ? {}
       : { searchScope: (spec.searchScope as DatasetSearchScope | undefined) ?? 'tenant' }),
   };
+};
+
+const specFieldsOf: Record<string, string[]> = {
+  name: ['name'],
+  description: ['description'],
+  aliases: ['aliases'],
+  residency: ['residency'],
+  index: ['endpoint', 'options'],
+  collection: ['endpoint', 'options'],
+  endpoint: ['endpoint'],
+  embedding: ['embedding'],
+  facets: ['facets', 'filters'],
+  filters: ['filters'],
+  valueTypes: ['valueTypes'],
+  maxFacetValues: ['options'],
+  links: ['links'],
+  searchScope: ['searchScope'],
 };
 
 const datasetSpec = (body: DatasetBody, adapter: KnowledgeAdapter | undefined) => {
@@ -1092,6 +1111,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
         ...datasetSpec(parsed.data, adapterOf(scope, parsed.data.index.endpoint)),
         ...(keptTenants ? { tenants: keptTenants } : {}),
       },
+      fields: [...new Set(Object.keys(raw).flatMap((k) => specFieldsOf[k] ?? []))],
     });
     if (response.status !== 200) {
       await undoSource?.();
@@ -1333,11 +1353,23 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       if ('response' in guard) return guard.response;
       const item = itemFor(c, guard.scope);
       if (!item) return problem(c, 404, 'Not found');
+      const pipelines = await deps.ingestion.list(guard.scope, item.id);
+      // Reasons in the language the request names, as an error's would be.
+      const locale = negotiate(c.req.header('accept-language'));
+      const say = (text: string) => (locale ? translateMessage(text, locale) : text);
+      const chunking = await deps.ingestion.chunking(guard.scope, item.id);
       return c.json({
-        data: await Promise.all(
-          (await deps.ingestion.list(guard.scope, item.id)).map((p) => withNextRun(guard.scope, p)),
-        ),
+        data: await Promise.all(pipelines.map((p) => withNextRun(guard.scope, p))),
         backend: deps.ingestion.availability(ingestionTarget(item)),
+        chunking: {
+          ...chunking,
+          parts: chunking.parts.reason
+            ? { ...chunking.parts, reason: say(chunking.parts.reason) }
+            : chunking.parts,
+          locked: Object.fromEntries(
+            Object.entries(chunking.locked).map(([id, reason]) => [id, say(reason)]),
+          ),
+        },
       });
     });
     const save = async (c: Context, id: string | undefined) => {

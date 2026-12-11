@@ -304,10 +304,20 @@
                 "seconds": {
                   "type": "integer",
                   "minimum": 10,
-                  "maximum": 600,
+                  "maximum": 300,
                   "x-label": {
                     "nb": "Lengste tid (sekunder)",
                     "en": "Longest time (seconds)"
+                  },
+                  "x-widget": "number"
+                },
+                "answerSeconds": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 300,
+                  "x-label": {
+                    "nb": "Tid satt av til svaret (sekunder)",
+                    "en": "Time kept for the answer (seconds)"
                   },
                   "x-widget": "number"
                 }
@@ -484,7 +494,28 @@
     },
     "params": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "sources": {
+          "default": "read",
+          "type": "string",
+          "enum": ["read", "cited"],
+          "x-label": {
+            "nb": "Kildene under svaret",
+            "en": "Sources under the answer"
+          },
+          "x-enumLabels": {
+            "read": {
+              "nb": "Alt som ble lest",
+              "en": "Everything read"
+            },
+            "cited": {
+              "nb": "Bare det svaret viser til",
+              "en": "Only what the answer cites"
+            }
+          },
+          "x-widget": "select"
+        }
+      },
       "additionalProperties": false
     },
     "output": {
@@ -686,6 +717,20 @@
         },
         "query": {
           "type": ["string", "null"]
+        },
+        "carry": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["row"],
@@ -960,6 +1005,9 @@
                 "brief": {
                   "type": ["string", "null"]
                 },
+                "term": {
+                  "type": ["string", "null"]
+                },
                 "subQuestions": {
                   "anyOf": [
                     {
@@ -1162,6 +1210,255 @@
         }
       },
       "required": ["documents"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "ref": "entity-table@1",
+    "name": "entity-table",
+    "version": "1",
+    "description": "Assemble one table row per named entity from a loop over the entities, saying what was not stated or not read",
+    "title": {
+      "nb": "Lag tabell per virksomhet",
+      "en": "Make a table per organisation"
+    },
+    "summary": {
+      "nb": "Setter sammen én rad per virksomhet fra en løkke over virksomhetene, og sier hva som ikke er oppgitt eller ikke ble lest.",
+      "en": "Builds one row per organisation from a loop over the organisations, and says what was not stated or not read."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cut": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {}
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "labelsEn": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["entities", "items"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "entityColumn": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object",
+              "properties": {
+                "nb": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-label": {
+                    "nb": "Bokmål",
+                    "en": "Norwegian Bokmål"
+                  },
+                  "x-widget": "text"
+                },
+                "en": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-label": {
+                    "nb": "Engelsk",
+                    "en": "English"
+                  },
+                  "x-widget": "text"
+                }
+              },
+              "required": ["nb", "en"],
+              "additionalProperties": false
+            }
+          ],
+          "x-label": {
+            "nb": "Navn på kolonnen med virksomheten",
+            "en": "Name of the organisation column"
+          }
+        },
+        "labelsFrom": {
+          "default": "values",
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Feltet med verdiene til kolonnene",
+            "en": "Field with the column values"
+          },
+          "x-widget": "text"
+        },
+        "sourcesPerMissing": {
+          "default": 2,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "x-label": {
+            "nb": "Utdrag vist for en verdi som ikke er oppgitt",
+            "en": "Excerpts shown for a value that is not stated"
+          },
+          "x-widget": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "table"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "text": {
+                "type": "object",
+                "properties": {
+                  "nb": {
+                    "type": "string"
+                  },
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": ["nb", "en"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["key", "label"],
+            "additionalProperties": false
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "cells": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "value": {},
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": ["value", "sources"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["cells"],
+            "additionalProperties": false
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "number"
+              }
+            },
+            "required": ["index"],
+            "additionalProperties": {}
+          }
+        },
+        "chunks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["chunkId"],
+            "additionalProperties": {}
+          }
+        },
+        "contextDocs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              }
+            },
+            "required": ["content", "source"],
+            "additionalProperties": false
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "columns", "rows", "skipped", "chunks", "contextDocs", "note"],
       "additionalProperties": false
     }
   },
@@ -1815,6 +2112,33 @@
         },
         "query": {
           "type": "string"
+        },
+        "about": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "publishedAt": {
+                  "type": "string"
+                }
+              },
+              "required": ["id"],
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["document"],
@@ -1843,6 +2167,15 @@
             "en": "Results fetched"
           },
           "x-widget": "number"
+        },
+        "typeField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for dokumenttype",
+            "en": "Document type field"
+          },
+          "x-widget": "text"
         }
       },
       "additionalProperties": false
@@ -1900,6 +2233,11 @@
             "scope": {
               "type": "string",
               "maxLength": 100
+            },
+            "citeBy": {
+              "default": "document",
+              "type": "string",
+              "enum": ["document", "excerpt"]
             },
             "text": {
               "type": "string"
@@ -1976,11 +2314,22 @@
           "type": "array",
           "items": {}
         },
+        "sources": {
+          "type": "array",
+          "items": {}
+        },
+        "citeBy": {
+          "type": "string",
+          "enum": ["document", "excerpt"]
+        },
         "fallback": {
           "type": "string"
+        },
+        "cut": {
+          "type": "boolean"
         }
       },
-      "required": ["text", "chunks", "fallback"],
+      "required": ["text", "chunks", "sources", "citeBy", "fallback", "cut"],
       "additionalProperties": {}
     }
   },
@@ -2167,13 +2516,61 @@
       "type": "object",
       "properties": {
         "title": {
-          "type": "string",
-          "minLength": 1,
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object",
+              "properties": {
+                "nb": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-label": {
+                    "nb": "Bokmål",
+                    "en": "Norwegian Bokmål"
+                  },
+                  "x-widget": "text"
+                },
+                "en": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-label": {
+                    "nb": "Engelsk",
+                    "en": "English"
+                  },
+                  "x-widget": "text"
+                }
+              },
+              "required": ["nb", "en"],
+              "additionalProperties": false
+            }
+          ],
           "x-label": {
             "nb": "Tittel",
             "en": "Title"
+          }
+        },
+        "per": {
+          "default": "documents",
+          "type": "string",
+          "enum": ["documents", "organisations"],
+          "x-label": {
+            "nb": "Hver rad er",
+            "en": "Each row is"
           },
-          "x-widget": "text"
+          "x-enumLabels": {
+            "documents": {
+              "nb": "Et dokument",
+              "en": "A document"
+            },
+            "organisations": {
+              "nb": "En virksomhet",
+              "en": "An organisation"
+            }
+          },
+          "x-widget": "select"
         }
       },
       "additionalProperties": false
@@ -2278,6 +2675,9 @@
               "type": "object",
               "properties": {
                 "brief": {
+                  "type": ["string", "null"]
+                },
+                "term": {
                   "type": ["string", "null"]
                 },
                 "subQuestions": {
@@ -2675,7 +3075,6 @@
           "x-widget": "number"
         },
         "baseKr": {
-          "default": 1.1,
           "type": "number",
           "minimum": 0,
           "maximum": 100,
@@ -2686,7 +3085,6 @@
           "x-widget": "number"
         },
         "krPerDocument": {
-          "default": 0.16,
           "type": "number",
           "minimum": 0,
           "maximum": 10,
@@ -2697,7 +3095,6 @@
           "x-widget": "number"
         },
         "baseSeconds": {
-          "default": 20,
           "type": "integer",
           "minimum": 0,
           "maximum": 3600,
@@ -2708,7 +3105,6 @@
           "x-widget": "number"
         },
         "secondsPerDocument": {
-          "default": 6,
           "type": "integer",
           "minimum": 0,
           "maximum": 600,
@@ -2717,6 +3113,26 @@
             "en": "Time per document in the estimate (seconds)"
           },
           "x-widget": "number"
+        },
+        "secondsPerQuestion": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "x-label": {
+            "nb": "Anslått tid per delspørsmål (sekunder)",
+            "en": "Estimated time per sub-question (seconds)"
+          },
+          "x-widget": "number"
+        },
+        "screening": {
+          "default": false,
+          "type": "boolean",
+          "x-label": {
+            "nb": "Siling i anslaget",
+            "en": "Screening in the estimate"
+          },
+          "x-widget": "toggle"
         },
         "temperature": {
           "default": 0,
@@ -2756,6 +3172,58 @@
             }
           },
           "x-widget": "select"
+        },
+        "perEntity": {
+          "default": false,
+          "type": "boolean",
+          "x-label": {
+            "nb": "Én rad per virksomhet spørsmålet nevner",
+            "en": "One row per organisation the question names"
+          },
+          "x-widget": "toggle"
+        },
+        "maxEntities": {
+          "default": 12,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "x-label": {
+            "nb": "Flest virksomheter som leses",
+            "en": "Most organisations read"
+          },
+          "x-widget": "number"
+        },
+        "typeField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for dokumenttype",
+            "en": "Document type field"
+          },
+          "x-widget": "text"
+        },
+        "yearField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for år",
+            "en": "Year field"
+          },
+          "x-widget": "text"
+        },
+        "organisationFields": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Felt for virksomhet",
+            "en": "Organisation fields"
+          },
+          "x-widget": "list"
         }
       },
       "additionalProperties": false
@@ -2812,6 +3280,26 @@
           }
         },
         "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "searched": {
           "anyOf": [
             {
               "type": "array",
@@ -2924,6 +3412,68 @@
             "en": "Temperature"
           },
           "x-widget": "number"
+        },
+        "excerpts": {
+          "default": 1,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "x-label": {
+            "nb": "Utdrag per dokument i silingen",
+            "en": "Excerpts per document in screening"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
+        "excerptChars": {
+          "default": 400,
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 4000,
+          "x-label": {
+            "nb": "Tegn per utdrag i silingen",
+            "en": "Characters per excerpt in screening"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
+        "keepWhenNone": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "x-label": {
+            "nb": "Behold så mange av de beste når silingen ville tømt listen",
+            "en": "Keep this many of the best when screening would empty the list"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
+        "keepWhenNoneFloor": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "x-label": {
+            "nb": "Laveste relevans for dem som da beholdes",
+            "en": "Lowest relevance for those kept then"
+          },
+          "x-advanced": true,
+          "x-widget": "number"
+        },
+        "mergeVersionsBy": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Slå sammen versjoner med like felt og nesten samme tittel",
+            "en": "Merge versions with the same fields and nearly the same title"
+          },
+          "x-advanced": true,
+          "x-widget": "list"
         }
       },
       "additionalProperties": false
@@ -3033,6 +3583,43 @@
         },
         "query": {
           "type": ["string", "null"]
+        },
+        "citeBy": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["document", "excerpt"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cut": {
+          "type": ["boolean", "null"]
+        },
+        "citations": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "type": "number"
+                  },
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["index", "chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["text"],
@@ -3525,6 +4112,15 @@
             "en": "Pass the excerpts on"
           },
           "x-widget": "toggle"
+        },
+        "yearField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for år",
+            "en": "Year field"
+          },
+          "x-widget": "text"
         }
       },
       "required": ["columns"],
@@ -3774,6 +4370,10 @@
           "items": {}
         },
         "sources": {
+          "type": "array",
+          "items": {}
+        },
+        "chunks": {
           "type": "array",
           "items": {}
         },

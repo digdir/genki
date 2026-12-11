@@ -490,6 +490,24 @@ describe('a document file', () => {
     expect(html.headers.get('content-security-policy')).toContain('sandbox');
   });
 
+  it("sends exactly the original's bytes and nothing else", async () => {
+    const pdf = new TextEncoder().encode('%PDF-1.7');
+    const pool = Buffer.alloc(pdf.byteLength + 200, 'x');
+    pool.set(pdf, 100);
+    const { app } = await setup(remote, {
+      originalFile: async () => ({
+        name: 'årsrapport.pdf',
+        type: 'application/pdf',
+        body: Buffer.from(pool.buffer, 100, pdf.byteLength),
+      }),
+    });
+
+    const got = await get(app, fileOf('4711'));
+
+    expect(got.status).toBe(200);
+    expect(new Uint8Array(await got.arrayBuffer())).toEqual(pdf);
+  });
+
   it('asks for the original as the caller, so the platform can refuse it to another organisation', async () => {
     const asked: string[] = [];
     const { app } = await setup(remote, {

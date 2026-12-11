@@ -1,7 +1,11 @@
 import { SettingError } from '@genai/composition';
 import {
   ConversionRefused,
+  filePartsOf,
+  partsFailureOf,
   readDoclingOutput,
+  type FileParts,
+  type FilePartsLimits,
   type DoclingOptions,
   type DocumentConverter,
 } from '@genai/ingest';
@@ -54,12 +58,10 @@ export interface UploadConvertDeps {
   /** The end of the wait kept for the text layer when Docling is too slow: 20 seconds. */
   textLayerMs?: number;
   now?: () => number;
-  /**
-   * The parts of a PDF Docling read (`docling-parts` 3, with the PDF's layout), kept beside the
-   * upload so a file too big for the prompt is cut by its sections (ADR 0077, #1170 Q20). A file
-   * the text layer or mammoth read has none.
-   */
+  /** A Docling-read PDF's `docling-parts` 3; other formats' parts come from `filePartsOf` (#1524). */
   parts?: (output: Uint8Array, bytes: Uint8Array) => Promise<ConversionUnit[] | undefined>;
+  /** Set by tests only: the parts' size limits, `docxPartsMaxBytes` and `htmlPartsMaxBytes` when left out. */
+  partsLimits?: FilePartsLimits;
   /**
    * A PDF's own Title from its metadata, kept beside the upload so the intake names the file by it
    * when it is a real one (#1377 Q4). Never logged: a title can name a person (ADR 0077).
@@ -180,6 +182,11 @@ export const docxPictures = (bytes: Uint8Array) => {
 const startsWith = (bytes: Uint8Array, prefix: number[]) =>
   prefix.every((byte, i) => bytes[i] === byte);
 
+/** The media types read as an HTML page (#1527). */
+const htmlTypes = new Set(['text/html', 'application/xhtml+xml']);
+const bareType = (mediaType?: string) =>
+  (mediaType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+
 const isPdf = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-', 0, 'latin1');
 
@@ -222,9 +229,11 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       const started = now();
       let output: Uint8Array | undefined;
       let how: Pick<UploadTook, 'by' | 'busyWaits'> | undefined;
+      // The type the API kept it with: HTML is told from other text by it, not by its bytes (#1527).
+      const mediaType = stored.info.contentType;
       const reading = await readUpload(
         deps,
-        stored.body,
+        { bytes: stored.body, mediaType },
         deadline,
         job.signal,
         now,
@@ -250,15 +259,23 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
           'application/json',
         );
       }
-      // Written before the reading: a question that finds the reading finds the parts too.
-      const units =
-        output && deps.parts
-          ? await deps.parts(output, stored.body).catch(() => undefined)
-          : undefined;
-      if (units)
+      // Written before the reading, so a question that finds the reading finds the parts too.
+      const parts =
+        'refused' in reading
+          ? undefined
+          : await partsOfUpload(deps, { bytes: stored.body, mediaType, output }, (reason) =>
+              deps.log?.('an upload is cut without its parts', { tenant, reason }),
+            );
+      if (parts)
         await deps.blobs.put(
           { tenant, path: `${folder}/${uploadPartsName}` },
-          new TextEncoder().encode(JSON.stringify({ derivation: 'docling-parts', units })),
+          new TextEncoder().encode(
+            JSON.stringify({
+              derivation: parts.derivation.name,
+              version: parts.derivation.version,
+              units: parts.units,
+            }),
+          ),
           'application/json',
         );
       // Written before the reading too, and only for a PDF that gave text: its name is read with it.
@@ -299,10 +316,33 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
     { concurrency: deps.concurrency },
   ) as QueueWork;
 
+/** A file's parts as a dataset's file gets them, or none, a failure told by its reason only (#1524). */
+export const partsOfUpload = async (
+  deps: Pick<UploadConvertDeps, 'parts' | 'partsLimits'>,
+  file: { bytes: Uint8Array; mediaType?: string; output?: Uint8Array | undefined },
+  failed: (reason: string) => void,
+): Promise<FileParts | undefined> => {
+  const { output } = file;
+  const pdf = deps.parts;
+  try {
+    return await filePartsOf(
+      { bytes: file.bytes, ...(file.mediaType ? { mediaType: file.mediaType } : {}) },
+      {
+        ...deps.partsLimits,
+        ...(output && pdf ? { pdf: () => pdf(output, file.bytes) } : {}),
+      },
+    );
+  } catch (error) {
+    failed(partsFailureOf(error));
+    return undefined;
+  }
+};
+
 /** The file's reading, or undefined when the attempt was stopped before it was read. Kept documents read through it too. */
 export const readUpload = async (
   deps: UploadConvertDeps,
-  bytes: Uint8Array,
+  /** The file, and the media type it was kept with, which tells an HTML page from other text. */
+  upload: { bytes: Uint8Array; mediaType?: string },
   deadline: number,
   signal: AbortSignal,
   now: () => number,
@@ -311,18 +351,23 @@ export const readUpload = async (
   /** Told who read a file that gave text, and Docling's busy waits on the way (#1316). */
   told?: (how: Pick<UploadTook, 'by' | 'busyWaits'>) => void,
 ): Promise<UploadReading | undefined> => {
-  const pdf = isPdf(bytes);
-  if (!pdf && !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]))
+  const { bytes } = upload;
+  // An HTML page by the type it was kept with, before its bytes, as its parts are picked (#1527).
+  const html = htmlTypes.has(bareType(upload.mediaType));
+  const pdf = !html && isPdf(bytes);
+  if (!pdf && !html && !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]))
     return { refused: 'unsupported_document_type' };
   if (pdf && (await deps.pdfNeedsPassword(bytes))) return { refused: 'document_encrypted' };
   // Named by what its content is, since the converters go by the extension before the type.
   const file = pdf
     ? { name: 'upload.pdf', bytes, mimetype: 'application/pdf' }
-    : {
-        name: 'upload.docx',
-        bytes,
-        mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      };
+    : html
+      ? { name: 'upload.html', bytes, mimetype: 'text/html' }
+      : {
+          name: 'upload.docx',
+          bytes,
+          mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        };
   // Docling first when the worker has it, until the text layer's share of the wait; whatever it
   // cannot do in that time, the text layer reads.
   let gaveUp = false;
@@ -367,12 +412,15 @@ export const readUpload = async (
     text: text.trim(),
   }));
   if (pages.every((p) => p.text === '')) return { refused: 'document_no_text' };
-  told?.({ by: viaDocling ? 'docling' : pdf ? 'text-layer' : 'mammoth', busyWaits });
+  told?.({
+    by: viaDocling ? 'docling' : pdf ? 'text-layer' : html ? 'html' : 'mammoth',
+    busyWaits,
+  });
   return {
     pages: pages.filter((p) => p.text !== ''),
     skipped: {
       pages: pdf ? pages.flatMap((p) => (p.text === '' && p.page ? [p.page] : [])) : [],
-      images: pdf ? picturesIn(conversion.output) : docxPictures(bytes),
+      images: pdf ? picturesIn(conversion.output) : html ? 0 : docxPictures(bytes),
     },
   };
 };

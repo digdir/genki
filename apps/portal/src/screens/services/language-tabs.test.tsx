@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ApiClient } from '../../api';
 import { applySpec, type ServiceDefinition } from '../../data/service-definition';
 import { exampleTemplate } from '../../data/services';
-import { LanguageInstructionTabs } from './LanguageInstructionTabs';
+import { LanguageInstructionPanel, LanguageInstructionTabs } from './LanguageInstructionTabs';
 import { registerStrategies } from '../../data/strategies';
 import { platformStrategies } from '../../mock/strategies';
 
@@ -58,12 +58,12 @@ describe('language tabs in the instructions section', () => {
     expect(screen.getByText('Fra virksomheten')).toBeTruthy();
   });
 
-  it('overrides the house style for the service only after Overstyr', async () => {
+  it('overrides the writing rules for the service only after Overstyr', async () => {
     render(<Harness initial={answers()} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Bokmål' }));
     await screen.findByTestId('house-style-nb');
     fireEvent.click(screen.getByRole('button', { name: 'Overstyr' }));
-    fireEvent.change(screen.getByLabelText('Husstil for denne tjenesten'), {
+    fireEvent.change(screen.getByLabelText('Skriveregler for denne tjenesten'), {
       target: { value: 'Skriv du-form.' },
     });
     expect(latest?.spec.settings).toEqual({
@@ -120,5 +120,21 @@ describe('language tabs in the instructions section', () => {
         'Dette språket mangler instruksjon.',
       ),
     ).toBeTruthy();
+  });
+
+  it('a panel with part text shows only the service’s own text, without the writing rules', () => {
+    render(
+      <LanguageInstructionPanel
+        definition={answers()}
+        patch={() => undefined}
+        language="nb"
+        inherited={{ status: 'loading' }}
+        part="text"
+      />,
+    );
+    const panel = screen.getByTestId('language-panel-nb');
+    expect(within(panel).getByLabelText(/^Tekst for tjenesten på dette språket/)).toBeTruthy();
+    expect(within(panel).queryByText('Skriveregler')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Overstyr' })).toBeNull();
   });
 });

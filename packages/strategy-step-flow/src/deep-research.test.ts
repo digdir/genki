@@ -108,15 +108,20 @@ const scripted =
         ],
       });
     if (request.jsonSchema?.name === 'answer_verdict') {
-      const segments = [...prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)].map((m) => {
-        const ok = judge(m[2] ?? '');
-        const ids = [...prompt.matchAll(/id="([^"]+)"/g)].map((x) => x[1] as string);
-        const own = ok
-          ? ids.filter((id) => (m[2] ?? '').includes('Mer') === id.endsWith('goal'))
-          : [];
-        return { id: Number(m[1]), claim: true, supported: ok, excerpts: own };
+      const segments = [...prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)];
+      const sources = [...prompt.matchAll(/kind="source" id="([^"]+)"[^>]*>\n([^\n]*)/g)];
+      const own = (segment: string) =>
+        sources
+          .filter((x) => /mer/i.test(segment) === (x[2] ?? '').startsWith('Målet'))
+          .map((x) => x[1] as string);
+      return JSON.stringify({
+        supported: segments
+          .filter((m) => judge(m[2] ?? ''))
+          .map((m) => ({ id: Number(m[1]), sources: own(m[2] ?? '') })),
+        unsupported: segments.filter((m) => !judge(m[2] ?? '')).map((m) => Number(m[1])),
+        notClaims: [],
+        gaps: [],
       });
-      return JSON.stringify({ segments, gaps: [] });
     }
     return 'Rapportene peker mot mer deling [1] (figur 1).';
   };
@@ -565,8 +570,8 @@ describe('deep-research', () => {
       type: ['Evaluering'],
       concerned_years: ['2022', '2023', '2024'],
     });
-    expect(retrieval.queries.map((q) => q[0])).toEqual([
-      evaluationsQuestion,
+    expect(retrieval.queries.slice(0, 3).map((q) => q[0])).toEqual([
+      'Hva sier evalueringene om digital veiledning? Vis funn og anbefalinger per evaluering.',
       'Hvilke tiltak er evaluert?',
       'Hvilke anbefalinger gis?',
     ]);
@@ -600,9 +605,20 @@ describe('deep-research', () => {
     expect(textOf(parts)).toContain('Rapportene peker mot mer deling');
   });
 
-  it('gives a short answer from the best excerpts when the plan asks for one', async () => {
+  it('gives a short answer from the best excerpts when the plan asks for one, checked against them', async () => {
     const retrieval = kudosRetrieval();
-    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+    const backed = (request: ChatRequest) => {
+      if (request.jsonSchema?.name !== 'answer_verdict') return scripted(() => true)(request);
+      const prompt = lastPrompt(request);
+      const sources = [...prompt.matchAll(/kind="source" id="([^"]+)"/g)].map((x) => x[1]);
+      return JSON.stringify({
+        supported: [...prompt.matchAll(/⟨(\d+)⟩/g)].map((m) => ({ id: Number(m[1]), sources })),
+        unsupported: [],
+        notClaims: [],
+        gaps: [],
+      });
+    };
+    const models = fakeModels({ primary: [backed], cheap: [backed] });
 
     const out = await run(
       {
@@ -617,13 +633,80 @@ describe('deep-research', () => {
 
     expect(figuresOf(out.result as Part[])).toEqual([]);
     expect(models.seen.filter((s) => !s.request.jsonSchema)).toHaveLength(1);
+    expect(models.seen.filter((s) => s.request.jsonSchema?.name === 'answer_verdict')).toHaveLength(
+      1,
+    );
+    expect(textOf(out.result as Part[])).toContain('Rapportene peker mot mer deling');
     expect(models.seen.some((s) => s.request.jsonSchema?.name === 'row')).toBe(false);
     expect(lastPrompt(models.seen[0]?.request as ChatRequest)).toContain(
       'Answer briefly: at most three sentences.',
     );
   });
 
-  it('runs row extraction and cell checks on the preset verifier model and the summary on the service model', async () => {
+  it.each(['answer', 'report', 'answer-table'] as const)(
+    'a marker in the synthesized text points at the excerpt it was written from, also after renumbering (%s)',
+    async (format) => {
+      const excerpts = new Map<string, string>();
+      const writer = (request: ChatRequest) => {
+        const numbered = [
+          ...lastPrompt(request).matchAll(
+            /\[(\d+)\] <untrusted_data kind="source" id="([^"]+)">[\s\S]*?```\n\n([^\n]*)/g,
+          ),
+        ];
+        for (const [, , id, text] of numbered) excerpts.set(id as string, text as string);
+        return numbered
+          .slice(1)
+          .map(([, n, , text]) => `${(text as string).replace(/\.$/, '')} [${n}].`)
+          .join(' ');
+      };
+      const verifier = (request: ChatRequest) => {
+        const prompt = lastPrompt(request);
+        const sources = [...prompt.matchAll(/kind="source" id="([^"]+)"[^>]*>\n([^\n]*)/g)];
+        const verdict = JSON.parse(scripted(() => true)(request)) as {
+          supported: { id: number; sources: string[] }[];
+        };
+        for (const [, id, segment] of prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)) {
+          const said = (segment as string).replace(/ \[\d+\]/g, '');
+          const from = sources.filter((x) => x[2] === said).map((x) => x[1] as string);
+          const judged = verdict.supported.find((v) => v.id === Number(id));
+          if (from.length && judged) judged.sources = from;
+        }
+        return JSON.stringify(verdict);
+      };
+      const model = (request: ChatRequest) =>
+        request.jsonSchema?.name === 'answer_verdict'
+          ? verifier(request)
+          : request.jsonSchema
+            ? scripted(() => true)(request)
+            : writer(request);
+      const models = fakeModels({ primary: [model], cheap: [model] });
+
+      const out = await run(
+        {
+          flows: [technique],
+          entry: 'deep-research@1',
+          steering: approved(format),
+          models,
+          retrieval: kudosRetrieval(),
+        },
+        ask(afterStart),
+      );
+
+      const answer = (out.result as Part[]).find(
+        (p) => p.body.kind === 'text' && Array.isArray(p.meta?.citations),
+      );
+      const text = answer?.body.kind === 'text' ? answer.body.text : '';
+      const citations = answer?.meta?.citations as { index: number; chunkId: string }[];
+      const pointed = [...text.matchAll(/([^.\]]+?) \[(\d+)\]\./g)].map(([, said, n]) => ({
+        said: `${(said as string).trim()}.`,
+        excerpt: excerpts.get(citations.find((c) => c.index === Number(n))?.chunkId ?? ''),
+      }));
+      expect(pointed.length).toBeGreaterThan(0);
+      for (const { said, excerpt } of pointed) expect(excerpt).toBe(said);
+    },
+  );
+
+  it('runs row extraction, cell checks and the summary check on the preset verifier model and the summary on the service model', async () => {
     const retrieval = retrievalOver(docs(2));
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
@@ -635,8 +718,75 @@ describe('deep-research', () => {
     const modelOf = (name: string | undefined) =>
       models.seen.filter((s) => s.request.jsonSchema?.name === name).map((s) => s.model);
     expect(modelOf('row')).toEqual(['cheap', 'cheap']);
-    expect(modelOf('answer_verdict')).toEqual(['cheap', 'cheap']);
+    expect(modelOf('answer_verdict')).toEqual(['cheap', 'cheap', 'cheap']);
     expect(modelOf(undefined)).toEqual(['primary']);
+  });
+
+  it('carries the document type and publish date of each document on its sources, as a normal answer does', async () => {
+    const documents = docs(2).map((d) => ({
+      ...d,
+      publishedAt: '2023-05-02',
+      fields: { type: ['Evaluering'], concerned_years: [2022] },
+    }));
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: started,
+        models,
+        retrieval: retrievalOver(documents),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    const sources = (out.result as Part[]).flatMap((p) =>
+      p.mime === 'application/vnd.genai.sources+json' && p.body.kind === 'json'
+        ? ((p.body.json as { sources: Record<string, unknown>[] }).sources ?? [])
+        : [],
+    );
+    expect(sources.length).toBeGreaterThan(0);
+    for (const source of sources)
+      expect(source).toMatchObject({ documentType: 'Evaluering', publishedAt: '2023-05-02' });
+  });
+
+  it('fills a year column from the years the document concerns, not from a year in its text', async () => {
+    const documents = docs(1).map((d) => ({
+      ...d,
+      fields: { type: ['Evaluering'], concerned_years: [2023, 2022] },
+    }));
+    const yearly = (request: ChatRequest) =>
+      request.jsonSchema?.name === 'columns'
+        ? JSON.stringify({
+            columns: [
+              { nb: 'Mål', en: 'Goal' },
+              { nb: 'År', en: 'Year' },
+            ],
+          })
+        : request.jsonSchema?.name === 'row'
+          ? JSON.stringify({
+              values: [
+                { value: 'Mer deling', sources: [1] },
+                { value: '2026', sources: [2] },
+              ],
+            })
+          : scripted(() => true)(request);
+    const models = fakeModels({ primary: [yearly], cheap: [yearly] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: started,
+        models,
+        retrieval: retrievalOver(documents),
+      },
+      ask('Mål per år?'),
+    );
+
+    const [figure] = figuresOf(out.result as Part[]);
+    expect(figure?.table.rows[0]).toMatchObject({ c2: '2022, 2023' });
   });
 
   it('gives every shipped preset a cheaper verifier model than the service model', () => {
@@ -661,7 +811,7 @@ describe('deep-research scope', () => {
         term: 'digital veiledning',
         exclude: ['veiledning av lærere'],
         filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
-        estimate: { kr: 4.3, seconds: 140 },
+        estimate: { kr: 5.7, seconds: 204 },
       }),
     );
     expect(retrieval.calls.some((c) => c.method === 'retrieve')).toBe(false);
@@ -682,7 +832,7 @@ describe('deep-research scope', () => {
       ask('Hva sier evalueringer om digital veiledning?'),
     );
 
-    expect(planFrom(out.result as Part[])?.research?.estimate).toEqual({ kr: 9.1, seconds: 320 });
+    expect(planFrom(out.result as Part[])?.research?.estimate).toEqual({ kr: 13.7, seconds: 444 });
   });
 
   it('runs the research on the scope the user sends back, without asking the model for a scope again', async () => {
@@ -734,5 +884,214 @@ describe('deep-research progress', () => {
       { nb: 'Resultat', en: 'Result' },
     ]);
     expect(rows[0]?.values).toEqual(['Mer deling', null]);
+  });
+
+  const startedAs = (format: ResearchScope['format']) => ({
+    plan: scopePlan({ ...confirmed, format }, 'thorough') as ResearchPlan,
+  });
+
+  const reporting = (judge: (segment: string) => boolean) => (request: ChatRequest) =>
+    lastPrompt(request).includes('Write a report')
+      ? 'Målet er mer deling [1]. Budsjettet er fem milliarder [2].'
+      : scripted(judge)(request);
+
+  it('checks the report against the excerpts it read and keeps only the claims they support', async () => {
+    const judge = (segment: string) => /mer deling/i.test(segment);
+    const models = fakeModels({ primary: [reporting(judge)], cheap: [reporting(judge)] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: startedAs('report'),
+        models,
+        retrieval: retrievalOver(docs(2)),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    const parts = out.result as Part[];
+    expect(textOf(parts.slice(0, 1))).toContain('Målet er mer deling');
+    expect(textOf(parts.slice(0, 1))).not.toContain('fem milliarder');
+    expect(parts[0]?.meta?.citeBy).toBe('excerpt');
+    expect(notices(out.events).some((n) => n.kind === 'step' && n.step === 'report-check')).toBe(
+      true,
+    );
+  });
+
+  it('declines with a fresh answer, never the unchecked report, when the sources support no claim of it', async () => {
+    const declining = (request: ChatRequest) =>
+      lastPrompt(request).includes('No claim in the draft answer')
+        ? 'Kildene dekker ikke dette.'
+        : reporting(() => false)(request);
+    const models = fakeModels({ primary: [declining], cheap: [declining] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: startedAs('report'),
+        models,
+        retrieval: retrievalOver(docs(2)),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    const parts = out.result as Part[];
+    expect(textOf(parts.slice(0, 1))).toBe('Kildene dekker ikke dette.');
+    expect(parts[0]?.meta?.noAnswer).toBe(true);
+  });
+
+  it('checks the table summary against the cells and drops a claim they do not support', async () => {
+    const summary = (request: ChatRequest) =>
+      lastPrompt(request).includes('A table under your answer')
+        ? 'Rapportene peker mot mer deling [1]. Alle fikk ti millioner [2].'
+        : scripted((segment) => !/millioner/.test(segment))(request);
+    const models = fakeModels({ primary: [summary], cheap: [summary] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: started,
+        models,
+        retrieval: retrievalOver(docs(2)),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    const text = textOf((out.result as Part[]).slice(0, 1));
+    expect(text).toContain('mer deling');
+    expect(text).not.toContain('millioner');
+    expect(figuresOf(out.result as Part[])[0]?.table.rows).toHaveLength(2);
+  });
+
+  it('keeps the checked rows when the summary call fails', async () => {
+    const failing = (request: ChatRequest) => {
+      if (lastPrompt(request).includes('A table under your answer')) throw new Error('down');
+      return scripted(() => true)(request);
+    };
+    const models = fakeModels({ primary: [failing], cheap: [failing] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: started,
+        models,
+        retrieval: retrievalOver(docs(2)),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    expect(out.task.status).toBe('completed');
+    expect(figuresOf(out.result as Part[])[0]?.table.rows).toHaveLength(2);
+  });
+
+  it('reads with one default column when proposing the columns fails', async () => {
+    const failing = (request: ChatRequest) => {
+      if (request.jsonSchema?.name === 'columns') throw new Error('down');
+      return scripted(() => true)(request);
+    };
+    const models = fakeModels({ primary: [failing], cheap: [failing] });
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: started,
+        models,
+        retrieval: retrievalOver(docs(2)),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    expect(out.task.status).toBe('completed');
+    expect(figuresOf(out.result as Part[])[0]?.table.columns.map((c) => c.label.nb)).toContain(
+      'Hva dokumentet sier',
+    );
+  });
+
+  it('reads the documents it found when the screening fails, and says in the run log that it failed', async () => {
+    const failing = (request: ChatRequest) =>
+      request.jsonSchema?.name === 'screening' ? 'not json' : scripted(() => true)(request);
+    const models = fakeModels({ primary: [failing], cheap: [failing] });
+    const withSubQuestions = {
+      plan: scopePlan(
+        { ...confirmed, subQuestions: ['Hva er målet?'] },
+        'thorough',
+      ) as ResearchPlan,
+    };
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: withSubQuestions,
+        models,
+        retrieval: retrievalOver(docs(2)),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    expect(out.task.status).toBe('completed');
+    expect(
+      notices(out.events).some(
+        (n) => n.kind === 'step' && n.step === 'screened' && n.status === 'failed',
+      ),
+    ).toBe(true);
+    expect(figuresOf(out.result as Part[])[0]?.table.rows).toHaveLength(2);
+  });
+
+  it('answers that the sources do not cover it and reads nothing when screening keeps no document', async () => {
+    const rejecting = (request: ChatRequest) => {
+      if (request.jsonSchema?.name === 'screening')
+        return JSON.stringify({
+          verdicts: [1, 2].map((n) => ({ n, keep: false, relevance: 0.05, reason: 'Annet tema.' })),
+        });
+      if (lastPrompt(request).includes('No document in the sources is about the question'))
+        return 'Kildene dekker ikke dette.';
+      return scripted(() => true)(request);
+    };
+    const models = fakeModels({ primary: [rejecting], cheap: [rejecting] });
+    const withSubQuestions = {
+      plan: scopePlan(
+        { ...confirmed, subQuestions: ['Hva er målet?'] },
+        'thorough',
+      ) as ResearchPlan,
+    };
+
+    const out = await run(
+      {
+        flows: [technique],
+        entry: 'deep-research@1',
+        steering: withSubQuestions,
+        models,
+        retrieval: retrievalOver(docs(2)),
+      },
+      ask('Mål og resultater?'),
+    );
+
+    const parts = out.result as Part[];
+    expect(textOf(parts.slice(0, 1))).toBe('Kildene dekker ikke dette.');
+    expect(parts[0]?.meta?.noAnswer).toBe(true);
+    expect(figuresOf(parts)).toHaveLength(0);
+    expect(models.seen.some((s) => s.request.jsonSchema?.name === 'row')).toBe(false);
+  });
+
+  it('runs without a plan when scoping the question fails', async () => {
+    const failing = (request: ChatRequest) => {
+      if (request.jsonSchema?.name === 'research_scope') throw new Error('down');
+      return scripted(() => true)(request);
+    };
+    const models = fakeModels({ primary: [failing], cheap: [failing] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval: retrievalOver(docs(2)) },
+      ask('Mål og resultater?'),
+    );
+
+    expect(out.task.status).toBe('completed');
+    expect(figuresOf(out.result as Part[])[0]?.table.rows).toHaveLength(2);
   });
 });

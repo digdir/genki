@@ -137,7 +137,6 @@ import {
   type FileInput,
 } from './setup-area-views';
 import { MoreSources, ResultWish } from './not-yet-saved';
-import { useFlag } from '../../flags';
 
 export interface OperationModelChoice {
   kind: string;
@@ -753,11 +752,7 @@ export const SetupTab = ({
   fileInput = { status: 'loading' },
 }: Props) => {
   const t = useT();
-  const toolsByWhatTheyDo = useFlag('serviceV3');
-  // The new service page has no Kunnskap section, so its reason points at Slår opp i (#669).
-  const needsDatasetText = toolsByWhatTheyDo
-    ? t('v3Setup.platformToolNeedsDataset')
-    : t('setup.platformToolNeedsDataset');
+  const needsDatasetText = t('v3Setup.platformToolNeedsDataset');
   const userName = useUserName();
   const rights = useRights();
   const canManage = rights.has('manage-services');
@@ -2095,10 +2090,10 @@ export const SetupTab = ({
       : undefined;
   };
   const toolRowText = (ref: string) => {
-    if (toolsByWhatTheyDo && ref === 'rag@1') return { title: t('v3Setup.toolSearch') };
+    if (ref === 'rag@1') return { title: t('v3Setup.toolSearch') };
     // A platform tool has a name of its own; an integration's tool is titled by what it does.
     const platformTool = liveTool(ref)?.platform !== undefined;
-    const described = toolsByWhatTheyDo && !platformTool ? liveTool(ref)?.description : undefined;
+    const described = !platformTool ? liveTool(ref)?.description : undefined;
     return described
       ? { title: described, text: liveToolName(ref) }
       : { title: liveToolName(ref), text: liveToolText(ref) };

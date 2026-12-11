@@ -174,6 +174,7 @@ const nb = {
   'stop.budget.readChars': { label: 'Flest tegn som leses' },
   'stop.budget.chunksPerRead': { label: 'Flest tekstbiter per lesing' },
   'stop.budget.seconds': { label: 'Lengste tid (sekunder)' },
+  'stop.budget.answerSeconds': { label: 'Tid satt av til svaret (sekunder)' },
   effort: {
     label: 'Innsats',
     values: { fast: 'Rask', deep: 'Grundig', custom: 'Egendefinert' },
@@ -192,7 +193,16 @@ const nb = {
   maxQuestions: { label: 'Flest delspørsmål i planen' },
   secondsPerQuestion: { label: 'Anslått tid per delspørsmål (sekunder)' },
   floor: { label: 'Laveste relevans for å beholde et dokument' },
+  sources: {
+    label: 'Kildene under svaret',
+    values: { read: 'Alt som ble lest', cited: 'Bare det svaret viser til' },
+  },
   batch: { label: 'Dokumenter vurdert per modellkall' },
+  excerpts: { label: 'Utdrag per dokument i silingen' },
+  excerptChars: { label: 'Tegn per utdrag i silingen' },
+  keepWhenNone: { label: 'Behold så mange av de beste når silingen ville tømt listen' },
+  keepWhenNoneFloor: { label: 'Laveste relevans for dem som da beholdes' },
+  mergeVersionsBy: { label: 'Slå sammen versjoner med like felt og nesten samme tittel' },
   card: {
     label: 'Planen vises',
     values: { always: 'Alltid', ambiguous: 'Når et ord kan bety to ting' },
@@ -202,6 +212,15 @@ const nb = {
   krPerDocument: { label: 'Kostnad per dokument i anslaget (kr)' },
   baseSeconds: { label: 'Fast tid i anslaget (sekunder)' },
   secondsPerDocument: { label: 'Tid per dokument i anslaget (sekunder)' },
+  screening: { label: 'Siling i anslaget' },
+  perEntity: { label: 'Én rad per virksomhet spørsmålet nevner' },
+  maxEntities: { label: 'Flest virksomheter som leses' },
+  entityColumn: { label: 'Navn på kolonnen med virksomheten' },
+  sourcesPerMissing: { label: 'Utdrag vist for en verdi som ikke er oppgitt' },
+  per: {
+    label: 'Hver rad er',
+    values: { documents: 'Et dokument', organisations: 'En virksomhet' },
+  },
   format: {
     label: 'Svarform',
     values: {
@@ -315,6 +334,7 @@ const en: Record<keyof typeof nb, LabelText> = {
   'stop.budget.readChars': { label: 'Most characters read' },
   'stop.budget.chunksPerRead': { label: 'Most text chunks per read' },
   'stop.budget.seconds': { label: 'Longest time (seconds)' },
+  'stop.budget.answerSeconds': { label: 'Time kept for the answer (seconds)' },
   effort: {
     label: 'Effort',
     values: { fast: 'Fast', deep: 'Thorough', custom: 'Custom' },
@@ -333,7 +353,16 @@ const en: Record<keyof typeof nb, LabelText> = {
   maxQuestions: { label: 'Most sub-questions in the plan' },
   secondsPerQuestion: { label: 'Estimated time per sub-question (seconds)' },
   floor: { label: 'Lowest relevance to keep a document' },
+  sources: {
+    label: 'Sources under the answer',
+    values: { read: 'Everything read', cited: 'Only what the answer cites' },
+  },
   batch: { label: 'Documents judged per model call' },
+  excerpts: { label: 'Excerpts per document in screening' },
+  excerptChars: { label: 'Characters per excerpt in screening' },
+  keepWhenNone: { label: 'Keep this many of the best when screening would empty the list' },
+  keepWhenNoneFloor: { label: 'Lowest relevance for those kept then' },
+  mergeVersionsBy: { label: 'Merge versions with the same fields and nearly the same title' },
   card: {
     label: 'Show the plan',
     values: { always: 'Always', ambiguous: 'When a word can mean two things' },
@@ -343,6 +372,15 @@ const en: Record<keyof typeof nb, LabelText> = {
   krPerDocument: { label: 'Cost per document in the estimate (kr)' },
   baseSeconds: { label: 'Fixed time in the estimate (seconds)' },
   secondsPerDocument: { label: 'Time per document in the estimate (seconds)' },
+  screening: { label: 'Screening in the estimate' },
+  perEntity: { label: 'One row per organisation the question names' },
+  maxEntities: { label: 'Most organisations read' },
+  entityColumn: { label: 'Name of the organisation column' },
+  sourcesPerMissing: { label: 'Excerpts shown for a value that is not stated' },
+  per: {
+    label: 'Each row is',
+    values: { documents: 'A document', organisations: 'An organisation' },
+  },
   format: {
     label: 'Answer format',
     values: {
@@ -371,6 +409,11 @@ export const blockSchemaLabels: SchemaLabels = {
     retrieval: { 'x-widget': 'code', 'x-advanced': true },
     advanced: { 'x-widget': 'code', 'x-advanced': true },
     batch: { 'x-advanced': true },
+    excerpts: { 'x-advanced': true },
+    excerptChars: { 'x-advanced': true },
+    keepWhenNone: { 'x-advanced': true },
+    keepWhenNoneFloor: { 'x-advanced': true },
+    mergeVersionsBy: { 'x-advanced': true },
     fills: { 'x-widget': 'map' },
     tool: {
       'x-widget': 'tool',
@@ -385,6 +428,7 @@ export const blockSchemaLabels: SchemaLabels = {
     'cell-check': title('Sjekk cellene mot kildene', 'Check the cells against the sources'),
     classify: title('Klassifiser', 'Classify'),
     documents: title('Hent dokumenter', 'Fetch documents'),
+    'entity-table': title('Tabell per virksomhet', 'Table per organisation'),
     'evidence-gate': title('Sjekk grunnlaget', 'Check the evidence'),
     extract: title('Hent ut felter', 'Extract fields'),
     model: title('Modellkall', 'Model call'),

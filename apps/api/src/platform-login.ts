@@ -1,4 +1,5 @@
-import { hkdfSync, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { deriveKey } from '@genai/crypto-policy/node';
 import { isDevMode } from '@genai/composition';
 import { isHostname } from '@genai/identity';
 import { platformApps, type PlatformApp } from './bff/acting.js';
@@ -101,8 +102,12 @@ export const platformAppOriginsFrom = (
 };
 
 const platformLoginSubjectKey = (master: string): Uint8Array =>
-  new Uint8Array(
-    hkdfSync('sha256', Buffer.from(master, 'base64'), '', 'genki platform login subject', 32),
+  deriveKey(
+    'platformLoginSubject',
+    Buffer.from(master, 'base64'),
+    '',
+    'genki platform login subject',
+    32,
   );
 
 /** PLATFORM_LOGIN_SUBJECT_KEY, or derived from the content master key, so a person keeps their subject on a Client across restarts. */

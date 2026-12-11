@@ -298,6 +298,30 @@ describe('sources from a tool with its own data (#758)', () => {
     );
   });
 
+  it('counts a sentence cited only by a data tool as cited in the per-sentence check', async () => {
+    const out = await run({
+      registry: yearly(),
+      tools: ['accounts@1'],
+      config: withTool({
+        ...strict,
+        strategy: { ...strict.strategy, citeBy: 'excerpt' },
+      }),
+      question: 'Hvor mye brukte digdir på julebord i 2022 og 2023?',
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('accounts', { year: 2022 }), call('accounts', { year: 2023 })]),
+            () => result('Digdir brukte 428 682 kroner i 2022 [T1]. Året etter var det likt [T2].'),
+          ],
+        },
+      },
+    });
+
+    expect(out.notices).toContainEqual(
+      expect.objectContaining({ stage: 'sentence-citations', claims: 2, uncitedClaims: 0 }),
+    );
+  });
+
   it('does not send the model to search the documents when the answer cites a data tool', async () => {
     const out = await run({
       registry: accounts().registry,

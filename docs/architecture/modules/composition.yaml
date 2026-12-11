@@ -60,6 +60,7 @@ files:
   - packages/composition/src/state-accounts-store.ts
   - packages/composition/src/state-accounts-rows.ts
   - packages/composition/src/state-accounts-tool.ts
+  - packages/composition/src/stortinget-copy.ts
   - packages/composition/src/stortinget-store.ts
   - packages/composition/src/stortinget-sync.ts
   - packages/composition/src/stortinget-tool.ts
@@ -67,6 +68,13 @@ input: Catalogs, secrets, definition and config stores, policy
 output: A kernel with every strategy registered, and the registries behind it
 replaces: []
 edges:
+  - to: crypto-policy
+    label: Algorithms by purpose
+    kind: call
+    target: call
+    witness:
+      file: packages/composition/src/webhook-signature.ts
+      imports: '@genai/crypto-policy'
   - to: operations
     label: Descriptor executor and registry
     kind: call

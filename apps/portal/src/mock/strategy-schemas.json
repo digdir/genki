@@ -443,7 +443,7 @@
             "seconds": {
               "type": "integer",
               "minimum": 10,
-              "maximum": 600,
+              "maximum": 300,
               "x-label": {
                 "nb": "Lengste tid (sekunder)",
                 "en": "Longest time (seconds)"
@@ -451,6 +451,20 @@
               "x-help": {
                 "nb": "Når tiden er brukt, svarer agenten med det den har lest. Ikke satt gir ingen tidsgrense.",
                 "en": "When the time is used up, the agent answers from what it has read. Not set means no time limit."
+              },
+              "x-widget": "number"
+            },
+            "answerSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 300,
+              "x-label": {
+                "nb": "Tid satt av til svaret (sekunder)",
+                "en": "Time kept for the answer (seconds)"
+              },
+              "x-help": {
+                "nb": "Trekkes fra den lengste tiden. Når tiden er brukt, hoppes fotnoter og kontroll over. Ikke satt gir ingen egen tid.",
+                "en": "Taken from the longest time. When the time is used up, footnotes and the check are skipped. Not set keeps no time apart."
               },
               "x-widget": "number"
             }
@@ -515,6 +529,105 @@
           "x-widget": "number",
           "x-right": "manage-services"
         },
+        "maxOutputTokens": {
+          "type": "object",
+          "properties": {
+            "agent": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 4000,
+              "x-label": {
+                "nb": "Agentens runder",
+                "en": "The agent's rounds"
+              },
+              "x-widget": "number"
+            },
+            "writer": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 4000,
+              "x-label": {
+                "nb": "Svaret",
+                "en": "The answer"
+              },
+              "x-widget": "number"
+            },
+            "judge": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 8000,
+              "x-label": {
+                "nb": "Egenvurderingen",
+                "en": "The self-check"
+              },
+              "x-widget": "number"
+            },
+            "verifier": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-fallback": 12000,
+              "x-label": {
+                "nb": "Kontrollen til slutt",
+                "en": "The final check"
+              },
+              "x-widget": "number"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Lengste svar per rolle (tokens)",
+            "en": "Longest reply per role (tokens)"
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
+        },
+        "effort": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "x-label": {
+            "nb": "Tenkning i agentens runder",
+            "en": "Thinking in the agent's rounds"
+          },
+          "x-help": {
+            "nb": "Tenkningen teller med i lengden. Ikke satt gir ingen tenkning.",
+            "en": "Thinking counts towards the length. Not set means no thinking."
+          },
+          "x-enumLabels": {
+            "low": {
+              "nb": "Lite",
+              "en": "Little"
+            },
+            "medium": {
+              "nb": "Middels",
+              "en": "Medium"
+            },
+            "high": {
+              "nb": "Mye",
+              "en": "A lot"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "continueCutAnswers": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Fortsett et svar som ble kuttet",
+            "en": "Continue an answer that was cut"
+          },
+          "x-help": {
+            "nb": "Et svar som når lengdegrensen, bes én gang om å fortsette der det stoppet.",
+            "en": "An answer that reaches the length limit is asked once to continue where it stopped."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
         "evaluatorTemperature": {
           "type": "number",
           "minimum": 0,
@@ -555,6 +668,89 @@
             "en": "Replaces the model's own wording when it searched and found nothing in the sources. Not set lets the model put it in its own words."
           },
           "x-widget": "text",
+          "x-right": "manage-services"
+        },
+        "readBeforeDecline": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Les før avslag",
+            "en": "Read before declining"
+          },
+          "x-help": {
+            "nb": "Avslår agenten uten å ha lest noe, bes den lese de beste treffene først.",
+            "en": "When the agent declines without reading anything, it is asked to read the best hits first."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
+        "declineNote": {
+          "type": "object",
+          "properties": {
+            "searched": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "x-label": {
+                "nb": "Hva det ble søkt etter",
+                "en": "What was searched for"
+              },
+              "x-help": {
+                "nb": "{queries} blir søkene.",
+                "en": "{queries} becomes the searches."
+              },
+              "x-widget": "text"
+            },
+            "closest": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "x-label": {
+                "nb": "Det nærmeste som finnes",
+                "en": "The closest there is"
+              },
+              "x-help": {
+                "nb": "{documents} blir dokumentene som ble lest.",
+                "en": "{documents} becomes the documents that were read."
+              },
+              "x-widget": "text"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Tillegg til avslaget",
+            "en": "Added to a decline"
+          },
+          "x-help": {
+            "nb": "Legges etter svaret når kildene ikke dekker spørsmålet.",
+            "en": "Comes after the answer when the sources do not cover the question."
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
+        },
+        "gapCitations": {
+          "type": "string",
+          "enum": ["writer", "judge", "pages"],
+          "x-label": {
+            "nb": "Kildehenvisninger der de mangler",
+            "en": "Citations where they are missing"
+          },
+          "x-enumLabels": {
+            "writer": {
+              "nb": "Med svarmodellen",
+              "en": "With the answer model"
+            },
+            "judge": {
+              "nb": "Med modellen for egenvurdering",
+              "en": "With the self-check model"
+            },
+            "pages": {
+              "nb": "Bare ut fra sidetall",
+              "en": "From page numbers only"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
           "x-right": "manage-services"
         },
         "instructionsInAnswer": {
@@ -632,6 +828,31 @@
           },
           "x-advanced": true,
           "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
+        "context": {
+          "type": "string",
+          "enum": ["keep-all", "ledger"],
+          "x-label": {
+            "nb": "Kontekst",
+            "en": "Context"
+          },
+          "x-help": {
+            "nb": "Tøm brukte svar fjerner teksten fra tidligere lesinger når den blir lang, beholder kilde og et kort notat, og leser ikke det samme igjen.",
+            "en": "Clear used results removes the text of earlier reads once it grows long, keeps the source and a short note, and does not read the same again."
+          },
+          "x-enumLabels": {
+            "keep-all": {
+              "nb": "Behold alt",
+              "en": "Keep everything"
+            },
+            "ledger": {
+              "nb": "Tøm brukte svar",
+              "en": "Clear used results"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
           "x-right": "manage-services"
         },
         "search": {
@@ -814,6 +1035,196 @@
           },
           "x-advanced": true,
           "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "vocabulary": {
+          "type": "object",
+          "properties": {
+            "metrics": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Måltall",
+                "en": "Metrics"
+              },
+              "x-widget": "list"
+            },
+            "documentFamilies": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-label": {
+                      "nb": "Navn",
+                      "en": "Name"
+                    },
+                    "x-widget": "text"
+                  },
+                  "terms": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "x-label": {
+                      "nb": "Ord for dokumenttypen",
+                      "en": "Words for the document type"
+                    },
+                    "x-widget": "list"
+                  }
+                },
+                "required": ["name", "terms"],
+                "additionalProperties": false
+              },
+              "x-label": {
+                "nb": "Dokumenttyper",
+                "en": "Document types"
+              },
+              "x-widget": "list"
+            },
+            "countedFamily": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-label": {
+                "nb": "Dokumenttype for tall i et år",
+                "en": "Document type for figures in a year"
+              },
+              "x-widget": "text"
+            },
+            "datedTerms": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Søkeord når spørsmålet har et år",
+                "en": "Search words when the question has a year"
+              },
+              "x-widget": "list"
+            },
+            "organisations": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Virksomheter",
+                "en": "Organisations"
+              },
+              "x-widget": "list"
+            },
+            "wholeOrganisationTerms": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Ord for hele virksomheten",
+                "en": "Words for the whole organisation"
+              },
+              "x-widget": "list"
+            },
+            "qualifiers": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Ord som presiserer et måltall",
+                "en": "Words that narrow a metric"
+              },
+              "x-widget": "list"
+            },
+            "norwegianWords": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "x-label": {
+                "nb": "Ord som viser at spørsmålet er norsk",
+                "en": "Words that show the question is Norwegian"
+              },
+              "x-widget": "list"
+            },
+            "expansions": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "term": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-label": {
+                      "nb": "Ord",
+                      "en": "Word"
+                    },
+                    "x-widget": "text"
+                  },
+                  "alternatives": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "x-label": {
+                      "nb": "Søk også etter",
+                      "en": "Also search for"
+                    },
+                    "x-widget": "list"
+                  }
+                },
+                "required": ["term", "alternatives"],
+                "additionalProperties": false
+              },
+              "x-label": {
+                "nb": "Utvidelser av søk",
+                "en": "Search expansions"
+              },
+              "x-widget": "list"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Fagord i spørsmålene",
+            "en": "Domain words in the questions"
+          },
+          "x-help": {
+            "nb": "Ord agenten kjenner igjen i spørsmål for å søke og vurdere kildene bedre.",
+            "en": "Words the agent recognises in questions to search and judge the sources better."
+          },
+          "x-advanced": true,
           "x-right": "manage-services"
         }
       },
@@ -1267,7 +1678,7 @@
                 "seconds": {
                   "type": "integer",
                   "minimum": 10,
-                  "maximum": 600,
+                  "maximum": 300,
                   "x-label": {
                     "nb": "Flest sekunder",
                     "en": "Most seconds"

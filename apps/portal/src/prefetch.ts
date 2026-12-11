@@ -108,7 +108,7 @@ const areas: Partial<Record<string, Area>> = {
     ],
   },
   playground: {
-    chunk: () => import('./screens/Playground'),
+    chunk: () => import('./screens/bench/Bench'),
     list: [(api, tenant, _live, signal) => api.playground.options(tenant, signal)],
   },
   datasets: {
@@ -123,7 +123,7 @@ const areas: Partial<Record<string, Area>> = {
     ],
   },
   'shared-services': { chunk: () => import('./screens/SharedServices') },
-  'building-blocks': { chunk: () => import('./screens/BuildingBlocks') },
+  'building-blocks': { chunk: () => import('./screens/catalogue/CatalogueV3') },
   design: { chunk: () => import('./screens/design/Design') },
   developer: { chunk: () => import('./screens/DeveloperTools') },
   settings: {

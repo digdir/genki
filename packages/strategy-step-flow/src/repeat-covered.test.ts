@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Block } from './blocks.js';
 import { builtinBlocks } from './builtins.js';
 import { flowFrom, run, steps, tenant, textOf } from './harness.test-utils.js';
-import { withGaps } from './runtime.js';
+import { coverageOf, withGaps } from './runtime.js';
 import { checkFlow } from './validate.js';
 
 const questions = [
@@ -184,6 +184,73 @@ describe('a repeat until the sub-questions are covered', () => {
     );
 
     expect(named).toHaveLength(1);
+  });
+
+  it('names no gap on a declining answer', () => {
+    const declined: Part = { ...textPart('Kildene dekker ikke dette.'), meta: { noAnswer: true } };
+
+    expect(withGaps([declined], [questions[1] as string], 'nb')).toEqual([declined]);
+  });
+
+  it('names no gap a source the answer cites covers', () => {
+    const cited: Part = {
+      mime: 'application/vnd.genai.sources+json',
+      body: {
+        kind: 'json',
+        json: { sources: [{ chunkId: 'a', text: answers[questions[1] as string] }] },
+      },
+    };
+
+    expect(withGaps([textPart('Svaret [1].'), cited], [questions[1] as string], 'nb')).toHaveLength(
+      2,
+    );
+  });
+
+  it('names the gaps in the language of the question, not the service’s first language', async () => {
+    const { blocks } = finder([[]]);
+
+    const out = await run(
+      {
+        flows: [steps('r', [reflect(1)])],
+        entry: 'r@1',
+        blocks,
+        config: { languages: ['nb', 'en'] },
+      },
+      {
+        data: {
+          query: 'What do the evaluations say about the effect on users?',
+          subQuestions: questions,
+        },
+        parts: [textPart('What do the evaluations say about the effect on users?')],
+      },
+    );
+
+    expect(textOf(out.result)).toContain(
+      'The sources did not cover these sub-questions of the plan:',
+    );
+  });
+
+  it('puts the gap footer in its own paragraph, not glued to the last sentence of the answer', () => {
+    const parts = withGaps([textPart('Svaret står her [5].')], [questions[1] as string], 'nb');
+    const text = parts.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : [])).join('');
+
+    expect(text).toBe(
+      `Svaret står her [5].\n\nKildene dekket ikke disse delspørsmålene i planen:\n- ${questions[1]}`,
+    );
+  });
+
+  it('calls a sub-question thin with one document behind it and covered with two or more', () => {
+    const one = { chunkId: 'a', document: 'd1', content: answers[questions[0] as string] };
+    const two = [
+      { chunkId: 'b', document: 'd1', content: answers[questions[1] as string] },
+      { chunkId: 'c', document: 'd2', content: answers[questions[1] as string] },
+    ];
+
+    expect(coverageOf(questions, [one, ...two]).map((c) => c.status)).toEqual([
+      'thin',
+      'covered',
+      'missing',
+    ]);
   });
 
   it('lets the steps inside it read the missing sub-questions', () => {

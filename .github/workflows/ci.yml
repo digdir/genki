@@ -106,6 +106,8 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           npm run api:compat -- "$BASE"
+      - run: node scripts/cbom-diff.ts
+      - run: npm run crypto:lint
 
   typecheck:
     needs: scope

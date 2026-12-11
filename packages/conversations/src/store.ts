@@ -47,6 +47,7 @@ export interface MessageSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  concerned_year?: number;
   /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
   own?: 'conversation' | 'kept';
 }
@@ -76,6 +77,7 @@ export interface Message {
   parentId?: string;
   task?: string;
   stopped?: true;
+  noAnswer?: boolean;
   failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
@@ -104,10 +106,21 @@ export interface NewMessage {
   parentId?: string;
   task?: string;
   stopped?: true;
+  noAnswer?: boolean;
   failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
 }
+
+export type NewAnswer = NewMessage & { task: string };
+
+export interface AppendedAnswer {
+  message: Message;
+  inserted: boolean;
+}
+
+export const answersTask = (task: string) => (m: Pick<Message, 'role' | 'task'>) =>
+  m.role !== 'user' && m.task === task;
 
 export interface Page {
   pageSize: number;
@@ -131,6 +144,7 @@ export interface ConversationStore {
   messages(owner: Owner, id: string): Promise<Message[] | undefined>;
   update(owner: Owner, id: string, changes: ConversationChanges): Promise<Conversation | undefined>;
   append(owner: Owner, id: string, message: NewMessage): Promise<Message | undefined>;
+  appendAnswer(owner: Owner, id: string, answer: NewAnswer): Promise<AppendedAnswer | undefined>;
   delete(owner: Owner, id: string): Promise<boolean>;
 }
 
@@ -157,8 +171,10 @@ export const inProject = (conversation: { project?: string }, wanted: Page['proj
 
 export const defaultTopic = 'Ny tråd';
 
+export const conversationSeedPrompt = 'Answer the questions in this conversation.';
+
 export const seedMessages = (filterValue: unknown): NewMessage[] => [
-  { role: 'system', text: 'You are a helpful assistant.' },
+  { role: 'system', text: conversationSeedPrompt },
   ...(filterValue === undefined || filterValue === null ? [] : [{ text: '', filterValue }]),
 ];
 
@@ -232,6 +248,14 @@ export class InMemoryConversationStore implements ConversationStore {
     return structuredClone(stored);
   }
 
+  async appendAnswer(owner: Owner, id: string, answer: NewAnswer) {
+    if (!this.#find(owner, id)) return undefined;
+    const kept = this.#messages.get(id)?.find(answersTask(answer.task));
+    if (kept) return { message: structuredClone(kept), inserted: false };
+    const message = await this.append(owner, id, answer);
+    return message && { message, inserted: true };
+  }
+
   async delete(owner: Owner, id: string) {
     if (!this.#find(owner, id)) return false;
     this.#conversations.delete(id);
@@ -265,6 +289,7 @@ export class InMemoryConversationStore implements ConversationStore {
       ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
       ...(input.task === undefined ? {} : { task: input.task }),
       ...(input.stopped ? { stopped: true as const } : {}),
+      ...(input.noAnswer ? { noAnswer: true } : {}),
       ...(input.failure ? { failure: { code: input.failure.code } } : {}),
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       ...(input.input ? { input: input.input } : {}),

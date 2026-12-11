@@ -124,6 +124,7 @@ export interface AnswerProps {
    * screen reader.
    */
   reading?: AnswerReading | undefined;
+  checking?: boolean | undefined;
   /** The row under a finished answer, such as copying and feedback. */
   actions?: ReactNode;
   /** Who answered, for a screen reader. Without it, the AI assistant. */
@@ -327,6 +328,7 @@ export const Answer = ({
   onRegenerate,
   failure,
   reading,
+  checking,
   actions,
   assistantName,
   headingLevel = 3,
@@ -520,10 +522,19 @@ export const Answer = ({
   );
   const cellSources = useMemo((): FigureCellSources | undefined => {
     if (!figures?.some((f) => f.origin === 'extracted')) return undefined;
-    const documentOfChunk = (chunkId: string) =>
-      sources?.find((s) => s.excerpts.some((e) => e.chunkId === chunkId));
+    const sourceAt = (chunkId: string) =>
+      (sources ?? []).findIndex((s) => s.excerpts.some((e) => e.chunkId === chunkId));
+    const documentOfChunk = (chunkId: string) => sources?.[sourceAt(chunkId)];
     // Each footnote numbered: a cell reuses the excerpt's first footnote, or goes after the last.
     const each = byExcerpt && numberEachFootnote;
+    // Document footnotes: a cell takes its document's number, a document only cells cite the next.
+    const byCellDocument = documentFootnotes && !byExcerpt ? new Map(byDocument) : undefined;
+    if (byCellDocument)
+      for (const id of cellNumbers(figures, () => undefined).keys()) {
+        const key = keys[sourceAt(id)];
+        if (key !== undefined && !byCellDocument.has(key))
+          byCellDocument.set(key, byCellDocument.size + 1);
+      }
     const firstUse = (id: string) => {
       const at = pairing.uses.get(id)?.[0];
       return at === undefined ? undefined : at + 1;
@@ -535,16 +546,26 @@ export const Answer = ({
     const numbers = cellNumbers(
       figures,
       (id) =>
-        each ? firstUse(id) : byExcerpt ? pairing.numbers.get(id) : documentOfChunk(id)?.index,
+        each
+          ? firstUse(id)
+          : byExcerpt
+            ? pairing.numbers.get(id)
+            : byCellDocument
+              ? byCellDocument.get(keys[sourceAt(id)] ?? '')
+              : documentOfChunk(id)?.index,
       used,
     );
     return {
       number: (id) => numbers.get(id),
       label: (id, n) =>
-        t(numberEachFootnote ? 'answer.footnoteEach' : 'answer.footnote', {
-          n,
-          title: documentOfChunk(id)?.title ?? t('sources.untitled'),
-        }),
+        t(
+          byCellDocument
+            ? 'answer.footnoteDocument'
+            : numberEachFootnote
+              ? 'answer.footnoteEach'
+              : 'answer.footnote',
+          { n, title: documentOfChunk(id)?.title ?? t('sources.untitled') },
+        ),
       onOpen: onOpenCitation
         ? (id) => {
             const source = documentOfChunk(id);
@@ -564,6 +585,8 @@ export const Answer = ({
     pairing,
     byExcerpt,
     byDocument,
+    keys,
+    documentFootnotes,
     numberEachFootnote,
     onOpenCitation,
     t,
@@ -647,12 +670,16 @@ export const Answer = ({
         {streaming && !empty ? (
           <p aria-hidden="true" className="uib-answer-writing">
             <Spinner aria-hidden="true" data-size="xs" />
-            {t('answer.writing')}
+            {checking ? t('answer.checking') : t('answer.writing')}
           </p>
         ) : null}
         {aborted ? (
           <Paragraph data-size="sm" variant="long" className="uib-answer-stopped">
-            {empty ? t('answer.abortedBeforeAnswer') : t('answer.aborted')}
+            {empty
+              ? t('answer.abortedBeforeAnswer')
+              : checking
+                ? t('answer.abortedUnchecked')
+                : t('answer.aborted')}
           </Paragraph>
         ) : null}
         {/* In the page while the answer comes, so a failure that ends it is announced: an alert

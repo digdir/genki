@@ -20,7 +20,14 @@ interface Step {
 const workflow = parse(text) as {
   on: Record<string, unknown>;
   permissions: Record<string, string>;
-  jobs: { sweep: { if: string; permissions: Record<string, string>; steps: Step[] } };
+  jobs: {
+    sweep: {
+      if: string;
+      permissions: Record<string, string>;
+      env?: Record<string, string>;
+      steps: Step[];
+    };
+  };
 };
 const job = workflow.jobs.sweep;
 const models = job.steps.filter((s) => s.uses?.startsWith('anthropics/claude-code-action@'));
@@ -154,7 +161,7 @@ describe('the security sweep workflow', () => {
 
   it('ends the job in failure after uploading when the sweep did not finish', () => {
     const last = job.steps.at(-1);
-    const upload = job.steps.findIndex((s) => s.uses?.startsWith('actions/upload-artifact@'));
+    const upload = job.steps.findLastIndex((s) => s.uses?.startsWith('actions/upload-artifact@'));
     expect(upload).toBe(job.steps.length - 2);
     expect(last?.if).toBe('always()');
     expect(last?.['continue-on-error']).toBeUndefined();
@@ -162,8 +169,11 @@ describe('the security sweep workflow', () => {
     expect(last?.env?.OUTCOMES).toBe(
       [
         'keys=${{ steps.start.outcome }}',
+        'probe=${{ steps.probe.outcome }}',
         job.steps.find((s) => s.id === 'seal')?.env?.OUTCOMES,
         'seal=${{ steps.seal.outcome }}',
+        'store=${{ steps.store.outcome }}',
+        'fallback=${{ steps.fallback.outcome }}',
       ].join(' '),
     );
   });
@@ -186,7 +196,7 @@ describe('the security sweep workflow', () => {
       }
   });
 
-  it('spends nothing unless there is a key to seal the findings to', () => {
+  it('spends nothing unless there is a key to seal the findings to and a private store', () => {
     const start = job.steps.findIndex((s) => s.id === 'start');
     const firstModel = job.steps.findIndex((s) => s.uses?.startsWith('azure/login@'));
     expect(start).toBeGreaterThan(-1);
@@ -200,30 +210,113 @@ describe('the security sweep workflow', () => {
     );
   });
 
-  it('uploads only the sealed findings and a run record without findings, kept for two weeks', () => {
+  it('stores the sealed findings of each run attempt in the private container, never overwriting one', () => {
+    const store = job.steps.find((s) => s.id === 'store');
+    expect(store?.run).toContain('az storage blob upload --auth-mode login');
+    expect(store?.run).toContain('--container-name security-sweep');
+    expect(store?.run).toContain('--name "$RUN_ID-$RUN_ATTEMPT/security-sweep.sealed.json"');
+    expect(store?.run).toContain('--overwrite false');
+    expect(store?.env?.RUN_ATTEMPT).toBe('${{ github.run_attempt }}');
+    expect(job.env?.SWEEP_STORAGE_ACCOUNT).toBe('${{ vars.SECURITY_SWEEP_STORAGE_ACCOUNT }}');
     const uploads = job.steps.filter((s) => s.uses?.startsWith('actions/upload-artifact@'));
-    expect(uploads).toHaveLength(1);
-    expect(
-      uploads[0]?.with?.path
-        ?.trim()
-        .split('\n')
-        .map((p) => p.trim()),
-    ).toEqual(['security-sweep.sealed.json', 'security-sweep-run.json']);
-    expect(uploads[0]?.with?.['retention-days']).toBe(14);
-    expect(uploads[0]?.with?.name).not.toMatch(/^review-run-/);
+    expect(uploads.map((s) => s.with?.path)).toEqual([
+      'security-sweep.sealed.json',
+      'security-sweep-run.json',
+    ]);
+    expect(uploads[1]?.with?.name).not.toMatch(/^review-run-/);
   });
 
-  it('removes the unsealed candidates and execution files from the runner before uploading', () => {
-    const seal = job.steps.findIndex((s) => s.id === 'seal');
-    const upload = job.steps.findIndex((s) => s.uses?.startsWith('actions/upload-artifact@'));
-    expect(seal).toBeLessThan(upload);
-    expect(job.steps[seal]?.run).toContain(
+  it('signs the writer out after the store check, so no model step runs with its session', () => {
+    const probe = job.steps.find((s) => s.id === 'probe');
+    expect(probe?.run?.split('\n')[0]).toBe("trap 'az account clear' EXIT");
+    const index = (id: string) => job.steps.findIndex((s) => s.id === id);
+    const writerSteps = ['probe_login', 'probe', 'store_login', 'store'];
+    const between = job.steps.slice(index('probe') + 1, index('store_login'));
+    expect(between.some((s) => writerSteps.includes(s.id ?? ''))).toBe(false);
+  });
+
+  it('keeps every model step away from credentials and runner files, whatever the code it reads tells it', () => {
+    const denied = [
+      'Read(~/.azure/**)',
+      'Read(~/.config/**)',
+      'Read(~/.claude/**)',
+      'Read(//proc/**)',
+      'Read(//etc/**)',
+      'Read(//tmp/**)',
+      'Read(//home/runner/work/_temp/**)',
+    ];
+    expect(models.length).toBeGreaterThanOrEqual(7);
+    for (const step of models) {
+      const list = /--disallowedTools "([^"]+)"/
+        .exec(step.with?.claude_args ?? '')?.[1]
+        ?.split(',');
+      expect(list, step.id).toEqual(denied);
+    }
+  });
+
+  it('keeps the sealed findings as a short-lived artifact only when storing them failed, so nothing is lost', () => {
+    const fallback = job.steps.find((s) => s.id === 'fallback');
+    expect(fallback?.uses).toMatch(/^actions\/upload-artifact@/);
+    expect(fallback?.if).toBe(
+      "always() && steps.seal.outcome == 'success' && steps.store.outcome != 'success'",
+    );
+    expect(fallback?.with?.path).toBe('security-sweep.sealed.json');
+    expect(fallback?.with?.['retention-days']).toBe(7);
+    const index = (id: string) => job.steps.findIndex((s) => s.id === id);
+    expect(index('store')).toBeLessThan(index('fallback'));
+  });
+
+  it('spends nothing unless the writer identity can sign in and write to the private container', () => {
+    const index = (id: string) => job.steps.findIndex((s) => s.id === id);
+    const probeLogin = job.steps[index('probe_login')];
+    expect(probeLogin?.with?.['client-id']).toBe('${{ vars.SECURITY_SWEEP_WRITER_CLIENT_ID }}');
+    expect(probeLogin?.with?.['tenant-id']).toBe('${{ vars.SECURITY_SWEEP_TENANT_ID }}');
+    expect(probeLogin?.if).toBeUndefined();
+    const probe = job.steps[index('probe')];
+    expect(probe?.if).toBeUndefined();
+    expect(probe?.['continue-on-error']).toBeUndefined();
+    expect(probe?.run).toContain('az storage blob upload --auth-mode login');
+    expect(probe?.run).toContain('--container-name security-sweep');
+    expect(probe?.run).not.toContain('blob delete');
+    expect(index('start')).toBeLessThan(index('probe_login'));
+    expect(index('probe')).toBeLessThan(index('login'));
+    for (const step of models) expect(step.if ?? '').not.toContain('always()');
+    expect(job.steps[index('seal')]?.if).toContain("steps.probe.outcome == 'success'");
+    expect(job.env?.SWEEP_WRITER_CLIENT_ID).toBe('${{ vars.SECURITY_SWEEP_WRITER_CLIENT_ID }}');
+    expect(job.env?.SWEEP_TENANT_ID).toBe('${{ vars.SECURITY_SWEEP_TENANT_ID }}');
+    expect(text).not.toContain('vars.AZURE_TENANT_ID');
+  });
+
+  it('stores the findings as the sweep writer identity, signed in after the model steps and apart from the review login', () => {
+    const logins = job.steps.filter((s) => s.uses?.startsWith('azure/login@'));
+    expect(logins.map((s) => s.id)).toEqual(['probe_login', 'login', 'store_login']);
+    const [, models, writer] = logins;
+    expect(writer?.with?.['client-id']).toBe('${{ vars.SECURITY_SWEEP_WRITER_CLIENT_ID }}');
+    expect(writer?.with?.['client-id']).not.toBe(models?.with?.['client-id']);
+    expect(writer?.if).toBe("always() && steps.seal.outcome == 'success'");
+    const index = (id: string) => job.steps.findIndex((s) => s.id === id);
+    expect(index('coordinate')).toBeLessThan(index('seal'));
+    expect(index('seal')).toBeLessThan(index('store_login'));
+    expect(index('store_login')).toBe(index('store') - 1);
+    expect(job.steps[index('store')]?.if).toBe(
+      "always() && steps.store_login.outcome == 'success'",
+    );
+    const otherSteps = job.steps
+      .filter((s) => s.id !== 'store' && s.id !== 'probe')
+      .map((s) => s.run ?? '');
+    expect(otherSteps.join('\n')).not.toContain('az storage');
+  });
+
+  it('removes the unsealed candidates and execution files from the runner before storing', () => {
+    const seal = job.steps.find((s) => s.id === 'seal')?.run ?? '';
+    expect(seal).toContain(
       'rm -rf .sweep "$RUNNER_TEMP"/sweep-*.json "$RUNNER_TEMP/claude-execution-output.json"',
     );
+    expect(job.steps.findIndex((s) => s.id === 'seal')).toBeLessThan(
+      job.steps.findIndex((s) => s.id === 'store_login'),
+    );
   });
-});
 
-describe('what the sweep checks', () => {
   it('follows REVIEW.md and the invariants in the security checklist', () => {
     for (const step of models) {
       expect(step.with?.prompt).toContain('.claude/skills/security-sweep/SKILL.md');
@@ -264,7 +357,7 @@ describe('the invariants', () => {
     const named = [...invariants.matchAll(/`([^`]+\.test\.ts)`, "([^"]+)"/g)];
     expect(named.length).toBeGreaterThan(0);
     for (const [, file = '', name = ''] of named) {
-      const quoted = `'${name}'`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const quoted = `(['"])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`;
       expect(read(file)).toMatch(new RegExp(`\\bit(?:\\.each\\([\\w.]*\\))?\\(\\s*${quoted}`));
     }
   });

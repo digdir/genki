@@ -8,7 +8,7 @@ import {
 } from '@genai/identity';
 import type { Event } from '@genai/contracts';
 import { envSecrets, InMemoryEventLog, InMemoryTaskStore } from '@genai/kernel';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileSystemBlobStore, InMemoryBlobStore, type BlobStore } from '@genai/port-blob';
@@ -38,6 +38,8 @@ import { kernelTaskReader, toTimeline } from './timeline.js';
 
 // The text types the API reads itself; PDF and Word need a worker.
 const textTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+/** The types the worker reads, written out so a change to `convertedTypes` shows here. */
+const readByWorker = [pdfType, docxType, 'text/html', 'application/xhtml+xml'];
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
@@ -209,7 +211,7 @@ describe('documents an employee attaches to a question', () => {
           accepts: ['text/plain', 'application/pdf', 'image/png', 'text/markdown; charset=utf-8'],
         },
       }),
-    ).toEqual([...textTypes, pdfType, docxType]);
+    ).toEqual([...textTypes, ...readByWorker]);
     expect(runtimeDocumentTypes({ input: { accepts: ['text/plain'] } })).toEqual([]);
   });
 
@@ -220,13 +222,22 @@ describe('documents an employee attaches to a question', () => {
       exposure: { chat: true },
       input: { accepts: ['text/plain'] },
     };
-    const every = [...textTypes, pdfType, docxType];
+    const every = [...textTypes, ...readByWorker];
     const [row] = modelRowsFromDefinition({ metadata: { tenant: digdir, id: 'svar' }, spec });
 
     expect(runtimeDocumentTypes(spec)).toEqual(every);
     expect(row?._documents).toEqual({ accepts: every });
     // PDF and Word only where a worker reads them.
     expect(runtimeDocumentTypes(spec, { converted: false })).toEqual(textTypes);
+  });
+
+  it('HTML is offered in a chat only where a worker reads it', () => {
+    const spec = { uploads: { conversation: true }, exposure: { chat: true } };
+    expect(runtimeDocumentTypes(spec)).toEqual(
+      expect.arrayContaining(['text/html', 'application/xhtml+xml']),
+    );
+    expect(runtimeDocumentTypes(spec, { converted: false })).not.toContain('text/html');
+    expect(runtimeDocumentTypes(spec, { converted: false })).not.toContain('application/xhtml+xml');
   });
 
   it("the builder's preview offers the same file types the API takes", () => {
@@ -244,7 +255,7 @@ describe('documents an employee attaches to a question', () => {
     const accepts = ['text/plain', 'application/pdf'];
     expect(
       runtimeDocumentTypes({ knowledge: { runtimeDocuments: true }, input: { accepts } }),
-    ).toEqual([...textTypes, pdfType, docxType]);
+    ).toEqual([...textTypes, ...readByWorker]);
     // klarsprak is published with `knowledge.runtimeDocuments: true` and no `uploads`.
     const { send, model } = await boot();
     const res = await send(
@@ -292,7 +303,7 @@ describe('documents an employee attaches to a question', () => {
     };
 
     expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents).toEqual({
-      accepts: [...textTypes, pdfType, docxType],
+      accepts: [...textTypes, ...readByWorker],
       max_bytes: 10 * 1024 * 1024,
       max_count: 5,
     });
@@ -313,9 +324,7 @@ describe('documents an employee attaches to a question', () => {
     expect(JSON.stringify(model.seen.at(-1)?.body)).toContain('Fristen er 1. mars.');
     const stored = await blobs.list(digdir, runDocumentsFolder);
     expect(stored).toHaveLength(1);
-    expect(stored[0]?.path).toMatch(
-      /^run-documents\/991825827\.klarsprak\.[^/]+\/[^/]+\/brev\.md$/,
-    );
+    expect(stored[0]?.path).toMatch(/^run-documents\/991825827\.klarsprak\/[^/]+\/brev\.md$/);
     expect(await blobs.list('987654321', runDocumentsFolder)).toEqual([]);
   });
 
@@ -841,7 +850,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     });
 
     expect(files.documents).toEqual({
-      accepts: [...textTypes, pdfType, docxType],
+      accepts: [...textTypes, ...readByWorker],
       maxBytes: 10 * 1024 * 1024,
       maxCount: 5,
     });
@@ -933,6 +942,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
       head: (key) => blobs.head(key),
       list: (tenant, prefix) => blobs.list(tenant, prefix),
       delete: (key) => blobs.delete(key),
+      deleteFolder: (tenant, folder) => blobs.deleteFolder(tenant, folder),
       get: async () => {
         throw new Error('blob store is down');
       },
@@ -988,6 +998,65 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     await stored.discard();
 
     expect(await blobs.list(digdir)).toEqual(before);
+  });
+
+  it("a question's discard removes its upload folder with a stopped write's bytes", async () => {
+    const root = await mkdtemp(join(tmpdir(), 'discard-'));
+    try {
+      const blobs = new FileSystemBlobStore(root);
+      const store = runtimeDocumentStore(blobs, {
+        convert: async (job) => {
+          // The reading's bytes land, and the worker stops before their metadata.
+          const folder = join(root, job.tenant, 'data', ...uploadFolder(job).split('/'));
+          await mkdir(join(folder, 'reading'), { recursive: true });
+          await writeFile(join(folder, 'reading', 'parts.json'), '[]');
+        },
+      });
+
+      const stored = await store.store(
+        { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
+        [{ name: 'a.pdf', mediaType: pdfType, body: pdfBytes() }],
+        'playground',
+      );
+      await Promise.race([stored.parts, new Promise((resolve) => setTimeout(resolve, 50))]);
+      await stored.discard();
+
+      const left = await readdir(join(root, digdir), { recursive: true, withFileTypes: true });
+      expect(left.filter((e) => e.isFile()).map((e) => e.name)).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('deleting a conversation removes its folder under every known service folder, also one with no listed file', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'conversation-delete-'));
+    try {
+      const blobs = new FileSystemBlobStore(root);
+      const known = `${runDocumentsFolder}/${digdir}.klarsprak.default`;
+      // A stopped write left bytes with no metadata, so a listing shows nothing in this folder.
+      const bytes = join(root, digdir, 'data', ...known.split('/'), 'conversations', 'c-k1', 'u1');
+      await mkdir(bytes, { recursive: true });
+      await writeFile(join(bytes, 'brev.pdf'), 'bytes');
+      await writeFile(join(bytes, 'brev.pdf.1.2.tmp'), 'bytes');
+      const listed = `${runDocumentsFolder}/${digdir}.annen.default/conversations/c-k1/u2/a.txt`;
+      await blobs.put(
+        { tenant: digdir, path: listed },
+        new TextEncoder().encode('a'),
+        'text/plain',
+      );
+      const other = `${runDocumentsFolder}/${digdir}.annen.default/conversations/c-k2/u3/b.txt`;
+      await blobs.put({ tenant: digdir, path: other }, new TextEncoder().encode('b'), 'text/plain');
+
+      expect(await deleteConversationDocuments(blobs, digdir, 'k1', [known])).toBe(1);
+
+      const left = await readdir(join(root, digdir), { recursive: true, withFileTypes: true });
+      expect(left.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name))).toEqual([
+        expect.stringContaining('c-k2'),
+        expect.stringContaining('c-k2'),
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('PDF and Word are offered only where a worker can read them', async () => {

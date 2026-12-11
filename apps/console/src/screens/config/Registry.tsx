@@ -54,7 +54,35 @@ interface Props {
   describe?: (entry: ConfigEntry) => string;
   detail?: (entry: ConfigEntry) => ReactNode;
   filter?: (entry: ConfigEntry) => boolean;
+  fields?: FieldsAbove | undefined;
+  /** Whether the fields above leave the spec unfit to save; they mark what is missing. */
+  fieldsIncomplete?: ((spec: Record<string, unknown>) => boolean) | undefined;
+  /** After a save or delete, so a screen that reads the list itself can read it again. */
+  onChanged?: (() => void) | undefined;
 }
+
+/** Fields above the JSON editor that read and write the spec in the JSON field, such as the chunking picker. */
+export type FieldsAbove = (props: {
+  entry: ConfigEntry | undefined;
+  /** The id typed for a new entry; empty for a saved one. */
+  newId: string;
+  spec: Record<string, unknown> | undefined;
+  readOnly: boolean;
+  /** Save attempts so far, so the fields can mark what is missing after one. */
+  attempt: number;
+  onChange: (spec: Record<string, unknown>) => void;
+}) => ReactNode;
+
+const specIn = (text: string): Record<string, unknown> | undefined => {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 const who = (actor: string | undefined, t: T) => (actor ? personOf(actor, t) : '–');
 
@@ -202,6 +230,8 @@ export const Editor = ({
   template,
   mandatory,
   detail,
+  fields,
+  fieldsIncomplete,
   tenant,
   history = true,
   onSaved,
@@ -214,6 +244,8 @@ export const Editor = ({
   template: Record<string, unknown>;
   mandatory: boolean;
   detail?: ((entry: ConfigEntry) => ReactNode) | undefined;
+  fields?: FieldsAbove | undefined;
+  fieldsIncomplete?: ((spec: Record<string, unknown>) => boolean) | undefined;
   tenant: TenantView | undefined;
   history?: boolean;
   onSaved: (message: string) => void;
@@ -232,6 +264,7 @@ export const Editor = ({
   const [failed, setFailed] = useState<string>();
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const target = entry ? localId(entry) : id.trim();
   const readOnly = entry ? !editableIn(entry, tenant) : false;
   const logged = tenant
@@ -239,6 +272,7 @@ export const Editor = ({
     : t('config.loggedInAudit');
 
   const save = async () => {
+    setAttempt((n) => n + 1);
     const next: Record<string, string> = {};
     let spec: Record<string, unknown> | undefined;
     try {
@@ -252,7 +286,7 @@ export const Editor = ({
     const reasonError = reasonProblem(t, reason);
     if (reasonError) next.reason = reasonError;
     setErrors(next);
-    if (Object.keys(next).length || !spec) return;
+    if (Object.keys(next).length || !spec || fieldsIncomplete?.(spec)) return;
     setBusy(true);
     setFailed(undefined);
     setConflict(false);
@@ -317,6 +351,16 @@ export const Editor = ({
           error={errors.id}
         />
       )}
+      {fields
+        ? fields({
+            entry,
+            newId: entry ? '' : id.trim(),
+            spec: specIn(text),
+            readOnly,
+            attempt,
+            onChange: (spec) => setText(JSON.stringify(spec, null, 2)),
+          })
+        : null}
       <Textfield
         label={t('config.contentLabel')}
         multiline
@@ -401,6 +445,9 @@ export const Registry = ({
   describe,
   detail,
   filter,
+  fields,
+  fieldsIncomplete,
+  onChanged,
   tenant,
 }: Props) => {
   const t = useT();
@@ -447,11 +494,14 @@ export const Registry = ({
           template={template}
           mandatory={mandatory}
           tenant={tenant}
+          fields={fields}
+          fieldsIncomplete={fieldsIncomplete}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);
             setOpen(undefined);
             setRound((r) => r + 1);
+            onChanged?.();
           }}
         />
       ) : null}
@@ -530,11 +580,14 @@ export const Registry = ({
           mandatory={mandatory}
           tenant={tenant}
           detail={detail}
+          fields={fields}
+          fieldsIncomplete={fieldsIncomplete}
           onCancel={() => setOpen(undefined)}
           onSaved={(message) => {
             flash.show(message);
             setOpen(undefined);
             setRound((r) => r + 1);
+            onChanged?.();
           }}
         />
       ) : null}

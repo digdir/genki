@@ -2,18 +2,30 @@ import { figuresOf, type Event } from '@genai/contracts';
 import type { Evaluator } from './evaluators.js';
 import type { Observation } from './observe.js';
 import { compilePattern } from './pattern.js';
-import type { Gate, ResearchDocument, ResearchExpectation, Score, TestCase } from './schema.js';
+import type {
+  Gate,
+  ResearchDocument,
+  ResearchEntity,
+  ResearchExpectation,
+  Score,
+  TestCase,
+} from './schema.js';
 
 export const researchChecksId = 'research';
-export const researchChecksVersion = '1';
+export const researchChecksVersion = '3';
 
 export const researchMetrics = {
   documentPrecision: 'research.document-precision',
   documentRecall: 'research.document-recall',
   scopeAdherence: 'research.scope-adherence',
   keyFactRecall: 'research.key-fact-recall',
+  entityRecall: 'research.entity-recall',
   delivered: 'research.delivered',
+  subQuestionCoverage: 'research.sub-question-coverage',
+  searchedAgain: 'research.searched-again',
 } as const;
+
+export const thinSearchBelow = 3;
 
 const recordOf = (value: unknown) =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : undefined;
@@ -56,6 +68,38 @@ export const documentsRead = (events: Event[]): string[] => {
   }
   return [...(read.size > 0 ? read : listed)].filter((id) => !dropped.has(id));
 };
+
+const stringsOf = (value: unknown) =>
+  listOf(value).filter((v): v is string => typeof v === 'string');
+
+export const searchRounds = (events: Event[]) =>
+  events.flatMap((event) => {
+    const notice = noticeOf(event);
+    if (notice?.kind !== 'retrieval' || !Array.isArray(notice.queries)) return [];
+    const documents = new Set(
+      listOf(notice.hits).flatMap((hit) => {
+        const id = recordOf(hit)?.document;
+        return typeof id === 'string' ? [id] : [];
+      }),
+    );
+    return [{ queries: stringsOf(notice.queries), documents }];
+  });
+
+export const runCoverage = (events: Event[]) => {
+  let last: { questions: number; uncovered: string[] } | undefined;
+  for (const event of events) {
+    const data = event.type === 'kernel.notice' ? recordOf(event.data) : undefined;
+    if (
+      data?.stage === 'plan-coverage' &&
+      typeof data.questions === 'number' &&
+      Array.isArray(data.uncovered)
+    )
+      last = { questions: data.questions, uncovered: stringsOf(data.uncovered) };
+  }
+  return last;
+};
+
+const sameQuery = (query: string) => query.trim().toLocaleLowerCase('nb');
 
 const idsOf = (doc: ResearchDocument) => [doc.document, ...(doc.copies ?? [])];
 
@@ -109,6 +153,85 @@ const citedTexts = (o: Observation) => {
   }
   return [...sentences, ...cells];
 };
+
+const figureRows = (o: Observation) =>
+  figuresOf(o.parts ?? []).flatMap((figure) =>
+    figure.table.rows.map((row) =>
+      figure.table.columns
+        .map((column) => row[column.key])
+        .filter((value) => value !== null && value !== undefined && value !== '')
+        .map(String)
+        .join(' | '),
+    ),
+  );
+
+export const notFoundPattern =
+  /\b(?:ikke (?:oppgitt|funnet|rapportert|omtalt|nevnt|tilgjengelig|noe tall|tall)|(?:oppgir|oppgis|finner|rapporterer|omtaler|nevner|dekker) ikke|fant (?:ikke|ingen)|ingen tall|(?:tall|tallet|data) mangler|mangler tall|not (?:found|reported|stated)|no figure|does not report)\b/iu;
+
+const withoutYearsPagesAndMarkers = (text: string) =>
+  text
+    .replace(/\[\d{1,4}\]/g, ' ')
+    .replace(/\b(?:s|side|sidene|p|pp|page)\.?\s*\d+(?:\s*[-–]\s*\d+)?/giu, ' ')
+    .replace(/\b(?:19|20)\d{2}\b/g, ' ');
+
+export const statesFigure = (text: string) => /\d/.test(withoutYearsPagesAndMarkers(text));
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const mentionOf = (entity: ResearchEntity) =>
+  new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${[entity.name, ...(entity.aliases ?? [])]
+      .map(escaped)
+      .join('|')})s?(?![\\p{L}\\p{N}])`,
+    'giu',
+  );
+
+export const expectedEntities = (research: ResearchExpectation): ResearchEntity[] =>
+  research.entities ?? (research.scope.orgs ?? []).map((name) => ({ name }));
+
+export interface EntityCoverage {
+  covered: string[];
+  silent: string[];
+  unanswered: string[];
+  invented: string[];
+}
+
+export const entityCoverage = (entities: ResearchEntity[], texts: string[]): EntityCoverage => {
+  const units = texts
+    .flatMap((text) => text.split(/\n+|(?<=[.!?])\s+(?=\p{Lu})/u))
+    .map((unit) => unit.trim())
+    .filter((unit) => unit !== '');
+  const mentions = entities.map(mentionOf);
+  const segmentsOf = (index: number) =>
+    units.flatMap((unit) => {
+      const found = mentions.flatMap((mention, e) =>
+        [...unit.matchAll(mention)].map((m) => ({ e, start: m.index })),
+      );
+      const own = found.filter((m) => m.e === index);
+      if (own.length === 0) return [];
+      if (found.every((m) => m.e === index)) return [unit];
+      return own.map((m) => {
+        const next = found
+          .filter((other) => other.e !== index && other.start > m.start)
+          .reduce((end, other) => Math.min(end, other.start), unit.length);
+        return unit.slice(m.start, next);
+      });
+    });
+  const coverage: EntityCoverage = { covered: [], silent: [], unanswered: [], invented: [] };
+  entities.forEach((entity, index) => {
+    const segments = segmentsOf(index);
+    const saysNotFound = segments.some((s) => notFoundPattern.test(s));
+    const givesFigure = segments.some(statesFigure);
+    if (segments.length === 0) coverage.silent.push(entity.name);
+    else if (entity.notFound ? saysNotFound : saysNotFound || givesFigure)
+      coverage.covered.push(entity.name);
+    else if (entity.notFound && givesFigure) coverage.invented.push(entity.name);
+    else coverage.unanswered.push(entity.name);
+  });
+  return coverage;
+};
+
+const answerTexts = (o: Observation) => [o.answer, ...figureRows(o)];
 
 const microNokOf = (event: Event) => {
   if (event.type !== 'kernel.usage') return undefined;
@@ -173,7 +296,10 @@ export const researchChecks = (): Evaluator => {
           score(researchMetrics.documentRecall, null, reason),
           score(researchMetrics.scopeAdherence, null, reason),
           score(researchMetrics.keyFactRecall, null, reason),
+          score(researchMetrics.entityRecall, null, reason),
           delivered,
+          score(researchMetrics.subQuestionCoverage, null, reason),
+          score(researchMetrics.searchedAgain, null, reason),
         ];
       }
       const read = documentsRead(events);
@@ -190,10 +316,35 @@ export const researchChecks = (): Evaluator => {
       });
       const outside = scoped.filter((s) => !s.inside).map((s) => s.id);
       const texts = citedTexts(o);
+      const entities = expectedEntities(research);
+      const entityCovered = entityCoverage(entities, answerTexts(o));
       const missing = research.keyFacts.filter(
         (f) => !texts.some((t) => compilePattern(f.pattern).test(t)),
       );
       const noReads = 'the run reports no documents read';
+      const coverage = runCoverage(events);
+      const subQuestions = research.subQuestions ?? [];
+      const uncited = subQuestions.filter(
+        (q) => !texts.some((t) => compilePattern(q.pattern).test(t)),
+      );
+      const rounds = searchRounds(events);
+      const first = rounds[0];
+      const goldIds = new Set(research.gold.flatMap(idsOf));
+      const thin = first
+        ? [
+            ...(research.firstSearchThin ? ['the case marks the first search thin'] : []),
+            ...(first.documents.size < thinSearchBelow
+              ? [`the first search found ${first.documents.size} documents`]
+              : []),
+            ...(goldIds.size === 0 || [...first.documents].some((id) => goldIds.has(id))
+              ? []
+              : ['the first search found no gold document']),
+          ]
+        : [];
+      const firstQueries = new Set(first?.queries.map(sameQuery) ?? []);
+      const again = rounds
+        .slice(1)
+        .filter((r) => r.queries.some((q) => !firstQueries.has(sameQuery(q))));
       return [
         read.length === 0
           ? score(researchMetrics.documentPrecision, null, noReads)
@@ -218,17 +369,19 @@ export const researchChecks = (): Evaluator => {
                   unjudged: unjudged.length,
                 },
               ),
-        score(
-          researchMetrics.documentRecall,
-          goldFound.length / research.gold.length,
-          goldFound.length < research.gold.length
-            ? `gold not read: ${research.gold
-                .filter((d) => !goldFound.includes(d))
-                .map((d) => d.title)
-                .join(' | ')}`
-            : undefined,
-          { found: goldFound.length, gold: research.gold.length },
-        ),
+        research.gold.length === 0
+          ? score(researchMetrics.documentRecall, null, 'the case names no gold documents')
+          : score(
+              researchMetrics.documentRecall,
+              goldFound.length / research.gold.length,
+              goldFound.length < research.gold.length
+                ? `gold not read: ${research.gold
+                    .filter((d) => !goldFound.includes(d))
+                    .map((d) => d.title)
+                    .join(' | ')}`
+                : undefined,
+              { found: goldFound.length, gold: research.gold.length },
+            ),
         scoped.length === 0
           ? score(
               researchMetrics.scopeAdherence,
@@ -241,15 +394,86 @@ export const researchChecks = (): Evaluator => {
               outside.length > 0 ? `read outside the scope: ${outside.join(', ')}` : undefined,
               { judged: scoped.length, outside: outside.length },
             ),
-        score(
-          researchMetrics.keyFactRecall,
-          (research.keyFacts.length - missing.length) / research.keyFacts.length,
-          missing.length > 0
-            ? `missing or uncited: ${missing.map((f) => f.fact).join(' | ')}`
-            : undefined,
-          { facts: research.keyFacts.length, found: research.keyFacts.length - missing.length },
-        ),
+        research.keyFacts.length === 0
+          ? score(researchMetrics.keyFactRecall, null, 'the case names no key facts')
+          : score(
+              researchMetrics.keyFactRecall,
+              (research.keyFacts.length - missing.length) / research.keyFacts.length,
+              missing.length > 0
+                ? `missing or uncited: ${missing.map((f) => f.fact).join(' | ')}`
+                : undefined,
+              { facts: research.keyFacts.length, found: research.keyFacts.length - missing.length },
+            ),
+        entities.length === 0
+          ? score(researchMetrics.entityRecall, null, 'the case names no entities')
+          : score(
+              researchMetrics.entityRecall,
+              entityCovered.covered.length / entities.length,
+              [
+                ...(entityCovered.silent.length > 0
+                  ? [`not named at all: ${entityCovered.silent.join(' | ')}`]
+                  : []),
+                ...(entityCovered.unanswered.length > 0
+                  ? [
+                      `named without a figure or a not found: ${entityCovered.unanswered.join(' | ')}`,
+                    ]
+                  : []),
+                ...(entityCovered.invented.length > 0
+                  ? [`a figure where the case expects none: ${entityCovered.invented.join(' | ')}`]
+                  : []),
+              ].join('; ') || undefined,
+              {
+                entities: entities.length,
+                covered: entityCovered.covered.length,
+                silent: entityCovered.silent.length,
+                unanswered: entityCovered.unanswered.length,
+                invented: entityCovered.invented.length,
+              },
+            ),
         delivered,
+        coverage && coverage.questions > 0
+          ? score(
+              researchMetrics.subQuestionCoverage,
+              Math.max(0, coverage.questions - coverage.uncovered.length) / coverage.questions,
+              coverage.uncovered.length > 0
+                ? `the run found no source for: ${coverage.uncovered.join(' | ')}`
+                : undefined,
+              { from: 'run', questions: coverage.questions, uncovered: coverage.uncovered.length },
+            )
+          : subQuestions.length > 0
+            ? score(
+                researchMetrics.subQuestionCoverage,
+                (subQuestions.length - uncited.length) / subQuestions.length,
+                uncited.length > 0
+                  ? `no cited text answers: ${uncited.map((q) => q.question).join(' | ')}`
+                  : undefined,
+                {
+                  from: 'citations',
+                  questions: subQuestions.length,
+                  uncovered: uncited.length,
+                },
+              )
+            : score(
+                researchMetrics.subQuestionCoverage,
+                null,
+                'neither the case nor the run names sub-questions',
+              ),
+        !first
+          ? score(researchMetrics.searchedAgain, null, 'the run reports no searches')
+          : thin.length === 0
+            ? score(researchMetrics.searchedAgain, null, 'the first search was not thin')
+            : score(
+                researchMetrics.searchedAgain,
+                again.length > 0 ? 1 : 0,
+                again.length > 0
+                  ? undefined
+                  : `no new search after a thin first one: ${thin.join(', ')}`,
+                {
+                  rounds: rounds.length,
+                  firstDocuments: first.documents.size,
+                  newRounds: again.length,
+                },
+              ),
       ];
     },
   };
@@ -279,5 +503,12 @@ export const researchGates: [string, Gate][] = [
   researchGate('research-scope-adherence', researchMetrics.scopeAdherence, 'threshold', 1),
   researchGate('research-cell-support', 'judge.cell-support', 'threshold', 0.9),
   researchGate('research-key-fact-recall', researchMetrics.keyFactRecall, 'no-decrease'),
+  researchGate('research-entity-recall', researchMetrics.entityRecall, 'no-decrease'),
   researchGate('research-delivered', researchMetrics.delivered, 'threshold', 1),
+  researchGate(
+    'research-sub-question-coverage',
+    researchMetrics.subQuestionCoverage,
+    'no-decrease',
+  ),
+  researchGate('research-searched-again', researchMetrics.searchedAgain, 'threshold', 1),
 ];

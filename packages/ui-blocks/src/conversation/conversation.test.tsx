@@ -654,6 +654,38 @@ describe('an answer that takes long', () => {
     }
   });
 
+  it('a deep research turn warns only after its estimate plus half of it has passed', () => {
+    vi.useFakeTimers();
+    try {
+      const planned = { ...streaming, estimate: { seconds: 120, since: Date.now() } };
+      render(<Conversation turns={[question, planned]} />);
+      act(() => vi.advanceTimersByTime(90_000));
+      expect(line()?.textContent).toBe('1 min av ca. 2 min');
+      expect(region()).not.toBe('Dette tar lengre tid enn vanlig.');
+      act(() => vi.advanceTimersByTime(89_000));
+      expect(line()?.textContent).toBe('2 min av ca. 2 min');
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(line()?.textContent).toBe('Dette tar lengre tid enn anslått.');
+      expect(region()).toBe('Dette tar lengre tid enn anslått.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a deep research turn shows the time waited against its estimate while the estimate holds', () => {
+    vi.useFakeTimers();
+    try {
+      const planned = { ...streaming, estimate: { seconds: 120, since: Date.now() } };
+      const { rerender } = render(<Conversation turns={[question, planned]} />);
+      act(() => vi.advanceTimersByTime(40_000));
+      expect(line()?.textContent).toBe('40 s av ca. 2 min');
+      rerender(<Conversation turns={[question, { ...planned, text: 'Nkom' }]} />);
+      expect(line()?.textContent).toBe('40 s av ca. 2 min');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('draws no line when the host turns it off', () => {
     vi.useFakeTimers();
     try {
@@ -734,6 +766,29 @@ describe('following an answer on its way', () => {
     act(() => resized?.());
     expect(box.top).toBe(1400);
     element.remove();
+  });
+
+  it('as the answer ends, moves at most a third of a view toward its end, so the last lines read stay in sight', () => {
+    const ends = (grownTo: number) => {
+      const { element, box } = column();
+      const streaming: ConversationAnswer = { ...answer, id: 'a2', status: 'streaming' };
+      const { rerender, unmount } = render(
+        <Conversation turns={[question, streaming]} scrollContainer={{ current: element }} />,
+      );
+      box.top = 900;
+      box.height = grownTo;
+      rerender(
+        <Conversation
+          turns={[question, { ...streaming, status: 'complete' }]}
+          scrollContainer={{ current: element }}
+        />,
+      );
+      unmount();
+      element.remove();
+      return box.top;
+    };
+    expect(ends(2400)).toBe(1067);
+    expect(ends(1500)).toBe(1000);
   });
 
   it('leaves a thread that opens with no answer on its way where it is', () => {

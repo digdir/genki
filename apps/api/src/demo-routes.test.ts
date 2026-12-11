@@ -758,6 +758,29 @@ describe('the demo settings', () => {
     expect(response.status).toBe(400);
   });
 
+  it('refuses a test organisation that is not 9 digits, like the console, and says so', async () => {
+    const { send } = await booted();
+    const settings = {
+      voice: 'nb-NO-PernilleNeural',
+      viewport: [1280, 720],
+      login: 'recorder',
+      retentionDays: 90,
+      writerDailyTokens: 0,
+    };
+
+    for (const tenant of ['12345678', '1234567890', '12345678a']) {
+      const response = await send('/operator/demo-settings', 'operator', {
+        method: 'PUT',
+        body: { ...settings, tenant },
+        reason: 'feil testvirksomhet',
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        errors: [{ path: 'tenant', message: 'the test organisation is an org number of 9 digits' }],
+      });
+    }
+  });
+
   it('points at a sample of the default voice from the newest recording that has one', async () => {
     const { send, record, start } = await booted();
     const recording = await start();

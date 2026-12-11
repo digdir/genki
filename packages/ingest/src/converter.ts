@@ -72,6 +72,8 @@ export interface DocumentConverter {
    * job.
    */
   html?(file: DocumentFile & { sha256: string }): Promise<ConvertedParts | undefined>;
+  /** The page bytes the first fetch kept, when they hash to its sha256 (#1376). */
+  kept?(): Promise<Uint8Array | undefined>;
 }
 
 /**
@@ -122,8 +124,13 @@ export class NoTextLayerError extends Error {
 
 export class DocumentTooLargeError extends Error {
   override readonly name = 'DocumentTooLargeError';
-  constructor(document: string, maxBytes: number) {
+  /** The limit in bytes, and the file's size when it was measured: the failed-job log names both. */
+  readonly limit: number;
+  readonly size?: number;
+  constructor(document: string, maxBytes: number, size?: number) {
     super(`${document} exceeds the conversion size limit of ${maxBytes} bytes`);
+    this.limit = maxBytes;
+    if (size !== undefined) this.size = size;
   }
 }
 

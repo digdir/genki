@@ -19,11 +19,11 @@
     "@genai/contracts": "0.0.0"
   },
   "devDependencies": {
-    "@digdir/designsystemet-react": "^1.23.0",
+    "@digdir/designsystemet-react": "^1.24.1",
     "@genai/ui-blocks": "0.0.0",
-    "@navikt/aksel-icons": "^8.18.0",
+    "@navikt/aksel-icons": "^8.24.0",
     "@testing-library/react": "^16.3.3",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

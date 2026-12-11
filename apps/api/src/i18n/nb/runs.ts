@@ -47,8 +47,12 @@ export const runs = defineNamespace({
   evidenceTitle: 'Kildegrunnlag for «{step}»',
   evidenceSummary: 'Leste {read}, siterte {cited}',
   evidenceClaims: 'Leste {read}, siterte {cited}, {supported} av {checked} påstander har støtte',
+  evidenceClaimsPartly:
+    'Leste {read}, siterte {cited}, {checked} av {total} påstander kontrollert, {supported} har støtte',
   guaranteeTitle: 'Garanti {guarantee}',
   guaranteeEnforced: 'Svaret ble rettet så garantien holder',
+  techniquePreset: 'Forhåndsvalg: {preset}',
+  guaranteeRefusedSmallTalk: 'Småprat: svaret ble byttet ut med plattformens hilsen',
   guaranteeRefused: 'Svaret ble holdt tilbake fordi det ikke viser til kildene',
   stepSkipped: 'Hoppet over',
   stepDefaulted: 'Brukte standardverdien',

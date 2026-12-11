@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
-import { checkContent, docxType, pdfType, uploadLimits } from '@genai/adapter-openai';
+import {
+  checkContent,
+  docxType,
+  htmlType,
+  pdfType,
+  uploadLimits,
+  xhtmlType,
+} from '@genai/adapter-openai';
 import type { Principal } from '@genai/contracts';
 import {
   keptFolderOf,
@@ -17,6 +24,13 @@ import {
 } from '@genai/jobs';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import {
+  answerDocumentOf,
+  answerFileName,
+  answerMarkdown,
+  answerTitleMax,
+} from './answer-document.js';
+import { answerWords } from './answer-documents.js';
 import { enterTenant } from './access.js';
 import { routeOnlyActions } from './admin.js';
 import { uploadName } from './dataset-uploads.js';
@@ -42,6 +56,9 @@ export const keptProblemType = 'urn:genai:problem:kept-documents';
 export const keptTypes: Record<string, string> = {
   '.pdf': pdfType,
   '.docx': docxType,
+  '.html': htmlType,
+  '.htm': htmlType,
+  '.xhtml': xhtmlType,
   '.txt': 'text/plain',
   '.md': 'text/markdown',
 };
@@ -78,13 +95,20 @@ const problem = (
     'content-type': 'application/problem+json',
   });
 
-const attachment = (name: string) => {
+/** Types a browser would run if it drew them: their original is only ever downloaded (#1527). */
+const downloadOnlyTypes = new Set([htmlType, xhtmlType]);
+
+/** HTML is sent as an attachment, never run in genki's origin; the rest inline for `#page=N` (#1527). */
+const disposition = (mediaType: string, name: string) => {
   const ascii = name.replace(/[^A-Za-z0-9._-]/g, '_');
-  return `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  const how = downloadOnlyTypes.has(mediaType) ? 'attachment' : 'inline';
+  return `${how}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 };
 
 /** The upload's request may hold one file of the intake's size, and the form around it. */
 const maxRequestBytes = uploadLimits.maxBytes + 64 * 1024;
+
+const answerRequestMaxKb = 16;
 
 export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule => {
   const kept = deps.kept;
@@ -178,6 +202,16 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
             code: 'document_encrypted',
           });
         if (wrong) return problem(c, 415, t('problems.keptUnsupportedType'), { code: wrong.code });
+        return keep(c, g, project, { shown: file.name, name, mediaType, body });
+      };
+
+      const keep = async (
+        c: Context,
+        g: { principal: Principal; login: KeptLogin; kept: KeptDocumentsService },
+        project: string | undefined,
+        file: { shown: string; name: string; mediaType: string; body: Uint8Array },
+      ) => {
+        const { name, mediaType, body } = file;
         const user = await g.kept.store.userOf(g.login, true);
         if (!user)
           return problem(c, 503, t('problems.keptUnavailable'), { type: keptUnavailableType });
@@ -196,7 +230,7 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
             tenant,
             {
               ...owner,
-              name: file.name.normalize('NFC').slice(0, 200),
+              name: file.shown.normalize('NFC').slice(0, 200),
               mediaType,
               size: body.byteLength,
             },
@@ -265,10 +299,10 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         const stored = upload && (await deps.blobs.get({ tenant, path: upload.path }));
         if (!stored) return problem(c, 404, 'Not found');
         await store.store.touch(tenant, user, [found.id], now().toISOString());
-        return c.body(stored.body.slice().buffer, 200, {
+        return c.body(new Uint8Array(stored.body), 200, {
           'content-type': found.mediaType,
           'content-length': String(stored.body.byteLength),
-          'content-disposition': attachment(found.name || 'dokument'),
+          'content-disposition': disposition(found.mediaType, found.name || 'dokument'),
           'x-content-type-options': 'nosniff',
           'content-security-policy': "sandbox; default-src 'none'",
           'cache-control': 'private, no-store',
@@ -320,6 +354,51 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
       });
 
       app.post('/api/projects/:project/documents', (c) => upload(c, true));
+
+      app.post(
+        '/api/projects/:project/documents/answers',
+        bodyLimit({
+          maxSize: answerRequestMaxKb * 1024,
+          onError: (c) =>
+            problem(c, 413, t('problems.status413'), {
+              code: 'request_too_large',
+              detail: t('problems.answerRequestTooLarge', { size: answerRequestMaxKb }),
+            }),
+        }),
+        async (c) => {
+          const g = await inProject(c);
+          if ('response' in g) return g.response;
+          if (deps.modelAdmission && !deps.modelAdmission(g.principal))
+            return problem(c, 403, t('problems.keptLockdown'), { code: 'model_use_refused' });
+          const asked = (await c.req.json().catch(() => undefined)) as
+            { conversation?: unknown; task?: unknown; title?: unknown } | undefined;
+          const { conversation, task, title } = asked ?? {};
+          if (
+            typeof conversation !== 'string' ||
+            typeof task !== 'string' ||
+            !conversation ||
+            !task ||
+            conversation.length > 200 ||
+            task.length > 200 ||
+            (title !== undefined && (typeof title !== 'string' || title.length > answerTitleMax))
+          )
+            return problem(c, 400, t('problems.answerRequest'), { code: 'invalid_request' });
+          const found = await deps.answerOf?.(g.principal, conversation, task);
+          if (!found)
+            return problem(c, 404, t('problems.answerNotFound'), { code: 'answer_not_found' });
+          const words = answerWords();
+          const document = answerDocumentOf(found, words, title);
+          const body = new TextEncoder().encode(answerMarkdown(document, words));
+          if (body.byteLength > uploadLimits.maxBytes) return tooLarge(c);
+          const shown = answerFileName(document.title, 'md');
+          return keep(c, g, g.project, {
+            shown,
+            name: uploadName(shown) ?? 'svar.md',
+            mediaType: 'text/markdown',
+            body,
+          });
+        },
+      );
 
       app.get('/api/projects/:project/documents/:id', async (c) => {
         const g = await inProject(c);

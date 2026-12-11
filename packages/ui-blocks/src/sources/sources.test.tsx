@@ -100,6 +100,11 @@ describe('the sources block', () => {
     expect(screen.getByText(/Publisert 1\. mars 2022/)).toBeTruthy();
   });
 
+  it('says which year a document concerns beside when it was published', () => {
+    render(<Sources sources={[{ ...nkom, concernedYear: 2021 }]} corpus="Kudos" />);
+    expect(screen.getByText(/Gjelder 2021 · Publisert 1\. mars 2022/)).toBeTruthy();
+  });
+
   it('names each document by its title and never by a number', () => {
     draw({ citations: cite('kudos::2021-2') });
     const heading = screen.getByRole('heading', { level: 3, name: nkom.title });
@@ -172,6 +177,70 @@ describe('the sources block', () => {
     // A page with no link to it: «side 14», and no «Les side».
     expect(within(rowOf(/4 Råd/)).getByText('side 14')).toBeTruthy();
     expect(within(rowOf(/4 Råd/)).queryByRole('link', { name: /Les side/ })).toBeNull();
+  });
+
+  const aiAct: SourceDocument = {
+    index: 1,
+    title: 'AI-forordningen',
+    url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+    documentId: 'eu:32024R1689',
+    excerpts: [
+      {
+        chunkId: 'a26',
+        text: 'Idriftsettere skal treffe egnede tekniske og organisatoriske tiltak.',
+        heading: 'Artikkel 26',
+        url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj#art_26',
+      },
+      { chunkId: 'a27', text: 'Vurdering av grunnleggende rettigheter.', heading: 'Artikkel 27' },
+    ],
+  };
+
+  it('Sources draws «Les avsnittet» for an excerpt whose url opens its element', () => {
+    render(<Sources sources={[aiAct]} corpus="EUR-Lex" />);
+    fireEvent.click(toggleOf(/Artikkel 26/));
+    fireEvent.click(toggleOf(/Artikkel 27/));
+    const link = within(rowOf(/Artikkel 26/)).getByRole('link', {
+      name: /^Les avsnittet på EUR-Lex, .*AI-forordningen \(åpnes i ny fane\)$/,
+    });
+    expect(link.getAttribute('href')).toBe('https://eur-lex.europa.eu/eli/reg/2024/1689/oj#art_26');
+    // An excerpt with no id has no link of its own, and no page either.
+    expect(within(rowOf(/Artikkel 27/)).queryByRole('link')).toBeNull();
+    expect(within(rowOf(/Artikkel 26/)).queryByText(/^side/)).toBeNull();
+    cleanup();
+    render(
+      <InLocale locale="en">
+        <Sources sources={[aiAct]} />
+      </InLocale>,
+    );
+    fireEvent.click(toggleOf(/Artikkel 26/));
+    expect(
+      within(rowOf(/Artikkel 26/)).getByRole('link', { name: /^Read the section,/ }),
+    ).toBeTruthy();
+  });
+
+  it('Sources draws «Les avsnittet» only for an http(s) address with an element', () => {
+    const [excerpt] = aiAct.excerpts;
+    if (!excerpt) throw new Error('aiAct has an excerpt');
+    for (const url of [
+      'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+      'https://eur-lex.europa.eu/eli/reg/2024/1689/oj#',
+      'javascript:alert(1)#art_26',
+      'mailto:x@example.org#art_26',
+    ]) {
+      render(
+        <Sources sources={[{ ...aiAct, excerpts: [{ ...excerpt, url }] }]} corpus="EUR-Lex" />,
+      );
+      fireEvent.click(toggleOf(/Artikkel 26/));
+      expect(within(rowOf(/Artikkel 26/)).queryByRole('link'), url).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("«Les dokumentet» still opens the document's page", () => {
+    render(<Sources sources={[aiAct]} corpus="EUR-Lex" />);
+    expect(
+      screen.getByRole('link', { name: /^Les dokumentet på EUR-Lex/ }).getAttribute('href'),
+    ).toBe('https://eur-lex.europa.eu/eli/reg/2024/1689/oj');
   });
 
   it('keeps the page link and the actions for an open excerpt', () => {
@@ -767,16 +836,18 @@ describe('the cards and the search', () => {
     expect(within(region as HTMLElement).getByText(/kudos::2021-3/)).toBeTruthy();
   });
 
-  it('tells two documents with one title apart by their number', () => {
+  it('tells two documents with one title apart by their order, never by their ids', () => {
     render(
       <Sources
         sources={[
-          { ...nkom, documentId: 'kudos::1' },
-          { ...nkom, documentId: 'kudos::2', excerpts: [] },
+          { ...nkom, documentId: 'kudos:eadad713-5b1e-4f0e-9d2c-1a2b3c4d5e6f' },
+          { ...nkom, documentId: 'kudos::90777', excerpts: [] },
         ]}
       />,
     );
+    expect(screen.getByRole('heading', { name: `${nkom.title}, dokument 1` })).toBeTruthy();
     expect(screen.getByRole('heading', { name: `${nkom.title}, dokument 2` })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/eadad713|90777/);
   });
 });
 
@@ -901,6 +972,20 @@ describe('a panel with no sources says why', () => {
     expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
       'Kilder',
     ]);
+  });
+
+  it('says the answer is being checked instead of drawing skeletons while the checks run', () => {
+    draw({ sources: undefined, answerStatus: 'checking' });
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(
+      'Kontrollerer svaret mot kildene',
+    );
+  });
+
+  it('says a plan has no sources yet, never that the answer has none', () => {
+    draw({ sources: [], answerStatus: 'plan' });
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Ingen kilder ennå');
+    expect(document.body.textContent).not.toContain('Ingen kilder til dette svaret');
   });
 
   it('draws nothing when the app passes neither sources nor a status', () => {
@@ -1232,7 +1317,7 @@ describe('a source from a tool with its own data (#758)', () => {
     expect(within(card).queryByText(/Svar fra verktøyet|ikke et dokument/)).toBeNull();
   });
 
-  it('offers no excerpt actions, such as «Vis i dokumentet», on a tool entry, which is no document', () => {
+  it('offers «Vis i dokumentet» on a tool entry too, so a lookup opens in the document view like a document', () => {
     render(
       <Sources
         sources={[sum, { ...nkom, index: 2 }]}
@@ -1245,8 +1330,8 @@ describe('a source from a tool with its own data (#758)', () => {
     fireEvent.click(toggleOf(/^Utdrag 2/));
 
     expect(
-      within(rowOf(/^Oppslag 1/)).queryByRole('button', { name: 'Vis i dokumentet' }),
-    ).toBeNull();
+      within(rowOf(/^Oppslag 1/)).getByRole('button', { name: 'Vis i dokumentet' }),
+    ).toBeTruthy();
     expect(
       within(rowOf(/^Utdrag 2/)).getByRole('button', { name: 'Vis i dokumentet' }),
     ).toBeTruthy();
@@ -1261,10 +1346,10 @@ describe("the person's own documents (#1377)", () => {
     excerpts: [{ chunkId: `${id}#0`, text: 'Tekst.' }],
   });
 
-  it('two kept documents with the same title are still told apart by their id', () => {
-    expect(distinctNames([kept('k1'), kept('k2')], (title, id) => `${title} (${id})`)).toEqual([
-      'Eget dokument (k1)',
-      'Eget dokument (k2)',
+  it('two kept documents with the same title are still told apart by their order', () => {
+    expect(distinctNames([kept('k1'), kept('k2')], (title, n) => `${title} (${n})`)).toEqual([
+      'Eget dokument (1)',
+      'Eget dokument (2)',
     ]);
   });
 

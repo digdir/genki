@@ -1,6 +1,8 @@
 # 0079 Agentic building blocks and recipes inside a service
 
-Status: accepted, 2026-12-01 (partly built; `agent@2`, `source-check@1` and recipes as techniques built in ADR 0084, 2026-12-04; «Oppskrift» retired for «Teknikk» in ADR 0084, 2026-12-05)
+Status: superseded in large part by [ADR 0084](0084-techniques-are-step-flows-with-slots-and-presets.md), 2026-12-06 (partly built; `agent@2`, `source-check@1` and recipes as techniques built in ADR 0084, 2026-12-04; «Oppskrift» retired for «Teknikk» in ADR 0084, 2026-12-05). Accepted 2026-12-01
+
+Superseded in large part by [ADR 0084](0084-techniques-are-step-flows-with-slots-and-presets.md). Recipes became techniques, and «Oppskrift», «Fast oppskrift» and «Lagre som oppskrift» are retired. The flag `agentBlocks` was never added: techniques sit behind the operator-only flag `techniques`. Inline steps in a service, the five starting points and the console's recipe library were not built as written below. `source-check@1` is not in every technique, and a technique without it needs no reason: ADR 0084's fixed guarantees check that a cite exists, not that it supports the claim. The operator lock `answers.sourceCheckRequired` was never built. What still holds: the `agent@2` and `source-check@1` blocks, built under ADR 0084.
 
 Amends 0006, 0028, 0031 and 0050. Touches 0007, 0026, 0037, 0071, 0072, 0078 and 0080.
 
@@ -36,17 +38,17 @@ How a service works is one way of working per variant (ADR 0031), chosen from si
 
 `agent@2` is a model that picks its own tools in a loop. Its params are typed and checked at publish. `agent@1` stays as it is.
 
-| Block        | Param            | For the owner                                                                      | Runs as today's `agent-loop`                                                                           |
-| ------------ | ---------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Agent        | `instructions`   | What it should do                                                                  | `instructions`, `promptSections` (ADR 0068)                                                            |
-| Tools        | `tools`          | What it may use: search, read, plan, rerank, filters, granted tools, pinned skills | the six built-ins (`packages/strategy-agent-loop/src/tools.ts:1217-1238`), `spec.tools`, `spec.skills` |
-| Writer       | `writer`         | How the answer is written                                                          | `model.roles.synthesis`, `generationPrompt`, `synthesisTemperature`, `synthesisMaxTokens`, `citeBy`    |
-| Stop rule    | `stop`           | When it stops looking                                                              | `maxIterations`, `budget.*`                                                                            |
-| Effort       | `effort`         | «Rask», «Grundig» or «Egen» (`fast`, `deep`, `custom`)                             | A preset over `stop` and `tools`                                                                       |
-| Source check | `source-check@1` | Every claim checked against what was read                                          | The verifier of ADR 0078 (`verification: final`)                                                       |
+| Block        | Param            | For the owner                                                                      | Runs as today's `agent-loop`                                                                                 |
+| ------------ | ---------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Agent        | `instructions`   | What it should do                                                                  | `instructions`, `promptSections` (ADR 0068)                                                                  |
+| Tools        | `tools`          | What it may use: search, read, plan, rerank, filters, granted tools, pinned skills | the six built-ins (`packages/strategy-agent-loop/src/tools.ts:1217-1238`), `spec.tools`, `spec.skills`       |
+| Writer       | `writer`         | How the answer is written                                                          | `model.roles.synthesis`, `generationPrompt`, `synthesisTemperature`, `synthesisMaxTokens`, `citeBy`          |
+| Stop rule    | `stop`           | When it stops looking                                                              | `maxIterations`, `budget.*`                                                                                  |
+| Effort       | `effort`         | «Rask», «Grundig» or «Egen» (`fast`, `deep`, `custom`)                             | `effort: low` or `high` (reasoning effort on agent turns, thinking counted in their cap); `custom` sets none |
+| Source check | `source-check@1` | Every claim checked against what was read                                          | The verifier of ADR 0078 (`verification: final`)                                                             |
 
 - **Every other `agent-loop` key goes in `advanced`,** with the same validation as `agentLoopConfig` (`packages/strategy-agent-loop/src/index.ts:173-209`), so any valid `agent-loop` config can be held as blocks.
-- **Publish refuses what the loop cannot honour yet:** a built-in tool switched off, a per-tool description, an effort other than `custom` before the presets exist. Each comes with the loop change that gives it a key, defaulting to today's behaviour.
+- **Publish refuses what the loop cannot honour yet:** a built-in tool switched off, a per-tool description. Each comes with the loop change that gives it a key, defaulting to today's behaviour.
 - **Fixed steps around the agent are ordinary steps,** such as `classify@1` before it or `approval@1` after it.
 
 ### The source check
@@ -99,3 +101,8 @@ The builder assistant proposes at all three levels (ADR 0026).
 - The claim support and citation precision graders are not on main yet. The switch waits for them.
 - Owners see the labels in ADR 0031, pending a Klarspråk check.
 - `docs/development.md`, `docs/bring-your-own-logic.md`, the API description and the component pages change in the pull requests that build each part.
+
+## Verified by
+
+- The agent@2 block builds the agent-loop config: `packages/strategy-step-flow/src/techniques.test.ts` "agent@2 turns its typed params and slot fills into the agent-loop config"
+- The source-check@1 block keeps only supported claims: `packages/strategy-step-flow/src/techniques.test.ts` "source-check keeps only the claims the sources support, cites them and says how many it removed"

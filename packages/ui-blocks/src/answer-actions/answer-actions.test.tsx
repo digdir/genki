@@ -37,6 +37,51 @@ const choices = () =>
   );
 const receipt = () => document.querySelector('[aria-live="polite"]') as HTMLElement;
 
+describe('saving an answer', () => {
+  it('offer «Lagre» with each project and a Word or PDF download, and raise which was chosen', () => {
+    const asked: string[] = [];
+    draw({
+      saveProjects: [
+        { id: 'p1', name: 'Utredning' },
+        { id: 'p2', name: 'Budsjett' },
+      ],
+      onSaveToProject: (id) => asked.push(id),
+      onDownload: (format) => asked.push(format),
+    });
+    expect(screen.getByRole('button', { name: 'Lagre' })).toBeTruthy();
+    expect(choices()).toEqual(['Utredning', 'Budsjett', 'Word', 'PDF']);
+    fireEvent.click(choice('Budsjett'));
+    fireEvent.click(choice('PDF'));
+    expect(asked).toEqual(['p2', 'pdf']);
+  });
+
+  it('save into the project chosen when two projects have the same name', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const asked: string[] = [];
+    draw({
+      saveProjects: [
+        { id: 'p1', name: 'Utredning' },
+        { id: 'p2', name: 'Utredning' },
+      ],
+      onSaveToProject: (id) => asked.push(id),
+    });
+    const both = screen.getAllByRole('button', { name: 'Utredning', hidden: true });
+    fireEvent.click(both[1] as HTMLElement);
+    expect(asked).toEqual(['p2']);
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+  });
+
+  it('leave «Lagre i prosjekt» out when the reader has no project', () => {
+    draw({ saveProjects: [], onSaveToProject: () => {}, onDownload: () => {} });
+    expect(choices()).toEqual(['Word', 'PDF']);
+  });
+
+  it('say in which project the answer was saved', () => {
+    draw({ onDownload: () => {}, copied: { kind: 'saved', project: 'Utredning' } });
+    expect(receipt().textContent).toBe('Svaret er lagret i Utredning.');
+  });
+});
+
 describe('the answer actions', () => {
   it('show only what the app can carry out, and nothing when it can carry out nothing', () => {
     const { container, rerender } = draw({});
@@ -89,6 +134,7 @@ describe('the answer actions', () => {
       force?: boolean | TogglePopoverOptions,
     ) {
       shown.set(this, force === true);
+      this.classList.toggle(':popover-open', force === true);
       return force === true;
     });
     draw();

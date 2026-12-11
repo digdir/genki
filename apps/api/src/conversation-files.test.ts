@@ -10,6 +10,7 @@ import {
 import {
   conversationPiecesName,
   MemoryKeptDocuments,
+  uploadAskedName,
   uploadFolder,
   uploadPartsName,
   uploadReadingName,
@@ -31,7 +32,7 @@ import {
   runtimeDocumentStore,
 } from './runtime-documents.js';
 import { callerFrom, createPlatform } from './composition.js';
-import { digdir, files, klarsprak } from './testkit.js';
+import { digdir, files, klarsprak, other } from './testkit.js';
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
@@ -61,6 +62,7 @@ const boot = async (
     worker?: (job: UploadConvertJob) => UploadReading;
     /** The conversion parts the worker keeps beside the upload when Docling read it. */
     parts?: ConversionUnit[];
+    blobs?: InMemoryBlobStore;
   } = {},
 ) => {
   const model = await fakeHttp(() => ({
@@ -87,7 +89,7 @@ const boot = async (
   keys.add(key('flyt', 'flyt'));
   const authenticator = createAuthenticator({ apiKeys: keys });
   const settings = new SettingsRegistry(platformSettings);
-  const blobs = new InMemoryBlobStore();
+  const blobs = options.blobs ?? new InMemoryBlobStore();
   const store = new MemoryKeptDocuments();
   const reads: KeptJob[] = [];
   const deletes: KeptJob[] = [];
@@ -464,6 +466,62 @@ describe('files for a conversation, searched when too big', () => {
     expect((await store.find(digdir, row?.id ?? ''))?.status).toBe('deleting');
   });
 
+  it('deleting a conversation removes its folder under the service folders it cannot list, shared and pinned ones too', async () => {
+    // A stopped write left bytes with no metadata, so a listing of run-documents shows nothing.
+    const blobs = new (class extends InMemoryBlobStore {
+      hidden = false;
+      override async list(tenant: string, prefix: string) {
+        return this.hidden && prefix.startsWith('run-documents/') ? [] : super.list(tenant, prefix);
+      }
+    })();
+    const { send, platform } = await boot({ blobs });
+    const shared = klarsprak({ tenant: other, id: 'delt' });
+    const published = await platform.definitions.publish(
+      {
+        ...shared,
+        spec: {
+          ...shared.spec,
+          availableTo: '*',
+          model: { primary: 'fake/small', residency: 'norway' },
+        },
+      } as never,
+      'test',
+      'test',
+      files,
+    );
+    expect(published.ok).toBe(true);
+    const own = platform.registry
+      .all()
+      .find((c) => c.descriptor.id === `${digdir}/assistent/default`);
+    const pinnedId = `${digdir}/assistent/default@1`;
+    if (own)
+      platform.registry.replace(
+        (c) => c.descriptor.id === pinnedId,
+        [{ ...own, descriptor: { ...own.descriptor, id: pinnedId } }],
+      );
+    const first = await send('/v1/chat/completions', 'assistent', ask('assistent', []));
+    const { conversation_id } = (await first.json()) as { conversation_id: string };
+    const leftovers = [
+      `${other}.delt.default`,
+      `${digdir}.assistent.default.1`,
+      `${digdir}.assistent.default`,
+    ].map((folder) => `run-documents/${folder}/conversations/c-${conversation_id}/u1/brev.pdf`);
+    for (const path of leftovers)
+      await blobs.put({ tenant: digdir, path }, new TextEncoder().encode('bytes'), pdfType);
+    blobs.hidden = true;
+
+    const deleted = await send(
+      `/api/conversations/${conversation_id}`,
+      'assistent',
+      undefined,
+      'DELETE',
+    );
+
+    expect(deleted.status).toBeLessThan(300);
+    blobs.hidden = false;
+    expect((await blobs.list(digdir, 'run-documents/')).map((b) => b.path)).toEqual([]);
+  });
+
   it('a question that is not asked takes back the searched files it added', async () => {
     const blobs = new InMemoryBlobStore();
     const store = new MemoryKeptDocuments();
@@ -586,6 +644,67 @@ describe('files for a conversation, searched when too big', () => {
 
     expect(await other.parts).toMatchObject({ searched: [] });
     expect((await other.searchedDocuments?.()) ?? []).toEqual([]);
+  });
+
+  it('a thread keeps its files across a publish, a variant switch and research mode, keyed by tenant and service', async () => {
+    const blobs = new InMemoryBlobStore();
+    const store = new MemoryKeptDocuments();
+    const intake = runtimeDocumentStore(
+      blobs,
+      {},
+      { store, serviceOf: async () => ({ budget: 30, searches: true }) },
+    );
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const first = await intake.store(
+      principal,
+      [
+        {
+          name: 'notat.txt',
+          mediaType: 'text/plain',
+          body: new TextEncoder().encode('Fristen er 1. mai.'),
+        },
+        {
+          name: 'arsrapport.txt',
+          mediaType: 'text/plain',
+          body: new TextEncoder().encode('Driftsresultatet var 42 millioner.'),
+        },
+      ],
+      `${digdir}/assistent/default`,
+      'samtale-1',
+    );
+    expect(await first.parts).toMatchObject({ searched: ['arsrapport'] });
+    await first.asked?.();
+
+    for (const capability of [
+      `${digdir}/assistent/default@2`,
+      `${digdir}/assistent/kort`,
+      `${digdir}/assistent/default.research@3`,
+    ]) {
+      const later = await intake.store(principal, [], capability, 'samtale-1');
+      expect(JSON.stringify(await later.parts)).toContain('Fristen er 1. mai.');
+      expect(await later.searchedDocuments?.()).toEqual([{ name: 'arsrapport', state: 'reading' }]);
+    }
+  });
+
+  it('a thread still reads a file kept before files were keyed by service, under its versioned folder', async () => {
+    const blobs = new InMemoryBlobStore();
+    const intake = runtimeDocumentStore(blobs);
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const legacy = `run-documents/${digdir}.assistent.default.2/conversations/c-samtale-1/u1`;
+    await blobs.put(
+      { tenant: digdir, path: `${legacy}/notat.txt` },
+      new TextEncoder().encode('Fristen er 1. mai.'),
+      'text/plain',
+    );
+    await blobs.put(
+      { tenant: digdir, path: `${legacy}/${uploadAskedName}` },
+      new TextEncoder().encode('{}'),
+      'application/json',
+    );
+
+    const later = await intake.store(principal, [], `${digdir}/assistent/default@2`, 'samtale-1');
+
+    expect(JSON.stringify(await later.parts)).toContain('Fristen er 1. mai.');
   });
 
   it("a question that is not asked keeps an earlier turn's file it found too big to read whole", async () => {
@@ -812,6 +931,40 @@ describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
       { text: 'a.pdf\n\nSide 1', page: 1 },
       { text: 'a.pdf\n\nSide 2', page: 2 },
     ]);
+  });
+
+  it('a too-big .md file sent in a chat is cut by section from markdown-parts', () => {
+    const text = [
+      'Veileder',
+      '========',
+      '',
+      'Innledning.',
+      '',
+      '## Ansvar',
+      '',
+      '```',
+      '# ikke en overskrift',
+      '```',
+      '',
+      '## Kontakt',
+      '',
+      'Skriv til oss.',
+    ].join('\n');
+    const file = (mediaType: string) => ({
+      name: 'veileder.md',
+      mediaType,
+      parts: [{ mime: mediaType, body: { kind: 'text' as const, text } }],
+    });
+
+    const { pieces } = conversationPiecesOf(file('text/markdown'));
+
+    expect(pieces.map((p) => [p.headingPath, p.text.split('\n\n')[0]])).toEqual([
+      [['Veileder'], 'veileder.md > Veileder'],
+      [['Veileder', 'Ansvar'], 'veileder.md > Veileder > Ansvar'],
+      [['Veileder', 'Kontakt'], 'veileder.md > Veileder > Kontakt'],
+    ]);
+    // Plain text has no parts of its own: it is cut at its headings as before.
+    expect(conversationPiecesOf(file('text/plain')).pieces[0]?.headingPath).toBeUndefined();
   });
 
   it("a page longer than a piece is split, so no piece's text passes 4,000 characters after its file line", () => {

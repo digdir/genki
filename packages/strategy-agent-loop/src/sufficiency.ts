@@ -1,7 +1,14 @@
 import { untrustedData } from '@genai/port-model';
 import { questionWords } from './intent.js';
 import { sameLanguageRule } from './prompts.js';
-import { json, resolveAliasOrNormalize, structuredEvaluate, type Evaluator } from './structured.js';
+import {
+  json,
+  resolveAliasOrNormalize,
+  StructuredEvalError,
+  structuredEvaluate,
+  type Evaluator,
+  type JudgeSchema,
+} from './structured.js';
 import type { Chunk, ChunkRange, Workspace } from './workspace.js';
 
 export const maxSufficiencyRejections = 5;
@@ -14,13 +21,44 @@ export const evaluatorSystemPrompt =
   '- Scope alignment: the query asks about one entity or document family, the evidence is about another.\n' +
   '- Broad platform ambiguity: when the query can refer to multiple products, APIs, or workflows, prefer ask-clarification over guessing.\n' +
   '- Contradictions: sources disagree on the value or interpretation.\n' +
-  'Return JSON with keys: status, reasoning, missing_info, contradiction_detected, suggested_strategy.\n' +
-  'When suggested_strategy is ask-clarification, also return clarification_question, optional options, and context_summary.\n' +
+  'Return JSON with keys: status, reasoning, missing_info, contradiction_detected, suggested_strategy, clarification_question, options, context_summary.\n' +
+  'Fill clarification_question, options and context_summary only when suggested_strategy is ask-clarification; otherwise leave them empty.\n' +
   'When a draft answer is given, judge whether the evidence supports what the draft says. Use status unsure when you cannot tell from the evidence: the draft then stands.\n' +
   'Allowed status values: sufficient, insufficient, conflicting, off-topic, unsure.\n' +
   'Allowed suggested_strategy values: re-search, read-more, ask-clarification, finalize.\n' +
   '\n' +
   `Reasoning / clarification-question language: ${sameLanguageRule}`;
+
+const judgeStatuses = ['sufficient', 'insufficient', 'conflicting', 'off-topic', 'unsure'];
+const judgeStrategies = ['re-search', 'read-more', 'ask-clarification', 'finalize'];
+
+export const sufficiencySchema: JudgeSchema = {
+  name: 'sufficiency',
+  schema: {
+    type: 'object',
+    properties: {
+      status: { type: 'string', enum: judgeStatuses },
+      reasoning: { type: 'string' },
+      missing_info: { type: 'array', items: { type: 'string' } },
+      contradiction_detected: { type: 'boolean' },
+      suggested_strategy: { type: 'string', enum: judgeStrategies },
+      clarification_question: { type: 'string' },
+      options: { type: 'array', items: { type: 'string' } },
+      context_summary: { type: 'string' },
+    },
+    required: [
+      'status',
+      'reasoning',
+      'missing_info',
+      'contradiction_detected',
+      'suggested_strategy',
+      'clarification_question',
+      'options',
+      'context_summary',
+    ],
+    additionalProperties: false,
+  },
+};
 
 export interface SufficiencyDecision {
   status: string;
@@ -595,20 +633,29 @@ export const standsWhenUnsure = (d: SufficiencyDecision): SufficiencyDecision =>
       }
     : d;
 
+const judgedDecision = (parsed: Record<string, unknown>): SufficiencyDecision => {
+  const decision = normalizeDecision(parsed);
+  if (!judgeStatuses.includes(decision.status))
+    throw new StructuredEvalError('enum-validation', 'Invalid status');
+  return { ...decision, degraded: false };
+};
+
 export const evaluateSufficiency = (
   query: string,
   s: EvidenceSummary,
   llm: Evaluator | undefined,
   signal: AbortSignal,
   draft?: string,
-): Promise<SufficiencyDecision> =>
+): Promise<SufficiencyDecision | undefined> =>
   llm
-    ? structuredEvaluate({
+    ? structuredEvaluate<SufficiencyDecision | undefined>({
         llm,
         system: evaluatorSystemPrompt,
         user: buildEvaluatorPrompt(query, s, draft),
-        normalize: (parsed) => ({ ...normalizeDecision(parsed), degraded: false }),
+        schema: sufficiencySchema,
+        normalize: judgedDecision,
         fallback: () => heuristicDecision(query, s),
+        malformed: () => undefined,
         signal,
       })
     : Promise.resolve(heuristicDecision(query, s));
@@ -832,15 +879,15 @@ export interface ClarificationRequest {
 }
 
 export const clarificationRequest = (d: SufficiencyDecision): ClarificationRequest => ({
-  question:
-    d.clarificationQuestion ??
-    (d.missingInfo[0] !== undefined
-      ? `I need one clarification before I continue: ${d.missingInfo[0]}`
-      : undefined) ??
-    (d.reasoning || 'Can you clarify what you mean?'),
+  question: d.clarificationQuestion?.trim() ?? '',
   options: d.options?.length ? d.options : null,
-  'context-summary': d.contextSummary ?? (d.reasoning || 'The current request is still ambiguous.'),
+  'context-summary': d.contextSummary?.trim() ?? '',
 });
+
+export const asksWithoutQuestion = (d: SufficiencyDecision): SufficiencyDecision =>
+  d.suggestedStrategy === 'ask-clarification' && !d.clarificationQuestion?.trim()
+    ? { ...d, suggestedStrategy: 're-search' }
+    : d;
 
 export const shadowGateDecision = (w: Workspace): SufficiencyDecision | undefined => {
   const d = w.shadowDecisions.at(-1);

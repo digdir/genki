@@ -122,15 +122,20 @@
                 <code>follow</code> (on by default) keeps the column at its end while an answer
                 comes, if the reader is within 80 px of it, and lets go when they scroll up. A block
                 that first appears with an answer on its way follows it, however far the question
-                already reaches below the edge, as on a phone. <code>scrollContainer</code> is the
-                column, or the nearest ancestor that scrolls. <code>onAtEndChange</code> says when
-                the reader leaves or reaches the end, for the composer's «Bla til bunnen».
+                already reaches below the edge, as on a phone. As the answer ends, the column moves
+                at most a third of a view further, so the figures and sources that come last do not
+                push the lines just read out of sight. <code>scrollContainer</code> is the column,
+                or the nearest ancestor that scrolls. <code>onAtEndChange</code> says when the
+                reader leaves or reaches the end, for the composer's «Bla til bunnen».
               </li>
               <li>
                 <code>slowAfter</code> (30 seconds): an answer on its way with no progress that long
                 gets the line «Dette tar lengre tid enn vanlig.», said once. After
                 <code>stalledAfter</code> (5 minutes), <code>onStalled</code> lets the app stop it.
-                Progress is a new turn object.
+                Progress is a new turn object. An answer with an <code>estimate</code>, such as a
+                run started from a plan card, shows the time waited against it («40 s av ca. 2 min»)
+                and says «Dette tar lengre tid enn anslått.» only past the estimate plus half of it,
+                at least <code>slowAfter</code>.
               </li>
               <li><code>loading</code>: the thread is being read.</li>
               <li>
@@ -376,6 +381,16 @@
                   <td><code>--genai-conversation-search-background</code></td>
                   <td><code>--ds-color-background-default</code></td>
                   <td>the search strip's ground, which hides what scrolls behind it</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-conversation-search-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the search’s buttons: clearing, the steps and closing</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-conversation-search-field-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the search field’s corners</td>
                 </tr>
                 <tr>
                   <td><code>--genai-conversation-search-border-color</code></td>

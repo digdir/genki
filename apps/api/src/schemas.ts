@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { createRoute, z as zo, type RouteConfig } from '@hono/zod-openapi';
 import {
   annotateSchema,
@@ -30,6 +30,7 @@ import {
 } from '@genai/definitions';
 import { guardrailSchemaLabels } from '@genai/guardrails';
 import { negotiate } from '@genai/i18n';
+import { chunkStrategyKinds, chunkStrategySchemaLabels, chunkStrategySpec } from '@genai/ingest';
 import { pluginManifest, pluginManifestSchemaLabels, type PluginManifest } from '@genai/plugins';
 import { knowledgeCatalog, knowledgeCatalogSchemaLabels } from '@genai/port-knowledge';
 import { instructionSchemaLabels, modelCatalog, modelCatalogSchemaLabels } from '@genai/port-model';
@@ -116,6 +117,20 @@ const strategyLabels: Record<string, SchemaLabels> = {
 };
 
 const text = (nb: string, en: string): UiText => ({ nb, en });
+
+/** A pipeline's chunking strategies, each kind with its name and what it does (issue 1276). */
+const chunkStrategySchema = (): Json => {
+  const schema = jsonSchemaOf(chunkStrategySpec) as Json;
+  const variants = (schema.oneOf ?? []) as Json[];
+  return {
+    ...schema,
+    oneOf: variants.map((variant) => {
+      const kind = ((variant.properties as Record<string, Json>).kind as Json).const as string;
+      const own = chunkStrategyKinds[kind as keyof typeof chunkStrategyKinds];
+      return own ? { ...variant, 'x-label': own.label, 'x-help': own.help } : variant;
+    }),
+  };
+};
 
 export const strategyTitle = (id: string): UiText | undefined => strategyLabels[id]?.titles?.[id];
 
@@ -343,6 +358,13 @@ export const schemaEntries = (sources: SchemaSources): SchemaEntry[] => {
       [rerankCatalogSchemaLabels, ...endpointLabels],
       operator,
     ),
+    top(
+      'ChunkStrategy',
+      text('Oppdeling', 'Chunking'),
+      chunkStrategySchema,
+      [chunkStrategySchemaLabels],
+      datasets,
+    ),
     top('Price', text('Pris', 'Price'), catalogPrice, [priceSchemaLabels], operator),
     ...[...strategies, ...guardrails, ...blockEntries, ...plugins].map(strip),
   ];
@@ -400,7 +422,7 @@ const listing = (entries: SchemaEntry[], locale: SchemaLocale | undefined) => {
 };
 
 const etagOf = (body: string) =>
-  `"${createHash('sha256').update(body).digest('base64url').slice(0, 27)}"`;
+  `"${hasher('content').update(body).digest('base64url').slice(0, 27)}"`;
 
 const SchemaUseView = zo.object({
   kind: zo.string(),

@@ -214,6 +214,51 @@ describe('@genai/client requests', () => {
     ]);
   });
 
+  it('keeps a source’s publisher, type, concerned year, lookup credit and own kind, so a live answer shows what a reloaded one does', async () => {
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Se [1] og [2].' } }],
+        sources: [
+          {
+            index: 1,
+            title: 'Årsrapport',
+            document_id: 'd1',
+            publisher: 'Digdir',
+            document_type: 'Årsrapport',
+            concerned_year: 2023,
+            own: 'kept',
+            excerpts: [],
+          },
+          {
+            index: 2,
+            title: 'Statsregnskapet',
+            document_id: 'tool:1',
+            kind: 'lookup',
+            credit: { text: 'DFØ', licence: 'NLOD', url: 'https://dfo.no' },
+            excerpts: [],
+          },
+        ],
+      }),
+    );
+
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.sources[0]).toMatchObject({
+      publisher: 'Digdir',
+      documentType: 'Årsrapport',
+      concernedYear: 2023,
+      own: 'kept',
+    });
+    expect(answer.sources[1]).toMatchObject({
+      kind: 'lookup',
+      credit: { text: 'DFØ', licence: 'NLOD', url: 'https://dfo.no' },
+    });
+  });
+
   it('passes on the excerpt each marker cites when the service cites excerpts', async () => {
     const { fetchFn } = recording(() => Response.json(excerptBody));
 
@@ -367,6 +412,38 @@ describe('@genai/client requests', () => {
     expect(answer.sources[0]?.excerpts).toEqual([
       { chunkId: 'c1', text: 'Sammendrag.', page: 6, pageEnd: 7, url: `${pdf}#page=6` },
       { chunkId: 'c2', text: 'Risiko.' },
+    ]);
+  });
+
+  it('the client keeps an excerpt url that opens its element and has no page', async () => {
+    const page = 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj';
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Se [1].' } }],
+        sources: [
+          {
+            index: 1,
+            title: 'AI-forordningen',
+            excerpts: [
+              { chunk_id: 'c1', text: 'Artikkel 26.', url: `${page}#art_26` },
+              { chunk_id: 'c2', text: 'Uten anker.', url: page },
+              { chunk_id: 'c3', text: 'Skript.', url: 'javascript:alert(1)//#art_26' },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.sources[0]?.excerpts).toEqual([
+      { chunkId: 'c1', text: 'Artikkel 26.', url: `${page}#art_26` },
+      { chunkId: 'c2', text: 'Uten anker.' },
+      { chunkId: 'c3', text: 'Skript.' },
     ]);
   });
 

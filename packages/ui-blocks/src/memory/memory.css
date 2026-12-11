@@ -18,4 +18,8 @@
     align-items: center;
     margin: 0;
   }
+  /* «Angre» in the corner «Ny tråd» has. */
+  .uib-memory-line .ds-button {
+    --dsc-button-border-radius: var(--genai-memory-button-radius, var(--ds-border-radius-xl));
+  }
 }

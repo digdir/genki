@@ -1,11 +1,18 @@
-import { planFrom, type Part, type ResearchPlan, type ResearchScope } from '@genai/contracts';
+import {
+  planFrom,
+  type Part,
+  type ResearchPlan,
+  type ResearchScope,
+  type UnitPrices,
+} from '@genai/contracts';
 import type { TurnSteering } from '@genai/kernel';
 import { untrustedDataNotes } from '@genai/port-model';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { Block } from './blocks.js';
 import { builtinBlocks } from './builtins.js';
-import { fakeModels, run, steps, type Reply } from './harness.test-utils.js';
+import { fakeModels, run, steps, stubRetrieval, tenant, type Reply } from './harness.test-utils.js';
+import type { FlowDocument, FlowRetrieval } from './services.js';
 
 const echoBlock: Block<{ value?: unknown }, Record<string, never>> = {
   name: 'echo',
@@ -68,16 +75,26 @@ const ask = async (
     params?: Record<string, unknown>;
     steering?: TurnSteering;
     data?: Record<string, unknown>;
+    prices?: Record<string, UnitPrices>;
+    config?: Record<string, unknown>;
+    retrieval?: ReturnType<typeof stubRetrieval>;
+    budget?: { costMicroNok: number };
   } = {},
 ) => {
-  const models = fakeModels({ primary: options.replies ?? [] });
+  const models = fakeModels(
+    { primary: options.replies ?? [] },
+    options.prices ? { prices: options.prices } : {},
+  );
   const out = await run(
     {
       flows: [flow(options.params)],
       entry: 'research@1',
       models,
       blocks: builtinBlocks().register(echoBlock),
+      ...(options.config ? { config: options.config } : {}),
       ...(options.steering ? { steering: options.steering } : {}),
+      ...(options.retrieval ? { retrieval: options.retrieval } : {}),
+      ...(options.budget ? { budget: options.budget } : {}),
     },
     { data: { query: question, history: [], ...options.data } },
   );
@@ -91,6 +108,7 @@ const ask = async (
             text?: string;
             query?: string;
             format?: string;
+            limit?: number;
           };
         };
       }
@@ -126,14 +144,14 @@ describe('scope@1', () => {
       questions: ['Hvilke tiltak er evaluert?', 'Hva var effekten for brukerne?'],
       scope: { types: ['Evaluering'], years: [2022, 2023, 2024] },
       format: 'table',
-      estimateSeconds: 110,
+      estimateSeconds: 155,
       research: {
         term: 'digital veiledning',
         include: ['Veiledning til innbyggere i chat, veivisere og selvbetjening'],
         exclude: ['Veiledning av lærere'],
         filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
         format: 'answer-table',
-        estimate: { kr: 3.5, seconds: 110 },
+        estimate: { kr: 9.4, seconds: 155 },
       },
     });
     expect(out.output?.scope).toEqual(out.plan?.research);
@@ -152,6 +170,161 @@ describe('scope@1', () => {
     });
 
     expect(out.plan?.research?.estimate).toEqual({ kr: 14, seconds: 230 });
+  });
+
+  it('prices the estimate from the models that run it: writing on the primary model, the rows on the verifier', async () => {
+    const out = await ask({
+      replies: [drafted()],
+      params: { maxDocuments: 20 },
+      prices: {
+        primary: { 'input-token': 0.00003708, 'output-token': 0.0001854 },
+        cheap: { 'input-token': 0.0000076483, 'output-token': 0.00004589 },
+      },
+      config: { model: { primary: 'primary', roles: { verifier: 'cheap' }, tenant } },
+    });
+
+    expect(out.plan?.research?.estimate).toEqual({ kr: 5.6, seconds: 195 });
+  });
+
+  it('a cheaper verifier makes the same table cheaper', async () => {
+    const priced = (verifier: UnitPrices) =>
+      ask({
+        replies: [drafted()],
+        params: { maxDocuments: 20 },
+        prices: {
+          primary: { 'input-token': 0.00003708, 'output-token': 0.0001854 },
+          cheap: verifier,
+        },
+        config: { model: { primary: 'primary', roles: { verifier: 'cheap' }, tenant } },
+      });
+    const mini = await priced({ 'input-token': 0.0000076483, 'output-token': 0.00004589 });
+    const nano = await priced({ 'input-token': 0.0000018541, 'output-token': 0.0000115884 });
+
+    expect(nano.plan?.research?.estimate.kr).toBeLessThan(mini.plan?.research?.estimate.kr ?? 0);
+  });
+
+  it('without a price the estimate uses the prices it was measured on', async () => {
+    const out = await ask({
+      replies: [drafted()],
+      params: { maxDocuments: 20 },
+      config: { model: { primary: 'primary', roles: { verifier: 'cheap' }, tenant } },
+    });
+
+    expect(out.plan?.research?.estimate).toEqual({ kr: 5.6, seconds: 195 });
+  });
+
+  it('a report is estimated on reading each document and writing one long text', async () => {
+    const out = await ask({
+      replies: [drafted({ format: 'report' })],
+      params: { maxDocuments: 20 },
+      config: { model: { primary: 'primary', roles: { verifier: 'cheap' }, tenant } },
+    });
+
+    expect(out.plan?.research?.estimate).toEqual({ kr: 4.0, seconds: 125 });
+  });
+
+  it('searching each sub-question and screening the documents add their time when the technique does them', async () => {
+    const base = await ask({ replies: [drafted()], params: { maxDocuments: 20 } });
+    const deeper = await ask({
+      replies: [drafted()],
+      params: { maxDocuments: 20, secondsPerQuestion: 5, screening: true },
+    });
+
+    expect(
+      (deeper.plan?.research?.estimate.seconds ?? 0) - (base.plan?.research?.estimate.seconds ?? 0),
+    ).toBe(2 * 5 + 4);
+  });
+
+  const library = (documents: FlowDocument[]) => {
+    const base = stubRetrieval([]);
+    const backend: FlowRetrieval = {
+      ...(base.factory(undefined, undefined) as FlowRetrieval),
+      facets: async (fields) =>
+        Object.fromEntries(
+          fields.map((f) => [
+            f,
+            [...new Set(documents.flatMap((d) => [d.fields?.[f] ?? []].flat().map(String)))].map(
+              (value) => ({ value, count: 1 }),
+            ),
+          ]),
+        ),
+      documents: async (query) =>
+        documents
+          .filter((d) =>
+            Object.entries(query.filters ?? {}).every(([field, wanted]) =>
+              (wanted as unknown[])
+                .map(String)
+                .some((w) => [d.fields?.[field] ?? []].flat().map(String).includes(w)),
+            ),
+          )
+          .slice(0, query.limit),
+    };
+    return { ...base, factory: () => backend };
+  };
+
+  const evaluation = (id: string, year: number): FlowDocument => ({
+    id,
+    title: `Evaluering ${id}`,
+    fields: { type: 'Evaluering', concerned_years: [year] },
+  });
+
+  const counted = {
+    maxDocuments: 20,
+    baseKr: 2,
+    krPerDocument: 0.3,
+    baseSeconds: 30,
+    secondsPerDocument: 5,
+    typeField: 'type',
+    yearField: 'concerned_years',
+  };
+
+  it('estimates for the documents the filters match, not for the most documents a run may read', async () => {
+    const retrieval = library([
+      evaluation('a', 2022),
+      evaluation('b', 2023),
+      evaluation('c', 2024),
+      evaluation('d', 2019),
+    ]);
+
+    const out = await ask({ steering: { plan: edited() }, params: counted, retrieval });
+
+    expect(out.output?.scope?.estimate).toEqual({ kr: 2.9, seconds: 45 });
+    expect(out.output?.limit).toBe(3);
+  });
+
+  it('estimates for the most documents when a filter names a value the dataset does not know', async () => {
+    const retrieval = library([evaluation('a', 2022)]);
+    const unknown = edited({
+      filters: { types: ['Ukjent type'], years: { from: 2022, to: 2024 } },
+    });
+
+    const out = await ask({ steering: { plan: unknown }, params: counted, retrieval });
+
+    expect(out.output?.scope?.estimate).toEqual({ kr: 8, seconds: 130 });
+    expect(out.output?.limit).toBe(20);
+  });
+
+  it('reads up to the most documents when the filters match none', async () => {
+    const retrieval = library([
+      evaluation('d', 2019),
+      { id: 'r', title: 'Rapport r', fields: { type: 'Rapport', concerned_years: [2023] } },
+    ]);
+
+    const out = await ask({ steering: { plan: edited() }, params: counted, retrieval });
+
+    expect(out.output?.scope?.estimate).toEqual({ kr: 8, seconds: 130 });
+    expect(out.output?.limit).toBe(20);
+  });
+
+  it('reads fewer documents when the estimate would pass the kroner left in the run', async () => {
+    const out = await ask({
+      steering: { plan: edited() },
+      params: { ...counted, maxDocuments: 40 },
+      budget: { costMicroNok: 5_000_000 },
+    });
+
+    expect(out.output?.limit).toBe(10);
+    expect(out.output?.scope?.estimate.kr).toBeLessThanOrEqual(5);
   });
 
   it('a term with two meanings asks the user to pick one, even when the card shows only for unclear questions', async () => {
@@ -190,7 +363,7 @@ describe('scope@1', () => {
       exclude: ['Veiledning av lærere'],
       subQuestions: ['Hvilke tiltak er evaluert?'],
       filters: { types: ['Evaluering'], years: { from: 2022, to: 2024 } },
-      estimate: { kr: 3.5, seconds: 110 },
+      estimate: { kr: 9.4, seconds: 155 },
     });
     expect(out.plan).toBeUndefined();
   });
@@ -204,8 +377,8 @@ describe('scope@1', () => {
     expect(out.models.seen).toHaveLength(0);
     expect(out.output?.next).toBe('plan');
     expect(out.plan?.research?.ambiguity?.options).toEqual(['Innbyggere', 'Lærere']);
-    expect(out.plan?.research?.estimate).toEqual({ kr: 3.5, seconds: 110 });
-    expect(out.plan?.estimateSeconds).toBe(110);
+    expect(out.plan?.research?.estimate).toEqual({ kr: 9.4, seconds: 155 });
+    expect(out.plan?.estimateSeconds).toBe(155);
   });
 
   it('a scope in the caller’s data is ignored: only the server steers a turn', async () => {

@@ -45,7 +45,7 @@ const capability = (id: string): Capability => {
 };
 
 const resolver: CapabilityResolver = {
-  list: async () => [],
+  list: async () => [{ id: 'held__default', capability: 'held', agentId: 'ka', default: true }],
   resolve: async (_principal, name) => ({
     ok: true,
     entry: {
@@ -70,6 +70,7 @@ const setup = (
     cancelWaitMs?: number;
     followMs?: number;
     threads?: Map<string, Thread>;
+    answering?: (settled: Promise<void>) => void;
   } = {},
 ) => {
   const gates: (() => void)[] = [];
@@ -167,6 +168,7 @@ const setup = (
         people[request.headers.get('authorization')?.slice('Bearer '.length) ?? ''],
     },
     conversations,
+    ...(options.answering ? { answering: options.answering } : {}),
     cancelWaitMs: options.cancelWaitMs ?? 500,
     followPollMs: 5,
     followMs: options.followMs ?? 2_000,
@@ -285,6 +287,25 @@ describe('POST /v1/tasks/{task}/cancel', () => {
       .poll(() => threads.get('c1')?.turns.at(-1))
       .toMatchObject({ role: 'assistant', text: 'Svaret begynner og slutter.' });
     expect(threads.get('c1')?.turns.at(-1)).not.toHaveProperty('stopped');
+  });
+
+  it('keeps a disconnected stream in flight until the answer of its run is stored', async () => {
+    const held: Promise<void>[] = [];
+    const { ask, release, threads } = setup(undefined, {
+      answering: (settled) => held.push(settled),
+    });
+    const asked = await ask({});
+    const { reader } = await readUntil(asked, 'begynner');
+
+    await reader.cancel();
+    release();
+    await Promise.all(held);
+
+    expect(held).toHaveLength(1);
+    expect(threads.get('c1')?.turns.at(-1)).toMatchObject({
+      role: 'assistant',
+      text: 'Svaret begynner og slutter.',
+    });
   });
 
   it('answers a second cancel of the same run as the first', async () => {
@@ -507,6 +528,21 @@ describe('GET /v1/tasks/{task}/stream', () => {
     expect(after.trim().endsWith('data: [DONE]')).toBe(true);
   });
 
+  it('picks up with the same chunk id, model and AI headers as the ask, never the internal service id', async () => {
+    const { ask, resume, release } = setup();
+    const asked = await ask({});
+    await (await readUntil(asked, 'begynner')).reader.cancel();
+    release();
+
+    const resumed = await resume(taskOf(asked), '?live=true');
+    const first = (await resumed.text()).split('\n').find((l) => l.startsWith('data: {'));
+    const frame = JSON.parse(first?.slice(6) ?? '{}') as { id?: string; model?: string };
+
+    expect(frame.id).toBe(`chatcmpl-${taskOf(asked)}`);
+    expect(frame.model).toBe('held__default');
+    expect(resumed.headers.get('genai-generated-by')).toBe('ai');
+  });
+
   it('takes the last event id from the Last-Event-ID header too', async () => {
     const { ask, app, release } = setup();
     const asked = await ask({});
@@ -565,7 +601,7 @@ describe('GET /v1/tasks/{task}/stream', () => {
     expect((await resume(mcpCall.task)).status).toBe(404);
   });
 
-  it('ends with deadline_exceeded when the run it follows has not ended in time', async () => {
+  it('ends with still_running, not deadline_exceeded, when the run it follows has not ended in time', async () => {
     const shared = { tasks: new InMemoryTaskStore(), log: new InMemoryEventLog() };
     const threads = new Map<string, Thread>();
     const one = setup(shared, { threads });
@@ -576,7 +612,8 @@ describe('GET /v1/tasks/{task}/stream', () => {
     const text = await (await other.resume(taskOf(asked), '?live=true')).text();
     one.release();
 
-    expect(text).toContain('"failure_code":"deadline_exceeded"');
+    expect(text).toContain('"failure_code":"still_running"');
+    expect(text).not.toContain('deadline_exceeded');
   });
 
   it('ends with the interruption when the run it follows waits for approval, and stores no failure', async () => {

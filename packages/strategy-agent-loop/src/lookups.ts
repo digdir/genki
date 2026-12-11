@@ -55,6 +55,20 @@ export const lookupRecord = (
   };
 };
 
+/** A source a tool gave that is no lookup, such as a remote tool's own document, as the answer lists it. */
+export const plainSourceRecord = (s: Source): SourceRecord => ({
+  chunkId: s.id,
+  ...(s.title === undefined ? {} : { title: s.title }),
+  ...(s.url === undefined ? {} : { url: s.url }),
+  ...(s.text === undefined ? {} : { text: s.text }),
+  ...(s.document === undefined ? {} : { document: s.document }),
+  ...(s.position === undefined ? {} : { position: s.position }),
+});
+
+/** Any source a tool gave, built as the agent loop builds a lookup and a plain source. */
+export const toolGivenRecord = (s: Source, language: string): SourceRecord =>
+  isLookup(s) ? lookupRecord(s, language) : plainSourceRecord(s);
+
 /**
  * The lookups the answer does not cite, listed after its sources so an answer from a data tool
  * alone still has one (#700). The same lookup twice in a run is listed once.

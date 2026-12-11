@@ -1,5 +1,5 @@
 import { useLocale } from '@genai/i18n/react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { settled } from '../buildingblocks/common';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
@@ -71,7 +71,7 @@ const ownRoutes = new Set([
 
 const CatalogueV4Root = (props: ScreenProps) => {
   const [state, retry] = useCatalogue(props.api, props.tenant, props.tenantName, 0);
-  const [datasets] = useAsync(
+  const [datasets, retryDatasets] = useAsync(
     async (signal) => {
       const list = await props.api.datasets.list(props.tenant, signal);
       return Promise.all(
@@ -80,6 +80,10 @@ const CatalogueV4Root = (props: ScreenProps) => {
     },
     [props.api, props.tenant],
   );
+  const reload = useCallback(() => {
+    retry();
+    retryDatasets();
+  }, [retry, retryDatasets]);
   return (
     <CatalogueV4
       {...props}
@@ -87,7 +91,7 @@ const CatalogueV4Root = (props: ScreenProps) => {
         state.status === 'ready' && datasets.status !== 'loading' ? state.data.entries : undefined
       }
       datasets={datasets.status === 'ready' ? datasets.data : undefined}
-      onRetry={retry}
+      onRetry={reload}
     />
   );
 };
@@ -95,11 +99,10 @@ const CatalogueV4Root = (props: ScreenProps) => {
 const v4RealRoutes = new Set(['model', 'tool', 'knowledge', 'instruction', 'rule']);
 
 export const CatalogueV3 = (props: ScreenProps) => {
-  const v4 = useFlag('serviceV4');
   const proto = useTechniquesPrototype();
   const [, kind, id] = props.route.segments;
   const v4Route = !kind || proto || (v4RealRoutes.has(kind) && id !== undefined);
-  if (v4 && v4Route) return <CatalogueV4Root {...props} />;
+  if (v4Route) return <CatalogueV4Root {...props} />;
   return <CatalogueV3Inner {...props} />;
 };
 

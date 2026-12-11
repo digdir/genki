@@ -315,6 +315,10 @@
     padding-block-start: var(--genai-settings-row-padding-block, var(--ds-size-4));
   }
 
+  .uib-settings-inline > .uib-settings-forget-all {
+    padding-block-start: 0;
+  }
+
   /* The shared threads, each on the quiet ground with «Slutt å dele» at its end. */
   .uib-settings-shared {
     gap: var(--genai-settings-shared-gap, var(--ds-size-2));
@@ -347,5 +351,18 @@
 
   .uib-settings-page-notice {
     --dsc-alert-border-radius: var(--genai-settings-notice-radius, var(--ds-border-radius-xl));
+  }
+
+  /* The pages' buttons and fields, «Om deg» and what the assistant remembers, in the same corner. */
+  .uib-settings-page .ds-button {
+    --dsc-button-border-radius: var(--genai-settings-button-radius, var(--ds-border-radius-xl));
+  }
+
+  .uib-settings-page .ds-input {
+    --dsc-input-border-radius: var(--genai-settings-field-radius, var(--ds-border-radius-xl));
+  }
+
+  .uib-settings-page .ds-field-affixes {
+    border-radius: var(--genai-settings-field-radius, var(--ds-border-radius-xl));
   }
 }

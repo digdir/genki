@@ -113,8 +113,8 @@ const boundToTechnique =
   };
 
 it.each([
-  ['the new Katalog', { serviceV4: true }],
-  ['the new Katalog and techniques', { serviceV4: true, techniques: true }],
+  ['the new Katalog', {}],
+  ['the new Katalog and techniques', { techniques: true }],
 ])(
   'opening a service and moving between tabs creates no draft, with %s',
   async (_, flags) => {

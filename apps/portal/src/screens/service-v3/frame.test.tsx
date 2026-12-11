@@ -7,11 +7,16 @@ import { mockFetch } from '../../mock';
 import { kari, renderLive } from '../../test-utils';
 import { clampRail, railMax, railMin, storedRailWidth } from './Rail';
 import type { DraftChange } from '../services/setup-diff';
-import { changeHref, forgetChosenEditions } from './ServiceV3Page';
+import { changeHref, forgetChosenEditions, openedFromLink } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
-import { v3Redirect, v3TabOf } from './tabs';
+import { v3Published, v3Redirect, v3ShownTab, v3TabOf } from './tabs';
+import { batchRunOf } from './QualityV3';
+import { availableSections, locate } from '../service/sections';
+import { ServiceV3Provider, type ServiceV3Value } from './context';
+import { ServiceV3Tabs } from './Frame';
+import { whereOf } from './publish-changes';
 
-const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
+const v3On = { features: { flags: { tenant: {} } } };
 
 const serviceTabs = () => screen.findByRole('tablist', { name: /^Deler av / });
 
@@ -59,17 +64,6 @@ afterEach(() => {
   forgetSetupNotices();
 });
 
-describe('the service page without the v3 flag', () => {
-  it('keeps today’s tabs and header, with no rail', async () => {
-    await renderLive('#/services/rapportassistenten');
-    const tabs = await screen.findByRole('tablist', { name: /Rapportassistenten/ });
-    expect(within(tabs).getByRole('tab', { name: /Oversikt/ })).toBeTruthy();
-    expect(within(tabs).queryByRole('tab', { name: 'Logg' })).toBeNull();
-    expect(screen.queryByRole('complementary', { name: 'Prøv og Spør' })).toBeNull();
-    expect(screen.queryByRole('tablist', { name: /^Deler av / })).toBeNull();
-  });
-});
-
 describe('the v3 service page', () => {
   it('the service page lands on Oversikt as the first of six tabs', async () => {
     await renderLive('#/services/rapportassistenten', v3On);
@@ -86,66 +80,121 @@ describe('the v3 service page', () => {
     expect(screen.queryByRole('complementary', { name: 'Prøv og Spør' })).toBeNull();
   });
 
-  it('a never-published service has five tabs without Kvalitet and an honest Oversikt', async () => {
+  it('a never-published service hides Oversikt, Kvalitet and Logg, and opens on Oppsett instead of Oversikt', async () => {
     await openNeverPublished('bare-oversikt', '');
     const tabs = await serviceTabs();
     expect(
       within(tabs)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual(['Oversikt', 'Oppsett', 'Utforming', 'Logg', 'Avansert']);
+    ).toEqual(['Oppsett', 'Utforming', 'Avansert']);
     await waitFor(() =>
-      expect(within(tabs).getByRole('tab', { selected: true }).textContent).toBe('Oversikt'),
+      expect(within(tabs).getByRole('tab', { selected: true }).textContent).toBe('Oppsett'),
     );
-    expect(await screen.findByText(/^Ikke publisert ennå\./)).toBeTruthy();
+    expect(screen.queryByText(/^Ikke publisert ennå\./)).toBeNull();
     expect(screen.queryByRole('region', { name: 'Slik går det' })).toBeNull();
   });
 
-  it('Prøv is always in the header, says whether the rail is open, and one click toggles it', async () => {
-    await renderLive('#/services/rapportassistenten/quality', v3On);
+  it('a published service keeps Oversikt, Kvalitet and Logg when its in-use version fails to load', () => {
+    const service = { isNew: false, inUse: undefined } as unknown as ServiceV3Value;
+    render(
+      <ServiceV3Provider value={service}>
+        <ServiceV3Tabs
+          id="rapportassistenten"
+          name="Rapportassistenten"
+          current={v3ShownTab('overview', v3Published(service))}
+          edition="test"
+        />
+      </ServiceV3Provider>,
+    );
+    const tabs = screen.getByRole('tablist', { name: /^Deler av / });
+    expect(
+      within(tabs)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent),
+    ).toEqual(['Oversikt', 'Oppsett', 'Utforming', 'Kvalitet', 'Logg', 'Avansert']);
+    expect(within(tabs).getByRole('tab', { selected: true }).textContent).toBe('Oversikt');
+  });
+
+  it('counts a service as published once it exists, and a new one never', () => {
+    expect(v3Published({ isNew: false })).toBe(true);
+    expect(v3Published({ isNew: true })).toBe(false);
+  });
+
+  it('on Oppsett of a never-published service the header leads to Utforming instead of Publiser', async () => {
+    await openNeverPublished('til-utforming');
     await serviceTabs();
-    await screen.findByRole('complementary', { name: 'Prøv og Spør' });
-    const prøv = screen.getByRole('button', { name: 'Prøv og spør' });
-    expect(prøv.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(prøv);
-    expect(screen.queryByRole('complementary', { name: 'Prøv og Spør' })).toBeNull();
-    expect(prøv.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(prøv);
-    expect(await screen.findByRole('complementary', { name: 'Prøv og Spør' })).toBeTruthy();
-    expect(prøv.getAttribute('aria-expanded')).toBe('true');
-    expect(window.location.hash).toBe('#/services/rapportassistenten/quality');
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    const next = await within(head).findByRole('link', { name: 'Gå til utforming' });
+    expect(next.getAttribute('href')).toBe('#/services/til-utforming/interface');
+    expect(within(head).queryByRole('link', { name: 'Publiser' })).toBeNull();
+  });
+
+  it('a never-published service leads to the publish step with Gå til publisering on every tab but Oppsett', async () => {
+    await openNeverPublished('publiser-fra-utforming', '/interface');
+    await serviceTabs();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    const next = await within(head).findByRole('link', { name: 'Gå til publisering' });
+    expect(next.getAttribute('href')).toBe('#/services/publiser-fra-utforming/setup/publish');
+    expect(within(head).queryByRole('link', { name: 'Publiser' })).toBeNull();
+    expect(within(head).queryByRole('link', { name: 'Gå til utforming' })).toBeNull();
+  });
+
+  it('a published service has Publiser on Oppsett, never Gå til utforming or Gå til publisering', async () => {
+    await renderLive('#/services/rapportassistenten/setup', v3On);
+    await serviceTabs();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    expect(await within(head).findByRole('link', { name: /^Publiser/ })).toBeTruthy();
+    expect(within(head).queryByRole('link', { name: 'Gå til utforming' })).toBeNull();
+    expect(within(head).queryByRole('link', { name: 'Gå til publisering' })).toBeNull();
   });
 
   it('the header has the same actions on a never-published service, with deleting tucked into «…»', async () => {
     await openNeverPublished('samme-valg');
     await serviceTabs();
     const head = document.querySelector('.v3-head') as HTMLElement;
-    expect(within(head).getByRole('button', { name: 'Prøv og spør' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' })).toBeTruthy();
     expect(within(head).queryByRole('button', { name: 'Slett testutgaven' })).toBeNull();
     expect(
       within(head).getByRole('button', { name: 'Flere valg for Aldri publisert' }),
     ).toBeTruthy();
   });
 
-  it('every line in the header list of unpublished changes links to where the change is', async () => {
-    await renderLive('#/services/rapportassistenten/setup', {
-      features: { ...v3On.features, quality: { example: true } },
-    });
-    fireEvent.click(
-      await screen.findByRole('button', { name: /endringer? ikke publisert/ }, { timeout: 12000 }),
-    );
-    const items = await waitFor(() => {
-      const found = document.querySelectorAll('.v3-status-list li');
-      expect(found.length).toBeGreaterThan(0);
-      return [...found];
-    });
-    for (const item of items) expect(item.querySelector('a[href^="#/services/"]')).not.toBeNull();
-  });
-
   it('a source-rule change links to Avansert › Effektiv konfigurasjon, since Oppsett has no Kildekrav', () => {
     const change = { area: 'guards', topic: 'sourceRule' } as DraftChange;
     expect(changeHref('rapportassistenten', change)).toBe(
       '#/services/rapportassistenten/advanced/config',
+    );
+  });
+
+  it('a purpose change links to the publish step, where Formål is', () => {
+    const change = { area: 'purpose', topic: 'purpose' } as DraftChange;
+    expect(changeHref('rapportassistenten', change)).toBe(
+      '#/services/rapportassistenten/setup/publish',
+    );
+  });
+
+  it('a languages change links to Om tjenesten on Oppsett, where Språk is', () => {
+    const change = { area: 'purpose', topic: 'languages' } as DraftChange;
+    expect(changeHref('rapportassistenten', change)).toBe(
+      '#/services/rapportassistenten/setup/purpose',
+    );
+  });
+
+  it('an answer-language guard change links to Språk on Oppsett', () => {
+    const change = { area: 'guards', topic: 'guard', subject: 'language' } as DraftChange;
+    expect(changeHref('rapportassistenten', change)).toBe(
+      '#/services/rapportassistenten/setup/language',
+    );
+  });
+
+  it('on the publish step a purpose change links to the publish step and an answer-language change to Språk', () => {
+    expect(whereOf({ area: 'purpose', topic: 'purpose' } as DraftChange)).toEqual([
+      'setup',
+      '/publish',
+    ]);
+    expect(whereOf({ area: 'guards', topic: 'guard', subject: 'language' } as DraftChange)).toEqual(
+      ['setup', '/language'],
     );
   });
 
@@ -173,17 +222,17 @@ describe('the v3 service page', () => {
   it('switching to I bruk does not open the Prøv rail', async () => {
     await renderLive('#/services/rapportassistenten/quality', v3On);
     await serviceTabs();
-    const rail = await screen.findByRole('complementary', { name: 'Prøv og Spør' });
-    fireEvent.click(within(rail).getByRole('button', { name: 'Lukk' }));
+    expect(screen.queryByRole('complementary', { name: 'Assistent' })).toBeNull();
     fireEvent.click(await screen.findByRole('radio', { name: /^I bruk/ }));
     await screen.findByText('Det brukerne har nå');
-    expect(screen.queryByRole('complementary', { name: 'Prøv og Spør' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Assistent' })).toBeNull();
   });
 
   it('a closed Prøv rail stays closed across tabs and editions until Prøv opens it', async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On);
     await serviceTabs();
-    const rail = await screen.findByRole('complementary', { name: 'Prøv og Spør' });
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }));
+    const rail = await screen.findByRole('complementary', { name: 'Assistent' });
     fireEvent.click(within(rail).getByRole('button', { name: 'Lukk' }));
     fireEvent.click(await screen.findByRole('radio', { name: /^I bruk/ }));
     await screen.findByText('Det brukerne har nå');
@@ -192,9 +241,9 @@ describe('the v3 service page', () => {
     await waitFor(() => expect(window.location.hash).toMatch(/\/quality/));
     fireEvent.click(await screen.findByRole('tab', { name: 'Oppsett' }));
     await waitFor(() => expect(window.location.hash).toMatch(/\/setup/));
-    expect(screen.queryByRole('complementary', { name: 'Prøv og Spør' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Prøv og spør' }));
-    expect(await screen.findByRole('complementary', { name: 'Prøv og Spør' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Assistent' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }));
+    expect(await screen.findByRole('complementary', { name: 'Assistent' })).toBeTruthy();
   });
 
   it('shows Publiser as a link to the publish page in the testutgave for someone who may publish', async () => {
@@ -265,7 +314,9 @@ describe('the v3 service page', () => {
     await renderLive('#/services/rapportassistenten/setup', {
       features: { ...v3On.features, quality: { example: true } },
     });
-    await screen.findByRole('button', { name: /endringer? ikke publisert/ }, { timeout: 12000 });
+    await waitFor(() => expect(document.querySelector('.v3-head .ds-badge')).not.toBeNull(), {
+      timeout: 12000,
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Flere valg for Rapportassistenten' }));
     expect(
       await screen.findByRole('button', { name: 'Forkast endringer', hidden: true }),
@@ -282,12 +333,15 @@ describe('the v3 service page', () => {
         return undefined;
       },
     );
-    const status = await screen.findByRole(
-      'button',
-      { name: /endringer? ikke publisert/ },
+    const badge = await waitFor(
+      () => {
+        const found = document.querySelector('.v3-head .ds-badge');
+        expect(found).not.toBeNull();
+        return found as HTMLElement;
+      },
       { timeout: 12000 },
     );
-    const count = status.textContent?.match(/\d+/)?.[0];
+    const count = badge.getAttribute('data-count') ?? badge.textContent ?? '';
     fireEvent.click(screen.getByRole('button', { name: 'Flere valg for Rapportassistenten' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Forkast endringer', hidden: true }));
     const dialog = await screen.findByRole('alertdialog');
@@ -298,9 +352,10 @@ describe('the v3 service page', () => {
     expect(await screen.findByText(/^Endringene er forkastet\./)).toBeTruthy();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(deletes).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: /endringer? ikke publisert/ })).toBeNull();
-    const head = document.querySelector('.v3-head') as HTMLElement;
-    expect(within(head).getByText('Alt er publisert')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.v3-head .ds-badge')).toBeNull());
+    expect(document.getElementById('v3-status-rapportassistenten')?.textContent).toBe(
+      'Alt er publisert',
+    );
   });
 
   it('puts the testutgave back to the older version in use when production does not run the latest published one', async () => {
@@ -390,6 +445,7 @@ describe('the v3 service page', () => {
   it('resizes the rail with the arrow keys within 320 to 520 px and remembers it', async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On);
     await serviceTabs();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }));
     const handle = await screen.findByRole('separator', { name: 'Bredde på feltet' });
     act(() => {
       fireEvent.keyDown(handle, { key: 'Home' });
@@ -420,11 +476,37 @@ describe('v3 addresses', () => {
   });
 
   it('moves the old Test, Innstillinger, Batch and Miljøer addresses into the six tabs, and leaves a new service on Oversikt', () => {
-    expect(v3Redirect('ka', 'test', undefined)).toBe('/services/ka/setup');
+    expect(v3Redirect('ka', 'test', undefined)).toBe('/services/ka/setup/try');
     expect(v3Redirect('ka', 'settings', undefined)).toBe('/services/ka/advanced/limits');
-    expect(v3Redirect('ka', 'batch', undefined)).toBe('/services/ka/quality');
-    expect(v3Redirect('ka', 'environments', undefined)).toBe('/services/ka/log/changes');
+    expect(v3Redirect('ka', 'batch', undefined)).toBe('/services/ka/quality/batch');
+    expect(v3Redirect('ka', 'environments', undefined)).toBe('/services/ka/advanced/environments');
     expect(v3Redirect('new', 'overview', undefined)).toBeUndefined();
+  });
+
+  it('sends an old batch run to its run under Kvalitet, and an old undo link to Utgaver i bruk', () => {
+    expect(v3Redirect('ka', 'batch', 'r1')).toBe('/services/ka/quality/batch/r1');
+    expect(v3Redirect('ka', 'versions', undefined, 'test', new URLSearchParams('undo=1'))).toBe(
+      '/services/ka/advanced/environments',
+    );
+  });
+
+  it('opens the run drawer for an old log address and Prøv for the old Test address', () => {
+    expect(openedFromLink('log', 't1')).toEqual({ run: 't1', try: false });
+    expect(openedFromLink('log', 'changes')).toBeUndefined();
+    expect(openedFromLink('setup', 'try')).toEqual({ run: undefined, try: true });
+    expect(openedFromLink('setup', 'model')).toBeUndefined();
+  });
+
+  it('keeps the batch run in the address under Kvalitet', () => {
+    const at = locate(
+      'ka',
+      ['services', 'ka', 'quality', 'batch', 'r1'],
+      new URLSearchParams(),
+      availableSections({ isNew: false }),
+    );
+    expect(at.detail).toBe('batch/r1');
+    expect(batchRunOf(at.detail)).toEqual({ run: 'r1' });
+    expect(batchRunOf('kjoringer')).toBeUndefined();
   });
 
   it('keeps the I bruk edition and the chosen channel when an old address moves', () => {
@@ -440,8 +522,8 @@ describe('v3 addresses', () => {
   });
 });
 
-describe('the service page with serviceV4 on', () => {
-  const v4On = { features: { flags: { tenant: { serviceV4: true as const } } } };
+describe('the service page with the new Katalog', () => {
+  const v4On = { features: { flags: { tenant: {} } } };
 
   it('the header has only Publiser with the change count and «…», no «Prøv og spør»', async () => {
     await renderLive('#/services/rapportassistenten/setup', {

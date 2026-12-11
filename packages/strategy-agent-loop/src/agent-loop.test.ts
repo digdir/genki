@@ -16,6 +16,7 @@ import {
   decision,
   harnessCard,
   kari,
+  localKaConfig,
   models,
   readSignal,
   result,
@@ -142,7 +143,7 @@ describe('agent-loop strategy', () => {
     );
     const synth = out.seen.find((s) => s.kind === 'synth')?.request;
     expect(synth?.messages[0]?.content).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
     );
     expect(synth?.messages[1]?.content).toContain(
       'Question: Hva sier tildelingsbrevet til Digdir for 2025?',
@@ -343,7 +344,7 @@ describe('agent-loop strategy', () => {
 
     // The read check runs alongside the turn after the read, so its hint comes with that turn.
     expect(toolMessages(out.loops[3])[2]).toContain(
-      '[SYSTEM: The chunks you just read came from doc_num="d1" (title="Rapport 1", total_chunks=4). You have read chunk_index(es) [1] from this doc but chunk_index(es) [0 2 3] are still unread in the SAME doc. The answer is often in an adjacent chunk — before issuing any new search, call read_chunks with these exact args: {"doc_num": "d1", "chunk_range": {"from": 0, "to": 3}}.]',
+      '[SYSTEM: The chunks you just read came from doc_num="d1" (title="Rapport 1", total_chunks=4). You have read chunk_index(es) [1] from this doc but chunk_index(es) [0 2 3] are still unread in the SAME doc. The answer is often in an adjacent chunk, so before issuing any new search, call read_chunks with these exact args: {"doc_num": "d1", "chunk_range": {"from": 1, "to": 3}}.]',
     );
   });
 
@@ -703,10 +704,10 @@ describe('agent-loop strategy', () => {
     const system = (o: typeof out) =>
       o.seen.find((s) => s.kind === 'synth')?.request.messages[0]?.content;
     expect(system(out)).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${answerInstructionsLead}\n\nIkke fyll ut med egen kunnskap.\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${answerInstructionsLead}\n\nIkke fyll ut med egen kunnskap.\n\n${untrustedDataNotes.nb}`,
     );
     expect(system(plain)).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${harnessCard(true, true)}\n\n${untrustedDataNotes.nb}`,
     );
   });
 
@@ -762,8 +763,39 @@ describe('agent-loop strategy', () => {
     expect(new Set(out.seen.map((s) => s.model))).toEqual(new Set(['fallback']));
   });
 
+  it('a service without its own vocabulary gets the default one, and a service that sets one, even empty, gets exactly that', async () => {
+    const planned = async (vocabulary?: Record<string, never>) => {
+      const out = await run({
+        loopOptions: {
+          retrieval: () => retrieval().impl,
+          defaultVocabulary: localKaConfig().vocabulary ?? {},
+          now: () => new Date('2026-10-06T10:00:00Z'),
+        },
+        config: vocabulary
+          ? { ...baseConfig, strategy: { ...baseConfig.strategy, vocabulary } }
+          : baseConfig,
+        scripts: {
+          primary: {
+            loop: [
+              () => result('', [call('plan_queries', { query: 'tildelingsbrev' })]),
+              () => result('Ferdig.'),
+            ],
+          },
+        },
+      });
+      return toolMessages(out.loops[1])[0];
+    };
+
+    expect(await planned()).toMatch(/^Generated 4 queries: .*"tildelingsbrev"$/);
+    expect(await planned({})).toMatch(/^Generated 3 queries: /);
+  });
+
   it('plans queries and inspects filters with the formats the model expects', async () => {
     const out = await run({
+      config: {
+        ...baseConfig,
+        strategy: { ...baseConfig.strategy, vocabulary: localKaConfig().vocabulary },
+      },
       scripts: {
         primary: {
           loop: [
@@ -1130,10 +1162,11 @@ const readSources = {
 };
 
 describe('agent-loop sources, as headless-rag publishes them', () => {
-  it("a source carries its chunk's page, page range, PDF address and heading path", async () => {
+  it("a source carries its chunk's page, page range, PDF address, element id and heading path", async () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
     const store = new Map([
       ['c1', chunk(1, { page: 12, pageEnd: 13, fileUrl: pdf, headers: ['3 Funn'] })],
+      ['c3', chunk(3, { elementId: 'art_26' })],
       ['c2', chunk(2)],
     ]);
     const out = await run({
@@ -1142,16 +1175,19 @@ describe('agent-loop sources, as headless-rag publishes them', () => {
         primary: {
           loop: [
             () => result('', [call('search', { queries: ['tildelingsbrev'] })]),
-            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2', 'c3'] })]),
           ],
           synth: [() => 'Digdir skal digitalisere offentlig sektor.'],
         },
       },
     });
 
-    expect(out.sources.map((s) => [s.chunkId, s.page, s.pageEnd, s.fileUrl, s.headers])).toEqual([
-      ['c1', 12, 13, pdf, ['3 Funn']],
-      ['c2', undefined, undefined, undefined, undefined],
+    expect(
+      out.sources.map((s) => [s.chunkId, s.page, s.pageEnd, s.fileUrl, s.elementId, s.headers]),
+    ).toEqual([
+      ['c1', 12, 13, pdf, undefined, ['3 Funn']],
+      ['c3', undefined, undefined, undefined, 'art_26', undefined],
+      ['c2', undefined, undefined, undefined, undefined, undefined],
     ]);
   });
 

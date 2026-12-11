@@ -213,8 +213,11 @@ const guardedAnswer = (parts: Part[], bound: Bound): { parts: Part[]; notices: E
   if (valid.length === 0 && !marked) {
     const language = detectLanguage(text).language === 'en' ? 'en' : 'nb';
     const smallTalk = answer.meta?.smallTalk === true;
+    const read = Number(record(sources.body.json).excerptsRead) > 0;
     return {
-      parts: [textPart(platformMessages[language][smallTalk ? 'smallTalk' : 'sources'])],
+      parts: [
+        textPart(platformMessages[language][smallTalk ? 'smallTalk' : read ? 'untied' : 'sources']),
+      ],
       notices: [
         guaranteeNotice('citations@1', {
           status: 'refused',
@@ -394,6 +397,19 @@ async function* enforced(
     throw error;
   }
 }
+
+export const heldBackBy =
+  (options: GuaranteeOptions) =>
+  async (ctx: InvocationContext, config: unknown, parts: Part[]): Promise<boolean> => {
+    try {
+      const bound = await boundTechnique(options, ctx, config);
+      return bound
+        ? guardedResult(parts, bound).notices.some((n) => record(n.data).status === 'refused')
+        : false;
+    } catch {
+      return true;
+    }
+  };
 
 /** Enforces the fixed guarantees on a run bound to a technique; any other run passes through untouched. */
 export const withGuarantees = <C>(

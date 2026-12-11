@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FOLLOW_UPS_MIME, followUpsOf, type Part, type Principal } from '@genai/contracts';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
-import type { ChatRequest, ChatResult, ModelPort } from '@genai/port-model';
+import {
+  ModelError,
+  type Capability,
+  type ChatRequest,
+  type ChatResult,
+  type ModelPort,
+} from '@genai/port-model';
 import { followUpBudget, parseFollowUps, withFollowUps } from './follow-ups.js';
 
 const tenant = '991825827';
@@ -40,12 +46,21 @@ const config = (on = true, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const modelAnswering = (content: string, delayMs = 0) => {
+const modelAnswering = (
+  content: string,
+  delayMs = 0,
+  capabilities: Capability[] = ['stream', 'json-schema', 'reasoning'],
+  failing: readonly string[] = [],
+) => {
   const asked: { model: string; request: ChatRequest }[] = [];
   const use = async (_port: string, ref: { id: string }) =>
     ({
+      info: () => ({ id: ref.id, residency: 'eu', capabilities }),
       chat: async (request: ChatRequest) => {
         asked.push({ model: ref.id, request });
+        if (failing.includes(ref.id)) throw new ModelError('unavailable', `${ref.id} is down`);
+        if (request.reasoning && !capabilities.includes('reasoning'))
+          throw new ModelError('unsupported', `model ${ref.id} does not support reasoning`);
         if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
         return {
           content,
@@ -67,11 +82,16 @@ const run = async (
     content?: string;
     delayMs?: number;
     timeoutMs?: number;
+    heldBack?: boolean;
+    capabilities?: Capability[];
+    failing?: string[];
   } = {},
 ) => {
   const model = modelAnswering(
     options.content ?? '{"questions": ["Hva var ventetiden i 2023?", "Hvordan ble den målt?"]}',
     options.delayMs,
+    options.capabilities,
+    options.failing,
   );
   const ctx = {
     principal: person,
@@ -82,7 +102,11 @@ const run = async (
     use: model.use,
   } as unknown as InvocationContext;
   const events: Emitted[] = [];
-  for await (const event of withFollowUps(inner, options.timeoutMs).run(
+  for await (const event of withFollowUps(
+    inner,
+    options.timeoutMs,
+    async () => options.heldBack === true,
+  ).run(
     ctx,
     { data: { query: 'Hva sier årsrapportene om ventetid på telefon?' } },
     options.config ?? config(),
@@ -95,10 +119,65 @@ const run = async (
 describe('suggested follow-up questions', () => {
   afterEach(() => vi.useRealTimers());
 
+  it('asks for follow-ups in the language the answer is written in, by name', async () => {
+    const english = (): Part[] => [
+      {
+        mime: 'text/plain',
+        body: {
+          kind: 'text',
+          text: 'The waiting time on the phone went down in 2024, and it was the lowest of the decade.',
+        },
+      },
+    ];
+    const { asked } = await run(strategy(english()), {
+      content: '{"questions": ["What was the waiting time in 2023?", "How was it measured?"]}',
+    });
+
+    expect(JSON.stringify(asked[0]?.request.messages)).toContain(
+      'Write every question in English.',
+    );
+  });
+
+  it('drops follow-ups written in another language than the answer', () => {
+    const answerText =
+      'The waiting time on the phone went down in 2024, and it was the lowest of the decade.';
+
+    expect(
+      parseFollowUps(
+        '{"questions": ["Hva var ventetiden i 2023 og hvordan ble den målt?", "What was the waiting time in 2023?", "How was it measured over the year?"]}',
+        'x',
+        answerText,
+      ),
+    ).toEqual(['What was the waiting time in 2023?', 'How was it measured over the year?']);
+    expect(
+      parseFollowUps(
+        '{"questions": ["What was the waiting time in 2023 and how was it measured?", "Hva var ventetiden i 2023 og hvordan ble den målt?"]}',
+        'x',
+        answerText,
+      ),
+    ).toEqual([]);
+  });
+
+  it('tells the follow-up model never to ask what the answer already says', async () => {
+    const { asked } = await run(strategy(answer()));
+
+    expect(asked[0]?.request.messages[0]?.content).toContain(
+      'Never ask for something the answer already says',
+    );
+  });
+
   it('adds the follow-up questions to the answer when the owner turned them on and the caller asked', async () => {
     const { result } = await run(strategy(answer()));
 
     expect(followUpsOf(result)).toEqual(['Hva var ventetiden i 2023?', 'Hvordan ble den målt?']);
+  });
+
+  it('calls no follow-up model when the answer is held back, and passes the answer on unchanged', async () => {
+    const { result, asked, events } = await run(strategy(answer()), { heldBack: true });
+
+    expect(asked).toEqual([]);
+    expect(followUpsOf(result)).toEqual([]);
+    expect(events.some((e) => (e.data as { stage?: unknown }).stage === 'follow-ups')).toBe(false);
   });
 
   it('writes them with the follow-up model role, not the primary model, when the service names one', async () => {
@@ -203,6 +282,49 @@ describe('suggested follow-up questions', () => {
       events.push(event);
 
     expect(events.find((e) => e.type === 'kernel.result')?.data).toEqual(answer());
+  });
+
+  it('writes them with a role model that takes no reasoning setting, as gpt-5 models on Foundry do', async () => {
+    const { result, asked } = await run(strategy(answer()), {
+      config: config(true, {
+        model: { primary: 'dyr-modell', roles: { followUps: 'billig-modell' }, tenant },
+      }),
+      capabilities: ['stream', 'json-schema'],
+    });
+
+    expect(asked[0]?.request.reasoning).toBeUndefined();
+    expect(followUpsOf(result)).toEqual(['Hva var ventetiden i 2023?', 'Hvordan ble den målt?']);
+  });
+
+  it('writes them with the primary model when the follow-up role model fails', async () => {
+    const { result, asked } = await run(strategy(answer()), {
+      config: config(true, {
+        model: { primary: 'dyr-modell', roles: { followUps: 'billig-modell' }, tenant },
+      }),
+      failing: ['billig-modell'],
+    });
+
+    expect(asked.map((a) => a.model)).toEqual(['billig-modell', 'dyr-modell']);
+    expect(followUpsOf(result)).toEqual(['Hva var ventetiden i 2023?', 'Hvordan ble den målt?']);
+  });
+
+  it('notes a failed follow-up model in the run log instead of dropping the questions silently', async () => {
+    const { events } = await run(strategy(answer()), {
+      config: config(true, {
+        model: { primary: 'dyr-modell', roles: { followUps: 'billig-modell' }, tenant },
+      }),
+      failing: ['billig-modell', 'dyr-modell'],
+    });
+    const notice = events.find((e) => e.type === 'kernel.notice');
+
+    expect(notice?.data).toMatchObject({
+      stage: 'follow-ups',
+      questions: 0,
+      failed: [
+        { model: 'billig-modell', error: 'billig-modell is down' },
+        { model: 'dyr-modell', error: 'dyr-modell is down' },
+      ],
+    });
   });
 
   it('measures how long the sources wait for the follow-up questions', async () => {

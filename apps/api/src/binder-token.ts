@@ -1,5 +1,11 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { remoteJwks } from '@genai/identity';
+import {
+  acceptedAlgorithms,
+  issuerSigningAlgorithms,
+  ISSUER_SIGNING_SETTINGS,
+  remoteJwks,
+  type SigningAlgorithm,
+} from '@genai/identity';
 import { guidPattern } from '@genai/kernel';
 import { jwtVerify, type JWTVerifyGetKey } from 'jose';
 
@@ -8,6 +14,7 @@ export interface WorkloadTrust {
   tenantId: string;
   audience: string;
   keys: JWTVerifyGetKey;
+  algorithms?: readonly SigningAlgorithm[];
   now?: () => Date;
 }
 
@@ -26,14 +33,15 @@ const workloadTrustFrom = (
     tenantId,
     audience,
     keys: remoteJwks(`https://login.microsoftonline.com/${tenantId}/discovery/v2.0/keys`, fetchFn),
+    algorithms: issuerSigningAlgorithms(env, prefix),
   };
 };
 
 export const binderTrustFrom = (env: NodeJS.ProcessEnv, fetchFn: typeof fetch = fetch) =>
-  workloadTrustFrom(env, 'GENAI_HOSTNAME_BINDER', fetchFn);
+  workloadTrustFrom(env, ISSUER_SIGNING_SETTINGS.hostnameBinder, fetchFn);
 
 export const recorderTrustFrom = (env: NodeJS.ProcessEnv, fetchFn: typeof fetch = fetch) =>
-  workloadTrustFrom(env, 'GENAI_DEMO_RECORDER', fetchFn);
+  workloadTrustFrom(env, ISSUER_SIGNING_SETTINGS.demoRecorder, fetchFn);
 
 const sameValue = (a: string, b: string) => {
   const digest = (v: string) => createHash('sha256').update(v).digest();
@@ -53,7 +61,7 @@ export const isWorkload = async (
         `https://sts.windows.net/${trust.tenantId}/`,
       ],
       audience: trust.audience,
-      algorithms: ['RS256'],
+      algorithms: acceptedAlgorithms(trust.algorithms),
       requiredClaims: ['exp', 'iat'],
       clockTolerance: 30,
       ...(trust.now ? { currentDate: trust.now() } : {}),

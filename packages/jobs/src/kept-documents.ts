@@ -346,7 +346,7 @@ export interface KeptChunks {
 export interface KeptDeleteDeps {
   store: KeptDocumentStore;
   chunks: KeptChunks;
-  blobs: Pick<BlobStore, 'list' | 'delete'>;
+  blobs: Pick<BlobStore, 'list' | 'deleteFolder'>;
   audit: KeptAudit;
   now?: () => Date;
 }
@@ -371,8 +371,8 @@ export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
   )
     throw new KeptFileNotStoredError();
   await deps.chunks.remove(job.tenant, job.document);
-  for (const blob of await deps.blobs.list(job.tenant, folder))
-    await deps.blobs.delete({ tenant: job.tenant, path: blob.path });
+  // The whole folder, also bytes a stopped upload left with no metadata, which no listing shows (#1323).
+  await deps.blobs.deleteFolder(job.tenant, folder);
   await deps.audit.deleted({
     tenant: job.tenant,
     document: document.id,

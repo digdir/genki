@@ -36,7 +36,10 @@ export const readModeId = (value: unknown): { mode?: string } | { error: string 
     ? {}
     : typeof value === 'string' && modeIdPattern.test(value)
       ? { mode: value }
-      : { error: '`genai_mode` must be the id of a mode of the service.' };
+      : {
+          error:
+            '`genai_mode` must be a mode id: a lowercase letter, then up to 31 lowercase letters, digits or hyphens.',
+        };
 
 export const withoutModeSuffix = (capability: string) =>
   capability.replace(/@\d+$/, '').replace(/\.(?:research|mode\.[a-z][a-z0-9-]{0,31})$/, '');

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { InMemoryBlobStore } from '@genai/port-blob';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FileSystemBlobStore, InMemoryBlobStore } from '@genai/port-blob';
 import { describe, expect, it } from 'vitest';
 import {
   finishKeptDelete,
@@ -72,9 +75,9 @@ const setup = async (project?: string) => {
     },
     blobs: {
       list: (t, p) => blobs.list(t, p),
-      delete: async (key) => {
-        steps.push(`file:${chunks.has(id) ? 'chunks-left' : 'chunks-gone'}`);
-        return blobs.delete(key);
+      deleteFolder: async (t, f) => {
+        steps.push(`folder:${chunks.has(id) ? 'chunks-left' : 'chunks-gone'}`);
+        return blobs.deleteFolder(t, f);
       },
     },
     audit: {
@@ -95,11 +98,37 @@ describe('deleting a kept document', () => {
     await finishKeptDelete(s.deps, { tenant, document: s.id });
     expect(s.steps).toEqual([
       'chunks:2',
-      'file:chunks-gone',
-      'file:chunks-gone',
+      'folder:chunks-gone',
       'audit:row-left',
       'row:chunks-gone:0',
     ]);
+  });
+
+  it('deleting a kept document removes bytes its stopped upload left with no metadata', async () => {
+    const s = await setup();
+    const root = await mkdtemp(join(tmpdir(), 'kept-delete-'));
+    try {
+      const disk = new FileSystemBlobStore(root);
+      // The upload's bytes landed; the process stopped before their metadata, so nothing lists them.
+      const bytes = join(root, tenant, 'data', ...s.folder.split('/'));
+      await mkdir(bytes, { recursive: true });
+      await writeFile(join(bytes, 'Kari-sin-lnnsavtale.pdf'), new Uint8Array([1]));
+      await writeFile(join(bytes, 'Kari-sin-lnnsavtale.pdf.1.2.tmp'), new Uint8Array([1]));
+      expect(await disk.list(tenant, `${s.folder}/`)).toEqual([]);
+      await s.store.markDeleting(tenant, s.user, s.id);
+
+      await finishKeptDelete(
+        { ...s.deps, blobs: disk, now: () => new Date(now.getTime() + keptUploadStoreMs + 1) },
+        { tenant, document: s.id },
+      );
+
+      expect(await readdir(join(root, tenant), { recursive: true })).not.toContainEqual(
+        expect.stringMatching(/Kari/),
+      );
+      expect(await s.store.find(tenant, s.id)).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('deleting a document removes its chunks and its file', async () => {
@@ -134,7 +163,7 @@ describe('deleting a kept document', () => {
     // The first try stops after the chunks are gone.
     const failing = {
       ...s.deps,
-      blobs: { ...s.deps.blobs, delete: () => Promise.reject(new Error('blob store down')) },
+      blobs: { ...s.deps.blobs, deleteFolder: () => Promise.reject(new Error('blob store down')) },
     };
     await expect(finishKeptDelete(failing, { tenant, document: s.id })).rejects.toThrow();
     expect((await s.store.find(tenant, s.id))?.status).toBe('deleting');
@@ -258,8 +287,7 @@ describe("a project's documents (#1188)", () => {
 
     expect(s.steps).toEqual([
       'chunks:2',
-      'file:chunks-gone',
-      'file:chunks-gone',
+      'folder:chunks-gone',
       'audit:row-left',
       'row:chunks-gone:0',
     ]);

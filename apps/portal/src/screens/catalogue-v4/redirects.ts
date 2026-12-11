@@ -17,12 +17,40 @@ export const techniqueHashOfRecipe = (
   return `${path.join('/')}${text ? `?${text}` : ''}`;
 };
 
+const oldKindTypes: Record<string, string> = {
+  models: 'model',
+  model: 'model',
+  tool: 'tool',
+  guardrail: 'rule',
+  judge: 'rule',
+};
+
+const oldDetailRoutes: Record<string, string> = {
+  model: 'model',
+  tool: 'tool',
+  guardrail: 'rule',
+  judge: 'rule',
+};
+
+const oldBuildingBlockHome = (kind: string, id?: string, sub?: string): string | undefined => {
+  if (kind === 'models' && (!id || id === 'in-use'))
+    return `#/building-blocks?view=all&type=model${id ? '&inuse=1' : ''}`;
+  const type = oldKindTypes[kind];
+  if (!id) return type ? `#/building-blocks?view=all&type=${type}` : undefined;
+  const route = oldDetailRoutes[kind];
+  if (!route) return undefined;
+  if (sub === 'versions' || sub === 'used-by' || (!sub && route !== kind))
+    return `#/building-blocks/${route}/${encodeURIComponent(id)}`;
+  return undefined;
+};
+
 export const catalogueHomeOf = (
   route: Pick<ScreenProps['route'], 'segments'>,
   proto = false,
 ): string | undefined => {
-  const [area, id, sub] = route.segments;
+  const [area, id, sub, deeper] = route.segments;
   const at = (id: string) => encodeURIComponent(id);
+  if (area === 'building-blocks' && id) return oldBuildingBlockHome(id, sub, deeper);
   if (proto && area === 'shared-services')
     return id
       ? `#/building-blocks/shared/${at(id)}`

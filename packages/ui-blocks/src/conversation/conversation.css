@@ -160,6 +160,25 @@
     display: flex;
     gap: var(--genai-conversation-search-steps-gap, var(--ds-size-1));
   }
+  /* The search field, its clear button, the steps and «Lukk» in the corner «Ny tråd» has. */
+  .uib-conversation-search .ds-button {
+    --dsc-button-border-radius: var(
+      --genai-conversation-search-button-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  .uib-conversation-search .ds-search {
+    --dsc-suggestion-clear-border-radius: var(
+      --genai-conversation-search-button-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
+  .uib-conversation-search .ds-input {
+    --dsc-input-border-radius: var(
+      --genai-conversation-search-field-radius,
+      var(--ds-border-radius-xl)
+    );
+  }
 
   /* The marks Sources draws, on the same two grounds. Pinned to warning, as kunnskapsassistenten
      marks them: the answer spends accent on its footnotes, and a mark in accent would read as one

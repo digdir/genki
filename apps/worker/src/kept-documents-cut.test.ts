@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { documentPiecesOf, type DocumentConverter } from '@genai/ingest';
 import { keptFolder, MemoryKeptDocuments } from '@genai/jobs';
-import { InMemoryBlobStore } from '@genai/port-blob';
+import { docxBodyBytes, InMemoryBlobStore } from '@genai/port-blob';
 import type { ConversionPart, ConversionUnit } from '@genai/port-knowledge';
 import { readKeptDocument, type KeptChunkWriter, type KeptReadDeps } from './kept-documents.js';
+import { createLocalConverter } from '@genai/providers-documents';
 import { readUpload } from './upload-convert.js';
 
 const tenant = '991825827';
@@ -13,6 +15,23 @@ const signal = new AbortController().signal;
 const pdfBytes = new TextEncoder().encode('%PDF-1.7 kari');
 const docxBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x01]);
 const doclingOutput = new TextEncoder().encode('{"docling":"output"}');
+/** A Word file whose headings carry their outline level, as Word's heading styles give it. */
+const veileder = docxBodyBytes(
+  [
+    [1, 'Ansvar'],
+    [0, 'Den behandlingsansvarlige.'],
+    [2, 'Behandling'],
+    [0, 'Formålet.'],
+    [1, 'Kontakt'],
+    [0, 'Skriv til oss.'],
+  ]
+    .map(([level, text]) =>
+      level
+        ? `<w:p><w:pPr><w:outlineLvl w:val="${Number(level) - 1}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
+        : `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`,
+    )
+    .join(''),
+);
 
 interface Spec {
   /** A heading's level; a part without one is body text. */
@@ -105,6 +124,8 @@ const setup = async (
     /** Docling's own output, given when Docling read the file. */
     output?: Uint8Array;
     parts?: KeptReadDeps['parts'];
+    /** The one intake's own reader in place of the fake one, as the worker wires it. */
+    realReader?: boolean;
     /** A read of its own, in place of the one intake's. */
     read?: KeptReadDeps['read'];
     /** The worker's clock, in place of one fixed a second after the upload. */
@@ -142,7 +163,9 @@ const setup = async (
     ...(options.output
       ? { docling: () => converter(options.pages ?? budgetPages, options.output) }
       : {}),
-    converter: converter(options.pages ?? budgetPages),
+    converter: options.realReader
+      ? createLocalConverter()
+      : converter(options.pages ?? budgetPages),
     pdfNeedsPassword: async () => false,
     concurrency: 1,
     now,
@@ -152,7 +175,7 @@ const setup = async (
     blobs,
     read:
       options.read ??
-      ((b, deadline, s, onOutput) => readUpload(uploadDeps, b, deadline, s, now, onOutput)),
+      ((file, deadline, s, onOutput) => readUpload(uploadDeps, file, deadline, s, now, onOutput)),
     ...(options.parts ? { parts: options.parts } : {}),
     ...(options.log ? { log: options.log } : {}),
     chunks: {
@@ -254,24 +277,21 @@ describe('how a kept document is cut (#1309)', () => {
     );
   });
 
-  it('a kept file whose read gives parts is cut by section from them, whatever its format', async () => {
+  it('a Word file kept in Mine dokumenter is cut by section from docx-parts', async () => {
     const { read } = await setup({
-      name: 'Notat.docx',
+      name: 'Veileder.docx',
       mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      bytes: docxBytes,
-      // A Word reader that gives its own output, as Word's parts will (#1277).
-      read: async (_bytes, _deadline, _signal, onOutput) => {
-        onOutput?.(doclingOutput);
-        return { pages: [{ text: 'flat text' }], skipped: { pages: [], images: 0 } };
-      },
-      parts: doclingParts(budget),
+      bytes: veileder,
+      // Mammoth's flat reading: the cut comes from Word's own parts, not from it.
+      pages: ['Ansvar Den behandlingsansvarlige. Behandling Formålet. Kontakt Skriv til oss.'],
     });
 
     const chunks = await read();
 
-    expect(chunks.map((c) => topLine(c.text))).toEqual([
-      '1 Innledning',
-      '3 Økonomi > 3.2 Driftsutgifter',
+    expect(chunks.map((c) => [c.headingPath, c.text])).toEqual([
+      [['Ansvar'], 'Ansvar\n\nAnsvar\n\nDen behandlingsansvarlige.'],
+      [['Ansvar', 'Behandling'], 'Ansvar > Behandling\n\nBehandling\n\nFormålet.'],
+      [['Kontakt'], 'Kontakt\n\nKontakt\n\nSkriv til oss.'],
     ]);
   });
 
@@ -318,10 +338,28 @@ describe('how a kept document is cut (#1309)', () => {
     expect((await store.find(tenant, id))?.status).toBe('ready');
   });
 
-  it('a kept Markdown file is decoded and cut at its headings', async () => {
+  it('a kept .md document is cut by section from markdown-parts', async () => {
     const { read } = await setup({
       name: 'Notat.md',
       mediaType: 'text/markdown',
+      bytes: new TextEncoder().encode(
+        'Innledning\n==========\n\nKort om året.\n\n## Økonomi\n\n```\n# ikke en overskrift\n```',
+      ),
+    });
+
+    expect((await read()).map((c) => [c.headingPath, c.text])).toEqual([
+      [['Innledning'], 'Innledning\n\nInnledning\n\nKort om året.'],
+      [
+        ['Innledning', 'Økonomi'],
+        'Innledning > Økonomi\n\nØkonomi\n\n```\n# ikke en overskrift\n```',
+      ],
+    ]);
+  });
+
+  it('a kept text file with no parts of its own is cut at its headings', async () => {
+    const { read } = await setup({
+      name: 'Notat.txt',
+      mediaType: 'text/plain',
       bytes: new TextEncoder().encode(
         '# Innledning\n\nKort om året.\n\n# Økonomi\n\nDriftsresultatet var 42 millioner.',
       ),
@@ -381,5 +419,41 @@ describe("a kept piece's heading path (#1377)", () => {
       ['1 Innledning'],
       ['3 Økonomi', '3.2 Driftsutgifter'],
     ]);
+  });
+});
+
+describe('how a kept HTML file is cut (#1527)', () => {
+  /** A digdir.no page as www.digdir.no served it, with its form and verification tokens blanked. */
+  const rammeverk = new Uint8Array(
+    readFileSync(
+      new URL(
+        '../../../packages/ingest/src/fixtures/digdir/rammeverk-digital-samhandling.html',
+        import.meta.url,
+      ),
+    ),
+  );
+
+  it('an HTML file kept in Mine dokumenter is cut by section from html-parts', async () => {
+    const { read, store, id } = await setup({
+      name: 'Rammeverk for digital samhandling.html',
+      mediaType: 'text/html',
+      bytes: rammeverk,
+      realReader: true,
+    });
+
+    const chunks = await read();
+
+    expect((await store.find(tenant, id))?.status).toBe('ready');
+    const main = chunks.find(
+      (c) => c.headingPath?.at(-1) === 'Kapabiltetskart for nasjonal arikitektur',
+    );
+    expect(main?.headingPath).toEqual([
+      'Rammeverk for digital samhandling',
+      'Rammeverkets hoveddeler',
+      'Kapabiltetskart for nasjonal arikitektur',
+    ]);
+    expect(main?.text).toContain('Kapabilitetskartet beskriver');
+    expect(chunks.map((c) => c.page)).toEqual(chunks.map(() => undefined));
+    for (const chunk of chunks) expect(chunk.text).not.toContain('Godta alle');
   });
 });

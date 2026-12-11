@@ -118,6 +118,8 @@ export const playgroundUi = {
     detailPages: '{from} to {to}',
     readPage: 'Read page {page}',
     readPageNewTab: 'Read page {page} of {title} (opens in a new tab)',
+    readSection: 'Read the section',
+    readSectionNewTab: 'Read the section in {title} (opens in a new tab)',
     detailRelevance: 'Relevance',
     sourceOf: 'Source {n} of {total}: {title}',
     previousSource: 'Previous source',
@@ -270,9 +272,7 @@ export const playgroundUi = {
     doneEditing: 'Done',
     candidateName: '{name} (not released)',
     sideRunning: 'Running setup {key}',
-    viewsLabel: 'Playground',
     tabFrontend: 'Frontend',
-    tabBackend: 'Backend',
     frontendLead:
       'Try the design of a service with the same design elements as in Design. Only the conversation answers for real; the other elements show examples.',
     frontendAddress: 'service.genki.no',

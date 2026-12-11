@@ -23,6 +23,8 @@ export interface BlobStore {
   head(key: BlobKey): Promise<BlobInfo | undefined>;
   list(tenant: string, prefix?: string): Promise<BlobInfo[]>;
   delete(key: BlobKey): Promise<boolean>;
+  /** Removes everything under `folder/`, also what a stopped write left unlisted (#1323). */
+  deleteFolder(tenant: string, folder: string): Promise<void>;
 }
 
 export type BlobErrorCode = 'bad_key' | 'too_large' | 'bad_type' | 'not_found' | 'forbidden';
@@ -65,6 +67,14 @@ export const pathIn = (path: unknown, folder: string): path is string => {
   }
 };
 
+/** A folder to delete: inside the tenant, never its root, and ending in `/` (#1323). */
+export const checkFolder = (tenant: string, folder: string) => {
+  checkTenant(tenant);
+  if (!folder.endsWith('/') || folder === '/')
+    throw new BlobError('bad_key', `a folder to delete ends in / and is not the root: ${folder}`);
+  checkPath(folder, { folder: true });
+};
+
 export const checkKey = (key: BlobKey) => {
   checkTenant(key.tenant);
   checkPath(key.path);
@@ -95,6 +105,7 @@ export const limited = (store: BlobStore, limits: BlobLimits): BlobStore => ({
   head: (key) => store.head(key),
   list: (tenant, prefix) => store.list(tenant, prefix),
   delete: (key) => store.delete(key),
+  deleteFolder: (tenant, folder) => store.deleteFolder(tenant, folder),
 });
 
 /** Code-point order, the same on every machine: a locale would sort `aa` after `b` in Norwegian. */

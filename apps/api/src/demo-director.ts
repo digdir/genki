@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { isDeepStrictEqual } from 'node:util';
 import { claimsWithoutSource } from '@genai/contracts';
 import { filmFields, sceneFields, type DemoCheck } from '@genai/strategy-builder';
@@ -36,7 +36,7 @@ const withoutId = (step: DemoStep): Omit<DemoStep, 'id'> =>
   Object.fromEntries(Object.entries(step).filter(([key]) => key !== 'id')) as Omit<DemoStep, 'id'>;
 
 export const sceneTag = (step: DemoStep) =>
-  `"${createHash('sha256')
+  `"${hasher('content')
     .update(JSON.stringify(withoutId(step)))
     .digest('hex')
     .slice(0, 16)}"`;

@@ -19,9 +19,11 @@ import {
   flowSettingsWithDefaults,
   isCoveredUntil,
   isTechnique,
+  refineBlockRef,
   subflowOverrides,
   takesBindingKeys,
   techniqueBindingShape,
+  withRefineOverrides,
   type BindingOverrides,
   type CompiledTechnique,
   type CoveredUntil,
@@ -30,6 +32,7 @@ import {
   type StepFlowDefinition,
 } from '@genai/definitions';
 import {
+  isMediaRef,
   mediaAttachments,
   mediaIdOf,
   mediaPart,
@@ -43,10 +46,16 @@ import {
   withSteering,
 } from '@genai/kernel';
 import { languageInstructionsConfig, untrustedData } from '@genai/port-model';
-import { uncoveredNote, uncoveredQuestions } from '@genai/strategy-agent-loop';
+import {
+  covers,
+  questionLanguage,
+  uncoveredNote,
+  uncoveredQuestions,
+} from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import { isPause, type BlockRegistry, type FlowRuntimeConfig } from './blocks.js';
 import { StepFailure } from './blocks/model.js';
+import { SOURCES_MIME } from './blocks/retrieval.js';
 import { isTable, TABLE_MIME, tableCsv } from './blocks/table.js';
 import {
   evaluateCondition,
@@ -119,6 +128,10 @@ class Paused extends Error {}
 class BudgetExceeded extends Error {}
 
 export const defaultConcurrency = 4;
+
+export const tailShare = 0.25;
+
+type Stop = 'deadline' | 'budget';
 
 interface Item {
   index: number;
@@ -282,11 +295,26 @@ const fileRefs = (input: Input): MediaRef[] =>
     ];
   });
 
+/** A caller's data without media references, which only the platform makes (ADR 0077), and nothing past 32 levels. */
+const withoutMediaRefs = (value: unknown, depth = 0): unknown => {
+  if (typeof value !== 'object' || value === null) return value;
+  if (depth > 32) return undefined;
+  if (Array.isArray(value))
+    return value.filter((v) => !isMediaRef(v)).map((v) => withoutMediaRefs(v, depth + 1));
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, v]) => !isMediaRef(v))
+      .map(([k, v]) => [k, withoutMediaRefs(v, depth + 1)]),
+  );
+};
+
 const inputScope = (input: Input): Record<string, unknown> => {
-  const data =
+  const given =
     typeof input.data === 'object' && input.data !== null && !Array.isArray(input.data)
-      ? (input.data as Record<string, unknown>)
+      ? (withoutMediaRefs(input.data) as Record<string, unknown>)
       : {};
+  // input.files comes only from the run's own file parts, never from the caller's data.
+  const data = Object.fromEntries(Object.entries(given).filter(([key]) => key !== 'files'));
   const text = (input.parts ?? [])
     .flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []))
     .join('\n')
@@ -386,24 +414,58 @@ const supportedSources = (value: unknown): unknown[] =>
     (s) => !(isRecord(s) && s.supported === false) && sourceText(s).trim() !== '',
   );
 
+export type Coverage = 'covered' | 'thin' | 'missing';
+
+export const maxCoverageQuestionLength = 300;
+
+export const coverageOf = (questions: readonly string[], sources: readonly unknown[]) =>
+  questions.map((question) => {
+    const documents = new Set(
+      sources
+        .filter((s) => covers(question, sourceText(s)))
+        .map((s) => (isRecord(s) && typeof s.document === 'string' ? s.document : sourceKey(s))),
+    ).size;
+    const status: Coverage = documents === 0 ? 'missing' : documents === 1 ? 'thin' : 'covered';
+    return { question: question.slice(0, maxCoverageQuestionLength), status, documents };
+  });
+
 const questionsOf = (value: unknown): string[] =>
   Array.isArray(value)
     ? value.filter((q): q is string => typeof q === 'string' && q.trim() !== '')
     : [];
 
-const languageOf = (config: FlowRuntimeConfig): 'nb' | 'en' => {
+const languageOf = (config: FlowRuntimeConfig, question: unknown): 'nb' | 'en' => {
   const languages = (config as { languages?: unknown }).languages;
-  return Array.isArray(languages) && languages[0] === 'en' ? 'en' : 'nb';
+  const fallback = Array.isArray(languages) && languages[0] === 'en' ? 'en' : 'nb';
+  const asked = typeof question === 'string' ? questionLanguage(question, fallback) : fallback;
+  return asked === 'en' ? 'en' : 'nb';
 };
+
+const declined = (result: Part[]) => result.some((p) => p.meta?.noAnswer === true);
+
+const citedTexts = (result: Part[]) =>
+  result.flatMap((p) => {
+    const sources =
+      p.mime === SOURCES_MIME && p.body.kind === 'json'
+        ? (p.body.json as { sources?: unknown }).sources
+        : [];
+    return Array.isArray(sources) ? sources.map(sourceText).filter(Boolean) : [];
+  });
 
 export const withGaps = (
   result: Part[],
   gaps: readonly string[],
   language: 'nb' | 'en',
 ): Part[] => {
+  if (declined(result)) return result;
   const text = result.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : [])).join('\n');
-  const unnamed = [...new Set(gaps)].filter((gap) => !text.includes(gap));
-  return unnamed.length ? [...result, textPart(uncoveredNote(unnamed, language))] : result;
+  const cited = citedTexts(result);
+  const unnamed = [...new Set(gaps)].filter(
+    (gap) => !text.includes(gap) && !cited.some((source) => covers(gap, source)),
+  );
+  return unnamed.length
+    ? [...result, textPart(`${text.trim() ? '\n\n' : ''}${uncoveredNote(unnamed, language)}`)]
+    : result;
 };
 
 export interface RunBounds {
@@ -453,9 +515,37 @@ class Runner {
     private readonly bounds: RunBounds = {},
   ) {
     this.started = services.now().getTime();
+    this.startLeft = capsKroner ? ctx.budget.remaining()?.costMicroNok : undefined;
   }
 
   private readonly started: number;
+
+  private readonly startLeft: number | undefined;
+
+  private itemGate() {
+    const leftAt = this.capsKroner ? this.leftMicroNok() : undefined;
+    let started = 0;
+    let longest = 0;
+    const admit = (): Stop | undefined => {
+      const seconds = this.bounds.seconds;
+      if (
+        seconds !== undefined &&
+        this.services.now().getTime() - this.started + longest > seconds * 1000 * (1 - tailShare)
+      )
+        return 'deadline';
+      const left = this.leftMicroNok();
+      if (this.capsKroner && started > 0 && leftAt !== undefined && left !== undefined) {
+        const each = (leftAt - left) / started;
+        if (left - each < (this.startLeft ?? 0) * tailShare) return 'budget';
+      }
+      started += 1;
+      return undefined;
+    };
+    const finished = (ms: number) => {
+      longest = Math.max(longest, ms);
+    };
+    return { admit, finished };
+  }
 
   private leftMicroNok(): number | undefined {
     return this.ctx.budget.remaining()?.costMicroNok;
@@ -515,7 +605,6 @@ class Runner {
   }
 
   private get concurrency() {
-    if (this.capsKroner) return 1;
     return this.strategy.concurrency ?? this.options.concurrency ?? defaultConcurrency;
   }
 
@@ -652,7 +741,12 @@ class Runner {
             step: step.id,
             input: frame.input,
             ...(resuming
-              ? { resumed: { response: this.resumed?.data, parts: this.resumed?.parts ?? [] } }
+              ? {
+                  resumed: {
+                    response: withoutMediaRefs(this.resumed?.data),
+                    parts: this.resumed?.parts ?? [],
+                  },
+                }
               : {}),
           },
           input,
@@ -723,7 +817,7 @@ class Runner {
     const repeat = step.repeat as NonNullable<FlowStep['repeat']>;
     const max = Math.min(repeat.max, this.bounds.rounds ?? repeat.max);
     if (isCoveredUntil(repeat.until))
-      return yield* this.runUntilCovered(repeat.steps, repeat.until, max, frame, key);
+      return yield* this.runUntilCovered(step, repeat.until, max, frame, key);
     const until = repeat.until;
     const iterations: unknown[] = [];
     let met = false;
@@ -743,7 +837,7 @@ class Runner {
   }
 
   private async *runUntilCovered(
-    steps: FlowStep[],
+    step: FlowStep,
     until: CoveredUntil,
     max: number,
     frame: Frame,
@@ -756,6 +850,18 @@ class Runner {
         if (!sources.has(sourceKey(source))) sources.set(sourceKey(source), source);
     };
     const missingNow = () => uncoveredQuestions(questions, [...sources.values()].map(sourceText));
+    const steps = (step.repeat as NonNullable<FlowStep['repeat']>).steps;
+    const covered = (round: number): Emitted => ({
+      type: 'kernel.notice',
+      data: {
+        kind: 'coverage',
+        step: step.id,
+        ...(step.name ? { name: step.name } : {}),
+        path: key,
+        round,
+        coverage: coverageOf(questions, [...sources.values()]),
+      },
+    });
     gather(this.scope(frame));
     const iterations: unknown[] = [];
     let missing = missingNow();
@@ -781,7 +887,9 @@ class Runner {
       last = done.round;
       gather(this.scope(inner));
       missing = missingNow();
+      yield covered(i + 1);
     }
+    if (iterations.length === 0 && questions.length > 0) yield covered(0);
     return {
       status: 'done',
       output: {
@@ -791,6 +899,7 @@ class Runner {
         rounds: iterations.length,
         missing,
         sources: [...sources.values()],
+        coverage: coverageOf(questions, [...sources.values()]),
         stopped,
       },
       ...(missing.length > 0 ? { gaps: missing } : {}),
@@ -806,18 +915,51 @@ class Runner {
     const items = resolvePath(each.in, this.scope(frame));
     if (!Array.isArray(items)) throw new Error(`step ${step.id}: ${each.in} is not a list`);
     const scopes = items.map(() => ({ ...frame.steps }));
+    const gate = this.itemGate();
     const runItem = (i: number) =>
-      this.runItem(
+      this.admitted(
         step,
         { ...frame, steps: scopes[i] ?? {}, item: { index: i, count: items.length } },
         key,
         items[i],
         i,
+        gate,
       );
     const limit = this.runsTogether(each.steps) ? this.concurrency : 1;
     const outputs: unknown[] = yield* together(items.length, limit, runItem);
     Object.assign(frame.steps, scopes.at(-1));
     return { status: 'done', output: outputs };
+  }
+
+  private async *admitted(
+    step: FlowStep,
+    frame: Frame,
+    key: string,
+    item: unknown,
+    i: number,
+    gate: ReturnType<Runner['itemGate']>,
+  ): AsyncGenerator<Emitted, unknown> {
+    const stop = gate.admit();
+    if (stop) {
+      yield {
+        type: 'kernel.notice',
+        data: {
+          kind: 'step',
+          step: step.id,
+          ...(step.name ? { name: step.name } : {}),
+          path: `${key}#${i}`,
+          item: i,
+          items: frame.item?.count ?? 0,
+          status: 'skipped',
+          reason: stop,
+        },
+      };
+      return { skipped: true, code: stop };
+    }
+    const at = this.services.now().getTime();
+    const output: unknown = yield* this.runItem(step, frame, key, item, i);
+    gate.finished(this.services.now().getTime() - at);
+    return output;
   }
 
   private async *runItem(
@@ -916,7 +1058,86 @@ class Runner {
   }
 }
 
-export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
+const routesRefine = (steps: readonly FlowStep[]): boolean =>
+  steps.some(
+    (step) =>
+      step.block === refineBlockRef ||
+      routesRefine([
+        ...(step.repeat?.steps ?? []),
+        ...(step.forEach?.steps ?? []),
+        ...(step.cases ?? []).flatMap((c) => c.steps),
+        ...(step.else ?? []),
+      ]),
+  );
+
+const refinedAnswer: FlowStep = {
+  id: 'refined',
+  block: 'answer@1',
+  input: {
+    text: '{{check.text ?? rewrite.fallback}}',
+    chunks: '{{rewrite.sources}}',
+    citations: '{{check.citations}}',
+    meta: '{{check.meta}}',
+  },
+};
+
+export const refineSteps = (overrides: BindingOverrides = {}): FlowStep[] => [
+  {
+    id: 'rewrite',
+    block: refineBlockRef,
+    input: { query: '{{input.query}}', refine: '{{input.refine}}' },
+    params: withRefineOverrides({}, overrides),
+  },
+  {
+    id: 'checked',
+    switchOn: 'rewrite.chunks.length',
+    cases: [
+      {
+        when: 0,
+        steps: [{ id: 'uncovered', block: 'answer@1', input: { text: '{{rewrite.fallback}}' } }],
+      },
+    ],
+    else: [
+      {
+        id: 'check',
+        block: 'source-check@1',
+        input: {
+          text: '{{rewrite.text}}',
+          chunks: '{{rewrite.chunks}}',
+          query: '{{input.query}}',
+          citeBy: '{{rewrite.citeBy}}',
+          cut: '{{rewrite.cut}}',
+        },
+      },
+      {
+        id: 'shaped',
+        switchOn: 'rewrite.citeBy',
+        cases: [
+          {
+            when: 'excerpt',
+            steps: [{ ...refinedAnswer, id: 'refined-excerpts', params: { sources: 'cited' } }],
+          },
+        ],
+        else: [refinedAnswer],
+      },
+    ],
+  },
+];
+
+const refineFlowRef = 'refine@1';
+
+const refineFlow: StepFlowDefinition = {
+  apiVersion: 'genai/v1',
+  kind: 'StepFlow',
+  metadata: { tenant: '000000000', id: 'refine' },
+  spec: {
+    purpose: 'Rewrite the previous answer from the excerpts it cited, without a new search',
+    input: {},
+    steps: refineSteps(),
+  },
+};
+
+const runnerOf = (options: StepFlowOptions) => {
   const services: FlowServices = {
     now: options.now ?? (() => new Date()),
     ...(options.retrieval ? { retrieval: options.retrieval } : {}),
@@ -930,19 +1151,24 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
     raw: unknown,
     progress: Progress,
     resumed: Input | undefined,
+    fixed?: StepFlowDefinition,
   ): AsyncGenerator<Emitted> {
     const config = stepFlowRuntimeConfig.parse(raw) as FlowRuntimeConfig & {
       strategy: StepFlowConfig;
     };
     const strategy = config.strategy;
-    const found = await options.flows(strategy.flow, config.model?.tenant ?? ctx.tenant);
+    const found = fixed ?? (await options.flows(strategy.flow, config.model?.tenant ?? ctx.tenant));
     if (!found) throw new Error(`no step flow ${strategy.flow}`);
     if (!isTechnique(found) && takesBindingKeys(strategy))
       throw new Error(`${strategy.flow} is not a technique, so it takes no technique binding`);
     const technique = isTechnique(found)
       ? resolveTechnique(found, strategy.preset, strategy.fills, bindingOverridesOf(strategy))
       : undefined;
-    const flow = technique ? { ...found, spec: { ...found.spec, steps: technique.steps } } : found;
+    const own = technique ? technique.steps : found.spec.steps;
+    const refining =
+      technique !== undefined && ctx.steering?.refine !== undefined && !routesRefine(own);
+    const steps = refining ? refineSteps(bindingOverridesOf(strategy)) : own;
+    const flow = { ...found, spec: { ...found.spec, steps } };
     const presetSettings = Object.fromEntries(
       Object.entries(technique?.preset.settings ?? {}).filter(([key]) => !key.includes('.')),
     );
@@ -975,7 +1201,8 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
     if (technique && progress.executed === 0 && Object.keys(progress.done).length === 0) {
       yield techniqueRan(found, strategy.flow, technique.preset.id);
       const names = stepNames(found.spec.steps);
-      for (const step of technique.skipped) yield presetSkipped(step, names.get(step));
+      if (!refining)
+        for (const step of technique.skipped) yield presetSkipped(step, names.get(step));
     }
     try {
       const last = yield* runner.runFlow(flow, frame, '');
@@ -994,7 +1221,7 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
       const parts = withGaps(
         withBlockParts(ownPart ? [] : resultParts(value), records),
         gaps,
-        languageOf(config),
+        languageOf(config, frame.input.query),
       );
       yield { type: 'kernel.result', data: withMedia(parts, progress, ctx.tenant) };
     } catch (error) {
@@ -1003,6 +1230,11 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
     }
   }
 
+  return execute;
+};
+
+export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
+  const execute = runnerOf(options);
   return {
     id: 'step-flow',
     version: '1',
@@ -1017,5 +1249,27 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
       const progress = progressSchema.parse(checkpoint) as unknown as Progress;
       return execute(ctx, progress.input, raw, progress, response);
     },
+  };
+};
+
+export const withRefineTurn = <C>(inner: Strategy<C>, options: StepFlowOptions): Strategy<C> => {
+  const execute = runnerOf(options);
+  const refine = (ctx: InvocationContext, input: Input, config: C) =>
+    execute(
+      ctx,
+      input,
+      { ...(config as Record<string, unknown>), strategy: { flow: refineFlowRef } },
+      { version: 1, input, done: {}, executed: 0 },
+      undefined,
+      refineFlow,
+    );
+  return {
+    ...inner,
+    requires: {
+      ...inner.requires,
+      features: [...new Set([...inner.requires.features, 'checkpoint' as const])],
+    },
+    run: (ctx, input, config) =>
+      ctx.steering?.refine ? refine(ctx, input, config) : inner.run(ctx, input, config),
   };
 };

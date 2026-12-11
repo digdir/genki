@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -169,6 +170,44 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     await waitFor(() =>
       expect(writes.at(-1)).toMatchObject({ method: 'PUT', body: { version: 3 } }),
     );
+  });
+
+  it('lets the service change every text of a pinned designelement, saving only what differs from the element', async () => {
+    const group = await openInterface(pinnedAt('999888777/kildeliste-kompakt@3'));
+    const row = within(await waitFor(() => rowOf(group, 'Kildeliste kompakt')));
+    fireEvent.click(await row.findByText('Innstillinger'));
+    const none = (await row.findByRole('textbox', { name: 'Ingen kilder' })) as HTMLInputElement;
+    expect(none.value).toBe('Ingen kilder');
+    expect(row.getByRole('textbox', { name: 'Åpne' })).toBeTruthy();
+    fireEvent.change(none, { target: { value: 'Fant ingen kilder ennå' } });
+    fireEvent.click(row.getByRole('button', { name: 'Lagre innstillingene' }));
+    await waitFor(() =>
+      expect(writes.at(-1)).toMatchObject({
+        method: 'PUT',
+        body: { version: 3, settings: { 'text.none': 'Fant ingen kilder ennå' } },
+      }),
+    );
+  });
+
+  it('keeps a pinned designelement’s settings open when the screen turns narrow and the list draws anew', async () => {
+    const group = await openInterface(pinnedAt('999888777/kildeliste-kompakt@3'));
+    const row = within(await waitFor(() => rowOf(group, 'Kildeliste kompakt')));
+    fireEvent.click(await row.findByText('Innstillinger'));
+    const none = await row.findByRole('textbox', { name: 'Ingen kilder' });
+    await waitFor(() => expect((none.closest('details') as HTMLDetailsElement).open).toBe(true));
+    const wide = window.innerWidth;
+    try {
+      act(() => {
+        window.innerWidth = 400;
+        window.dispatchEvent(new Event('resize'));
+      });
+      const again = within(await screen.findByRole('region', { name: 'Fra Utforming' }));
+      const field = await again.findByRole('textbox', { name: 'Ingen kilder' });
+      expect(field).not.toBe(none);
+      expect((field.closest('details') as HTMLDetailsElement).open).toBe(true);
+    } finally {
+      window.innerWidth = wide;
+    }
   });
 
   it('takes a designelement out of the testutgave', async () => {

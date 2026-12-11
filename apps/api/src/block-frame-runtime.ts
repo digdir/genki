@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 
 /** The bridge runtime every code block's frame loads before its bundle; served as fixed text. */
 export const blockRuntime = String.raw`(function () {
@@ -68,4 +68,4 @@ export const blockRuntime = String.raw`(function () {
 `;
 
 /** The runtime's address holds its hash, so a cached copy is never stale. */
-export const blockRuntimePath = `/runtime/${createHash('sha256').update(blockRuntime, 'utf8').digest('hex').slice(0, 16)}.js`;
+export const blockRuntimePath = `/runtime/${hasher('content').update(blockRuntime, 'utf8').digest('hex').slice(0, 16)}.js`;

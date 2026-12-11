@@ -50,7 +50,7 @@ const postFlow: DefinitionWithHistory = {
   versions: [flowVersion],
 };
 
-const flags = { flags: { tenant: { serviceV3: true as const } } };
+const flags = { flags: { tenant: {} } };
 
 const withFlow = { stepFlows: [postFlow], features: flags };
 
@@ -83,10 +83,14 @@ const openRecipeForm = async () => {
 describe('Avansert', () => {
   it('names a tool under Verktøy by what it does, with its id only as the second line', async () => {
     await renderLive('#/services/rapportassistenten/setup', { features: flags });
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Legg til fra Katalog' }, { timeout: 15_000 }),
-    );
-    fireEvent.click(await screen.findByRole('button', { name: 'Legg til Søk i saksarkivet' }));
+    const tools = (
+      await screen.findByRole('heading', { level: 2, name: 'Verktøy' }, { timeout: 15_000 })
+    ).closest('section') as HTMLElement;
+    fireEvent.click(within(tools).getByRole('button', { name: 'Legg til fra Katalog' }));
+    fireEvent.change(within(tools).getByPlaceholderText('Søk i Katalog'), {
+      target: { value: 'arkiv' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Legg til arkiv.sok' }));
     window.location.hash = '#/services/rapportassistenten/advanced/tools';
     const title = await screen.findByText('Søk i saksarkivet', undefined, { timeout: 8000 });
     expect(title.closest('main')?.textContent).toContain('arkiv.sok');
@@ -136,10 +140,13 @@ describe('Avansert', () => {
       .map((a) => a.textContent);
     expect(links).toEqual([
       'Teknikk',
+      'Instruksjoner',
       'Verktøy',
       'Varianter',
+      'Minne',
       'Begrensninger',
       'Nøkler og kanaler',
+      'Utgaver i bruk',
       'App og innlogging',
       'Risiko og sikkerhet',
       'Effektiv konfigurasjon',
@@ -330,6 +337,48 @@ describe('Avansert', () => {
   });
 });
 
+describe('Utgaver i bruk', () => {
+  it('an owner can promote and roll back from the new service page', async () => {
+    const urls = await renderLive('#/services/rapportassistenten/advanced/environments', {
+      features: {
+        ...flags,
+        environments: { initial: { rapportassistenten: { prod: { version: 1 }, test: {} } } },
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole(
+        'button',
+        { name: 'Ta i bruk utgaven test kjører' },
+        { timeout: 12_000 },
+      ),
+    );
+    expect(
+      within(menu()).getByRole('link', { name: 'Utgaver i bruk' }).getAttribute('aria-current'),
+    ).toBe('page');
+    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
+      target: { value: 'Testerne er fornøyde' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
+    expect(await screen.findByText(/^Utgave \d+ er i bruk nå\.$/)).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Angre publisering (I bruk)' }));
+    fireEvent.change(screen.getByLabelText('Begrunnelse'), {
+      target: { value: 'Den nye svarer feil' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Angre publisering (I bruk)' }));
+    expect(await screen.findByText(/^I bruk: utgave \d+ kjører nå\.$/)).toBeTruthy();
+    expect(urls.some((u) => u.endsWith('/environments/prod/promote'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/environments/prod/rollback'))).toBe(true);
+  });
+
+  it('sends the old Miljøer address to Avansert › Utgaver i bruk', async () => {
+    await renderLive('#/services/rapportassistenten/environments', { features: flags });
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/services/rapportassistenten/advanced/environments'),
+    );
+  });
+});
+
 describe('auto-publishing step edits', () => {
   it('runs one publish at a time, in the order the edits came, even after a failure', async () => {
     const order: string[] = [];
@@ -384,15 +433,12 @@ describe('Lagre som teknikk', () => {
     expect(step.params.agent).toMatchObject({ instructions: 'Svar kort.', maxIterations: 4 });
   });
 
-  it('a recipe saved for us is listed in Katalog as from us', async () => {
+  it('a technique saved for us opens on its own Katalog page', async () => {
     await openRecipeForm();
     fill();
     const find = await screen.findByRole('link', { name: 'Se den i Katalog' });
     window.location.hash = find.getAttribute('href') ?? '';
-    const card = (await screen.findByRole('heading', { name: 'Søk og svar' })).closest(
-      'li',
-    ) as HTMLElement;
-    expect(within(card).getByText(/^Fra oss/)).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Søk og svar' })).toBeTruthy();
   });
 
   it('never saves a recipe under the id of a shared recipe', async () => {
@@ -472,10 +518,9 @@ describe('Bruk i en tjeneste', () => {
       version: 2,
       name: 'Postruting',
     },
-    v3 = true,
   ) =>
     render(
-      <FlagsOn flags={v3 ? ['serviceV3'] : []}>
+      <FlagsOn flags={[]}>
         <RightsProvider value={['manage-services']}>
           <UseInService
             api={api}
@@ -626,19 +671,5 @@ describe('Bruk i en tjeneste', () => {
     fireEvent.click(connect);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(writes).toEqual([]);
-  });
-
-  it('with serviceV3 off, works as before: published services only, no way-of-working or error check', async () => {
-    const getDraft = vi.fn();
-    const base = withDraft();
-    const api = { ...base, quality: { ...base.quality, draft: getDraft } } as unknown as ApiClient;
-    useIn(api, 'rapportassistenten', brokenFlow, false);
-    const connect = await screen.findByRole('button', { name: 'Koble til tjenesten' });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(screen.queryByText(/Utkasttjeneste/)).toBeNull();
-    expect(screen.queryByText(/Teknikken endres/)).toBeNull();
-    expect(screen.queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
-    expect(connect.getAttribute('aria-disabled')).toBeNull();
-    expect(getDraft).not.toHaveBeenCalled();
   });
 });

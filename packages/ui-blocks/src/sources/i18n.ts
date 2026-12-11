@@ -7,6 +7,9 @@ export const nbSources = defineNamespace({
   none: 'Svaret viser ikke til noen utdrag fra dokumentene.',
   unaskedTitle: 'Ingen kilder ennå',
   unasked: 'Kildene vises her når du har stilt et spørsmål.',
+  checkingTitle: 'Kontrollerer svaret mot kildene',
+  checking: 'Kildene vises her når kontrollen er ferdig.',
+  plan: 'Kildene vises her når planen er gjennomført.',
   unaskedQuote:
     'Hvert utdrag er et sitat fra et dokument på {corpus}, med samme nummer som markøren i svaret.',
   unaskedQuoteNoCorpus:
@@ -44,6 +47,7 @@ export const nbSources = defineNamespace({
   ownDocument: 'Ditt dokument',
   toolResult: 'Svar fra et verktøy',
   published: 'Publisert {date}',
+  concerns: 'Gjelder {year}',
   version: 'versjon {version}',
   excerptNumber: 'Utdrag {n}',
   excerptUnnumbered: 'Utdrag',
@@ -75,6 +79,8 @@ export const nbSources = defineNamespace({
   openData: 'Åpne dataene hos kilden',
   readPage: 'Les side {page}',
   readPageOn: 'Les side {page} på {corpus}',
+  readSection: 'Les avsnittet',
+  readSectionOn: 'Les avsnittet på {corpus}',
   opensInNewTab: '(åpnes i ny fane)',
   noPublicLink: 'Dokumentet har ingen offentlig lenke.',
   ownDocumentNoLink: 'Bare du har dette dokumentet, så det finnes ingen lenke til det.',
@@ -124,6 +130,9 @@ export const enSources = {
   none: 'The answer cites no excerpts from the documents.',
   unaskedTitle: 'No sources yet',
   unasked: 'The sources show here once you have asked a question.',
+  checkingTitle: 'Checking the answer against the sources',
+  checking: 'The sources show here once the check is done.',
+  plan: 'The sources show here once the plan has run.',
   unaskedQuote:
     'Each excerpt is a quote from a document in {corpus}, with the same number as the marker in the answer.',
   unaskedQuoteNoCorpus:
@@ -162,6 +171,7 @@ export const enSources = {
   ownDocument: 'Your document',
   toolResult: 'Result from a tool',
   published: 'Published {date}',
+  concerns: 'Covers {year}',
   version: 'version {version}',
   excerptNumber: 'Excerpt {n}',
   excerptUnnumbered: 'Excerpt',
@@ -193,6 +203,8 @@ export const enSources = {
   openData: 'Open the data at its source',
   readPage: 'Read page {page}',
   readPageOn: 'Read page {page} in {corpus}',
+  readSection: 'Read the section',
+  readSectionOn: 'Read the section in {corpus}',
   opensInNewTab: '(opens in a new tab)',
   noPublicLink: 'The document has no public link.',
   ownDocumentNoLink: 'Only you have this document, so there is no link to it.',

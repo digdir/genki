@@ -28,7 +28,13 @@ export interface ChunkDocumentConfig {
    * reads no file without parts.
    */
   fallback?: 'header-based';
+  /** The parts derivations a kept recipe reads; `markdown-parts` cuts a text without a file (#1524). */
+  reads?: readonly { converter: string; derivation: string; version: number }[];
 }
+
+/** Whether a kept recipe cuts a text without a file from its markdown parts (issue 1524). */
+export const readsMarkdownParts = (config: Pick<ChunkDocumentConfig, 'reads'>) =>
+  (config.reads ?? []).some((read) => read.derivation === 'markdown-parts');
 
 export interface Chunk {
   chunk_id: string;

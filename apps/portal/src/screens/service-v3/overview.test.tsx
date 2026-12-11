@@ -5,7 +5,7 @@ import type { ServiceSpec } from '../../data/service-definition';
 import { renderLive } from '../../test-utils';
 import { nothingReaches } from './OverviewV3';
 
-const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
+const v3On = { features: { flags: { tenant: {} } } };
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
@@ -310,32 +310,6 @@ describe('Oversikt on the v3 service page', () => {
     expect(head.textContent).not.toContain(answers);
   });
 
-  it('Hvem bruker den gives a frontend’s share of the same answers the Svar tile counts', async () => {
-    await renderLive('#/services/rapportassistenten', v3On, (url) =>
-      url.includes('/tasks?') && url.includes('limit=1&')
-        ? json({
-            data: [],
-            total: url.includes('frontend=')
-              ? url.includes('from=')
-                ? 25
-                : 300
-              : url.includes('actor=') || url.includes('status=') || url.includes('origin=')
-                ? 0
-                : url.includes('from=')
-                  ? 100
-                  : 400,
-          })
-        : undefined,
-    );
-    expect(await settledValue('Svar')).toBe('100');
-    const who = await screen.findByRole('region', { name: 'Hvem bruker den' });
-    await waitFor(() =>
-      expect(who.textContent?.replace(/\s/g, ' ')).toContain(
-        'Egen løsning · 25 % av svarene i perioden',
-      ),
-    );
-  });
-
   it('the Kostnad forecast names the month and runs the month so far on to its last day', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-18T12:00:00Z') });
     await renderLive('#/services/rapportassistenten', v3On);
@@ -427,7 +401,7 @@ describe('Oversikt on the v3 service page', () => {
     expect(nothingReaches(api, 0, 0)).toBe(false);
   });
 
-  it('an API key unused for 60 days or more is one line in the box, with the keys behind it', async () => {
+  it('an API key unused for 60 days or more is one line in Dette bør dere se på, linking to the keys', async () => {
     const unusedFor = (days: number) => (url: string) =>
       url.includes('/api-keys')
         ? json({
@@ -445,8 +419,8 @@ describe('Oversikt on the v3 service page', () => {
         : undefined;
     await renderLive('#/services/rapportassistenten', v3On, unusedFor(59));
     await tile('Svar');
-    await screen.findByRole('region', { name: 'Hvem bruker den' });
-    await waitFor(() => expect(screen.getByText(/Gammel/)).toBeTruthy());
+    const who = await screen.findByRole('region', { name: 'Hvem bruker den' });
+    await waitFor(() => expect(who.textContent).toMatch(/1 API-nøkkel/));
     expect(screen.queryByText(/^Nøkkelen «Gammel»/)).toBeNull();
     cleanup();
 
@@ -459,8 +433,8 @@ describe('Oversikt on the v3 service page', () => {
   });
 });
 
-describe('Oversikt with serviceV4 on', { timeout: 20_000 }, () => {
-  const v4On = { features: { flags: { tenant: { serviceV4: true as const } } } };
+describe('Oversikt side cards', { timeout: 20_000 }, () => {
+  const v4On = { features: { flags: { tenant: {} } } };
 
   it('the side shows who uses it as counts and the last publish as one line', async () => {
     await renderLive('#/services/rapportassistenten', v4On);

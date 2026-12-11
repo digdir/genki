@@ -1,0 +1,25 @@
+id: crypto-policy
+plane: services
+name: Crypto policy
+note: Every algorithm in one place
+icon: setup
+color: '#70d6a1'
+status: Library
+packages:
+  - '@genai/crypto-policy'
+summary: Names every algorithm genki uses, by purpose, so a swap is one change here.
+description:
+  Content sealing formats, the hashes, HMACs and key derivation by purpose, and a typed slot for
+  token algorithms. Callers ask for a purpose, never an algorithm; scripts/crypto-lint.ts refuses an
+  algorithm named anywhere else.
+responsibilities:
+  - Content AEAD formats and their format bytes
+  - Hash, HMAC and key derivation by purpose
+  - Constant-time secret comparison
+files:
+  - packages/crypto-policy/src/index.ts
+  - packages/crypto-policy/src/node.ts
+input: A purpose
+output: Hashers, HMACs, sealed bytes
+edges: []
+keywords: crypto agility algorithm policy aes gcm hmac sha256 post-quantum

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { EmbeddingPort } from '@genai/port-embedding';
-import { GenerationBusy } from '@genai/port-knowledge';
+import { GenerationBusy, markdownPartsDerivation } from '@genai/port-knowledge';
 import type {
   DocumentRecords,
   IndexChunk,
@@ -15,13 +15,20 @@ import type {
   RunCounts,
   RunPlan,
 } from '@genai/port-knowledge';
-import { chunkDocument, type Chunk, type ChunkDocumentConfig } from './chunk-document.js';
+import {
+  chunkDocument,
+  readsMarkdownParts,
+  type Chunk,
+  type ChunkDocumentConfig,
+} from './chunk-document.js';
+import { markdownParts } from './markdown-parts.js';
 import { placeChunks, placePartsChunks, type PlacedPartsChunk } from './chunk-places.js';
 import { partsSectionChunks } from './parts-section.js';
 import { partsUnitChunks } from './parts-unit.js';
 import { ConversionPending, type DocumentFile } from './converter.js';
 import { copiedDocument, type CopiedSource } from './copy-listing.js';
 import { embedIndexDocument, toIndexDocument } from './index-writer.js';
+import { IndexFault, inStep } from './failure-step.js';
 import { prepareDocument, type SourceDocument } from './pipeline.js';
 
 export type {
@@ -189,7 +196,23 @@ export interface IndexRecordOptions {
    * nothing (ADR 0042). Without it, such a file fails the job.
    */
   pending?: (files: { name: string; sha256: string }[]) => Promise<void>;
+  /** Told how long the job's fetch, embedding and store took, each time one ends (issue 1376). */
+  onStep?: (step: 'fetch' | 'embed' | 'store', ms: number) => void;
 }
+
+/** A step of `writeRecord`, timed for the run's progress line whether it ends or throws. */
+const timed = async <T>(
+  options: Pick<IndexRecordOptions, 'onStep'>,
+  step: 'fetch' | 'embed' | 'store',
+  run: () => Promise<T> | T,
+): Promise<T> => {
+  const start = performance.now();
+  try {
+    return await inStep(step, run);
+  } finally {
+    options.onStep?.(step, performance.now() - start);
+  }
+};
 
 /**
  * `knowledge.index`: replaces one document from its record, or deletes it and keeps its tombstone
@@ -201,7 +224,10 @@ export const indexRecord = async (
   const found = await options.records.find(options.record);
   if (!found) return undefined;
   if (found.dataset !== options.dataset)
-    throw new Error(`record ${options.record} is not a record of ${options.dataset}`);
+    throw new IndexFault(
+      'record_not_in_dataset',
+      `record ${options.record} is not a record of ${options.dataset}`,
+    );
   const record = found;
   // Before anything is downloaded or embedded: VACUUM holds the generation, so the job gives way.
   if (!(await options.records.writable(options.generation)))
@@ -256,6 +282,16 @@ const applied = (done: boolean) => {
     );
 };
 
+/** Writes a record's result into the generation, as the step store, timed (issues 1486, 1376). */
+const stored = (
+  options: IndexRecordOptions,
+  record: IndexRecord,
+  result: Parameters<DocumentRecords['replace']>[2],
+) =>
+  timed(options, 'store', async () =>
+    applied(await options.records.replace(record, options.generation, result)),
+  );
+
 /** A copied document: its chunks as its engine holds them, embedded with the generation's model. */
 const writeCopied = async (
   options: IndexRecordOptions,
@@ -264,11 +300,14 @@ const writeCopied = async (
 ): Promise<IndexOutcome> => {
   const doc = copiedDocument(record.id, source);
   if (doc.chunks.every((c) => c.text.trim() === '')) {
-    applied(await options.records.replace(record, options.generation, { skip: 'no_text' }));
+    await stored(options, record, { skip: 'no_text' });
     return 'skipped';
   }
-  const written = options.embedder ? await embedIndexDocument(doc, options.embedder) : doc;
-  applied(await options.records.replace(record, options.generation, { document: written }));
+  const embedder = options.embedder;
+  const written = embedder
+    ? await timed(options, 'embed', () => embedIndexDocument(doc, embedder))
+    : doc;
+  await stored(options, record, { document: written });
   options.onStored?.(written.chunks.length);
   return 'stored';
 };
@@ -280,9 +319,11 @@ const writeRecord = async (
   let record = found;
   let document: SourceDocument;
   try {
-    const listed = await options.listing.load(record.record);
+    // The innermost step names a failure: a converter's error inside the load keeps convert.
+    const listed = await timed(options, 'fetch', () => options.listing.load(record.record));
     if ('copied' in listed) return await writeCopied(options, record, listed.copied);
-    document = listed.prepare ? await listed.prepare() : listed;
+    const prepare = listed.prepare;
+    document = prepare ? await timed(options, 'fetch', () => prepare.call(listed)) : listed;
   } catch (error) {
     if (!(error instanceof PageGone) || options.listing.deletes !== 'crawled') throw error;
     record = await options.records.gone(record, options.run);
@@ -302,22 +343,23 @@ const writeRecord = async (
     return 'checked';
   }
   if (document.skip || document.texts.every((t) => t.trim() === '')) {
-    applied(
-      await options.records.replace(record, options.generation, {
-        skip: document.skip ?? 'no_text',
-      }),
-    );
+    await stored(options, record, { skip: document.skip ?? 'no_text' });
     return 'skipped';
   }
   const strategy = options.chunking.strategy;
-  const parts =
-    strategy.kind === 'parts-unit' || strategy.kind === 'parts-section'
-      ? partsChunksOf(document, strategy, options.chunking)
-      : undefined;
-  const prepared = parts ?? (await prepareDocument(document, options.chunking, 'pipeline'));
+  const { parts, prepared } = await inStep('chunk', async () => {
+    const parts =
+      strategy.kind === 'parts-unit' || strategy.kind === 'parts-section'
+        ? partsChunksOf(document, strategy, options.chunking)
+        : undefined;
+    return {
+      parts,
+      prepared: parts ?? (await prepareDocument(document, options.chunking, 'pipeline')),
+    };
+  });
   // Text that chunks to nothing leaves nothing to find, so it is a skip, not a stored document.
   if (prepared.chunks.length === 0) {
-    applied(await options.records.replace(record, options.generation, { skip: 'no_chunks' }));
+    await stored(options, record, { skip: 'no_chunks' });
     return 'skipped';
   }
   // Each chunk names its file and pages, and takes its id from them (ADR 0042, "Identity and chunks").
@@ -328,25 +370,29 @@ const writeRecord = async (
   // A chunk from parts takes its place from its parts, not from matching its lines (issue 635).
   const doc = parts ? placeMixed(withUrl, named, parts.placed) : placeChunks(withUrl, named);
   // Chunks whose text the generation already holds for the document keep their vectors (issue 749).
-  const written = options.embedder
-    ? await embedIndexDocument(
-        doc,
-        options.embedder,
-        undefined,
-        await options.records.heldVectors(record, options.generation),
-      )
+  const embedder = options.embedder;
+  const held = embedder
+    ? await timed(options, 'store', () => options.records.heldVectors(record, options.generation))
+    : undefined;
+  const written = embedder
+    ? await timed(options, 'embed', () => embedIndexDocument(doc, embedder, undefined, held))
     : doc;
-  applied(await options.records.replace(record, options.generation, { document: written }));
+  await stored(options, record, { document: written });
   options.onStored?.(
     written.chunks.length,
-    parts ? (document.files ?? []).flatMap((file) => file.parts?.derivation ?? []) : undefined,
+    parts
+      ? [
+          ...(document.files ?? []).flatMap((file) => file.parts?.derivation ?? []),
+          ...Array<string>(parts.fromMarkdown).fill(markdownPartsDerivation.name),
+        ]
+      : undefined,
     parts && parts.fellBack > 0 ? parts.fellBack : undefined,
   );
   return 'stored';
 };
 
-/** Where a chunk of a parts chunking comes from: a file's parts, or a text its fallback chunked. */
-type MixedPlace = PlacedPartsChunk | { text: number };
+/** A chunk's source: a file's parts, or a text, with its markdown parts' heading path (#1524). */
+type MixedPlace = PlacedPartsChunk | { text: number; headingPath?: string[]; contextLine?: true };
 
 /**
  * Places the chunks of a parts chunking: those from parts by their parts, those of its fallback by
@@ -384,19 +430,24 @@ const placeMixed = (
       const at = placed[i];
       const next = fromParts(at) ? fromPartsQueue.shift() : at && fromText.get(at.text)?.shift();
       if (!next) throw new Error(`chunk ${chunk.id} was not placed`);
-      return next;
+      if (!at || fromParts(at) || !at.headingPath) return next;
+      // A chunk of markdown parts is searched and cited by its heading path, as a file's parts are.
+      const contextLine = at.contextLine
+        ? [doc.title?.trim(), ...at.headingPath]
+            .filter((t) => t !== undefined && t !== '')
+            .join(' > ')
+        : '';
+      // Its text carries no heading metadata, so placing it by its lines gave it no heading path.
+      return {
+        ...next,
+        ...(at.headingPath.length > 0 ? { headingPath: at.headingPath } : {}),
+        ...(contextLine ? { contextLine } : {}),
+      };
     }),
   };
 };
 
-/**
- * A document's chunks from its files' stored parts (ADR 0055, "Chunks and reads"): no length filter
- * drops one, and no search phrases are made. A text with no parts behind it, such as a Word file, a
- * Markdown file or a database row, is chunked with the heading split when the chunking names that
- * fallback (issue 1275), at the strategy's `splitMaxLength`, or `maximumLength` when that is
- * smaller, and with its length filter; without it,
- * every file must have parts.
- */
+/** A document's chunks from its parts, its texts' markdown parts or the heading split (ADR 0055, #1275, #1524). */
 const partsChunksOf = (
   document: SourceDocument,
   strategy: { kind: 'parts-unit' | 'parts-section'; splitMaxLength: number },
@@ -405,16 +456,16 @@ const partsChunksOf = (
   // One file at a time, so a file's chunker can be chosen for it.
   const chunker = strategy.kind === 'parts-section' ? partsSectionChunks : partsUnitChunks;
   // Split at no more than the length filter keeps, as the page split does, so no section is dropped.
+  const cap = Math.min(strategy.splitMaxLength, config.maximumLength);
   const headings: ChunkDocumentConfig = {
     ...config,
-    strategy: {
-      kind: 'header-based',
-      splitMaxLength: Math.min(strategy.splitMaxLength, config.maximumLength),
-    },
+    strategy: { kind: 'header-based', splitMaxLength: cap },
   };
   const chunks: Chunk[] = [];
   const placed: MixedPlace[] = [];
   let fellBack = 0;
+  let fromMarkdown = 0;
+  const markdown = readsMarkdownParts(config);
   const add = (chunk: Omit<Chunk, 'chunk_id' | 'chunk_index'>, at: MixedPlace) => {
     chunks.push({
       ...chunk,
@@ -445,8 +496,30 @@ const partsChunksOf = (
         );
       return;
     }
-    if (!config.fallback) throw new Error('a parts chunking read a file with no stored parts');
+    if (!config.fallback)
+      throw new IndexFault('no_stored_parts', 'a parts chunking read a file with no stored parts');
     if (text.trim() === '') return;
+    // A text without a file, such as a Parquet row, is cut from its markdown parts (#1524).
+    if (!file && markdown) {
+      fromMarkdown += 1;
+      // No part is over the split length, so no chunk is longer than the length filter keeps.
+      const units = markdownParts(text, { maxPartLength: cap });
+      for (const chunk of chunker(units, { splitMaxLength: cap }))
+        add(
+          {
+            content_markdown: chunk.text,
+            doc_num: document.docNum,
+            content_length: chunk.text.length,
+            ...(document.location ? { [document.location.key]: document.location.value } : {}),
+          },
+          {
+            text: index,
+            headingPath: chunk.headingPath,
+            ...(chunk.contextLine ? { contextLine: true as const } : {}),
+          },
+        );
+      return;
+    }
     fellBack += 1;
     for (const chunk of chunkDocument(document.docNum, [text], headings, document.location))
       add(chunk, { text: index });
@@ -457,6 +530,7 @@ const partsChunksOf = (
     phrases: [],
     placed,
     fellBack,
+    fromMarkdown,
   };
 };
 

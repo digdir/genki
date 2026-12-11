@@ -130,6 +130,7 @@ ul.v3-ask-reason {
 .v3-ask-proposal-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
@@ -176,4 +177,13 @@ ul.v3-ask-reason {
   cursor: pointer;
   font-size: var(--ds-font-size-3);
   color: var(--ds-color-neutral-text-subtle);
+}
+
+.v3-ask .v3-run-composer textarea {
+  max-block-size: 40vh;
+}
+
+.v3-ask-reply .v3-ask-more {
+  display: block;
+  margin-block-start: 6px;
 }

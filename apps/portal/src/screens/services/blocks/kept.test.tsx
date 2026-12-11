@@ -84,7 +84,6 @@ const refusal = {
   status: 422,
   errors: [{ path: 'setup.spec.purpose', message: 'Too small' }],
 };
-const notReady = /Oppsettet er ikke klart til å prøves ennå\./;
 
 const question = 'Første spørsmål';
 // What the preview on screen shows; an assistant kept out of sight is not in it.
@@ -141,17 +140,6 @@ const resizeTo = (width: number) =>
     window.innerWidth = width;
     window.dispatchEvent(new Event('resize'));
   });
-
-/** Renames the service on «Oppsett» and comes back to «Grensesnitt». */
-const renameElsewhere = async (name: string) => {
-  go('#/services/rapportassistenten/setup');
-  await screen.findByRole('heading', { level: 3, name: 'Formål og målgruppe' });
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Navn' }), {
-    target: { value: name },
-  });
-  go('#/services/rapportassistenten/interface');
-  await screen.findByRole('group', { name: 'Designelementer og struktur' });
-};
 
 /** As in a browser, an element put into the page again has lost where it was scrolled to. */
 const forgetScrollOnMove = () => {
@@ -292,35 +280,6 @@ describe('the try view drawn again', () => {
     } finally {
       remember();
     }
-  });
-
-  it('reads the draft again, on the thread on screen, when the reader changed it on another tab', async () => {
-    await openTry(streamed({ [question]: [delta('Ja.'), result('Ja.'), finished] }).fetch);
-    await ask(question);
-    await waitFor(() => expect(answerText()).toBe('Ja.'));
-    await renameElsewhere('Tilsynshjelpen');
-    expect(await screen.findByText(/^Tilsynshjelpen kan gjøre feil/)).toBeTruthy();
-    expect(questionOnScreen()).toBeTruthy();
-  });
-
-  it('keeps why the draft was refused when the reader comes back from another tab with the draft as it was', async () => {
-    await openTry(streamed({ [question]: 'refused' }).fetch);
-    await ask(question);
-    await screen.findByText(notReady);
-    go('#/services/rapportassistenten/setup');
-    await screen.findByRole('heading', { level: 3, name: 'Formål og målgruppe' });
-    expect(screen.queryByText(notReady)).toBeNull();
-    go('#/services/rapportassistenten/interface');
-    expect(await screen.findByText(notReady)).toBeTruthy();
-  });
-
-  it('takes away why the draft was refused once the reader has changed the draft on another tab', async () => {
-    await openTry(streamed({ [question]: 'refused' }).fetch);
-    await ask(question);
-    await screen.findByText(notReady);
-    await renameElsewhere('Tilsynshjelpen');
-    await screen.findByText(/^Tilsynshjelpen kan gjøre feil/);
-    expect(screen.queryByText(notReady)).toBeNull();
   });
 
   it('starts the conversation again on «Start samtalen på nytt», on a new thread, and stops the answer on its way', async () => {

@@ -1,5 +1,6 @@
 import type { Part } from '@genai/contracts';
 import { defaultMaxOutputTokens, normaliseCitationMarkers, untrustedData } from '@genai/port-model';
+import { truncatedNotes } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import type { Block, BlockContext } from '../blocks.js';
 import {
@@ -10,17 +11,21 @@ import {
 } from '../prompts.js';
 import type { FlowChunk, FlowRetrieval } from '../services.js';
 import { contextFromChunks } from './context.js';
+import { languageOf } from './plan.js';
 import { callModel, withUntrustedNote } from './model.js';
 import {
-  knownValues,
+  matchValues,
   namesFilters,
   questionScope,
   scopeFieldParams,
   scopeFilters,
   scopeLookups,
   scopeQueries,
+  scopedQuery,
   scopeSchema,
   scopeSummary,
+  unmatchedOf,
+  unmatchedValues,
   type Scope,
 } from './scope-filters.js';
 
@@ -185,13 +190,27 @@ const datasetScope = async (
   const filters = scope?.filters;
   if (!filters) return scope;
   const match = async (asked: string[] | null | undefined, fields: string[]) => {
-    if (!asked?.length) return asked;
+    if (!asked?.length) return { values: asked, unmatched: [] };
     const known = await fieldValues(retrieval, fields, signal);
-    return known ? knownValues(asked, known) : asked;
+    if (!known) return { values: asked, unmatched: [] };
+    const found = matchValues(asked, known);
+    return { values: found.matched, unmatched: found.unmatched };
   };
   const types = await match(filters.types, params.typeField ? [params.typeField] : []);
   const orgs = await match(filters.orgs, params.organisationFields ?? []);
-  return { ...scope, filters: { ...filters, types, orgs } };
+  const unmatched = {
+    types: [...(unmatchedOf(filters)?.types ?? []), ...types.unmatched],
+    orgs: [...(unmatchedOf(filters)?.orgs ?? []), ...orgs.unmatched],
+  };
+  return {
+    ...scope,
+    filters: {
+      ...filters,
+      types: types.values,
+      orgs: orgs.values,
+      ...(unmatched.types.length > 0 || unmatched.orgs.length > 0 ? { unmatched } : {}),
+    },
+  };
 };
 
 const askedScope = async (
@@ -247,6 +266,7 @@ export const retrieveBlock: Block<z.infer<typeof retrieveInput>, z.infer<typeof 
       };
     }
     if (queries.length === 0) queries = [input.query];
+    if (scope) queries = [...new Set(queries.map((q) => scopedQuery(q, scope, scoped)))];
     if (scopedSearch) {
       const base = scoped ? scopeLookups(scoped) : [{}];
       const order = params.inOrder;
@@ -265,6 +285,9 @@ export const retrieveBlock: Block<z.infer<typeof retrieveInput>, z.infer<typeof 
           queries,
           ...(detections?.length ? { detections } : {}),
           ...(scoped ? { filters: scopeSummary(scoped) } : {}),
+          ...(scoped && unmatchedValues(scoped).length > 0
+            ? { unmatched: unmatchedValues(scoped) }
+            : {}),
           searches: found.searches,
           documents: documentCount(found.chunks),
         },
@@ -447,7 +470,20 @@ export const synthesizeBlock: Block<
       temperature: params.temperature,
       maxTokens: params.maxTokens ?? defaultMaxOutputTokens,
     });
-    const answer = normaliseCitationMarkers(result.content, (n) => n in index);
+    const cut = result.finishReason === 'length';
+    if (cut)
+      yield {
+        type: 'kernel.notice',
+        data: {
+          stage: 'answer-truncated',
+          step: ctx.step,
+          maxTokens: params.maxTokens ?? defaultMaxOutputTokens,
+        },
+      };
+    const content = cut
+      ? `${result.content}\n\n${truncatedNotes[languageOf(ctx)]}`
+      : result.content;
+    const answer = normaliseCitationMarkers(content, (n) => n in index);
     const renumbered = renumberCitations(answer, parseCitations(answer, index), index);
     const insufficiency = detectInsufficientContext(renumbered.text);
     return {
@@ -609,22 +645,34 @@ export const sourceRecord = (c: FlowChunk) => ({
   ...(c.page === undefined ? {} : { page: c.page }),
   ...(c.pageEnd === undefined ? {} : { pageEnd: c.pageEnd }),
   ...(c.fileUrl === undefined ? {} : { fileUrl: c.fileUrl }),
+  ...(c.elementId === undefined ? {} : { elementId: c.elementId }),
   ...(c.document === undefined ? {} : { document: c.document }),
   ...(c.position === undefined ? {} : { position: c.position }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
+  ...(c.publishedAt === undefined ? {} : { publishedAt: c.publishedAt }),
+  ...(c.version === undefined ? {} : { version: c.version }),
+  ...(c.concernedYear === undefined ? {} : { concernedYear: c.concernedYear }),
   ...(c.own === undefined ? {} : { own: c.own }),
+  ...(c.kind === undefined ? {} : { kind: c.kind }),
+  ...(c.credit === undefined ? {} : { credit: c.credit }),
 });
 
-export const answerBlock: Block<z.infer<typeof answerInput>, Record<string, never>> = {
+const answerParams = z.strictObject({ sources: z.enum(['read', 'cited']).default('read') });
+
+export const answerBlock: Block<z.infer<typeof answerInput>, z.infer<typeof answerParams>> = {
   name: 'answer',
   version: '1',
   description: 'Shape the final answer: text with citations, plus the sources it drew on',
   input: answerInput,
-  params: z.strictObject({}),
+  params: answerParams,
   output: z.looseObject({ parts: z.array(z.unknown()) }),
-  run: async function* (_ctx, input) {
+  run: async function* (_ctx, input, params) {
     yield* [];
+    const cited = new Set((input.citations ?? []).map((c) => c.chunkId));
+    const chunks = (input.chunks ?? []).filter(
+      (c) => params.sources === 'read' || cited.has(c.chunkId),
+    );
     const meta = {
       ...(input.meta ?? {}),
       ...(input.citations?.length ? { citations: input.citations } : {}),
@@ -637,7 +685,7 @@ export const answerBlock: Block<z.infer<typeof answerInput>, Record<string, neve
       },
       {
         mime: SOURCES_MIME,
-        body: { kind: 'json', json: { sources: (input.chunks ?? []).map(sourceRecord) } },
+        body: { kind: 'json', json: { sources: chunks.map(sourceRecord) } },
       },
     ];
     return { parts };

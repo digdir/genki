@@ -3,10 +3,6 @@ import type { assistantUi as source } from '../nb/build-assistantUi';
 
 export const assistantUi = {
   assistant: {
-    title: 'Build assistant',
-    tagline: 'Suggests, explains and tests. Never publishes on its own.',
-    assistantName: 'The assistant',
-    typing: 'The assistant is typing',
     changeTag: 'Change',
     newFlows: 'Also makes the workflow {ids} and publishes it to the library.',
     interfaceBlocks: 'Turns on in the design: {names}.',
@@ -19,11 +15,6 @@ export const assistantUi = {
     redo: 'Redo',
     undoLabel: 'Undo: {title}',
     redoLabel: 'Redo: {title}',
-    actionDone: '{label} (done)',
-    chatWelcome:
-      'If you like, I can help you fill in the form on the right. Use the suggestion buttons, or ask if you wonder about anything.',
-    sidePlaceholder: 'Ask about something …',
-    composerLabel: 'Write to the assistant',
     send: 'Send',
     bannerUnavailableTitle: 'The build assistant is not available',
     bannerUnavailable:
@@ -181,7 +172,6 @@ export const assistantUi = {
     statusArchived: 'Archived',
     showing: 'Showing {shown} of {total} services',
     job: 'Job',
-    start: 'Started from',
     model: 'Model',
     jobAnswers: 'Answers',
     jobDrafts: 'Drafts',
@@ -193,7 +183,6 @@ export const assistantUi = {
     jobTranscribes: 'Transcribes',
     noStart: 'Not chosen yet',
     noRunsYet: 'No runs yet',
-    perWeek: '{unit} this week',
     changed: 'Changed {when} by {by}',
     noMatch: 'No services match the search',
     reset: 'Reset search and filter',

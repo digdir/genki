@@ -209,4 +209,37 @@ describe('Stortinget in Postgres', () => {
 
     expect(found).toEqual({ noWords: true });
   });
+  it("lists each case's committee and publication links, and the answered questions without their texts", async () => {
+    await store().applySession({
+      record: record('2013-2014', 1, 2),
+      caseIds: [70],
+      questionIds: [701, 702],
+      cases: [kase(70, '2013-2014', 'Saken fra 2013', '2014-01-12T23:00:00.000Z')],
+      questions: [
+        { ...question(701, 1, 'Besvart', 'Et svar.'), session: '2013-2014' },
+        { ...question(702, 2, 'Ubesvart'), session: '2013-2014' },
+      ],
+    });
+
+    expect((await store().caseLinks()).filter((c) => c.session === '2013-2014')).toEqual([
+      {
+        id: 70,
+        session: '2013-2014',
+        committee: { id: 'KONTROLL', name: 'Kontroll- og konstitusjonskomiteen' },
+        publications: [{ title: 'Innst. 81 S (2025-2026)', url: 'https://www.stortinget.no/x' }],
+      },
+    ]);
+    const answered = (await store().answeredQuestions()).filter((q) => q.session === '2013-2014');
+    expect(answered).toEqual([
+      {
+        id: 701,
+        number: 1,
+        session: '2013-2014',
+        title: 'Besvart',
+        to: dfd,
+        dated: '2025-03-28T11:13:20.000Z',
+        answered: expect.stringMatching(/^2025-04-\d\dT13:39:25\.000Z$/),
+      },
+    ]);
+  });
 });

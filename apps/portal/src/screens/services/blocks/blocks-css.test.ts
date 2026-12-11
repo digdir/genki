@@ -30,6 +30,15 @@ describe('the Grensesnitt tab’s stylesheet', () => {
     );
   });
 
+  it('lifts the 1240px section cap from the builder, its menu row and the full-screen preview only, never from notices or dialogs', () => {
+    expect(
+      rule(
+        '.v3-main > :is(.blocks-split, .blocks-fullscreen, .stack-sm:has(> .blocks-transfer-menu))',
+      ),
+    ).toBe('max-inline-size: none;');
+    expect(css).not.toMatch(/\.v3-main[^{,]*>\s*\*\s*\{/);
+  });
+
   it('scrolls a preview wider than its space from its left edge, so none of it is out of reach', () => {
     expect(rule('.service-preview-viewport')).toContain('overflow: auto hidden;');
     expect(rule('.service-preview-viewport')).toContain('justify-content: safe center;');
@@ -45,6 +54,14 @@ describe('the Grensesnitt tab’s stylesheet', () => {
     ).toBe('zoom: calc(1 / var(--preview-scale, 1));');
     expect(rule('.service-preview-frame .uib-threads-overlay > *')).toBe(
       'zoom: var(--preview-scale, 1);',
+    );
+  });
+
+  it('keeps the box beside a row in the design’s list to as many characters a line as at full size, whatever the zoom', () => {
+    expect(
+      rule(".service-preview-frame .uib-threads[data-variant='nav'] .uib-threads-overlay"),
+    ).toBe(
+      'max-inline-size: calc( var(--genai-threads-overlay-max-inline-size, 45ch) * var(--preview-scale, 1) );',
     );
   });
 

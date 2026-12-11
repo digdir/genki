@@ -84,6 +84,7 @@ import {
   type ProjectsApi,
   type ThreadRow,
   type Turn,
+  type AnswerDocumentFormat,
 } from './api.js';
 import { figureOf, type Figure, type FigureText } from '@genai/contracts/figures';
 import { useT } from './i18n.js';
@@ -300,6 +301,7 @@ const typeNames: Record<string, string> = {
   'text/markdown': 'Markdown',
   'text/csv': 'CSV',
   'application/json': 'JSON',
+  'application/xhtml+xml': 'XHTML',
 };
 const typeName = (type: string) => typeNames[type] ?? (type.split('/')[1] ?? type).toUpperCase();
 
@@ -404,7 +406,8 @@ const RUN_DEADLINE_MS = 300_000;
 /** The last question has no stored answer and was asked within genki's deadline for a run. */
 const mayStillCome = (turns: readonly Turn[], at: Date) => {
   const last = turns.at(-1);
-  return !!last?.question && !last.answer && at.getTime() - last.askedAt < RUN_DEADLINE_MS;
+  if (!last?.question || last.answer) return false;
+  return last.running === true || at.getTime() - last.askedAt < RUN_DEADLINE_MS;
 };
 
 const ANSWER_POLL_MS = 5_000;
@@ -705,6 +708,8 @@ export const useAssistant = ({
 
   // ── A project's own documents (#1188), and «Dine dokumenter» (#1171), only where genki keeps them ──
   const documentsApi = projectsOn ? projectsApi?.documents : undefined;
+  const saveAnswerTo = documentsApi?.saveAnswer?.bind(documentsApi);
+  const answerDocument = api.answerDocument?.bind(api);
   // «Dine dokumenter» is one more place in the per-place rows below, under a key no project has.
   const keptPlace = useMemo<ProjectDocumentsApi | undefined>(
     () =>
@@ -1156,7 +1161,11 @@ export const useAssistant = ({
 
   useEffect(() => {
     const id = currentId;
-    const askedAt = id === undefined ? undefined : cutHere.current.get(id);
+    const waiting = turns.at(-1);
+    const askedAt =
+      id === undefined
+        ? undefined
+        : (cutHere.current.get(id) ?? (waiting?.answer ? undefined : waiting?.askedAt));
     if (!answerMayCome || view !== 'ready' || id === undefined || askedAt === undefined) return;
     const timer = setTimeout(() => {
       const read = ++reads.current;
@@ -1170,7 +1179,8 @@ export const useAssistant = ({
           (error: Error) => {
             if (!still()) return;
             if (error instanceof HttpError && error.status === 404) setView('notfound');
-            else if (now().getTime() - askedAt >= RUN_DEADLINE_MS) setAnswerMayCome(false);
+            else if (!waiting?.running && now().getTime() - askedAt >= RUN_DEADLINE_MS)
+              setAnswerMayCome(false);
           },
         )
         .finally(() => setPolled((n) => n + 1));
@@ -1586,12 +1596,17 @@ export const useAssistant = ({
     };
     const update = (patch: (answer: AnswerData) => AnswerData) =>
       change((t) => (t.answer ? { ...t, answer: patch(t.answer) } : t));
-    const finish = () =>
+    const finish = (ended?: 'stopped' | 'failed') =>
       change((t) =>
-        t.approach ? { ...t, approach: { ...t.approach, finishedAt: Date.now() } } : t,
+        t.approach
+          ? {
+              ...t,
+              approach: { ...t.approach, finishedAt: Date.now(), ...(ended ? { ended } : {}) },
+            }
+          : t,
       );
     run.showStopped = () => {
-      finish();
+      finish('stopped');
       update((a) => ({ ...a, reading: undefined, status: 'aborted' }));
       if (shown.current === run) {
         shown.current = undefined;
@@ -1654,7 +1669,11 @@ export const useAssistant = ({
           frames += 1;
           const frame = event.step as StepFrame;
           // The run has started: its files are read (#1316).
-          update((a) => (a.reading ? { ...a, reading: undefined } : a));
+          update((a) =>
+            a.reading || (a.text && !a.checking)
+              ? { ...a, reading: undefined, ...(a.text ? { checking: true } : {}) }
+              : a,
+          );
           // A frame genki sends again under its id, retitled, takes the old one's place (#758).
           const replaces = (f: StepFrame) => frame.id !== undefined && f.id === frame.id;
           change((t) =>
@@ -1692,8 +1711,13 @@ export const useAssistant = ({
             if (figure) update((a) => ({ ...a, figures: [figure] }));
           }
         } else if (event.type === 'text')
-          update((a) => ({ ...a, reading: undefined, text: a.text + event.text }));
-        else if (event.type === 'retract') update((a) => ({ ...a, text: '' }));
+          update((a) => ({
+            ...a,
+            reading: undefined,
+            checking: undefined,
+            text: a.text + event.text,
+          }));
+        else if (event.type === 'retract') update((a) => ({ ...a, checking: undefined, text: '' }));
         else if (event.type === 'searched') update((a) => ({ ...a, searched: event.documents }));
         else if (event.type === 'follow-ups') update((a) => ({ ...a, followUps: event.questions }));
         else if (event.type === 'sources') {
@@ -1707,6 +1731,7 @@ export const useAssistant = ({
                 ...a,
                 figures: undefined,
                 reading: undefined,
+                checking: undefined,
                 text: event.answer.text || a.text,
                 sources: event.answer.sources.map(fromWire),
                 noAnswer: event.answer.noAnswer,
@@ -1768,7 +1793,7 @@ export const useAssistant = ({
         return;
       }
       if (!aborted && run.thread) failedHere.current.add(run.thread);
-      finish();
+      finish(aborted ? 'stopped' : 'failed');
       update((a) => ({
         ...a,
         reading: undefined,
@@ -1822,7 +1847,8 @@ export const useAssistant = ({
                 {
                   kind: 'question' as const,
                   id: `${turn.id}-q`,
-                  text: turn.question,
+                  // A started plan sends its sub-questions, which its card shows; the person pressed «Start».
+                  text: turn.steering?.plan ? t('assembly.planStarted') : turn.question,
                   ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
                 },
               ]
@@ -1843,6 +1869,18 @@ export const useAssistant = ({
                   noAnswer: answer.noAnswer,
                   failure: answer.failure,
                   ...(answer.reading ? { reading: answer.reading } : {}),
+                  ...(answer.status === 'streaming' && turn.steering?.plan?.estimateSeconds
+                    ? {
+                        estimate: {
+                          seconds: turn.steering.plan.estimateSeconds,
+                          since: turn.askedAt,
+                        },
+                      }
+                    : {}),
+                  ...(answer.checking &&
+                  (answer.status === 'streaming' || answer.status === 'aborted')
+                    ? { checking: true }
+                    : {}),
                   ...scopeOf(),
                   ...(answer.status === 'complete' ? { createdAt: answer.created } : {}),
                 },
@@ -1851,7 +1889,7 @@ export const useAssistant = ({
         ];
       }),
     // `corpusLabel` reads `corpora` and the profile.
-    [namedTurns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach],
+    [namedTurns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach, t],
   );
 
   const firstQuestion = turns.find((t) => t.question)?.question ?? '';
@@ -2295,6 +2333,14 @@ export const useAssistant = ({
           remove: (project: string, id: string) => removeDocument(project, id),
         }
       : undefined,
+    saveAnswer:
+      saveAnswerTo && currentId
+        ? (project: string, runId: string) => saveAnswerTo(project, currentId, runId)
+        : undefined,
+    downloadAnswer:
+      answerDocument && currentId
+        ? (runId: string, format: AnswerDocumentFormat) => answerDocument(currentId, runId, format)
+        : undefined,
     /** «Dine dokumenter» (#1171), only where the service keeps documents. */
     ownDocuments: keptPlace
       ? {

@@ -222,34 +222,29 @@ textarea.v3-setup-instr {
   max-inline-size: 200px;
 }
 
-.v3-setup-add {
-  padding-block: 8px;
-}
-
 .v3-setup-add[data-open] {
   background: var(--ds-color-neutral-background-tinted);
   border-radius: var(--ds-border-radius-xl);
   padding: 8px;
 }
 
-.v3-setup-add-button {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-weight: 500;
-  color: var(--ds-color-accent-text-subtle);
-  cursor: pointer;
-}
-
 .v3-setup-catalog {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px 0 4px 48px;
+  padding: 4px;
+}
+
+.v3-setup-catalog mark {
+  background: var(--ds-color-warning-surface-tinted);
+  color: inherit;
+}
+
+.v3-setup-catalog-about {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .v3-setup-catalog-list {
@@ -556,11 +551,6 @@ textarea.v3-setup-instr-big {
   color: var(--ds-color-neutral-text-default);
 }
 
-.v3-setting-action {
-  display: flex;
-  align-items: center;
-}
-
 .v3-setting-editor,
 .v3-setting-foot,
 .v3-setting-details {
@@ -634,10 +624,6 @@ textarea.v3-setup-instr-big {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .v3-setting-action {
-    grid-column: 2;
-  }
-
   .v3-setting-editor,
   .v3-setting-foot,
   .v3-setting-details {
@@ -665,37 +651,36 @@ textarea.v3-setup-instr-big {
   margin-inline-start: 0;
 }
 
-.v3-setup-examples {
+.v3-setup-io-panel {
   display: grid;
-  gap: var(--ds-size-3);
-  justify-items: start;
-}
-
-.v3-setup-example {
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
   gap: var(--ds-size-2);
-  align-items: end;
-  width: 100%;
-}
-
-@container v3-main (max-width: 560px) {
-  .v3-setup-example {
-    grid-template-columns: 1fr;
-  }
-}
-
-.v3-setup-run-models {
-  display: grid;
-  gap: var(--ds-size-4);
   margin-block-start: var(--ds-size-3);
+  padding: var(--ds-size-3);
+  border-radius: var(--ds-border-radius-md);
+  background: var(--ds-color-neutral-background-tinted);
 }
 
-.v3-setup-run-group {
-  display: grid;
-  gap: var(--ds-size-2);
+.v3-setup-catalog-list > .v3-setup-catalog-integration {
+  display: block;
 }
 
-.v3-setup-draft-row {
-  margin: 0;
+.v3-setup-languages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-3);
+  margin-top: var(--ds-size-4);
+}
+
+/* On Oppsett the text sits right under the section's lead, with its label for screen readers only. */
+.v3-setup-languages.v3-setup-own-text {
+  margin-top: 0;
+}
+
+.v3-setup-own-text .visually-hidden + .ds-input {
+  margin-block-start: 0;
+}
+
+/* The answer-language checkbox stands a little further from the main-language radios than they do from each other. */
+.v3-setup-language-editor {
+  gap: var(--ds-size-6);
 }

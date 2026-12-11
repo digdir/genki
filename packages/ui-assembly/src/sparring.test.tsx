@@ -137,6 +137,84 @@ describe('sparring in the hosted assistant', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Start' })).toBeNull());
   });
 
+  it('a plan card is not an answer: no copy or feedback row, and its sources are not «none»', async () => {
+    const { api } = fake((params) =>
+      params.plan ? { sources } : { text: 'Forslag til plan.', plan },
+    );
+    render(
+      <Assistant
+        api={api}
+        layout={layout(true)}
+        service="ka"
+        tenant="digdir"
+        onFeedback={vi.fn()}
+      />,
+    );
+    await ask('Hva hindrer datadeling?');
+    await screen.findByRole('button', { name: 'Start' });
+    expect(screen.queryByRole('button', { name: /^Kopier/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Nyttig|Ikke nyttig)$/ })).toBeNull();
+    expect(document.body.textContent).not.toContain('Ingen kilder til dette svaret');
+    expect(document.body.textContent).toContain('Kildene vises her når planen er gjennomført.');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    });
+    expect(await screen.findByRole('button', { name: /^Kopier/ })).toBeTruthy();
+  });
+
+  it('after «Start» the person’s message says «Start planen», not the sub-questions it sent', async () => {
+    const { api, asked } = fake((params) =>
+      params.plan ? { sources } : { text: 'Forslag til plan.', plan },
+    );
+    draw(api);
+    await ask('Hva hindrer datadeling?');
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
+    });
+    await waitFor(() => expect(asked).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Start' })).toBeNull());
+    const said = [...document.querySelectorAll('.uib-conversation-question')].map((q) =>
+      q.textContent?.trim(),
+    );
+    expect(said).toEqual(['Hva hindrer datadeling?', 'Start planen']);
+  });
+
+  it('after a reload a started plan’s card shows the plan as edited, under «Start planen»', async () => {
+    const { api } = fake(() => ({}));
+    const edited = { ...plan, questions: ['Hva hindrer deling av data?'] };
+    api.loadThreads = vi.fn(async () => [
+      { id: 't-plan', title: 'Plan', updatedAt: Date.now(), service: 'ka' },
+    ]);
+    api.loadThread = vi.fn(async () => ({
+      title: 'Plan',
+      turns: [
+        {
+          id: 'm1',
+          question: 'Hva hindrer datadeling?',
+          askedAt: 1,
+          answer: { text: 'Forslag til plan.', status: 'complete' as const, created: 2, plan },
+        },
+        {
+          id: 'm3',
+          question: '- Hva hindrer deling av data?\nÅrsrapport',
+          askedAt: 3,
+          steering: { plan: edited },
+          answer: { text: 'Svar [1].', status: 'complete' as const, created: 4, sources },
+        },
+      ],
+    }));
+    history.replaceState(null, '', '/?t=t-plan');
+    render(<Assistant api={api} layout={layout(true)} service="ka" tenant="digdir" threadInUrl />);
+    const first = await screen.findByRole('textbox', { name: 'Delspørsmål 1' });
+    expect((first as HTMLInputElement).value).toBe('Hva hindrer deling av data?');
+    expect(screen.queryByRole('textbox', { name: 'Delspørsmål 2' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    const said = [...document.querySelectorAll('.uib-conversation-question')].map((q) =>
+      q.textContent?.trim(),
+    );
+    expect(said).toEqual(['Hva hindrer datadeling?', 'Start planen']);
+  });
+
   it('a scope plan asks which meaning the user means, then starts a new turn with the chosen term', async () => {
     const research = {
       brief: 'Hva evalueringer sier om digital veiledning.',
@@ -199,6 +277,7 @@ describe('sparring in the hosted assistant', () => {
     await regenerateLast();
     await waitFor(() => expect(asked).toHaveLength(3));
     expect(asked[2]?.plan).toEqual(plan);
+    expect(asked[2]?.question).toBe(asked[1]?.question);
 
     await act(async () => {
       fireEvent.click(

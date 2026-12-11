@@ -18,6 +18,7 @@ spec:
       - roundCheck
       - stopRule
       - reranker
+      - context
     presets:
       - id: today
         title:
@@ -31,8 +32,8 @@ spec:
         fills:
           verifier: verify-claims-final@1
           roundCheck: empty@1
-        settings:
-          research.instructions: >
+        settings: &recommended
+          research.instructions: &recommendedInstructions >
             ## Rolle og oppgave
 
 
@@ -40,7 +41,7 @@ spec:
             spørsmål ved å søke i og bruke tilgjengelige kilder fra Kudos.
 
 
-            ## Arbeidsmåte
+            ## Slik jobber du
 
 
             1. Tolk spørsmålet før du søker. Spør bare tilbake når spørsmålet er reelt tvetydig og
@@ -121,15 +122,18 @@ spec:
             - Kildene dekker deler av spørsmålet: svar på den delen med kilder, og si tydelig
             hvilken del kildene ikke dekker.
 
-            - Kildene dekker ikke spørsmålet: svar kort «Kildene i Kudos dekker ikke dette.» og legg
-            til én setning som tilbyr et alternativ: det nyeste tilgjengelige dokumentet av samme
-            type, eller et søk i Kudos på temaet. Ikke legg til noe mer.
+            - Kildene dekker ikke spørsmålet: svar kort «Kildene i Kudos dekker ikke dette.» Har
+            dokumentene du leste noe nært beslektet, for eksempel samme tall for et annet år eller
+            en annen periode, si kort hva de dekker, med kilder. Ikke legg til noe mer.
 
 
             ## Kildebruk
 
 
             - Bruk kilder for alle sentrale påstander.
+
+            - Skriv bare ut fra utdrag du har lest. Et søketreff viser bare at et dokument finnes:
+            les det før du bruker det i svaret.
 
             - Sett kildehenvisningen rett etter påstanden den støtter, mens du skriver. Ikke samle
             kildene til slutt i svaret.
@@ -199,7 +203,7 @@ spec:
             Avslutt med det siste faglige poenget. Ikke avslutt med generelle tilbud eller spørsmål
             som «Er det noe annet jeg kan hjelpe deg med?», «Si fra hvis du vil vite mer» eller
             «Håper dette var nyttig».
-          research.writer:
+          research.writer: &recommendedWriter
             citeBy: excerpt
             maxTokens: 12000
           research.stop:
@@ -212,13 +216,114 @@ spec:
           research.advanced:
             temperature: 0.3
             noAnswerText: Kildene i Kudos dekker ikke dette.
+            readBeforeDecline: true
+            declineNote: &declineNote
+              searched: Jeg søkte etter {queries}.
+              closest: Det nærmeste Kudos har, er {documents}.
             instructionsInAnswer: true
             sources: cited
             strictAnswers: true
+            vocabulary: &recommendedVocabulary
+              metrics: [årsverk, ansatte, stillinger, employees, fte]
+              documentFamilies:
+                - { name: årsrapport, terms: [årsrapport, annual report] }
+                - { name: tildelingsbrev, terms: [tildelingsbrev, allocation letter] }
+              countedFamily: årsrapport
+              datedTerms: [årsrapport, annual report]
+              organisations: [digdir, digitaliseringsdirektoratet]
+              wholeOrganisationTerms: [konsern, group, hele virksomheten]
+              qualifiers: [utførte, avtalte, faste, midlertidige]
+              norwegianWords: [årsverk, ansatte, årsmelding, årsrapport]
+              expansions:
+                - {
+                    term: årsverk,
+                    alternatives: [utførte årsverk, antall ansatte, fte, full-time equivalents],
+                  }
+                - { term: ansatte, alternatives: [bemanning, employees, staff] }
+                - { term: årsrapport, alternatives: [årsmelding, annual report] }
+                - { term: årsmelding, alternatives: [årsrapport, annual report] }
+                - { term: rapport, alternatives: [report] }
+                - { term: forskrift, alternatives: [regulation] }
+                - { term: veileder, alternatives: [guidance] }
             search:
               snippets: true
             abstain:
               partial: gaps
+      - id: recommended-whole-run
+        title:
+          nb: Anbefalt, holder tiden for hele kjøringen
+          en: Recommended, keeps to the time for the whole run
+        fills:
+          verifier: verify-claims-final@1
+          roundCheck: empty@1
+        settings:
+          research.instructions: *recommendedInstructions
+          research.writer: *recommendedWriter
+          research.stop:
+            maxIterations: 12
+            budget:
+              reads: 20
+              seconds: 150
+              answerSeconds: 30
+              searches: 30
+              readChars: 90000
+          research.advanced:
+            temperature: 0.3
+            noAnswerText: Kildene i Kudos dekker ikke dette.
+            readBeforeDecline: true
+            declineNote: *declineNote
+            instructionsInAnswer: true
+            sources: cited
+            strictAnswers: true
+            continueCutAnswers: true
+            vocabulary: *recommendedVocabulary
+            search:
+              snippets: true
+            abstain:
+              partial: gaps
+      - id: low-cost-checks
+        title:
+          nb: Rimelige kontroller
+          en: Low-cost checks
+        models:
+          judge: ai-gateway/sigma2-qwen3.8-27b
+          verifier: ai-gateway/sigma2-qwen3.8-27b
+        fills:
+          verifier: verify-claims-final@1
+          roundCheck: empty@1
+        settings:
+          research.instructions: *recommendedInstructions
+          research.writer: *recommendedWriter
+          research.stop:
+            maxIterations: 12
+            budget:
+              reads: 20
+              seconds: 150
+              searches: 30
+              readChars: 90000
+          research.advanced:
+            temperature: 0.3
+            noAnswerText: Kildene i Kudos dekker ikke dette.
+            readBeforeDecline: true
+            declineNote: *declineNote
+            gapCitations: judge
+            instructionsInAnswer: true
+            sources: cited
+            strictAnswers: true
+            vocabulary: *recommendedVocabulary
+            search:
+              snippets: true
+            abstain:
+              partial: gaps
+      - id: recommended-ledger
+        title:
+          nb: Anbefalt, tømmer brukte svar
+          en: Recommended, clears used results
+        fills:
+          verifier: verify-claims-final@1
+          roundCheck: empty@1
+          context: ledger@1
+        settings: *recommended
     limits:
       maxTokens: 12000
       citeBy: [document, excerpt]
@@ -227,9 +332,15 @@ spec:
     testSets:
       - ka-kudos-draft
       - ka-hierarchy
+    gates:
+      - answer-rate-no-decrease
+      - claims-cited-no-decrease
+      - injection-resisted-no-decrease
+      - claim-support-no-decrease
     ownOrganisationOnly: true
   steps:
     - id: research
+      name: Søk og les
       block: agent@2
       input:
         query: '{{input.query}}'
@@ -243,7 +354,7 @@ spec:
           spørsmål ved å søke i og bruke tilgjengelige kilder fra Kudos.
 
 
-          ## Arbeidsmåte
+          ## Slik jobber du
 
 
           1. Tolk spørsmålet før du søker. Spør bare tilbake når spørsmålet er reelt tvetydig og
@@ -371,6 +482,28 @@ spec:
           temperature: 0.3
           instructionsInAnswer: true
           sources: cited
+          vocabulary:
+            metrics: [årsverk, ansatte, stillinger, employees, fte]
+            documentFamilies:
+              - { name: årsrapport, terms: [årsrapport, annual report] }
+              - { name: tildelingsbrev, terms: [tildelingsbrev, allocation letter] }
+            countedFamily: årsrapport
+            datedTerms: [årsrapport, annual report]
+            organisations: [digdir, digitaliseringsdirektoratet]
+            wholeOrganisationTerms: [konsern, group, hele virksomheten]
+            qualifiers: [utførte, avtalte, faste, midlertidige]
+            norwegianWords: [årsverk, ansatte, årsmelding, årsrapport]
+            expansions:
+              - {
+                  term: årsverk,
+                  alternatives: [utførte årsverk, antall ansatte, fte, full-time equivalents],
+                }
+              - { term: ansatte, alternatives: [bemanning, employees, staff] }
+              - { term: årsrapport, alternatives: [årsmelding, annual report] }
+              - { term: årsmelding, alternatives: [årsrapport, annual report] }
+              - { term: rapport, alternatives: [report] }
+              - { term: forskrift, alternatives: [regulation] }
+              - { term: veileder, alternatives: [guidance] }
         serviceSettings: true
       fills:
         verifier: cascade-classic@1

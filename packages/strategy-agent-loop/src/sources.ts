@@ -12,12 +12,15 @@ export interface SourceRecord {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  /** The id of the element of its web page the chunk starts in (issue 1351). */
+  elementId?: string;
   document?: string;
   position?: number;
   version?: string;
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  concernedYear?: number;
   tool?: string;
   /** A tool source from a tool's own data, «Oppslag» in «Kilder» (#758). */
   kind?: 'lookup';
@@ -35,7 +38,12 @@ export interface Clarification {
 export const sourcesPart = (
   sources: SourceRecord[],
   clarification?: Clarification,
-  extra: { filtersApplied?: unknown[]; insufficient?: boolean; executionMetadata?: unknown } = {},
+  extra: {
+    filtersApplied?: unknown[];
+    insufficient?: boolean;
+    executionMetadata?: unknown;
+    excerptsRead?: number;
+  } = {},
 ): Part => ({
   mime: SOURCES_MIME,
   body: {
@@ -45,6 +53,7 @@ export const sourcesPart = (
       ...(clarification ? { clarification } : {}),
       ...(extra.filtersApplied?.length ? { filtersApplied: extra.filtersApplied } : {}),
       ...(extra.insufficient === undefined ? {} : { insufficient: extra.insufficient }),
+      ...(extra.excerptsRead ? { excerptsRead: extra.excerptsRead } : {}),
       ...(extra.executionMetadata === undefined
         ? {}
         : { executionMetadata: extra.executionMetadata }),

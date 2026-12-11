@@ -5,6 +5,7 @@ import {
   cellarMaxTextBytes,
   cellarListing,
   cellarNarrowing,
+  cellarReaderVersion,
   cellarSourceSpec,
   type CellarFetch,
   type CellarRecord,
@@ -12,6 +13,8 @@ import {
   withoutInlineImages,
 } from './cellar.js';
 import { hostPacer } from './host-pacer.js';
+import { ConversionPending } from './converter.js';
+import { keptPageConverter } from './kept-page.test-utils.js';
 import { metadataHash, planRun, type ListedDocument } from './document-records.js';
 import { knowledgeListingOf, pipelineSpec, sourceOf } from './pipeline-sources.js';
 import { memoryListingProgress, type ListingProgress } from './listing-progress.js';
@@ -215,8 +218,9 @@ const fakeCellar = (fake: FakeCellar) => {
       const kept = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
       return json(200, { results: { bindings: kept } });
     }
-    const celex = url.slice(url.lastIndexOf('/') + 1);
-    const text = fake.texts?.[celex];
+    // CELLAR answers 404 to a CELEX whose brackets or slashes are not percent-encoded.
+    const segment = url.slice(url.lastIndexOf('/') + 1);
+    const text = /[()]/.test(segment) ? undefined : fake.texts?.[decodeURIComponent(segment)];
     if (!text)
       return { status: 404, headers: { get: () => null }, text: async () => '', body: null };
     const chunks = (text.chunks ?? [text.body ?? '']).map((c) => new TextEncoder().encode(c));
@@ -635,6 +639,106 @@ describe('the cellar listing', () => {
     expect(recitals.texts[0]).toContain('The purpose.');
   });
 
+  it('a document of the EFTA sector E is read like any act', async () => {
+    // The EFTA Surveillance Authority's and the EFTA Court's documents have CELEX numbers starting with E.
+    const efta: FakeWork = { ...beefDecision, celex: 'E2004G0001', title: 'EFTA decision' };
+    const { listed, access } = await listAll({
+      works: [efta],
+      texts: { [efta.celex]: { body: ojAct({ '1': 'EFTA States shall act.' }) } },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, efta.celex).record,
+    );
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('EFTA States shall act.');
+  });
+
+  it('a CELEX with a bracketed suffix is fetched from CELLAR with its brackets percent-encoded', async () => {
+    const corrigendum: FakeWork = { ...beefDecision, celex: '32012D0281(01)', title: 'Decision' };
+    const { listed, access, sent } = await listAll({
+      works: [corrigendum],
+      texts: { [corrigendum.celex]: { body: ojAct({ '1': 'The bracketed act applies.' }) } },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, corrigendum.celex).record,
+    );
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('The bracketed act applies.');
+    expect(sent.map((s) => s.url)).toContain(
+      'https://publications.europa.eu/resource/celex/32012D0281%2801%29',
+    );
+  });
+
+  it('a CELEX with slashes is accepted and fetched with its slashes percent-encoded', async () => {
+    const ksg: FakeWork = { ...beefDecision, celex: '11979H/DEC/KSG', title: 'ECSC decision' };
+    const { listed, access, sent } = await listAll({
+      works: [ksg],
+      texts: { [ksg.celex]: { body: ojAct({ '1': 'Coal and steel shall be traded.' }) } },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, ksg.celex).record,
+    );
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('Coal and steel shall be traded.');
+    expect(sent.map((s) => s.url)).toContain(
+      'https://publications.europa.eu/resource/celex/11979H%2FDEC%2FKSG',
+    );
+  });
+
+  it('a document whose CELEX has a slash gets a file name with no slash', async () => {
+    const ksg: FakeWork = { ...beefDecision, celex: '11985I/DEC/CEE/EUR', title: 'Decision' };
+    const { listed, access } = await listAll({
+      works: [ksg],
+      texts: { [ksg.celex]: { body: ojAct({ '1': 'It applies.' }) } },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, ksg.celex).record,
+    );
+    expect(doc.name).toBe('11985I_DEC_CEE_EUR.xhtml');
+  });
+
+  it('every cellar record carries the reader version in its listing, never in its fields', async () => {
+    const amended: FakeWork = {
+      ...aiAct,
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
+    };
+    const { listed, complete } = await listAll({ works: [amended, beefDecision] });
+    expect(listed.length).toBe(3);
+    for (const doc of listed) {
+      expect(doc.metadata.reader).toBe(cellarReaderVersion);
+      expect(doc.record).not.toHaveProperty('reader');
+      expect((doc.record as unknown as CellarRecord).fields).not.toHaveProperty('reader');
+    }
+    // A record a reader before this one stored or skipped is read once more.
+    const earlier = listed.map((d) => {
+      const metadata = { ...d.metadata };
+      delete metadata.reader;
+      return { ...owned(d), metadataHash: metadataHash(metadata), state: 'skipped' as const };
+    });
+    const plan = planRun(listed, earlier, { complete, deletes: 'listed' });
+    expect(plan.counts).toEqual({ new: 0, changed: 3, deleted: 0, unchanged: 0 });
+  });
+
+  it('a record that is not a cellar document is refused naming the field that is wrong, never its value', async () => {
+    const { listed, access } = await listAll({ works: [beefDecision] });
+    const record = recordOf(listed, beefDecision.celex).record;
+    const load = (changed: Record<string, unknown>) =>
+      cellarListing(spec(), { access, signal }).load({ ...record, ...changed });
+    await expect(load({ celex: '../32019D0001' })).rejects.toMatchObject({
+      name: 'CellarRecordRefused',
+      detail: 'its celex is not a CELEX number',
+    });
+    await expect(load({ part: 'annexes' })).rejects.toMatchObject({
+      detail: 'its part is not whole, articles or recitals',
+    });
+    await expect(load({ title: undefined })).rejects.toMatchObject({ detail: 'it has no title' });
+    await expect(load({ url: undefined })).rejects.toMatchObject({ detail: 'it has no url' });
+    await expect(load({ fields: undefined })).rejects.toMatchObject({ detail: 'it has no fields' });
+    const refused = await load({ celex: '../32019D0001' }).catch((error: unknown) => error);
+    expect(JSON.stringify(refused) + String(refused)).not.toContain('../');
+  });
+
   it('an act is filtered by its type and by a broader EuroVoc subject of its tags', async () => {
     const { listed } = await listAll({ works: [aiAct, beefDecision] });
     const filter = (doc: ListedDocument, type: string, subject: string) => {
@@ -760,6 +864,31 @@ describe('the cellar listing', () => {
     expect(doc.texts[0]).toContain('Beef shall be labelled.');
     expect(sent.map((s) => s.url)).toContain(at.replace('http:', 'https:'));
     expect(sent.map((s) => s.url)).not.toContain(at);
+  });
+
+  it('a page that waits on its parts is fetched once', async () => {
+    const at = 'https://publications.europa.eu/resource/cellar/0a1b.0001.03/DOC_1';
+    const { listed, access, sent } = await listAll({
+      works: [beefDecision],
+      texts: {
+        [beefDecision.celex]: { status: 303, location: at },
+        DOC_1: { body: ojAct({ '1': 'Beef shall be labelled.' }) },
+      },
+    });
+    const record = recordOf(listed, beefDecision.celex).record;
+    const { converter, derive } = keptPageConverter();
+    const listing = cellarListing(spec(), { access, signal, converter });
+    const listedRequests = sent.length;
+
+    // The first index job fetches the act (the 303 and the XHTML) and waits on its parts.
+    await expect(listing.load(record)).rejects.toThrow(ConversionPending);
+    expect(sent.length - listedRequests).toBe(2);
+    derive();
+
+    // The second reads the bytes the first kept: no paced request to CELLAR.
+    const doc = await listing.load(record);
+    expect(sent.length - listedRequests).toBe(2);
+    expect(doc.texts[0]).toContain('Beef shall be labelled.');
   });
 
   it('a redirect to another host is refused', async () => {

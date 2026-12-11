@@ -23,6 +23,7 @@ const reservedFields = new Set([
   'source_origin',
   'source_id',
   'total_chunks',
+  'element_id',
 ]);
 
 const metadataField = z.union([

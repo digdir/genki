@@ -20,6 +20,8 @@ export const catalogErrors = defineNamespace({
     'et datasett i kunnskapsdatabasen fylles av én pipeline til medeiere er bygget; det har {pipelines}',
   knowledgeChunking:
     'oppdeling endres gjennom en ny generasjon, som ikke er bygget ennå; datasettets generasjon beholder oppdelingen den ble fylt med',
+  partsChunkingOffKnowledge:
+    'oppdeling fra konverteringen krever et datasett i kunnskapsdatabasen, der konverteringen lagres',
   knowledgeSourceKind:
     'en kilde av typen {kind} kan ikke fylle et datasett i kunnskapsdatabasen ennå',
   knowledgeBusy: 'kunnskapsserveren er opptatt, prøv igjen',
@@ -129,6 +131,9 @@ export const catalogErrors = defineNamespace({
   blockRefSettingNumber: 'innstillingen {key} for {ref} må være et tall',
   blockRefSettingMin: 'innstillingen {key} for {ref} må være minst {minimum}',
   blockRefSettingMax: 'innstillingen {key} for {ref} må være høyst {maximum}',
+  blockRefNoText: '{ref} har ingen tekst {key}',
+  blockRefSettingAddress:
+    'innstillingen {key} for {ref} må være en https-adresse eller en sti på nettstedet',
   hostedServiceOwnBlock:
     'utformingen til tjenesten har vertens eget designelement ({block}), som genkis assistentvert ikke tegner',
   noSuchClient: 'klienten finnes ikke',
@@ -788,6 +793,7 @@ export const demoErrors = defineNamespace({
   demoStillTrue: 'still er true eller utelatt',
   demoUnknownScreen: 'ikke en kjent skjerm i appen demoen viser',
   demoCueUnsaid: 'et stikkord er et ord steget sier',
+  demoCueUnsaidNamed: 'et stikkord er et ord steget sier, og {cue} er ikke det',
   demoClaimSource: 'en påstand trenger en kilde',
   directorNotAScene: 'ikke en scene i demoen',
   directorNotSetUp: 'demoregissøren er ikke satt opp',

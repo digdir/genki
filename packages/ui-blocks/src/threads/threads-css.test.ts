@@ -96,6 +96,36 @@ describe('the Threads styles', () => {
     expect(wrapped).toContain('white-space: normal');
   });
 
+  it('cut the hover box’s title after --genai-threads-overlay-title-lines, four by default, so a long title cannot cover the list (kunnskapsassistenten #289)', () => {
+    const title = ruleFor('.uib-threads-overlay-title');
+    expect(title).toContain('display: -webkit-box');
+    expect(title).toContain('-webkit-box-orient: vertical');
+    expect(title).toContain('-webkit-line-clamp: var(--genai-threads-overlay-title-lines, 4)');
+    expect(title).toContain('overflow: hidden');
+  });
+
+  it('size the design’s box beside its row to a line that reads well, inside the window’s edge (kunnskapsassistenten #289)', () => {
+    const box = ruleFor(".uib-threads[data-variant='nav'] .uib-threads-overlay");
+    // A margin, not a second inset: with both, a list whose direction is not the page's lands at the far edge.
+    expect(box).not.toContain('inset-inline-end');
+    expect(box).toContain(
+      'margin-inline-end: var(--genai-threads-overlay-edge-gap, var(--ds-size-4))',
+    );
+    expect(box).toContain('inline-size: fit-content');
+    expect(box).toContain('max-inline-size: var(--genai-threads-overlay-max-inline-size, 45ch)');
+  });
+
+  it('leave the row’s own focus ring in sight beside the design’s box, which draws none, and keep the ring on the box over a row', () => {
+    expect(
+      ruleFor(
+        ".uib-threads[data-variant='nav'] .uib-threads-thread:focus-visible > .uib-threads-overlay",
+      ),
+    ).toContain('outline-style: none');
+    expect(ruleFor('.uib-threads-thread:focus-visible > .uib-threads-overlay')).toContain(
+      'outline-style: solid',
+    );
+  });
+
   it('stop a row reached by keyboard below the design’s «Ny tråd», not under it (WCAG 2.4.11)', () => {
     const below = ruleFor(
       ".uib-threads[data-variant='nav'] :is(a, button, input, [tabindex]):not(.uib-threads-new)",

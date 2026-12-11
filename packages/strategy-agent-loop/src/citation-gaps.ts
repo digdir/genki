@@ -134,12 +134,17 @@ const numbering = (workspace: Workspace, text: string, quoted: ReadonlySet<numbe
     if (!quoted.has(n) && !numberOf.has(id)) numberOf.set(id, n);
   }
   let next = 1;
+  const written = new Set([...text.matchAll(marker)].map((m) => Number(m[1])));
   for (const n of workspace.citationIndex.keys()) next = Math.max(next, n + 1);
-  for (const m of text.matchAll(marker)) next = Math.max(next, Number(m[1]) + 1);
+  for (const n of written) next = Math.max(next, n + 1);
+  const read = (c: Chunk) => {
+    const n = workspace.excerptNumbers.get(c.chunkId);
+    return n !== undefined && !byNumber.has(n) && !written.has(n) ? n : undefined;
+  };
   const add = (c: Chunk) => {
     const known = numberOf.get(c.chunkId);
     if (known !== undefined) return known;
-    const n = next++;
+    const n = read(c) ?? next++;
     byNumber.set(n, c);
     numberOf.set(c.chunkId, n);
     return n;
@@ -282,10 +287,16 @@ export interface FilledGaps {
   text: string;
   /** Blocks still without a citation after the page rule and the gap call. */
   uncited: number;
+  filled?: number;
+  failed?: string;
 }
 
 /** Every factual block of an excerpt answer gets its own [N]: pages first, then one gap call (#1051). */
-export const citeGaps = async (env: ToolEnvironment, answer: string): Promise<FilledGaps> => {
+export const citeGaps = async (
+  env: ToolEnvironment,
+  answer: string,
+  byModel = true,
+): Promise<FilledGaps> => {
   const { workspace } = env;
   const quoted =
     answer === workspace.quotedText ? new Set(workspace.citationQuotes.keys()) : new Set<number>();
@@ -301,17 +312,21 @@ export const citeGaps = async (env: ToolEnvironment, answer: string): Promise<Fi
     }
   };
   adopt(text);
-  if (gapBlocks(text, workspace.citationIndex).length > 0) {
-    gapCandidates(workspace, numbers);
-    try {
-      const filled = await citeGapsByModel(env, text, numbers);
-      if (filled !== undefined) {
-        text = filled;
-        adopt(text);
-      }
-    } catch (error) {
-      if (env.signal.aborted) throw error;
+  const asked = gapBlocks(text, workspace.citationIndex).length;
+  if (!byModel || asked === 0) return { text, uncited: asked };
+  gapCandidates(workspace, numbers);
+  if (numbers.offered().size === 0) return { text, uncited: asked };
+  let failed: string | undefined;
+  try {
+    const filled = await citeGapsByModel(env, text, numbers);
+    if (filled !== undefined) {
+      text = filled;
+      adopt(text);
     }
+  } catch (error) {
+    if (env.signal.aborted) throw error;
+    failed = error instanceof Error ? error.message : String(error);
   }
-  return { text, uncited: gapBlocks(text, workspace.citationIndex).length };
+  const uncited = gapBlocks(text, workspace.citationIndex).length;
+  return { text, uncited, filled: asked - uncited, ...(failed === undefined ? {} : { failed }) };
 };

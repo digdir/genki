@@ -5,7 +5,7 @@ import {
   type TemplateMax,
   type TemplateNode,
 } from '@genai/contracts/block-template';
-import type { BlockTexts } from '@genai/contracts/blocks';
+import { propDefaults, type BlockProps, type BlockTexts } from '@genai/contracts/blocks';
 import { runtimeSource } from './runtime.js';
 
 export const iconExports: Record<TemplateIcon, string> = {
@@ -36,6 +36,7 @@ export interface ExportableBlock {
     tier?: unknown;
     states?: unknown;
     texts?: BlockTexts;
+    props?: BlockProps;
     template?: BlockTemplate;
   };
 }
@@ -383,7 +384,7 @@ export const exportReact = (block: ExportableBlock): ReactExport | undefined => 
     '  props = {},',
     '  onEvent = () => undefined,',
     `}: ${componentName}Props) => {`,
-    '  const scope0: Scope = { data, props, items: new Map() };',
+    `  const scope0: Scope = { data, props: { ...${literal(propDefaults(spec.props))}, ...props }, items: new Map() };`,
     '  return (',
     '    <div className="uib-declarative">',
     ...indent(chosenLines, 6),

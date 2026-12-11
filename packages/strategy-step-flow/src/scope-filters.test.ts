@@ -1,7 +1,14 @@
 import { textPart } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
 import { chunk, notices, run, steps, stubRetrieval } from './harness.test-utils.js';
-import { knownValues, namedYears, questionScope } from './blocks/scope-filters.js';
+import {
+  knownValues,
+  matchValues,
+  namedYears,
+  questionScope,
+  scopeFilters,
+  scopeLookups,
+} from './blocks/scope-filters.js';
 import type { FlowDocument, FlowDocumentQuery, FlowRetrieval } from './services.js';
 
 const doc = (
@@ -86,7 +93,9 @@ const evaluations = {
 
 const question = 'Hva sier evalueringer 2022 til 2024 om digital veiledning?';
 
-const researchFlow = (limit = 20) =>
+const searchedQuestion = 'Hva sier evalueringer om digital veiledning?';
+
+const researchFlow = (limit = 20, after: unknown[] = []) =>
   steps('scoped', [
     {
       id: 'search',
@@ -105,6 +114,7 @@ const researchFlow = (limit = 20) =>
       },
       params: { limit, ...fields },
     },
+    ...after,
   ]);
 
 const ask = (scope: unknown, text = question) => ({
@@ -144,7 +154,7 @@ describe('plan scope as hard filters', () => {
     await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(evaluations));
 
     expect(retrieval.searched.map((s) => s.queries)).toEqual(
-      [question, ...evaluations.subQuestions].map((q) => [q]),
+      [searchedQuestion, ...evaluations.subQuestions].map((q) => [q]),
     );
     expect(retrieval.calls.some((c) => c.method === 'plan')).toBe(false);
   });
@@ -156,9 +166,41 @@ describe('plan scope as hard filters', () => {
     await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
 
     expect(retrieval.searched.map((s) => s.queries[0])).toEqual([
-      question,
+      searchedQuestion,
       'Hvilke tiltak er evaluert?',
       evaluations.brief,
+    ]);
+  });
+
+  it('leaves the years the filter holds out of every search, so no title rises for naming a year', async () => {
+    const retrieval = corpusRetrieval();
+
+    await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(evaluations));
+
+    expect(retrieval.searched.flatMap((s) => s.queries).join(' ')).not.toMatch(/20\d\d/);
+    expect(retrieval.searched[0]?.filters?.concerned_years).toEqual([2022, 2023, 2024]);
+  });
+
+  it('keeps the years in the search when the scope does not filter on them', async () => {
+    const retrieval = corpusRetrieval();
+    const scope = { ...evaluations, filters: { types: ['Evaluering'] } };
+
+    await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
+
+    expect(retrieval.searched[0]?.queries).toEqual([question]);
+  });
+
+  it('adds the scope term to each sub-question search that does not name it', async () => {
+    const retrieval = corpusRetrieval();
+    const scope = { ...evaluations, term: 'digital veiledning' };
+
+    await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
+
+    expect(retrieval.searched.map((s) => s.queries[0])).toEqual([
+      searchedQuestion,
+      'Hvilke tiltak for digital veiledning er evaluert?',
+      'Hva var effekten for brukerne? digital veiledning',
+      'Hvilke anbefalinger gis? digital veiledning',
     ]);
   });
 
@@ -185,7 +227,11 @@ describe('plan scope as hard filters', () => {
     const notice = notices(out.events).find((n) => n.kind === 'retrieval');
     expect(notice?.filters).toEqual({ types: ['Evaluering'], years: { from: 2022, to: 2024 } });
     expect(notice?.searches).toEqual(
-      [question, ...evaluations.subQuestions].map((query) => ({ query, hits: 4, documents: 4 })),
+      [searchedQuestion, ...evaluations.subQuestions].map((query) => ({
+        query,
+        hits: 4,
+        documents: 4,
+      })),
     );
     expect(notice?.documents).toBe(4);
   });
@@ -315,11 +361,87 @@ describe('scope from the question', () => {
     expect(questionScope('Hva sier evalueringene?', {}, types, now)).toBeUndefined();
   });
 
-  it('maps the words of a plan to the values of the dataset, and drops a word no value matches', () => {
+  it('maps the words of a plan to the values of the dataset, and reports a word no value matches', () => {
     const known = ['Evaluering', 'Årsrapport', 'NAV', 'Utdanningsdirektoratet'];
     expect(knownValues(['evalueringer', 'Nav', 'Ukjent etat'], known)).toEqual([
       'Evaluering',
       'NAV',
+    ]);
+    expect(matchValues(['evalueringer', 'Ukjent etat'], known).unmatched).toEqual(['Ukjent etat']);
+  });
+
+  const kudosOrgs = [
+    'Skatteetaten',
+    'NAV',
+    'Arbeids- og velferdsetaten',
+    'Digdir',
+    'Digitaliseringsdirektoratet',
+    'DSB',
+    'Direktoratet for samfunnssikkerhet og beredskap',
+    'UDI',
+    'SSB',
+  ];
+
+  it('matches «Long name (Short)» on both the long and the short name the dataset knows', () => {
+    expect(
+      matchValues(
+        [
+          'Skatteetaten',
+          'Arbeids- og velferdsetaten (Nav)',
+          'Digitaliseringsdirektoratet (Digdir)',
+        ],
+        kudosOrgs,
+      ),
+    ).toEqual({
+      matched: [
+        'Skatteetaten',
+        'NAV',
+        'Arbeids- og velferdsetaten',
+        'Digdir',
+        'Digitaliseringsdirektoratet',
+      ],
+      unmatched: [],
+    });
+  });
+
+  it('matches the long or the short name alone, whatever the case', () => {
+    expect(knownValues(['arbeids- og velferdsetaten'], kudosOrgs)).toEqual([
+      'Arbeids- og velferdsetaten',
+    ]);
+    expect(knownValues(['Nav'], kudosOrgs)).toEqual(['NAV']);
+    expect(
+      knownValues(['Direktoratet for samfunnssikkerhet og beredskap (DSB)'], kudosOrgs),
+    ).toEqual(['DSB', 'Direktoratet for samfunnssikkerhet og beredskap']);
+  });
+
+  it('matches short acronyms such as Nav, DSB, UDI and SSB', () => {
+    expect(knownValues(['Nav', 'dsb', 'Udi', 'SSB'], kudosOrgs)).toEqual([
+      'NAV',
+      'DSB',
+      'UDI',
+      'SSB',
+    ]);
+    expect(knownValues(['årsrapportene fra DSB'], kudosOrgs)).toEqual(['DSB']);
+  });
+
+  it('keeps an asked value the dataset does not know out of the hard filter and searches it without one', () => {
+    const scoped = scopeFilters(
+      {
+        filters: {
+          types: ['Årsrapport'],
+          orgs: ['Skatteetaten', 'Digdir'],
+          unmatched: { orgs: ['Ukjent etat'] },
+        },
+      },
+      fields,
+      new Date('2026-12-09T10:00:00Z'),
+    );
+
+    expect(scoped?.unmatched).toEqual({ types: [], orgs: ['Ukjent etat'] });
+    expect(scoped && scopeLookups(scoped)).toEqual([
+      { type: ['Årsrapport'], orgs_short: ['Skatteetaten', 'Digdir'] },
+      { type: ['Årsrapport'], orgs_long: ['Skatteetaten', 'Digdir'] },
+      { type: ['Årsrapport'] },
     ]);
   });
 
@@ -343,6 +465,117 @@ describe('scope from the question', () => {
     expect(retrieval.searched[0]?.filters).toEqual({ type: ['Evaluering'], orgs_short: ['NAV'] });
     const found = (documentsNotice(out.events)?.documents as { id: string }[]).map((d) => d.id);
     expect(found.toSorted()).toEqual(['nav21', 'nav23', 'nav25']);
+  });
+
+  const withFacets = (retrieval: ReturnType<typeof corpusRetrieval>) => {
+    const backend = retrieval.factory();
+    backend.facets = async (asked) =>
+      Object.fromEntries(
+        asked.map((f) => [
+          f,
+          [...new Set(corpus.flatMap((d) => valuesOf(d, f)))].map((value) => ({ value, count: 1 })),
+        ]),
+      );
+    return retrieval;
+  };
+
+  it('finds the documents of an agency the plan names as «Long name (Short)»', async () => {
+    const retrieval = withFacets(corpusRetrieval());
+    const scope = {
+      ...evaluations,
+      filters: { types: ['Evaluering'], orgs: ['Arbeids- og velferdsetaten (Nav)'] },
+    };
+
+    const out = await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
+
+    const found = (documentsNotice(out.events)?.documents as { id: string }[]).map((d) => d.id);
+    expect(found.toSorted()).toEqual(['nav21', 'nav23', 'nav25']);
+    expect(notices(out.events).find((n) => n.kind === 'retrieval')?.filters).toEqual({
+      types: ['Evaluering'],
+      orgs: ['NAV', 'Arbeids- og velferdsetaten'],
+    });
+  });
+
+  it('never drops an asked agency the dataset does not know: it is searched without the filter, reported, and the answer told not to call it missing', async () => {
+    const retrieval = withFacets(corpusRetrieval());
+    const scope = {
+      ...evaluations,
+      filters: { types: ['Evaluering'], orgs: ['Utdanningsdirektoratet (Udir)', 'Ukjent etat'] },
+    };
+    const withNote = researchFlow(20, [
+      { id: 'say', block: 'answer@1', input: { text: '{{find.note}}' } },
+    ]);
+
+    const out = await run({ flows: [withNote], entry: 'scoped@1', retrieval }, ask(scope));
+
+    expect(
+      retrieval.searched.some(
+        (s) => s.filters && !('orgs_short' in s.filters) && !('orgs_long' in s.filters),
+      ),
+    ).toBe(true);
+    const retrieved = notices(out.events).find((n) => n.kind === 'retrieval');
+    expect(retrieved?.filters).toEqual({
+      types: ['Evaluering'],
+      orgs: ['Udir', 'Utdanningsdirektoratet'],
+    });
+    expect(retrieved?.unmatched).toEqual(['Ukjent etat']);
+    const listedDocs = documentsNotice(out.events);
+    expect(listedDocs?.unmatched).toEqual(['Ukjent etat']);
+    expect(listedDocs?.selection).toEqual({
+      type: ['Evaluering'],
+      orgs_long: ['Utdanningsdirektoratet'],
+      orgs_short: ['Udir'],
+    });
+    expect(JSON.stringify(out.result)).toContain(
+      'Ukjent etat matched no value in the dataset, so the search for it ran without that filter. Do not say the sources lack it',
+    );
+  });
+
+  it('keeps the known agencies first beside an unknown one, and adds only the documents that name the unknown one', async () => {
+    const retrieval = withFacets(corpusRetrieval(['nav23', 'difi22', 'mentor23', 'udir24']));
+    const scope = {
+      ...evaluations,
+      filters: { types: ['Evaluering'], orgs: ['Difi', 'Skolen'] },
+    };
+
+    const out = await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
+
+    const found = (documentsNotice(out.events)?.documents as { id: string }[]).map((d) => d.id);
+    expect(found).toEqual(['difi22', 'udir24']);
+  });
+
+  it('with only unknown agencies, keeps the documents that name them when any does', async () => {
+    const retrieval = withFacets(corpusRetrieval());
+    const scope = { ...evaluations, filters: { types: ['Evaluering'], orgs: ['Skolen'] } };
+
+    const out = await run({ flows: [researchFlow()], entry: 'scoped@1', retrieval }, ask(scope));
+
+    const found = (documentsNotice(out.events)?.documents as { id: string }[]).map((d) => d.id);
+    expect(found).toEqual(['udir24']);
+  });
+
+  it('matches an agency the dataset stores as its acronym followed by its long name, such as «NAV Arbeids- og velferdsetaten»', () => {
+    const known = ['NAV Arbeids- og velferdsetaten', 'Skatteetaten'];
+
+    expect(knownValues(['NAV'], known)).toEqual(['NAV Arbeids- og velferdsetaten']);
+    expect(knownValues(['Arbeids- og velferdsetaten'], known)).toEqual([
+      'NAV Arbeids- og velferdsetaten',
+    ]);
+    expect(knownValues(['Skatteetatens'], known)).toEqual(['Skatteetaten']);
+  });
+
+  it('matches an everyday agency name such as «Lånekassen» or «Husbanken» to the longer name the dataset knows', () => {
+    const known = [
+      'Statens lånekasse for utdanning',
+      'Den norske stats husbank',
+      'Norges Bank',
+      'Skatteetaten',
+    ];
+
+    expect(matchValues(['Lånekassen', 'Husbanken', 'Banken'], known)).toEqual({
+      matched: ['Statens lånekasse for utdanning', 'Den norske stats husbank'],
+      unmatched: ['Banken'],
+    });
   });
 
   it('takes the filters from the question when the plan names none', async () => {

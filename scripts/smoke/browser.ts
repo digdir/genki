@@ -21,33 +21,27 @@ const settle = 30_000;
 export const screenFile = (app: string, path: string) =>
   `${app}-${path.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'home'}`;
 
-export const publishedVersionOf = (values: string[]) =>
-  values
-    .filter((v) => /^\d+$/.test(v))
-    .sort((a, b) => Number(b) - Number(a))
-    .at(0);
+export const playgroundPath = (service: string) =>
+  `#/playground?${new URLSearchParams({ service, edition: 'live' })}`;
 
 export const playgroundRun = (question: string) => async (page: Page) => {
-  await page
-    .getByRole('button', { name: /^(Endre oppsett|Change setup)$/ })
-    .first()
-    .click();
-  const picker = page.locator('select[id$="-ver"]').first();
-  await picker.waitFor({ timeout: settle }).catch(() => {
-    throw new Error('the playground setup shows no version picker for the smoke service');
+  const inUse = page.getByRole('radio', { name: /^(I bruk|In use)$/ }).first();
+  await inUse.waitFor({ state: 'attached', timeout: settle }).catch(() => {
+    throw new Error('the playground shows no I bruk edition, so the smoke service is not in it');
   });
-  const published = publishedVersionOf(
-    await picker.locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value)),
-  );
-  if (!published) throw new Error('the smoke service has no published version in the playground');
-  await picker.selectOption(published);
-  await page.getByRole('button', { name: /^(Bruk oppsettet|Use the setup)$/ }).click();
+  if (await inUse.isDisabled())
+    throw new Error('the smoke service has no published version in the playground');
+  if (!(await inUse.isChecked())) await inUse.check({ force: true });
   const form = page
     .locator('form')
     .filter({ has: page.locator('textarea') })
     .last();
   await form.locator('textarea').fill(question);
-  await form.getByRole('button', { name: 'Send' }).click();
+  const send = form.locator('button[type="submit"]:not([aria-disabled="true"])');
+  await send.waitFor({ timeout: settle }).catch(() => {
+    throw new Error('Send stayed off, so the playground did not load the published smoke service');
+  });
+  await send.click();
   await page
     .waitForResponse((r) => r.url().includes('/playground/runs'), { timeout: 150_000 })
     .catch(() => undefined);

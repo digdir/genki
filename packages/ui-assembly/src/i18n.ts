@@ -54,6 +54,7 @@ const nbAssembly = defineNamespace({
   corpusChanged: 'Byttet til {corpus}. Du har fått en ny tråd, og filteret er tømt.',
   tabTitle: '{page} – {assistant}',
   aboutDocument: 'Om «{title}»: {question}',
+  planStarted: 'Start planen',
   filterTooLarge: '{field}: for mange er valgt. Velg høyst {max}, eller alle unntatt høyst {max}.',
   // What a host that only tries the assistant says in place of sending (`useLogOnly`).
   logOnlyFeedback: 'Ville sendt tilbakemelding: {rating}. Ikke sendt i forhåndsvisningen.',
@@ -74,6 +75,14 @@ const nbAssembly = defineNamespace({
   stepRerankResults: 'Valgte ut det som svarer på spørsmålet',
   stepReportGaps: 'Det jeg ikke fant',
   stepGenerateResponse: 'Skrev svaret',
+  stepOutOfTime: 'Tiden gikk ut',
+  stepCheckSkipped: 'Hoppet over kontrollen, tiden var ute',
+  stepClaimsRemoved: 'Fjernet påstander kildene ikke støtter',
+  stepDraftDiscarded: 'Forkastet et utkast',
+  stepAnswerCut: 'Svaret ble kuttet',
+  stepReadFailed: 'Noe kunne ikke leses',
+  memorySaveFailed: 'Endringen ble ikke lagret. Prøv igjen.',
+  memoryLoadFailed: 'Fikk ikke hentet det nyeste. Viser det vi hadde.',
 });
 
 const enAssembly = {
@@ -119,6 +128,7 @@ const enAssembly = {
   corpusChanged: 'Switched to {corpus}. You have a new thread, and the filter is cleared.',
   tabTitle: '{page} – {assistant}',
   aboutDocument: 'About “{title}”: {question}',
+  planStarted: 'Start the plan',
   filterTooLarge: '{field}: too many are selected. Select at most {max}, or all but at most {max}.',
   logOnlyFeedback: 'Would have sent feedback: {rating}. Not sent in the preview.',
   logOnlyFeedbackReasons:
@@ -138,6 +148,14 @@ const enAssembly = {
   stepRerankResults: 'Picked what answers the question',
   stepReportGaps: 'What I did not find',
   stepGenerateResponse: 'Wrote the answer',
+  stepOutOfTime: 'Ran out of time',
+  stepCheckSkipped: 'Skipped the check, out of time',
+  stepClaimsRemoved: 'Removed claims the sources do not support',
+  stepDraftDiscarded: 'Discarded a draft',
+  stepAnswerCut: 'The answer was cut short',
+  stepReadFailed: 'Some of it could not be read',
+  memorySaveFailed: 'The change was not saved. Try again.',
+  memoryLoadFailed: 'Could not get the latest. Showing what we had.',
 } satisfies Translation<typeof nbAssembly>;
 
 export const nb = defineCatalogue({ ...uiBlocksNb, assembly: nbAssembly });

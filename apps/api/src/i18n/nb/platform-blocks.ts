@@ -83,6 +83,9 @@ export const platformBlocks = defineNamespace({
     'Kaller en gjennomgått type modellkall på en av modellene til tjenesten, med verdier fra flyten. Kallet følger rammene til tjenesten og blir maskert, målt og logget.',
   blockCellCheckName: 'Sjekk cellene mot kildene',
   blockCellCheckDescription: 'Tømmer en tabellcelle som utdragene den bygger på ikke støtter.',
+  blockEntityTableName: 'Lag tabell per virksomhet',
+  blockEntityTableDescription:
+    'Setter sammen én rad per virksomhet fra en løkke over virksomhetene, og sier hva som ikke er oppgitt eller ikke ble lest.',
   blockResearchFigureName: 'Lag figur med kilder',
   blockResearchFigureDescription: 'Viser en uthentet tabell som figur, med kilden til hver celle.',
   blockPlanName: 'Lag en plan',

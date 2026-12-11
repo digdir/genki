@@ -44,7 +44,7 @@ import {
 } from '@genai/strategy-agent-loop';
 import { guardStrategy } from '@genai/guardrails';
 import { builtinBlocks, createStepFlow, planLead } from '@genai/strategy-step-flow';
-import { costMeter, guardedResult, withGuarantees } from './guarantees.js';
+import { costMeter, guardedResult, heldBackBy, withGuarantees } from './guarantees.js';
 
 const tenant = '991825827';
 const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant };
@@ -724,6 +724,26 @@ describe('guarantees on the final answer', () => {
     expect(out.notices[0]?.data).toMatchObject({ guarantee: 'citations@1', status: 'refused' });
   });
 
+  it('an answer the citations guarantee would refuse counts as held back, a cited one does not', async () => {
+    const heldBack = heldBackBy({ flows: () => technique });
+    const ctx = { tenant } as unknown as InvocationContext;
+    const config = { strategy: { flow: 'answers@1' } };
+
+    expect(await heldBack(ctx, config, [textPart('Fristen er 1. mars.'), sources(['c1'])])).toBe(
+      true,
+    );
+    expect(
+      await heldBack(ctx, config, [
+        {
+          ...textPart('Fristen er 1. mars [1].'),
+          meta: { citations: [{ index: 1, chunkId: 'c1' }] },
+        },
+        sources(['c1']),
+      ]),
+    ).toBe(false);
+    expect(await heldBack(ctx, {}, [textPart('Fristen er 1. mars.')])).toBe(false);
+  });
+
   it('a citation to a source the answer does not carry is removed', () => {
     const out = guardedResult(
       [
@@ -782,6 +802,29 @@ describe('guarantees on the final answer', () => {
       textPart('Jeg fant ikke kilder som støtter et svar, så jeg svarer ikke på dette.'),
     ]);
     expect(out.notices[0]?.data).toMatchObject({ status: 'refused', reason: 'uncited' });
+  });
+
+  it('an answer held back after the agent read sources says it could not tie the answer to them, not that it found none', () => {
+    const read: Part = {
+      mime: SOURCES_MIME,
+      body: { kind: 'json', json: { sources: [], excerptsRead: 7 } },
+    };
+    const out = guardedResult([textPart('Fristen er 1. mars.'), read], bound);
+
+    expect(out.parts).toEqual([
+      textPart(
+        'Jeg fant kilder, men klarte ikke å knytte svaret til dem, så jeg holder det tilbake. Spør gjerne igjen.',
+      ),
+    ]);
+    expect(out.notices[0]?.data).toMatchObject({ status: 'refused', reason: 'uncited' });
+  });
+
+  it('an answer held back when nothing was read still says no sources support an answer', () => {
+    const out = guardedResult([textPart('Fristen er 1. mars.'), sources([])], bound);
+
+    expect(out.parts).toEqual([
+      textPart('Jeg fant ikke kilder som støtter et svar, så jeg svarer ikke på dette.'),
+    ]);
   });
 
   it('an answer with no sources part is judged as one with no sources, not let through', () => {

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { stringify } from 'yaml';
 import { parseTestSet, type Split, type TestSet } from './schema.js';
 
@@ -127,7 +127,7 @@ export const sampleCandidates = async (
 };
 
 export const splitFor = (id: string): Split => {
-  const bucket = createHash('sha256').update(id).digest().readUInt32BE(0) % 100;
+  const bucket = hasher('content').update(id).digest().readUInt32BE(0) % 100;
   return bucket < 60 ? 'train' : bucket < 80 ? 'validation' : 'holdout';
 };
 

@@ -8,7 +8,6 @@ import '../../test-utils';
 import { translator } from '../../i18n';
 import { RightsProvider } from '../../Shell';
 import { ServiceChannels } from './Channels';
-import { ServiceNav, ServiceSubNav } from './ServiceNav';
 import { describeProblem } from './publish';
 import { sectionLabels } from './sections';
 
@@ -17,28 +16,6 @@ afterEach(cleanup);
 const api = createApiClient({ baseUrl: '/api', fetch: mockFetch(), token: () => 'test' });
 
 describe('service pages in English', () => {
-  it('names the navigation and sections in English', () => {
-    render(
-      inEnglish(
-        <>
-          <ServiceNav
-            id="klarsprak"
-            sections={['overview', 'versions', 'channels', 'log']}
-            current="log"
-          />
-          <ServiceSubNav id="klarsprak" sections={['overview', 'channels', 'log']} current="log" />
-        </>,
-      ),
-    );
-    const nav = screen.getByRole('tablist', { name: /^Tabs for/ });
-    expect(within(nav).getByText('Overview')).toBeTruthy();
-    expect(within(nav).getByText('Technical')).toBeTruthy();
-    expect(within(nav).getByText('History')).toBeTruthy();
-    const sub = screen.getByRole('tablist', { name: 'Technical' });
-    expect(within(sub).getByText('Log')).toBeTruthy();
-    expect(within(nav).queryByText('Advanced settings')).toBeNull();
-  });
-
   it('labels every section in both languages', () => {
     const en = translator('en');
     for (const [section, key] of Object.entries(sectionLabels))

@@ -16,6 +16,7 @@ export type RailPane = 'try' | 'ask';
 export interface DatasetOption {
   id: string;
   name: string;
+  description?: string;
   shared: boolean;
   documents: number | null;
   updatedAt: string | null;
@@ -66,6 +67,7 @@ export interface ServiceV3Value {
   inUse: ServiceDefinition | undefined;
   inUseFiles: Record<string, string>;
   inUseVersion: number | undefined;
+  operationSteps?: boolean;
   draftRevision: number;
   changes: DraftChange[];
   changeNames: ChangeNames;

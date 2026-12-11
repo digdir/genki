@@ -32,6 +32,8 @@ export const datasets = {
   tabSettings: 'Settings',
   tabEngine: 'Engine switch',
   tabHistory: 'History',
+  fieldName: 'Name',
+  fieldDescription: 'Description',
   facts: 'Facts',
   factOwner: 'Owner',
   factEngine: 'Search engine',

@@ -12,6 +12,7 @@ import {
   doclingIdentity,
   doclingPages,
   doclingParts,
+  failedStep,
   FileUnreachable,
   knowledgeListingOf,
   onePage,
@@ -92,10 +93,12 @@ import {
 } from '@genai/providers-postgres';
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { nothingSearchableMessage } from './heavy-work.js';
 import { givingWayMs, knowledgeWork, replacementRuns } from './knowledge-handlers.js';
+import { runProgress, type RunProgress } from './run-progress.js';
 import { conversionRunJobs } from './knowledge-jobs.js';
+import { partsOfUpload } from './upload-convert.js';
 
 const ORG = '991825827';
 const OTHER_ORG = '974760673';
@@ -257,6 +260,9 @@ interface ScenarioOptions {
   htmlPartsMaxBytes?: number;
   /** Wraps the worker's document records, such as to write a record again during a job. */
   records?: (records: DocumentRecords) => DocumentRecords;
+  /** Told, at each load, what the job's converter gives as the page its first fetch kept (issue 1376). */
+  keptAtLoad?: (kept: Uint8Array | undefined) => void;
+  progress?: RunProgress;
 }
 
 /** A folder dataset on the knowledge database whose worker stores conversions. */
@@ -323,6 +329,7 @@ const scenario = async (options: ScenarioOptions = {}) => {
     conversions,
     converter,
     ...(options.nativeOutputs ? { nativeOutputs: options.nativeOutputs } : {}),
+    ...(options.progress ? { progress: options.progress } : {}),
     ...(options.pdfLayout ? { pdfLayout: options.pdfLayout } : {}),
     ...(options.htmlPartsMaxBytes ? { htmlPartsMaxBytes: options.htmlPartsMaxBytes } : {}),
     ...(options.log ? { log: options.log } : {}),
@@ -360,6 +367,17 @@ const scenario = async (options: ScenarioOptions = {}) => {
         Object.assign(listing, {
           documents: async function* () {
             for await (const doc of documents()) yield { ...doc, files: [] };
+          },
+        });
+      }
+      const keptAtLoad = options.keptAtLoad;
+      if (keptAtLoad) {
+        // As a source that fetches its pages asks before it fetches (issue 1376).
+        const load = listing.load.bind(listing);
+        Object.assign(listing, {
+          load: async (record: Record<string, unknown>) => {
+            keptAtLoad(await c?.kept?.());
+            return load(record);
           },
         });
       }
@@ -1063,6 +1081,23 @@ describe('stored conversions', () => {
       handler(s.work.knowledge, 'knowledge.convert')(job('knowledge.convert', sent[0]?.data ?? {})),
     ).rejects.toThrow(/failed: TypeError ← ECONNRESET$/);
     expect(await stored(await sha(pdf))).toEqual([]);
+  }, 60_000);
+
+  it('a convert job whose fetch fails names the step fetch, not convert', async () => {
+    await clearConvertJobs();
+    const s = await scenario({
+      fetchError: () =>
+        Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }),
+    });
+    const pdf = reportOf('steg');
+    await s.file('steg.pdf', pdf);
+    const { sent } = await ingest(s);
+
+    const error = await handler(
+      s.work.knowledge,
+      'knowledge.convert',
+    )(job('knowledge.convert', sent[0]?.data ?? {})).catch((e: unknown) => e);
+    expect(failedStep(error)).toBe('fetch');
   }, 60_000);
 
   it("names each cause's code in a failed convert job's error, never its message", async () => {
@@ -4949,6 +4984,7 @@ describe('parts chunking (issue 635)', () => {
         { converter: 'docling', derivation: 'docling-parts', version: 1 },
         { converter: 'text-layer', derivation: 'text-layer-parts', version: 1 },
         { converter: 'html', derivation: 'html-parts', version: 1 },
+        { converter: 'markdown', derivation: 'markdown-parts', version: 1 },
       ],
     });
   }, 60_000);
@@ -5131,6 +5167,60 @@ describe('HTML parts (issue 1306)', () => {
     ]);
   }, 60_000);
 
+  it("the converter gives the job after a page's parts wait the bytes its first fetch kept, and the progress line counts both jobs", async () => {
+    await clearConvertJobs();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const lines: Record<string, unknown>[] = [];
+    const progress = runProgress((msg, fields) => lines.push({ msg, ...fields }));
+    const kept: (string | undefined)[] = [];
+    try {
+      const s = await htmlScenario({
+        progress,
+        keptAtLoad: (bytes) => kept.push(bytes && new TextDecoder().decode(bytes)),
+      });
+      const bytes = page(randomBytes(6).toString('hex'));
+      await s.file('veileder.html', bytes);
+      const { run } = await ingest(s);
+      await work(s);
+
+      // Only the job after the parts wait is given the kept page.
+      expect(kept).toEqual([undefined, new TextDecoder().decode(bytes)]);
+      expect(await chunks(s.generation)).not.toEqual([]);
+      vi.advanceTimersByTime(60_000);
+      expect(lines).toEqual([
+        expect.objectContaining({
+          msg: 'knowledge run progress',
+          run,
+          stored: 1,
+          jobs: 2,
+          waiting: 1,
+          kept: 1,
+        }),
+      ]);
+    } finally {
+      progress.stop();
+      vi.useRealTimers();
+    }
+  }, 60_000);
+
+  it('a record the generation already holds is fetched, never read from its kept page', async () => {
+    await clearConvertJobs();
+    const kept: (Uint8Array | undefined)[] = [];
+    const s = await htmlScenario({ keptAtLoad: (bytes) => kept.push(bytes) });
+    await s.file('veileder.html', page(randomBytes(6).toString('hex')));
+    const { sent } = await ingest(s);
+    await work(s);
+    expect(kept.filter(Boolean)).toHaveLength(1);
+
+    // Run again at the same change, as a website's weekly re-check does: the page is fetched.
+    const index = sent.find((j) => j.queue === knowledgeIndexQueue.name);
+    await handler(
+      s.work.knowledge,
+      knowledgeIndexQueue.name,
+    )(job(knowledgeIndexQueue.name, index?.data as never));
+    expect(kept.at(-1)).toBeUndefined();
+  }, 60_000);
+
   it("a page that changes between loads gets parts from the first fetch's bytes", async () => {
     await clearConvertJobs();
     const s = await htmlScenario();
@@ -5209,7 +5299,7 @@ describe('HTML parts (issue 1306)', () => {
     expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
   }, 60_000);
 
-  it('an HTML file whose parts are refused is chunked with the heading split from its text', async () => {
+  it('an HTML file whose parts are refused is cut from the markdown parts of its text', async () => {
     await clearConvertJobs();
     const s = await htmlScenario({ htmlPartsMaxBytes: 100 });
     const bytes = page(randomBytes(6).toString('hex'));
@@ -5224,7 +5314,11 @@ describe('HTML parts (issue 1306)', () => {
     const written = await sectionChunks(s.generation);
     expect(written.map((c) => c.text).join('\n')).toContain('Første versjon om ansvar.');
     expect(written.every((c) => c.conversion === null)).toBe(true);
-    expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
+    // Read as text, its markdown is cut by its headings where the recipe names markdown-parts (#1524).
+    expect(written.map((c) => c.heading_path.slice(1))).toContainEqual(['Ansvar']);
+    const report = (await runRecords.find(run))?.report;
+    expect(report).toMatchObject({ 'parts.markdown-parts': 1 });
+    expect(report).not.toHaveProperty('fallback.header-based');
   }, 60_000);
 
   it('an HTML file listed before gets parts in a new parts generation, with no change in its bytes', async () => {
@@ -5431,6 +5525,30 @@ describe('Word parts (issue 1277)', () => {
     // A section is cited by its heading: no chunk of a Word file has a page.
     expect(written.map((c) => c.page_from)).toEqual([null, null]);
     expect((await runRecords.find(run))?.report).toMatchObject({ 'parts.docx-parts': 1 });
+  }, 60_000);
+
+  it('a Word file gets the same parts in a dataset as in a chat and in Mine dokumenter', async () => {
+    await clearConvertJobs();
+    const s = await wordScenario();
+    const bytes = report(randomBytes(6).toString('hex'));
+    await s.file('tilskudd.docx', bytes);
+
+    await ingest(s);
+    await drain(s);
+
+    const stored = await conversions.find(await sha(bytes), docxOnly);
+    expect(stored?.units?.length).toBeGreaterThan(0);
+    // A chat file (upload.convert) and a kept document (kept.read) both make their parts here.
+    const upload = await partsOfUpload(
+      {},
+      {
+        bytes,
+        mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      },
+      () => undefined,
+    );
+    expect(upload?.derivation).toEqual(docxPartsDerivation);
+    expect(upload?.units).toEqual(stored?.units);
   }, 60_000);
 
   it('a generation whose recipe does not name docx-parts keeps the heading split for a Word file', async () => {

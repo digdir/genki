@@ -46,7 +46,7 @@ These routes let your own logic run outside the platform, with the platform's id
   default: { text: 'Saksarkivet svarte ikke.', json: null, parts: [], sources: [] }
 ```
 
-Later steps read `{{sok.text}}`, `{{sok.json.<field>}}`, `{{sok.parts}}` and `{{sok.sources}}`. If the step is the last one, its parts become the answer. `onError` works as for other steps; a tool that reports an error counts as a failure. The call shows in **Hva skjedde** with the argument names, not the values.
+Later steps read `{{sok.text}}`, `{{sok.json.<field>}}`, `{{sok.parts}}` and `{{sok.sources}}`. `{{sok.chunks}}` holds the same sources in the shape `answer@1` takes as `chunks`: a data tool's lookup is the same «Oppslag» source the agent loop lists, with its title, text, credit and link, in the service's first language. If the step is the last one, its parts become the answer. `onError` works as for other steps; a tool that reports an error counts as a failure. The call shows in **Hva skjedde** with the argument names, not the values.
 
 Try it in the portal: Arbeidsflyter, add a step, choose **Kall et verktøy**. A complete example is `packages/definitions/examples/saksoppslag-flyt.yaml` with the service `saksoppslag.yaml`.
 

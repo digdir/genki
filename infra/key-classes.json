@@ -1,0 +1,115 @@
+{
+  "vault": "genai-test-kv-q63pldec6l",
+  "resourceGroup": "rg-genki-test-weu",
+  "classes": {
+    "content-master-key": { "maxAgeDays": 365 },
+    "hmac-key": { "maxAgeDays": 365 },
+    "provider-api-key": { "maxAgeDays": 180 },
+    "maskinporten-client-key": { "maxAgeDays": 365 },
+    "other": { "maxAgeDays": 365 }
+  },
+  "secrets": [
+    {
+      "pattern": "^content-master-key(-[0-9]+)?$",
+      "class": "content-master-key",
+      "rotation": "rewrap"
+    },
+    {
+      "name": "docling-api-key",
+      "class": "hmac-key",
+      "rotation": "new-version",
+      "readers": ["genai-test-worker", "genai-test-docling"]
+    },
+    {
+      "name": "genai-block-preview-token",
+      "class": "hmac-key",
+      "rotation": "new-version",
+      "readers": ["genai-test-api", "genai-test-block-preview"]
+    },
+    {
+      "name": "genai-proxy-key",
+      "class": "hmac-key",
+      "rotation": "manual",
+      "reason": "The same value sits in genai-test-hostkv, the portal and console proxies and the API must change together, and it keys the person id the BFF gives apps."
+    },
+    {
+      "name": "platform-login-subject-key",
+      "class": "hmac-key",
+      "rotation": "none",
+      "reason": "A new key gives everyone who signs in through the platform login a new subject, so their threads no longer match."
+    },
+    {
+      "pattern": "^access-person-key-secret(-[0-9]+)?$",
+      "class": "hmac-key",
+      "rotation": "manual",
+      "reason": "Add access-person-key-secret-<n> as a new version and deploy (infra/README.md, Tilgang people list); every stored service limit keeps matching under the old version and moves to the new id when saved, so keep the old secret until each limited service has been saved once."
+    },
+    {
+      "name": "altinn-pdp-maskinporten-key",
+      "class": "maskinporten-client-key",
+      "rotation": "maskinporten",
+      "clientIdVariable": "ALTINN_PDP_MASKINPORTEN_CLIENT_ID",
+      "readers": ["genai-test-api", "genai-test-worker"]
+    },
+    {
+      "name": "altinn-people-maskinporten-key",
+      "class": "maskinporten-client-key",
+      "rotation": "maskinporten",
+      "clientIdVariable": "ALTINN_PEOPLE_MASKINPORTEN_CLIENT_ID",
+      "readers": ["genai-test-api", "genai-test-worker"]
+    },
+    {
+      "name": "maskinporten-admin-key",
+      "class": "maskinporten-client-key",
+      "rotation": "maskinporten",
+      "clientIdVariable": "MASKINPORTEN_ADMIN_CLIENT_ID",
+      "readers": []
+    },
+    {
+      "name": "altinn-subscription-key",
+      "class": "provider-api-key",
+      "rotation": "manual",
+      "reason": "Issued by Altinn: get a new key there, then add it as a new version."
+    },
+    {
+      "name": "foundry-openai-key",
+      "class": "provider-api-key",
+      "rotation": "manual",
+      "reason": "Regenerate the spare key in Azure AI Foundry, add it as a new version, restart, then regenerate the other."
+    },
+    {
+      "name": "foundry-claude-key",
+      "class": "provider-api-key",
+      "rotation": "manual",
+      "reason": "Regenerate the spare key in Azure AI Foundry, add it as a new version, restart, then regenerate the other."
+    },
+    {
+      "name": "langfuse-public-key",
+      "class": "provider-api-key",
+      "rotation": "manual",
+      "reason": "Create a new key pair in Langfuse and add both halves as new versions together."
+    },
+    {
+      "name": "langfuse-secret-key",
+      "class": "provider-api-key",
+      "rotation": "manual",
+      "reason": "Create a new key pair in Langfuse and add both halves as new versions together."
+    },
+    {
+      "pattern": "^platform-login-client-secret(-prod)?$",
+      "class": "provider-api-key",
+      "rotation": "manual",
+      "reason": "Issued by Samarbeidsportalen for the platform login client: add a second secret there, add it as a new version, restart, then delete the old one."
+    }
+  ],
+  "maskinporten": {
+    "algorithm": "RSA-3072",
+    "accepted": ["RS256"],
+    "selfService": {
+      "https://maskinporten.no/": "https://api.samarbeid.digdir.no",
+      "https://test.maskinporten.no/": "https://api.test.samarbeid.digdir.no"
+    },
+    "adminScope": "idporten:dcr.write",
+    "adminKeySecret": "maskinporten-admin-key"
+  }
+}

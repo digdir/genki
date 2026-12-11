@@ -9,7 +9,7 @@ import {
   Tag,
   Textfield,
 } from '@digdir/designsystemet-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type { SettingValue } from '../../api/building-blocks';
 import {
   adoptUpdate,
@@ -35,6 +35,9 @@ import { StepDialog } from '../techniques/StepForm';
 import { TechniqueEditor } from '../techniques/TechniqueEditor';
 import { useTx, type Tx } from '../techniques/text';
 import { copyItem, KindIcon, MoreMenu, PrimaryAction, StatusTag, statusOf } from './actions';
+import { useBlockRights } from '../buildingblocks/common';
+import { BlockHeadActions, TestSetList, ToolConnectionCard, useRealBlock } from './Block';
+import { CollectionEditor, DeleteCollection, useEditsCollection } from './Collection';
 import { EditSection, protoSave, type SaveSection } from './Editable';
 import { useCatalogueEnv, type CatalogueEnv } from './env';
 import { withExtras } from '../../mock/catalogue-v4-fakes';
@@ -292,22 +295,28 @@ export const Detail = ({
   const stepDef = proto && item.route === 'stepdef' ? stepDefById(store, item.id) : undefined;
   const source = item.basedOn ? items.find((i) => i.key === item.basedOn?.key) : undefined;
   const specs = sectionsFor(full, proto);
+  const blockRights = useBlockRights();
+  const changesBlock = !!item.ref && blockRights.canChange(item.ref.kind);
   const versions = useRealVersions(item);
+  const real = useRealBlock(item);
   const shownVersions = versions ? [...versions].reverse() : [];
   const save: SaveSection | undefined = proto
     ? own
       ? protoSave(item)
       : undefined
-    : item.ref
+    : changesBlock
       ? realSave(env, item)
       : undefined;
-  const canDelete =
-    own && !item.usedIn.length && (proto || (item.kind === 'knowledge' && !item.ref));
+  const editsCollection = useEditsCollection(item);
+  const canDelete = own && !item.usedIn.length && (proto || editsCollection);
   const canTry = proto
     ? item.kind !== 'design'
     : item.kind === 'model' || item.kind === 'knowledge';
-  const markDirty = (id: string, on: boolean) =>
-    setDirty((v) => (!!v[id] === on ? v : { ...v, [id]: on }));
+  const markDirty = useCallback(
+    (id: string, on: boolean) => setDirty((v) => (!!v[id] === on ? v : { ...v, [id]: on })),
+    [],
+  );
+  const markSettingsDirty = useCallback((on: boolean) => markDirty('settings', on), [markDirty]);
   const dirtyTitles = specs.filter((sp) => dirty[sp.id]).map((sp) => d(sp.title));
   const doRollback = (v: Version) => {
     const reason = t('cat4.rolledBack', { version: v.version });
@@ -318,10 +327,7 @@ export const Detail = ({
   const remove = async () => {
     setFailed(false);
     try {
-      if (!proto) {
-        await env.api.datasets.remove(env.tenant, item.id, t('cat4.deleteReason'));
-        env.reload();
-      } else if (technique) await removeTechnique(item.id, t('cat4.deleteReason'));
+      if (technique) await removeTechnique(item.id, t('cat4.deleteReason'));
       else if (stepDef) removeStepDef(item.id);
       else removeItem(item.key);
       window.location.hash = '#/building-blocks?view=all';
@@ -385,6 +391,11 @@ export const Detail = ({
       onDirty={markDirty}
       onSave={save}
       startOpen={edit && !!save && sp.id === specs[0]?.id}
+      editor={
+        editsCollection && sp.id === 'settings'
+          ? (close) => <CollectionEditor item={item} onDone={close} onDirty={markSettingsDirty} />
+          : undefined
+      }
     />
   );
   const ingestion = specs.find((sp) => sp.special === 'sources');
@@ -439,6 +450,7 @@ export const Detail = ({
               {t('cat4.try')}
             </Button>
           ) : null}
+          <BlockHeadActions real={real} x={x} />
           <MoreMenu label={t('cat4.more', { name: d(item.name) })} items={more} />
         </div>
       </header>
@@ -453,7 +465,9 @@ export const Detail = ({
           {t('cat4.actionFailed')}
         </Alert>
       ) : null}
-      {confirmDelete ? (
+      {confirmDelete && editsCollection ? (
+        <DeleteCollection item={item} onClose={() => setConfirmDelete(false)} />
+      ) : confirmDelete ? (
         <Alert data-color="danger" data-size="sm">
           <Paragraph data-size="sm">{t('cat4.deleteConfirm', { name: d(item.name) })}</Paragraph>
           <div className="c4-actions">
@@ -505,6 +519,7 @@ export const Detail = ({
             )
           ) : null}
           {item.kind === 'tool' && proto ? <OpsTable item={full} own={own} x={x} /> : null}
+          <ToolConnectionCard real={real} x={x} />
           {item.kind === 'model' ? (
             proto ? (
               <ModelTry item={full} x={x} />
@@ -534,7 +549,7 @@ export const Detail = ({
               <Paragraph data-size="sm">
                 {t('cat4.status_update')}: {t('cat4.versionShort', { version: update })}
               </Paragraph>
-              {own || !proto ? (
+              {(proto ? own : changesBlock) ? (
                 <Button data-size="sm" variant="secondary" onClick={() => void adopt()}>
                   {t('cat4.adoptUpdate')}
                 </Button>
@@ -574,6 +589,11 @@ export const Detail = ({
                 x={x}
                 onRollback={doRollback}
               />
+            </RailCard>
+          ) : null}
+          {real.block?.scores.length ? (
+            <RailCard title={t('cat4.kind_testset')}>
+              <TestSetList block={real.block} item={item} x={x} />
             </RailCard>
           ) : null}
           <AccessCard item={item} editable={proto && own} x={x} />

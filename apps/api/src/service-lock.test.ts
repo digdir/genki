@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryConfigEntryStore } from './config-store.js';
+import { InMemoryConfigEntryStore, type ConfigEntryStore } from './config-store.js';
 import { serviceLock } from './service-lock.js';
 
 const gate = () => {
@@ -62,5 +62,18 @@ describe('the per-service lock', () => {
 
     await expect(failed).rejects.toThrow('gate check failed');
     await expect(lock('t', 's', async () => 'next')).resolves.toBe('next');
+  });
+
+  it("holds the store's cross-replica lock for the service around the work", async () => {
+    const taken: string[] = [];
+    const store: ConfigEntryStore = Object.assign(new InMemoryConfigEntryStore(), {
+      exclusive: async <T>(key: string, work: () => Promise<T>) => {
+        taken.push(key);
+        return work();
+      },
+    });
+
+    await expect(serviceLock(store)('t', 's', async () => 'done')).resolves.toBe('done');
+    expect(taken).toEqual(['service:t/s']);
   });
 });

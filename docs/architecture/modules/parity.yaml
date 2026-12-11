@@ -32,6 +32,13 @@ input: Scenarios and two base URLs
 output: Parity and quality reports
 replaces: []
 edges:
+  - to: crypto-policy
+    label: Algorithms by purpose
+    kind: call
+    target: call
+    witness:
+      file: apps/parity/src/playback.ts
+      imports: '@genai/crypto-policy'
   - to: headless-rag
     label: Records the reference behaviour
     kind: http

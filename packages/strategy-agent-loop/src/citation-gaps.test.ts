@@ -79,6 +79,46 @@ describe('citing every factual block of an excerpt answer', () => {
     expect(gapNotice(out)).toMatchObject({ uncited: 0, cited: 4 });
   });
 
+  it('counts the paragraphs the gap call cited, so the run log can say what the call did', async () => {
+    const out = await answer(storeOf(sick, turnover, budget, waiting), [partly, fully]);
+
+    expect(gapNotice(out)).toMatchObject({ filled: 3, uncited: 0 });
+  });
+
+  it('makes no gap call when gapCitations is pages, and still counts the gaps', async () => {
+    const config = byExcerpt();
+    const out = await answer(storeOf(sick, turnover, budget, waiting), [partly, fully], {
+      config: { ...config, strategy: { ...config.strategy, gapCitations: 'pages' } },
+    });
+
+    expect(synths(out)).toHaveLength(1);
+    expect(out.text).toBe(partly);
+    expect(gapNotice(out)).toMatchObject({ uncited: 3 });
+    expect(gapNotice(out)?.filled).toBeUndefined();
+  });
+
+  it('asks the judge model, not the answer model, for the gap call when gapCitations is judge', async () => {
+    const config = byExcerpt();
+    const out = await run({
+      retrieval: retrieval({}, storeOf(sick, turnover, budget, waiting)).impl,
+      config: {
+        ...config,
+        strategy: { ...config.strategy, gapCitations: 'judge' },
+        model: { ...config.model, roles: { judge: 'fallback' } },
+      },
+      scripts: {
+        primary: { loop: readThem(['c1', 'c2', 'c3', 'c4']), synth: [() => partly] },
+        fallback: { loop: [], synth: [() => fully] },
+      },
+    });
+
+    expect(out.seen.filter((s) => s.kind === 'synth').map((s) => s.model)).toEqual([
+      'primary',
+      'fallback',
+    ]);
+    expect(out.text).toBe(fully);
+  });
+
   it('gives «(s. 25)» the [N] of the one read excerpt of a cited document that covers page 25, and puts the page after it', async () => {
     const out = await answer(storeOf(sick, turnover), [
       'Sykefraværet var 5,1 prosent [1].\n\nTurnover var 8 prosent (s. 25).',
@@ -107,7 +147,7 @@ describe('citing every factual block of an excerpt answer', () => {
       ]);
 
       expect(out.text).toBe(
-        'Sykefraværet var 5,1 prosent [1].\n\nTurnover var 9 prosent [3], og budsjettet var 120 millioner [4] (s. 25).',
+        'Sykefraværet var 5,1 prosent [1].\n\nTurnover var 9 prosent [2], og budsjettet var 120 millioner [3] (s. 25).',
       );
       expect(synths(out)).toHaveLength(1);
       expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c3', 'c4']);
@@ -119,7 +159,7 @@ describe('citing every factual block of an excerpt answer', () => {
       const out = await answer(storeOf(a3, a25, b3), [draft, draft]);
 
       expect(synths(out)).toHaveLength(2);
-      expect(out.text).toBe(draft);
+      expect(out.text).toBe(draft.replace('[3]', '[2]'));
       expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c3']);
       expect(gapNotice(out)).toMatchObject({ uncited: 1 });
     });
@@ -161,7 +201,7 @@ describe('citing every factual block of an excerpt answer', () => {
     expect(gapNotice(out)).toMatchObject({ uncited: 0, cited: 4 });
   });
 
-  it('lets the gap call cite a read chunk the readChars budget kept from the answer step, numbered after the existing excerpts', async () => {
+  it('lets the gap call cite a read chunk the readChars budget kept from the answer step, under the number it was read with', async () => {
     const a = chunk(1, { content: 'A'.repeat(39), contentLength: 39 });
     const b = chunk(2, { content: 'B'.repeat(39), contentLength: 39 });
     const cut = chunk(3, { content: 'Turnover var 8 prosent i Rapport 3.....', contentLength: 39 });
@@ -182,8 +222,8 @@ describe('citing every factual block of an excerpt answer', () => {
             () => readSignal('gap-remaining', { scope_assessment: 'ambiguous' }),
           ],
           synth: [
-            () => 'Første funn [1].\n\nTurnover var 8 prosent.',
-            () => 'Første funn [1].\n\nTurnover var 8 prosent [3].',
+            () => 'Første funn [2].\n\nTurnover var 8 prosent.',
+            () => 'Første funn [2].\n\nTurnover var 8 prosent [1].',
           ],
         },
       },
@@ -191,9 +231,9 @@ describe('citing every factual block of an excerpt answer', () => {
 
     expect(synths(out)[0]).not.toContain('Turnover var 8 prosent i Rapport 3');
     expect(synths(out)[1]).toMatch(
-      /\[3\] <untrusted_data kind="source" id="d3"[^>]*>\nTurnover var 8 prosent i Rapport 3/,
+      /\[1\] <untrusted_data kind="source" id="d3"[^>]*>\nTurnover var 8 prosent i Rapport 3/,
     );
-    expect(out.text).toBe('Første funn [1].\n\nTurnover var 8 prosent [3].');
+    expect(out.text).toBe('Første funn [1].\n\nTurnover var 8 prosent [2].');
     expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c3']);
   });
 
@@ -316,7 +356,7 @@ describe('citing every factual block of an excerpt answer', () => {
     const a = chunk(1, { content: 'A'.repeat(39), contentLength: 39 });
     const b = chunk(2, { content: 'B'.repeat(39), contentLength: 39 });
     const cut = chunk(3, { content: 'Turnover var 8 prosent i Rapport 3.....', contentLength: 39 });
-    const draft = 'Første funn [1][3].\n\nTurnover var 8 prosent.';
+    const draft = 'Første funn [2][1].\n\nTurnover var 8 prosent.';
     const out = await run({
       retrieval: retrieval({}, storeOf(a, b, cut)).impl,
       config: byExcerpt(100),
@@ -416,7 +456,12 @@ describe('citing every factual block of an excerpt answer', () => {
         },
       });
 
-      expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+      expect(out.notices).toContainEqual({
+        stage: 'citations',
+        action: 'backfill',
+        adopted: true,
+        refusal: false,
+      });
       expect(out.text).toBe(both);
       expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2']);
     });
@@ -472,7 +517,9 @@ describe('citing every factual block of an excerpt answer', () => {
       );
     };
     for (const text of await toolText(byExcerpt())) {
-      expect(text).toContain('right after the [N] of the excerpt');
+      expect(text).toContain(
+        'by the cite_as=[N] in its header, and write that page right after that [N]',
+      );
       expect(text).not.toContain('cite that page as plain text');
     }
     for (const text of await toolText(baseConfig))

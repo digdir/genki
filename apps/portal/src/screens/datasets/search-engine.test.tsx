@@ -8,7 +8,7 @@ import type { DatasetDetailView } from '../../api/datasets';
 import { exampleLiveDatasets } from '../../mock/datasets';
 
 const own = '999888777/veiledere';
-const kudos = `#/datasets/${encodeURIComponent(own)}?tab=source`;
+const kudos = `#/datasets/${encodeURIComponent(own)}/source`;
 const sharedByOther: DatasetDetailView = {
   id: 'statsbudsjett-2026',
   fullId: '999666555/statsbudsjett-2026',
@@ -22,7 +22,7 @@ const sharedByOther: DatasetDetailView = {
   lastExecution: null,
   nextRunAt: null,
 };
-const shared = `#/datasets/${encodeURIComponent(sharedByOther.fullId)}?tab=source`;
+const shared = `#/datasets/${encodeURIComponent(sharedByOther.fullId)}/source`;
 
 const fetchWith = (searchEngines: SearchEnginesMockOptions = {}) =>
   mockFetch(undefined, undefined, undefined, undefined, {
@@ -278,6 +278,25 @@ describe('Dokumentsamlinger: søkemotor', () => {
     ).toBeTruthy();
     expect(within(flow).queryByRole('button', { name: 'Ta i bruk' })).toBeNull();
     expect(await screen.findByText(/søker nå i/, {}, { timeout: 4000 })).toBeTruthy();
+  });
+
+  it('the engine switch panel shows a rebuild with its chunking, Activate and Roll back', async () => {
+    await renderAt(kudos, fetchWith({ scenario: 'rebuild', refresh: true }));
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: 'Bygg Veiledere og rundskriv på nytt',
+    });
+    const flow = heading.closest('section') as HTMLElement;
+    expect(within(flow).getByText('Bygges på nytt: kapittel for kapittel')).toBeTruthy();
+    fireEvent.click(within(flow).getByRole('button', { name: 'Neste' }));
+    fireEvent.change(within(flow).getByRole('textbox', { name: /Begrunnelse/ }), {
+      target: { value: 'Kapittel for kapittel vant på holdout' },
+    });
+    fireEvent.click(within(flow).getByRole('button', { name: 'Ta i bruk' }));
+    expect(
+      await screen.findByRole('button', { name: /^Gå tilbake til/ }, { timeout: 4000 }),
+    ).toBeTruthy();
+    expectAccessible();
   });
 
   it("the portal's engine switch screen shows when admission runs out, and admits the switch again", async () => {

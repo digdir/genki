@@ -10,6 +10,7 @@ export type DatasetSourceKind =
   | 'database'
   | 'parquet'
   | 'cellar'
+  | 'stortinget'
   | 'endpoint'
   | 'none';
 export type SearchScope = 'tenant' | 'all';

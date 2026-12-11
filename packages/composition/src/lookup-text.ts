@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Localized } from '@genai/port-tools';
 
 /**
@@ -8,7 +8,7 @@ import type { Localized } from '@genai/port-tools';
 
 /** The same call gives the same id, for a lookup the answer gets no [T] marker for. */
 export const lookupId = (tool: string, input: unknown) =>
-  `${tool}:${createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 16)}`;
+  `${tool}:${hasher('content').update(JSON.stringify(input)).digest('hex').slice(0, 16)}`;
 
 // What Markdown would read as markup, written as itself: «&» too, so «&lt;» is not read as «<».
 const markup = /[\\`*_[\]<>|#~&]/g;

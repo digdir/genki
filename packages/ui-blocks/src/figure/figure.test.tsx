@@ -339,4 +339,94 @@ describe('a figure extracted from the sources', () => {
       '4': ['Årsrapport SPK 2023'],
     });
   });
+
+  describe('with footnotes that name documents', () => {
+    // The text cites Skatt (index 2) before Nav (index 1); SPK only a cell cites, in two excerpts.
+    const docs = [
+      {
+        index: 1,
+        title: 'Årsrapport Nav 2023',
+        documentId: 'nav',
+        excerpts: [{ chunkId: 'nav-1', text: 'Nav deler mer.' }],
+      },
+      {
+        index: 2,
+        title: 'Årsrapport Skatt 2023',
+        documentId: 'skd',
+        excerpts: [{ chunkId: 'skd-1', text: 'Skatt prøver KI.' }],
+      },
+      {
+        index: 3,
+        title: 'Årsrapport SPK 2023',
+        documentId: 'spk',
+        excerpts: [
+          { chunkId: 'spk-1', text: 'SPK har en KI-assistent.' },
+          { chunkId: 'spk-2', text: 'SPK piloterer.' },
+        ],
+      },
+    ];
+    const table: Figure = {
+      ...extracted,
+      table: {
+        ...extracted.table,
+        rows: [
+          { document: 'Årsrapport Nav', goal: 'Mer deling', result: 'Deler mer' },
+          { document: 'Årsrapport SPK', goal: 'KI-assistent', result: 'Piloter' },
+        ],
+        cites: {
+          '0': { goal: ['nav-1'], result: ['skd-1'] },
+          '1': { goal: ['spk-1'], result: ['spk-2'] },
+        },
+      },
+    };
+    const text = 'Skatt prøver KI [2]. Nav deler mer [1] (figur 1).';
+    // Each drawn number with the titles it names, from the text's marks and the cells' alike.
+    const drawn = () => {
+      const titles = new Map<string, Set<string>>();
+      const words = new Set<string>();
+      for (const mark of document.querySelectorAll('.uib-answer-mark')) {
+        const [, word, n, title] =
+          /^(\S+) (\d+): (.+)$/.exec(mark.getAttribute('aria-label') ?? '') ?? [];
+        if (!word || !n || !title) continue;
+        words.add(word);
+        titles.set(n, new Set([...(titles.get(n) ?? []), title]));
+      }
+      return {
+        numbers: Object.fromEntries([...titles].map(([n, t]) => [n, [...t]])),
+        words: [...words],
+      };
+    };
+
+    it.each([
+      ['`documentFootnotes` and `numberEachFootnote`', { numberEachFootnote: true }],
+      ['`documentFootnotes` alone', {}],
+    ])(
+      'gives a cell its document’s number from the text, and a document only cells cite the next, with %s',
+      (_, flags) => {
+        render(
+          <Answer text={text} sources={docs} figures={[table]} documentFootnotes {...flags} />,
+        );
+        expect(drawn()).toEqual({
+          numbers: {
+            '1': ['Årsrapport Skatt 2023'],
+            '2': ['Årsrapport Nav 2023'],
+            '3': ['Årsrapport SPK 2023'],
+          },
+          words: ['Kilde'],
+        });
+      },
+    );
+
+    it('keeps the source’s own number in a cell with `numberEachFootnote` alone, where the text draws none', () => {
+      render(<Answer text={text} sources={docs} figures={[table]} numberEachFootnote />);
+      expect(drawn()).toEqual({
+        numbers: {
+          '1': ['Årsrapport Nav 2023'],
+          '2': ['Årsrapport Skatt 2023'],
+          '3': ['Årsrapport SPK 2023'],
+        },
+        words: ['Fotnote'],
+      });
+    });
+  });
 });

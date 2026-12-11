@@ -145,6 +145,13 @@
                 <code>'failed'</code>. The form scrolls into sight once when the person opens it.
               </li>
               <li>
+                <code>saveProjects</code>, <code>onSaveToProject(projectId)</code> and
+                <code>onDownload(format)</code>: «Lagre» with «Lagre i prosjekt» (one choice per
+                project, left out without projects) and «Last ned» Word or PDF. The receipt
+                <code>{ kind: 'saved', project }</code> says where it went, and
+                <code>{ kind: 'saveFailed' }</code> that it did not.
+              </li>
+              <li>
                 <code>actions</code>: the app's own buttons after «Kopier». <code>end</code>: what
                 sits at the far end of the row.
               </li>
@@ -197,6 +204,11 @@
                   <td><code>--genai-answer-actions-comment-background</code></td>
                   <td><code>--ds-color-neutral-background-default</code></td>
                   <td>the comment field's ground</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-comment-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the comment field</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-counter-color</code></td>
@@ -252,6 +264,16 @@
                   <td><code>--genai-answer-actions-button-radius</code></td>
                   <td><code>--ds-border-radius-xl</code></td>
                   <td>the corners of the buttons under the answer</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-menu-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of «Kopier»'s menu</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-reason-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the reasons, chips with a checkbox</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-refine-gap</code></td>
@@ -354,6 +376,11 @@
             <h2>What is built</h2>
             <ul>
               <li>
+                The hosted assistant draws no refine chips under an answer with figures, so a
+                rewrite cannot drop its table. The type chip names the type in the plural where the
+                collection's profile gives one, «Bare årsrapporter».
+              </li>
+              <li>
                 Designsystemet's <code>Dropdown</code> for «Kopier», a tertiary small trigger with
                 its choices as buttons, not <code>role="menu"</code>. A choice closes the menu
                 before the app copies. «Lenke til tråden» is left out where the app gives no link.
@@ -378,11 +405,25 @@
               </li>
               <li>
                 The refine chips are Designsystemet's <code>Chip.Button</code> in a labelled group.
-                The app sends the rewrite as <code>genai_refine</code> on the answer's run.
+                The app sends the rewrite as <code>genai_refine</code> on the answer's run. Every
+                service with sources can rewrite, not only the <code>sparring</code>
+                technique, and the server refuses a refine of an answer without sources. A refined
+                answer keeps its sources' year, version, lookup credit and own-file mark, says how
+                many unsupported claims it removed and when it was cut, and is titled by the
+                question it refines when saved.
               </li>
               <li>
                 The follow-up chips are Designsystemet's <code>Chip.Button</code> in a labelled
                 list, «Forslag til oppfølgingsspørsmål»; each wraps a long question.
+              </li>
+              <li>
+                «Lagre» is a second <code>Dropdown</code> after «Kopier». The hosted assistant saves
+                a finished answer through
+                <code>POST /api/projects/{project}/documents/answers</code>, which builds a Markdown
+                document with title, text, footnotes and sources from the stored answer on the
+                server, and downloads Word or PDF from
+                <code>GET /api/conversations/{id}/answers/{task}/document</code>, made on the server
+                without a new library.
               </li>
               <li>
                 The block never calls the platform; tests check that it copies and sends nothing.

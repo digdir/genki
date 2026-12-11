@@ -1,6 +1,7 @@
 import { defaultsOf } from '@genai/schema-forms';
 import type { Recipe } from '../../api/recipes';
 import { flowOf, guardOn, withGuard, withModel } from '../../data/service-form';
+import { keepOwnInstructions } from '../../data/service-languages';
 import type {
   ServiceDefinition,
   SpecEdit,
@@ -44,7 +45,7 @@ export const recipeStrategy = (recipe: Recipe): StrategyRef => ({
 export const recipeStart =
   (recipe: Recipe): SpecEdit =>
   (d) => ({
-    strategy: recipeStrategy(recipe),
+    strategy: keepOwnInstructions(d.spec, recipeStrategy(recipe)),
     ...(citesSources(recipe.steps)
       ? { guardrails: { ...d.spec.guardrails, 'require-sources': true } }
       : {}),
@@ -162,7 +163,7 @@ export const resetArea =
   };
 
 export const fillFromRecipe =
-  (recipe: Recipe, template: ServiceDefinition, purpose: string): SpecEdit =>
+  (recipe: Recipe, template: ServiceDefinition): SpecEdit =>
   (d): SpecPatch => {
     const s = d.spec;
     const ref = flowRefParts(flowOf(s));
@@ -176,7 +177,7 @@ export const fillFromRecipe =
             settings: { ...(defaultsOf(recipe.settings) as Record<string, unknown>), ...current },
           },
         }
-      : recipeStrategy(recipe);
+      : keepOwnInstructions(s, recipeStrategy(recipe));
     const claims =
       s.output.kind !== 'fields' &&
       citesSources(recipe.steps) &&
@@ -185,6 +186,5 @@ export const fillFromRecipe =
       strategy,
       ...(s.model.primary ? {} : { model: template.spec.model }),
       ...(claims ? { guardrails: { ...s.guardrails, 'require-sources': true } } : {}),
-      ...(s.purpose.trim() ? {} : { purpose }),
     };
   };

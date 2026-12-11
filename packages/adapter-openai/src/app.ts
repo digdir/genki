@@ -55,8 +55,10 @@ import {
   excerptOf,
   fieldsOf,
   lookupOf,
+  answeredNothing,
   noAnswerMarker,
-  noAnswerOf,
+  orphanMarkersOf,
+  SOURCES_MIME,
   provenanceOf,
   sourcesOf,
   type AnswerMarker,
@@ -187,6 +189,7 @@ export interface AskTurn {
   followUps?: string[];
   task?: string;
   stopped?: true;
+  noAnswer?: boolean;
   failure?: { code: string };
   attachments?: string[];
   input?: Record<string, unknown>;
@@ -203,6 +206,7 @@ export interface StoredSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  concerned_year?: number;
   kind?: 'lookup';
   credit?: SourceCredit;
   /** The person's own file, kept so a reopened conversation still marks it (#1377 Q8). */
@@ -304,7 +308,12 @@ export const generatedHeaders = (
 });
 
 export interface MediaReader {
-  get(tenant: string, path: string): Promise<{ body: Uint8Array; contentType: string } | undefined>;
+  /** The bytes of a run's media, only when they still have the sha256 the run recorded. */
+  get(
+    tenant: string,
+    path: string,
+    sha256: string,
+  ): Promise<{ body: Uint8Array; contentType: string } | undefined>;
 }
 
 export const mediaRoute = (task: string, id: string) =>
@@ -346,6 +355,7 @@ export interface OpenAiAdapterOptions {
     ): OverrideOutcome | Promise<OverrideOutcome>;
   };
   conversations?: AskConversations;
+  answering?: (settled: Promise<void>) => void;
   documents?: RuntimeDocumentStore;
   media?: MediaReader;
   filterIssues?: (
@@ -562,15 +572,21 @@ const failureMessage = (events: Event[], error: unknown) => {
   return reported?.message ?? (error instanceof Error ? error.message : 'Agent invocation failed.');
 };
 
+export class StillRunning extends Error {}
+
+export const streamId = (task: string) => `chatcmpl-${task}`;
+
 const failureError = (events: Event[], error: unknown) => {
   const reported = events.find((e) => e.type === 'kernel.error')?.data as
     { code?: unknown } | undefined;
   const modelFailed = isModelError(error);
   const code = modelFailed
     ? 'model_error'
-    : typeof reported?.code === 'string'
-      ? reported.code
-      : runErrorCode(error);
+    : error instanceof StillRunning
+      ? 'still_running'
+      : typeof reported?.code === 'string'
+        ? reported.code
+        : runErrorCode(error);
   const body = errorBody('invoke_failed', failureMessage(events, error), 500);
   return { error: { ...body.error, failure_code: code, model_failed: modelFailed } };
 };
@@ -838,7 +854,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       if (ended.status === 'failed') return () => settle?.reject(new Error('The run failed.'));
       if (signal.aborted || Date.now() >= until)
         return () =>
-          settle?.reject(new KernelError('deadline_exceeded', 'The run did not end in time.'));
+          settle?.reject(
+            new StillRunning('The run is still going. Read the conversation again later.'),
+          );
       return undefined;
     };
     async function* events() {
@@ -877,7 +895,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     const attachment = mediaAttachments(task.result ?? []).find(
       (a) => a.id === c.req.param('id') && a.tenant === task.tenant,
     );
-    const blob = attachment && (await options.media?.get(attachment.tenant, attachment.path));
+    const blob =
+      attachment &&
+      (await options.media?.get(attachment.tenant, attachment.path, attachment.sha256));
     if (!attachment || !blob) return notFound();
     return new Response(blob.body as Uint8Array<ArrayBuffer>, {
       status: 200,
@@ -901,8 +921,14 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     if (after !== undefined && !(Number.isSafeInteger(after) && after >= 0))
       return fail(c, 'invalid_event_id', 'The last event id is not a run event.', 400);
     const run = followed(principal, found, c.req.raw.signal);
+    const entries = await resolver.list(principal).catch(() => []);
+    const asked =
+      entries.find(
+        (e) => e.capability === found.service.capability.id && e.default && !e.aliasOf,
+      ) ?? entries.find((e) => e.capability === found.service.capability.id && !e.aliasOf);
+    const version = Number(found.service.capability.version);
     return new Response(
-      streamCompletion(run, `chatcmpl-${newId()}`, now(), found.service.capability.id, {
+      streamCompletion(run, streamId(found.id), now(), asked?.id ?? found.service.capability.id, {
         live: c.req.query('live') === 'true',
         steps: c.req.query('steps') === 'true',
         locale: negotiate(c.req.header('accept-language')) ?? 'nb',
@@ -922,6 +948,11 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           'x-accel-buffering': 'no',
           'genai-task': found.id,
           ...(found.thread ? { 'genai-conversation': found.thread } : {}),
+          ...generatedHeaders(
+            isOver(found.status) ? await modelsOf(found.id) : [],
+            Number.isSafeInteger(version) && version > 0 ? version : undefined,
+            found.service.environment,
+          ),
         },
       },
     );
@@ -1203,6 +1234,15 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       if (!earlier)
         return fail(c, 'answer_not_found', 'No answer of that task in this conversation.', 404);
       refine = refineInput(earlier, askedRefine.refine);
+      if (refine.chunks.length === 0)
+        return fail(
+          c,
+          'invalid_refine',
+          askedRefine.refine.ask === 'scope'
+            ? `No source of that answer has the document type «${refine.scope}», so there is nothing to keep.`
+            : 'That answer has no sources, so there is nothing to rewrite it from.',
+          400,
+        );
     }
     const turnInput = {
       ...values,
@@ -1363,7 +1403,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             task: begun.run.task,
             stream: streamCompletion(
               begun.run,
-              id,
+              streamId(begun.run.task),
               created,
               model,
               streamOf(begun.run, documents.skipped, documents.searched),
@@ -1393,7 +1433,13 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
 
     if (body.stream === true) {
       return new Response(
-        streamCompletion(run, id, created, model, streamOf(run, skipped, documents.searched)),
+        streamCompletion(
+          run,
+          streamId(run.task),
+          created,
+          model,
+          streamOf(run, skipped, documents.searched),
+        ),
         {
           status: 200,
           headers: {
@@ -1422,7 +1468,11 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         500,
       );
     }
-    const { citations, sources } = sourcesBundle(outcome.parts);
+    reportOrphans(outcome.parts, run.task);
+    const { citations, sources } = sourcesBundle(
+      outcome.parts,
+      negotiate(c.req.header('accept-language')) ?? 'nb',
+    );
     const markers = markersOf(outcome.parts);
     const media = attachmentsOf(outcome.parts, run.task);
     const usage = await usageOf(kernel, principal, run.task);
@@ -1453,6 +1503,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       ...(markers.length ? { markers } : {}),
       ...(media.length ? { attachments: media } : {}),
       ...noAnswerMarker(outcome.parts),
+      ...clarificationField(outcome.parts),
       ...tableMarker(outcome.parts),
       ...figuresField(outcome.parts),
       ...planOfParts(outcome.parts),
@@ -1578,6 +1629,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       choices: [{ index: 0, delta, logprobs: null, finish_reason: finish }],
       ...extra,
     });
+    let settle: () => void = () => undefined;
+    options.answering?.(new Promise<void>((resolve) => (settle = resolve)));
     return new ReadableStream<Uint8Array>({
       async start(controller) {
         let open = true;
@@ -1622,7 +1675,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
               else if (e.type === 'kernel.notice') {
                 answer.notice(e.data);
                 const notice = isRecord(e.data) ? e.data : {};
-                const step = progress.step(notice) ?? stepOf(notice);
+                const step = progress.step(notice) ?? stepOf(notice, stream.locale);
                 if (stream.steps && e.audience !== 'audit' && Object.keys(step).length)
                   send(chunk({}, null, { genai_step: step }));
                 const found = live && e.audience !== 'audit' ? progress.sources(notice) : [];
@@ -1646,7 +1699,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           await draining.catch(() => undefined);
           if (parts) {
             await stream.remember(parts);
-            const { citations, sources } = sourcesBundle(parts);
+            reportOrphans(parts, run.task);
+            const { citations, sources } = sourcesBundle(parts, stream.locale);
             const markers = markersOf(parts);
             const sourcesChunk = () =>
               citations.length || sources.length
@@ -1669,12 +1723,15 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             if (attachments.length) send(chunk({}, null, { attachments }));
             answer.settle(answerOf(parts));
             if (live) sourcesChunk();
-            if (noAnswerOf(parts)) send(chunk({}, null, noAnswerMarker(parts)));
+            const declined = noAnswerMarker(parts);
+            if (declined.no_answer) send(chunk({}, null, declined));
+            const clarification = clarificationField(parts);
+            if (clarification.clarification) send(chunk({}, null, clarification));
             const followUpQuestions = followUpsOf(parts);
             if (followUpQuestions.length) send(chunk({}, null, { follow_ups: followUpQuestions }));
             const searched = await stream.searched().catch(() => []);
             if (searched.length) send(chunk({}, null, searchedField(searched)), false);
-            send(chunk({}, 'stop'));
+            send(chunk({}, 'stop', modelField(await modelsOf(run.task))));
           } else if (wasCancelled(failure)) {
             await stream.stopped(events);
             send(chunk({}, 'error', failureError(events, failure)));
@@ -1683,20 +1740,18 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             if (!(failure instanceof KernelError && failure.code === 'interrupted'))
               await stream.failed(reported.error.failure_code);
             answer.settle('');
-            send(chunk({ content: `Error: ${failureMessage(events, failure)}` }, null));
             send(chunk({}, 'error', reported));
           }
         } catch (error) {
-          send(
-            chunk(
-              {
-                content: `\n\n[stream error: ${error instanceof Error ? error.message : String(error)}]`,
-              },
-              'error',
-            ),
+          const body = errorBody(
+            'stream_failed',
+            error instanceof Error ? error.message : String(error),
+            500,
           );
+          send(chunk({}, 'error', { error: { ...body.error, failure_code: 'internal_error' } }));
         } finally {
           clearInterval(keepAlive);
+          settle();
         }
         write('data: [DONE]\n\n');
         if (open) {
@@ -1888,8 +1943,46 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
   return app;
 };
 
-const stepOf = (data: Record<string, unknown>) =>
-  Object.fromEntries(stepKeys.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
+const toolCallsOf = (raw: unknown) =>
+  (Array.isArray(raw) ? raw : []).flatMap((call) => {
+    if (!isRecord(call) || typeof call.tool !== 'string') return [];
+    const args = isRecord(call.args) ? call.args : {};
+    const ids = Array.isArray(args.chunk_ids)
+      ? args.chunk_ids.filter((id): id is string => typeof id === 'string')
+      : undefined;
+    const ok = call['ok?'] ?? call.ok;
+    const ms = call['duration-ms'];
+    return [
+      {
+        tool: call.tool,
+        ...(typeof ok === 'boolean' ? { ok } : {}),
+        ...(typeof ms === 'number' ? { 'duration-ms': ms } : {}),
+        ...(ids
+          ? { count: ids.length, args: { chunk_ids: ids } }
+          : Array.isArray(args.queries)
+            ? { count: args.queries.length }
+            : {}),
+      },
+    ];
+  });
+
+const agentStageLabels: Record<Locale, Record<string, string>> = {
+  nb: { verifier: 'Sjekker svaret mot kildene' },
+  en: { verifier: 'Checking the answer against the sources' },
+};
+
+export const stepOf = (data: Record<string, unknown>, locale: Locale = 'nb') => {
+  const step: Record<string, unknown> = Object.fromEntries(
+    stepKeys.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]),
+  );
+  if (step['tool-calls'] !== undefined) step['tool-calls'] = toolCallsOf(step['tool-calls']);
+  const label =
+    typeof step.stage === 'string'
+      ? (agentStageLabels[locale] ?? agentStageLabels.nb)[step.stage]
+      : undefined;
+  if (step.label === undefined && label) step.label = label;
+  return step;
+};
 
 type FlowStage =
   'search' | 'rank' | 'plan' | 'screen' | 'read' | 'extract' | 'table' | 'write' | 'verify';
@@ -1911,8 +2004,10 @@ const flowWords: Record<
   Record<FlowStage, string> & {
     readOf: string;
     found: (n: number) => string;
+    unfiltered: (values: string) => string;
     rows: (k: number, n: number) => string;
     dropped: (k: number, n: number) => string;
+    coverage: (covered: number, thin: number, missing: number) => string;
   }
 > = {
   nb: {
@@ -1927,8 +2022,10 @@ const flowWords: Record<
     verify: 'Sjekker svaret mot kildene',
     screen: 'Siler dokumentene',
     found: (n) => `Fant ${n} ${n === 1 ? 'dokument' : 'dokumenter'}`,
+    unfiltered: (values) => `${values} søkt uten filter`,
     rows: (k, n) => `Sjekket ${k} av ${n} rader mot kildene`,
     dropped: (k, n) => `Valgte bort ${k} av ${n} dokumenter`,
+    coverage: (c, t, m) => `Delspørsmål: ${c} dekket, ${t} tynt, ${m} mangler`,
   },
   en: {
     search: 'Searching the sources',
@@ -1942,8 +2039,10 @@ const flowWords: Record<
     verify: 'Checking the answer against the sources',
     screen: 'Screening the documents',
     found: (n) => `Found ${n} ${n === 1 ? 'document' : 'documents'}`,
+    unfiltered: (values) => `${values} searched without filter`,
     rows: (k, n) => `Checked ${k} of ${n} rows against the sources`,
     dropped: (k, n) => `Set aside ${k} of ${n} documents`,
+    coverage: (c, t, m) => `Sub-questions: ${c} covered, ${t} thin, ${m} missing`,
   },
 };
 
@@ -1962,6 +2061,21 @@ const droppedOf = (raw: unknown) =>
           title: typeof raw.title === 'string' && raw.title ? raw.title : raw.id,
           ...openable(raw.url),
           reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 200) : '',
+        },
+      ]
+    : [];
+
+export const maxCoverageListed = 12;
+
+const coverageOf = (raw: unknown) =>
+  isRecord(raw) &&
+  typeof raw.question === 'string' &&
+  (raw.status === 'covered' || raw.status === 'thin' || raw.status === 'missing')
+    ? [
+        {
+          question: raw.question.slice(0, 300),
+          status: raw.status,
+          documents: typeof raw.documents === 'number' ? raw.documents : 0,
         },
       ]
     : [];
@@ -1996,11 +2110,15 @@ export class FlowProgress {
     const items = typeof data.items === 'number' ? data.items : undefined;
     if (data.kind === 'documents' && typeof data.count === 'number') {
       const filters = filtersOf(data.selection);
+      const unmatched = filtersOf({ unmatched: data.unmatched })?.unmatched;
       return {
         stage: 'documents',
-        label: words.found(data.count),
+        label: unmatched
+          ? `${words.found(data.count)} · ${words.unfiltered(unmatched.join(', '))}`
+          : words.found(data.count),
         count: data.count,
         ...(filters ? { filters } : {}),
+        ...(unmatched ? { unmatched } : {}),
       };
     }
     if (data.kind === 'screened' && Array.isArray(data.dropped)) {
@@ -2008,6 +2126,15 @@ export class FlowProgress {
       const count = typeof data.count === 'number' ? data.count : dropped.length;
       const set = typeof data.kept === 'number' ? count - data.kept : dropped.length;
       return { stage: 'screen', label: words.dropped(set, count), count, dropped };
+    }
+    if (data.kind === 'coverage' && Array.isArray(data.coverage)) {
+      const coverage = data.coverage.flatMap(coverageOf).slice(0, maxCoverageListed);
+      const count = (status: string) => coverage.filter((c) => c.status === status).length;
+      return {
+        stage: 'coverage',
+        label: words.coverage(count('covered'), count('thin'), count('missing')),
+        coverage,
+      };
     }
     if (data.kind === 'row' && Array.isArray(data.values)) {
       this.rows += 1;
@@ -2074,6 +2201,7 @@ const storedSource = (s: OwuiSource): StoredSource => ({
   ...(s.published_at === undefined ? {} : { published_at: s.published_at }),
   ...(s.publisher === undefined ? {} : { publisher: s.publisher }),
   ...(s.document_type === undefined ? {} : { document_type: s.document_type }),
+  ...(s.concerned_year === undefined ? {} : { concerned_year: s.concerned_year }),
   ...lookupOf(s),
   ...(s.own === undefined ? {} : { own: s.own }),
 });
@@ -2100,13 +2228,38 @@ const figuresField = (parts: Part[]) => {
   return figures.length ? { figures } : {};
 };
 
-const assistantTurn = (parts: Part[], task: string): AskTurn => {
+const clarificationField = (parts: Part[]) => {
+  const raw = parts
+    .flatMap((p) =>
+      p.mime === SOURCES_MIME && p.body.kind === 'json' && isRecord(p.body.json)
+        ? [p.body.json.clarification]
+        : [],
+    )
+    .find(isRecord);
+  if (!isRecord(raw) || typeof raw.question !== 'string' || !raw.question.trim()) return {};
+  const options = Array.isArray(raw.options)
+    ? raw.options.filter((o): o is string => typeof o === 'string' && o.trim() !== '')
+    : [];
+  return { clarification: { question: raw.question, options } };
+};
+
+const modelField = (models: string[]) =>
+  models.length === 1 && models[0] ? { genai_model: models[0] } : {};
+
+const reportOrphans = (parts: Part[], task: string) => {
+  const markers = orphanMarkersOf(parts);
+  if (markers.length)
+    console.warn('answer markers without a listed source were removed', { task, markers });
+};
+
+export const assistantTurn = (parts: Part[], task: string): AskTurn => {
   const { sources } = sourcesBundle(parts);
   const markers = markersOf(parts);
   return {
     role: 'assistant',
     task,
     text: answerOf(parts),
+    ...(answeredNothing(parts) ? { noAnswer: true as const } : {}),
     ...(sources.length ? { sources: sources.map(storedSource) } : {}),
     ...(markers.length ? { markers } : {}),
     ...figuresField(parts),
@@ -2123,9 +2276,9 @@ const assistantTurn = (parts: Part[], task: string): AskTurn => {
   };
 };
 
-const sourcesBundle = (parts: Part[]) => {
+const sourcesBundle = (parts: Part[], locale: Locale = 'nb') => {
   const { cited, retrieved } = answerSourcesOf(parts);
-  const bundle = citationBundle(cited, sourcesOf(parts));
+  const bundle = citationBundle(cited, sourcesOf(parts), locale);
   return retrieved ? { citations: [], sources: bundle.sources } : bundle;
 };
 

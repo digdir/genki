@@ -155,7 +155,7 @@ export const locate = (
   query: URLSearchParams,
   allowed: ServiceSection[],
 ): ServiceLocation => {
-  const [, , raw, detail] = segments;
+  const [, , raw, detail, ...deeper] = segments;
   const fallback: ServiceSection = allowed.includes('overview') ? 'overview' : 'setup';
   const keep = new URLSearchParams(query);
   keep.delete('tab');
@@ -193,8 +193,14 @@ export const locate = (
     if (movedToAdvanced[known] && allowed.includes('advanced')) return go(known);
     return { section: fallback, detail: undefined, redirect: servicePath(id, fallback) };
   }
-  return { section: known, detail };
+  return {
+    section: known,
+    detail: known === 'quality' && detail && deeper.length ? [detail, ...deeper].join('/') : detail,
+  };
 };
+
+export const batchRunPath = (service: string, run?: string) =>
+  servicePath(service, 'quality', run ? `/batch/${encodeURIComponent(run)}` : '/batch');
 
 export type Edition = 'test' | 'inUse';
 

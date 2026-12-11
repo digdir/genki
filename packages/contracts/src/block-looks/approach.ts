@@ -2,11 +2,23 @@ import type { BuiltInLookManifest } from '../block-looks.js';
 
 export const approachLook = {
   variables: {
+    '--genai-approach-bar-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.surface-tinted',
+    },
+    '--genai-approach-bar-border-color': {
+      type: 'borderColor',
+      default: 'color.neutral.border-subtle',
+    },
     '--genai-approach-bar-font-size': { type: 'fontSize', default: 'font-size.2' },
     '--genai-approach-bar-gap': { type: 'size', default: 'size.2' },
     '--genai-approach-bar-ground': {
       type: 'surfaceColor',
       default: 'color.neutral.background-tinted',
+    },
+    '--genai-approach-bar-hover-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.surface-hover',
     },
     '--genai-approach-bar-icon-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-approach-bar-icon-size': { type: 'fontSize', default: 'font-size.3' },
@@ -48,9 +60,29 @@ export const approachLook = {
     },
     '--genai-approach-mark-color': { type: 'textColor', default: 'color.success.text-subtle' },
     '--genai-approach-mark-icon-size': { type: 'fontSize', default: 'font-size.3' },
+    '--genai-approach-mark-pending-background': {
+      type: 'surfaceColor',
+      default: 'color.neutral.surface-tinted',
+    },
     '--genai-approach-mark-pending-color': {
       type: 'textColor',
       default: 'color.neutral.text-subtle',
+    },
+    '--genai-approach-mark-warning-background': {
+      type: 'surfaceColor',
+      default: 'color.warning.surface-tinted',
+    },
+    '--genai-approach-mark-warning-color': {
+      type: 'textColor',
+      default: 'color.warning.text-subtle',
+    },
+    '--genai-approach-mark-failed-background': {
+      type: 'surfaceColor',
+      default: 'color.danger.surface-tinted',
+    },
+    '--genai-approach-mark-failed-color': {
+      type: 'textColor',
+      default: 'color.danger.text-subtle',
     },
     '--genai-approach-mark-radius': { type: 'radius', default: 'radius.full' },
     '--genai-approach-mark-size': { type: 'size', default: 'size.6' },
@@ -105,6 +137,9 @@ export const approachLook = {
     'approach.done': [],
     'approach.active': [],
     'approach.waiting': [],
+    'approach.warning': [],
+    'approach.stopped': [],
+    'approach.failed': [],
     'approach.used': ['count'],
     'approach.stepTime': ['seconds'],
     'approach.stepTimeUnder': ['seconds'],

@@ -1,10 +1,15 @@
 import {
   capEvidence,
+  documentKey,
+  mergeVerdicts,
+  numberByAppearance,
   parseCitations,
   parseVerdict,
   partialPolicies,
   segmentAnswer,
   stripPageMarkers,
+  truncatedNotes,
+  verdictBatches,
   verifiedAnswer,
   verifierRequest,
 } from '@genai/strategy-agent-loop';
@@ -12,12 +17,16 @@ import { z } from 'zod';
 import type { Block, BlockContext } from '../blocks.js';
 import { evidenceNotice } from './agent2.js';
 import { callModel } from './model.js';
+import type { FlowChunk } from '../services.js';
 import { chunkSchema } from './retrieval.js';
 
 const checkInput = z.looseObject({
   text: z.string(),
   chunks: z.array(chunkSchema).nullish(),
   query: z.string().nullish(),
+  citeBy: z.enum(['document', 'excerpt']).nullish(),
+  cut: z.boolean().nullish(),
+  citations: z.array(z.looseObject({ index: z.number(), chunkId: z.string() })).nullish(),
 });
 
 const checkParams = z.strictObject({
@@ -35,6 +44,61 @@ const asVerifier = (ctx: BlockContext): BlockContext => {
     : ctx;
 };
 
+const removedNotes = {
+  nb: {
+    one: 'Én påstand uten støtte i kildene er tatt ut av svaret.',
+    other: (count: number) => `${count} påstander uten støtte i kildene er tatt ut av svaret.`,
+  },
+  en: {
+    one: 'One claim without support in the sources was removed from the answer.',
+    other: (count: number) =>
+      `${count} claims without support in the sources were removed from the answer.`,
+  },
+};
+
+const languageOf = (ctx: BlockContext) => {
+  const languages = (ctx.config as { languages?: unknown }).languages;
+  return Array.isArray(languages) && languages[0] === 'en' ? 'en' : 'nb';
+};
+
+const notesOf = (ctx: BlockContext, removed: number, cut: boolean) => {
+  const language = languageOf(ctx);
+  const removedNote = removedNotes[language];
+  return [
+    ...(removed === 1 ? [removedNote.one] : removed > 1 ? [removedNote.other(removed)] : []),
+    ...(cut ? [truncatedNotes[language]] : []),
+  ];
+};
+
+const markedInOrder = (text: string, chunks: FlowChunk[], citeBy: 'document' | 'excerpt') => {
+  const byId = new Map(chunks.map((c) => [c.chunkId, c]));
+  const shown = numberByAppearance(
+    text,
+    chunks.map((c, i) => ({ index: i + 1, chunkId: c.chunkId })),
+    new Map(),
+  );
+  return {
+    text: shown.text,
+    citations: shown.citations.map((c) => {
+      const chunk = byId.get(c.chunkId);
+      return citeBy === 'excerpt' && chunk ? { ...c, document: documentKey(chunk) } : c;
+    }),
+  };
+};
+
+const markersByPosition = (
+  text: string,
+  citations: { index: number; chunkId: string }[],
+  chunks: FlowChunk[],
+) => {
+  const position = new Map(chunks.map((c, i) => [c.chunkId, i + 1]));
+  const byMarker = new Map(citations.map((c) => [c.index, position.get(c.chunkId)]));
+  return text.replace(/\[(\d+)\]/g, (whole, n: string) => {
+    const at = byMarker.get(Number(n));
+    return at === undefined ? whole : `[${at}]`;
+  });
+};
+
 export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof checkParams>> = {
   name: 'source-check',
   version: '1',
@@ -49,6 +113,9 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
   }),
   run: async function* (ctx, input, params) {
     const chunks = input.chunks ?? [];
+    const written = input.citations
+      ? markersByPosition(input.text, input.citations, chunks)
+      : input.text;
     const index = new Map(chunks.map((c, i) => [i + 1, c.chunkId]));
     const evidence = capEvidence(
       chunks.map((c, i) => ({
@@ -58,17 +125,26 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
         markers: [i + 1],
       })),
     );
-    const lines = segmentAnswer(input.text);
-    const reply = yield* callModel(
-      asVerifier(ctx),
-      verifierRequest(input.query ?? input.text, lines, evidence, params.temperature),
+    const lines = segmentAnswer(written);
+    const verdicts = [];
+    for (const batch of verdictBatches(lines)) {
+      const reply = yield* callModel(
+        asVerifier(ctx),
+        verifierRequest(input.query ?? written, batch, evidence, params.temperature),
+      );
+      verdicts.push({ lines: batch, verdict: parseVerdict(reply.content, evidence) });
+    }
+    const verdict = mergeVerdicts(verdicts);
+    const checked = verifiedAnswer(
+      written,
+      verdict,
+      {
+        evidence: new Set(evidence.map((e) => e.id)),
+        keyOf: (id) => id,
+        markerKeys: (text) => parseCitations(text, index).map((c) => c.chunkId),
+      },
+      input.query ?? '',
     );
-    const verdict = parseVerdict(reply.content);
-    const checked = verifiedAnswer(input.text, verdict, {
-      evidence: new Set(evidence.map((e) => e.id)),
-      keyOf: (id) => id,
-      markerKeys: (text) => parseCitations(text, index).map((c) => c.chunkId),
-    });
     const outcome =
       checked.outcome === 'partial' && params.abstain === 'not-covered'
         ? 'not-covered'
@@ -81,8 +157,13 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
           .flatMap((s) => s.excerpts.filter((id) => position.has(id))),
       ),
     ];
-    const citations =
-      outcome === 'not-covered'
+    const shown =
+      input.citeBy && outcome !== 'not-covered'
+        ? markedInOrder(checked.text, chunks, input.citeBy)
+        : undefined;
+    const citations = shown
+      ? shown.citations
+      : outcome === 'not-covered'
         ? []
         : backing.map((chunkId) => ({ index: position.get(chunkId) as number, chunkId }));
     yield evidenceNotice(
@@ -91,8 +172,22 @@ export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof 
       citations.map((c) => c.chunkId),
       { checked: checked.claims, supported: checked.claims - checked.removed },
     );
+    if (checked.removed > 0 && outcome !== 'not-covered')
+      yield {
+        type: 'kernel.notice',
+        data: {
+          stage: 'answer-discarded',
+          step: ctx.step,
+          reason: 'unsupported-claims',
+          removed: checked.removed,
+        },
+      };
+    const kept = shown?.text ?? checked.text;
+    const notes =
+      outcome === 'not-covered' ? [] : notesOf(ctx, checked.removed, input.cut === true);
     return {
-      text: outcome === 'not-covered' ? '' : checked.text,
+      text: outcome === 'not-covered' ? '' : [kept, ...notes].filter(Boolean).join('\n\n'),
+      ...(input.citeBy === 'excerpt' ? { meta: { citeBy: 'excerpt' } } : {}),
       outcome,
       citations,
       gaps: checked.gaps,

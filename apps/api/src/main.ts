@@ -1003,6 +1003,7 @@ const app = createApp(version, {
     serviceAddress: platform.serviceAddress,
     unmaskedInput: platform.unmaskedInput,
     themeProblems: platform.themeProblems,
+    missingFlows: platform.missingFlows,
     names: actorNames(configEntries),
     targetNames: auditTargetNames(configEntries, platformTenant),
     lockdown,
@@ -1157,7 +1158,8 @@ clientSecretOf = (tenant, name) =>
 const proxyKey = process.env.GENAI_PROXY_KEY;
 if (proxyKey !== undefined && proxyKey.length < 32)
   log('GENAI_PROXY_KEY is shorter than 32 characters; the BFF trusts no host', {});
-const ansattportenIssuer = trusted.find((t) => t.kind === 'ansattporten')?.issuer;
+const ansattportenTrust = trusted.find((t) => t.kind === 'ansattporten');
+const ansattportenIssuer = ansattportenTrust?.issuer;
 const bff = createBff({
   proxyKey: proxyKey && proxyKey.length >= 32 ? proxyKey : undefined,
   ...(signsInToApps
@@ -1183,6 +1185,7 @@ const bff = createBff({
       hostname,
     )) !== undefined,
   issuer: ansattportenIssuer,
+  signingAlgorithms: ansattportenTrust?.algorithms,
   platformLogin,
   platformTenant,
   isOperator: async (accessToken) =>
@@ -1264,7 +1267,12 @@ const stop = (signal: string) => {
     runsInFlight: platform.kernel.running(),
     shutdownGraceMs,
   });
-  void drainBeforeExit(platform.kernel, platform.evalSlots, shutdownGraceMs).finally(() => {
+  void drainBeforeExit(
+    platform.kernel,
+    platform.evalSlots,
+    shutdownGraceMs,
+    platform.answers,
+  ).finally(() => {
     log('api stopped', {
       casesInFlight: platform.evalSlots.inFlight(),
       runsInFlight: platform.kernel.running(),

@@ -36,7 +36,7 @@ const tasks = [
   run('run-failed', 50, 'Hva koster tjenesten?', 'failed'),
 ];
 
-const v3On = { features: { flags: { tenant: { serviceV3: true as const } } }, tasks };
+const v3On = { features: { flags: { tenant: {} } }, tasks };
 
 const questions = (table: HTMLElement) =>
   within(table)
@@ -103,8 +103,7 @@ describe('Logg › Svar', () => {
     const row = await within(table).findByRole('button', { name: 'Hvem eier Altinn?' });
     fireEvent.click(row);
     await waitFor(() => expect(row.getAttribute('aria-current')).toBe('true'));
-    expect(screen.getByRole('complementary', { name: 'Prøv og Spør' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Prøv og spør' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: 'Assistent' })).toBeTruthy();
   });
 
   it('shows «Venter» only when a run waits for approval, and asks the API for interrupted runs', async () => {

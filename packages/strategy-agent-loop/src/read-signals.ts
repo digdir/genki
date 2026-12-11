@@ -5,11 +5,12 @@ import {
   structuredEvaluate,
   validatedEnum,
   type Evaluator,
+  type JudgeSchema,
 } from './structured.js';
 import type { Chunk, OpenGap } from './workspace.js';
 
 export const readEvaluatorSystemPrompt = [
-  'You are the read-time evidence evaluator for a RAG coding/research agent.',
+  'You check newly read document chunks for a search agent that answers questions from a document collection.',
   '',
   'Your job is to inspect only the newly read chunks and decide what they add to the current evidence state.',
   '',
@@ -68,6 +69,50 @@ const scopes = ['aligned', 'partially-aligned', 'wrong-scope', 'ambiguous'] as c
 const supportLevels = ['explicit', 'partial'] as const;
 const gapReasons = ['not-addressed', 'ambiguous', 'wrong-scope', 'contradiction'] as const;
 const hints = ['read-more', 're-search', 'ask-clarification', 'finalize'] as const;
+
+const strictObject = (properties: Record<string, unknown>) => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+const ids = { type: 'array', items: { type: 'string' } };
+
+export const readSignalSchema: JudgeSchema = {
+  name: 'read_signal',
+  schema: strictObject({
+    status: { type: 'string', enum: [...statuses] },
+    scope_assessment: { type: 'string', enum: [...scopes] },
+    supported_claims: {
+      type: 'array',
+      items: strictObject({
+        claim_id: { type: 'string' },
+        support: { type: 'string', enum: [...supportLevels] },
+        chunk_ids: ids,
+        notes: { type: 'string' },
+      }),
+    },
+    remaining_gaps: {
+      type: 'array',
+      items: strictObject({
+        claim_id: { type: 'string' },
+        reason: { type: 'string', enum: [...gapReasons] },
+        critical: { type: 'boolean' },
+      }),
+    },
+    contradictions: {
+      type: 'array',
+      items: strictObject({
+        claim_id: { type: 'string' },
+        chunk_ids: ids,
+        summary: { type: 'string' },
+      }),
+    },
+    next_action_hint: { type: 'string', enum: [...hints] },
+    confidence: { type: 'number' },
+  }),
+};
 
 export interface RequiredClaim {
   claimId: string;
@@ -233,7 +278,9 @@ export const normalizeReadSignal = (
     const claimId = e.claim_id ?? e['claim-id'];
     const summary = str(e.summary ?? e.notes)?.trim();
     return {
-      ...(claimId === undefined || claimId === null ? {} : { claimId: resolve(claimId) }),
+      ...(claimId === undefined || claimId === null || claimId === ''
+        ? {}
+        : { claimId: resolve(claimId) }),
       chunkIds: (Array.isArray(e.chunk_ids ?? e['chunk-ids'])
         ? ((e.chunk_ids ?? e['chunk-ids']) as unknown[])
         : []
@@ -268,7 +315,9 @@ export const evaluateRead = (o: {
     llm: o.llm,
     system: readEvaluatorSystemPrompt,
     user: buildReadEvaluatorPrompt(o.query, o.intent, o.plan, o.openClaims, o.chunks),
+    schema: readSignalSchema,
     normalize: (parsed) => normalizeReadSignal(parsed, o.plan),
     fallback: () => fallbackReadSignal(o.plan),
+    malformed: () => fallbackReadSignal(o.plan, 'malformed-verdict'),
     signal: o.signal,
   });

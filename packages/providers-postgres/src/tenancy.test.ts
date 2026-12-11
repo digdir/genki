@@ -119,7 +119,7 @@ describe('postgres conversations', () => {
 
     expect(created).toMatchObject({ topic: 'Hemmelig tittel', tags: ['a', 'b'], userId: 'kari' });
     expect(messages?.map((m) => [m.role ?? null, m.text])).toEqual([
-      ['system', 'You are a helpful assistant.'],
+      ['system', 'Answer the questions in this conversation.'],
       [null, ''],
       ['user', 'Hva står i tildelingsbrevet?'],
       ['assistant', 'Det står [1]'],
@@ -137,6 +137,23 @@ describe('postgres conversations', () => {
     await conversations.append(kari, created.id, { role: 'assistant', text: '', task: 'task-7' });
 
     expect((await conversations.messages(kari, created.id))?.at(-1)?.task).toBe('task-7');
+  });
+
+  it('appends an answer for a task only once', async () => {
+    const created = await store().create(kari, { agentId: AGENT, userId: 'kari' });
+    await store().append(kari, created.id, { role: 'user', text: 'Hva?', task: 'task-9' });
+    const answer = { role: 'assistant', text: 'Svaret', task: 'task-9' };
+
+    const both = await Promise.all([
+      store().appendAnswer(kari, created.id, answer),
+      store().appendAnswer(kari, created.id, answer),
+    ]);
+
+    expect(both.map((a) => a?.inserted).sort()).toEqual([false, true]);
+    expect(both[0]?.message.id).toBe(both[1]?.message.id);
+    expect(
+      (await store().messages(kari, created.id))?.filter((m) => m.task === 'task-9'),
+    ).toMatchObject([{ role: 'user' }, { role: 'assistant', text: 'Svaret' }]);
   });
 
   it('keeps the run that answers a question with the message', async () => {
@@ -162,6 +179,23 @@ describe('postgres conversations', () => {
 
     expect(whole).not.toHaveProperty('stopped');
     expect(stopped).toMatchObject({ text: 'Svaret begy', task: 'task-8', stopped: true });
+  });
+
+  it('a stored decline keeps its no-answer flag', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    await conversations.append(kari, created.id, { role: 'assistant', text: 'Hele svaret' });
+    await conversations.append(kari, created.id, {
+      role: 'assistant',
+      text: '',
+      task: 'task-9',
+      noAnswer: true,
+    });
+
+    const [whole, declined] = ((await conversations.messages(kari, created.id)) ?? []).slice(-2);
+
+    expect(whole).not.toHaveProperty('noAnswer');
+    expect(declined).toMatchObject({ text: '', task: 'task-9', noAnswer: true });
   });
 
   it('keeps the sources of an answer with their index, title and url', async () => {

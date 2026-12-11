@@ -82,12 +82,11 @@ const segmentIds = (request: ChatRequest) =>
 
 const supportsFirstOnly = (request: ChatRequest) =>
   JSON.stringify({
-    segments: segmentIds(request).map((id) => ({
-      id,
-      claim: true,
-      supported: id === 1,
-      excerpts: id === 1 ? ['c1'] : [],
-    })),
+    supported: segmentIds(request)
+      .filter((id) => id === 1)
+      .map((id) => ({ id, sources: ['c1'] })),
+    unsupported: segmentIds(request).filter((id) => id !== 1),
+    notClaims: [],
     gaps: [],
   });
 
@@ -248,5 +247,24 @@ describe('sparring', () => {
     expect(textOf(out.parts.filter((p) => p.mime === 'text/plain'))).toBe(
       'Kildene i forrige svar dekker ikke dette.',
     );
+  });
+
+  it('a refine on sparring keeps the earlier answer’s excerpt citations and lists only the cited sources', async () => {
+    const out = await ask({ refine: { ask: 'shorter', citeBy: 'excerpt', ...previous } }, [
+      'Nav brukte KI [1].',
+      supportsFirstOnly,
+    ]);
+
+    const text = out.parts.find((p) => p.mime === 'text/plain');
+    expect(text?.meta).toMatchObject({
+      citeBy: 'excerpt',
+      citations: [{ index: 1, chunkId: 'c1' }],
+    });
+    const sources = out.parts.find((p) => p.mime === 'application/vnd.genai.sources+json');
+    expect(
+      (sources?.body as { json: { sources: { chunkId: string }[] } }).json.sources.map(
+        (s) => s.chunkId,
+      ),
+    ).toEqual(['c1']);
   });
 });

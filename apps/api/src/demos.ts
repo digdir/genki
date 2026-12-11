@@ -1,4 +1,5 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -380,7 +381,7 @@ export const demoSettings = z.strictObject({
   viewport: z.tuple([z.number().int().min(320).max(3840), z.number().int().min(320).max(3840)]),
   tenant: z
     .string()
-    .regex(/^\d{9}$/, 'the test organisation is a nine-digit org number')
+    .regex(/^\d{9}$/, 'the test organisation is an org number of 9 digits')
     .nullable(),
   login: z.string().trim().min(1).max(200),
   retentionDays: z.number().int().min(7).max(365),
@@ -722,7 +723,7 @@ export const mayViewDemos = (principal: Principal) => isOperator(principal);
 
 export const mayEditDemos = (principal: Principal) => isOperator(principal);
 
-export const recorderKeyDigest = (key: string) => createHash('sha256').update(key).digest('hex');
+export const recorderKeyDigest = (key: string) => hasher('secretDigest').update(key).digest('hex');
 
 export const isRecorderKey = (presented: string | undefined, digest: string | undefined) => {
   if (!presented || !digest || !/^[0-9a-f]{64}$/.test(digest)) return false;

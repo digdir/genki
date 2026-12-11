@@ -4,7 +4,9 @@ import type { Strategy } from '@genai/kernel';
 import { verdictSchemaName } from '@genai/strategy-agent-loop';
 import { chunk, fakeModels, flowFrom, notices, run, steps, tenant } from './harness.test-utils.js';
 
-const recordingAgent = () => {
+const recordingAgent = (
+  verifier: Record<string, unknown> = { claims: 3, removed: 1, outcome: 'partial' },
+) => {
   const configs: Record<string, unknown>[] = [];
   const inputs: Input[] = [];
   const agent: Strategy<unknown> = {
@@ -17,7 +19,7 @@ const recordingAgent = () => {
       yield { type: 'kernel.notice', data: { kind: 'read', chunks: [{ id: 'c1' }, { id: 'c2' }] } };
       yield {
         type: 'kernel.notice',
-        data: { stage: 'verifier', claims: 3, removed: 1, outcome: 'partial' },
+        data: { stage: 'verifier', ...verifier },
       };
       yield {
         type: 'kernel.result',
@@ -211,6 +213,20 @@ describe('techniques in the step-flow runtime', () => {
     });
   });
 
+  it('agent@2 counts only the claims a cut check covered as checked, out of all of them', async () => {
+    const { agent } = recordingAgent({ claims: 34, checked: 30, removed: 2, outcome: 'partial' });
+    const { events } = await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(notices(events)).toContainEqual(
+      expect.objectContaining({
+        stage: 'evidence',
+        claims: { checked: 30, supported: 28, total: 34 },
+      }),
+    );
+  });
+
   it('a fill the runtime cannot run yet refuses the run', async () => {
     const { agent, configs } = recordingAgent();
     const { result } = await run(
@@ -356,16 +372,15 @@ describe('techniques in the step-flow runtime', () => {
     expect(configs).toEqual([]);
   });
 
-  it('source-check keeps only the claims the sources support and cites them', async () => {
+  it('source-check keeps only the claims the sources support, cites them and says how many it removed', async () => {
     const models = fakeModels({
       primary: [
         (request) => {
           expect(request.jsonSchema?.name).toBe(verdictSchemaName);
           return JSON.stringify({
-            segments: [
-              { id: 1, claim: true, supported: true, excerpts: ['c2'] },
-              { id: 2, claim: true, supported: false, excerpts: [] },
-            ],
+            supported: [{ id: 1, sources: ['c2'] }],
+            unsupported: [2],
+            notClaims: [],
             gaps: ['månen'],
           });
         },
@@ -384,7 +399,7 @@ describe('techniques in the step-flow runtime', () => {
     );
     const output = (result as Part[])[0]?.body as { json: Record<string, unknown> };
     expect(output.json).toMatchObject({
-      text: 'Fristen er i mars.',
+      text: 'Fristen er i mars.\n\nÉn påstand uten støtte i kildene er tatt ut av svaret.',
       outcome: 'partial',
       citations: [{ index: 2, chunkId: 'c2' }],
       claims: 2,
@@ -397,5 +412,44 @@ describe('techniques in the step-flow runtime', () => {
       cited: ['c2'],
       claims: { checked: 2, supported: 1 },
     });
+    expect(notices(events)).toContainEqual(
+      expect.objectContaining({ stage: 'answer-discarded', reason: 'unsupported-claims' }),
+    );
+  });
+
+  it('source-check keeps a gap the question asks about, even when its claim was removed', async () => {
+    const models = fakeModels({
+      primary: [
+        () =>
+          JSON.stringify({
+            supported: [{ id: 1, sources: ['c2'] }],
+            unsupported: [2],
+            notClaims: [],
+            gaps: ['månen er grønn'],
+          }),
+      ],
+    });
+    const flow = steps('check', [
+      {
+        id: 'check',
+        block: 'source-check@1',
+        input: {
+          text: 'Fristen er i mars. Månen er grønn.',
+          chunks: '{{input.chunks}}',
+          query: '{{input.query}}',
+        },
+      },
+    ]);
+    const { result } = await run(
+      { flows: [flow], entry: 'check@1', models },
+      {
+        data: {
+          query: 'Når er fristen, og er månen grønn?',
+          chunks: [chunk('c1'), chunk('c2')],
+        },
+      },
+    );
+    const output = (result as Part[])[0]?.body as { json: Record<string, unknown> };
+    expect(output.json).toMatchObject({ gaps: ['månen er grønn'] });
   });
 });

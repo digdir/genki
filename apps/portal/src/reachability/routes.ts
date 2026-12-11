@@ -1,10 +1,9 @@
 import { navigation } from '../Shell';
 import { detailTabs } from '../screens/datasets/model';
 import { developerToolIds } from '../screens/DeveloperTools';
-import { advancedItems, availableSections } from '../screens/service/sections';
 import { v3AdvancedItems, v3Tabs } from '../screens/service-v3/tabs';
 
-export type FlagState = 'katalogOff' | 'katalogOn';
+export type FlagState = 'katalogOn';
 
 export interface PortalRoute {
   path: string;
@@ -34,16 +33,8 @@ export const sampleParams: Record<string, string> = {
   step: 'retrieve%401',
 };
 
-const off = (path: string): PortalRoute => ({ path, only: 'katalogOff' });
 const on = (path: string): PortalRoute => ({ path, only: 'katalogOn' });
 const both = (path: string): PortalRoute => ({ path });
-
-const classicServiceRoutes = [
-  ...availableSections({ isNew: false })
-    .filter((section) => section !== 'overview')
-    .map((section) => off(`/services/:service/${section}`)),
-  ...advancedItems.map((item) => off(`/services/:service/advanced/${item}`)),
-];
 
 const newServiceRoutes = [
   ...v3Tabs.filter((tab) => tab !== 'overview').map((tab) => on(`/services/:service/${tab}`)),
@@ -53,22 +44,10 @@ const newServiceRoutes = [
 
 const developerRoutes = developerToolIds.map((id) => both(`/developer/${id}`));
 
-const oldBuildingBlockKinds = [
-  'models',
-  'search_engine',
-  'tool',
-  'skill',
-  'guardrail',
-  'judge',
-  'step-types',
-];
-
-const skillTabs = ['versions', 'yaml', 'tests', 'sharing'];
-
-const oldBuildingBlockDetails = ['search_engine', 'tool', 'guardrail', 'judge'];
+const skillTabs = ['setup', 'versions', 'yaml', 'tests', 'sharing'];
 
 export const portalRoutes: readonly PortalRoute[] = [
-  ...navigation.map((item) => (item.path === '/datasets' ? off(item.path) : both(item.path))),
+  ...navigation.filter((item) => item.path !== '/datasets').map((item) => both(item.path)),
   both('/profile'),
   both('/onboarding'),
   both('/data-handling'),
@@ -77,12 +56,8 @@ export const portalRoutes: readonly PortalRoute[] = [
   both('/services/new'),
   both('/services/:service'),
   both('/services/:service/setup/:setupArea'),
-  off('/services/:service/interface/preview'),
-  off('/services/:service/log/:task'),
-  ...classicServiceRoutes,
   ...newServiceRoutes,
   both('/shared-services/:sharedService'),
-  off('/datasets/:dataset'),
   both('/datasets/new'),
   ...detailTabs.map((tab) => both(`/datasets/:dataset/${tab}`)),
   both('/datasets/:dataset/settings'),
@@ -98,19 +73,8 @@ export const portalRoutes: readonly PortalRoute[] = [
   both('/access/services'),
   both('/access/people'),
   both('/playground/backend'),
-  off('/playground/preview'),
-  off('/building-blocks/new'),
-  off('/building-blocks/connectors'),
-  ...oldBuildingBlockKinds.map((kind) => off(`/building-blocks/${kind}`)),
-  off('/building-blocks/models/in-use'),
-  ...oldBuildingBlockDetails.flatMap((kind) => [
-    off(`/building-blocks/${kind}/:block`),
-    off(`/building-blocks/${kind}/:block/versions`),
-    off(`/building-blocks/${kind}/:block/used-by`),
-  ]),
-  off('/building-blocks/model/:model'),
-  off('/building-blocks/model/:model/versions'),
-  off('/building-blocks/model/:model/used-by'),
+  both('/playground/frontend'),
+  both('/playground/preview'),
   both('/building-blocks/skill/:skill'),
   ...skillTabs.map((tab) => both(`/building-blocks/skill/:skill/${tab}`)),
   on('/building-blocks/model/:model'),
@@ -131,7 +95,7 @@ const oldSkillTab = (tab: string): AllowedUnreachable => ({
 });
 
 export const allowedUnreachable: readonly AllowedUnreachable[] = [
-  ...skillTabs.map(oldSkillTab),
+  ...skillTabs.filter((tab) => tab !== 'setup').map(oldSkillTab),
   {
     path: '/about/price-and-terms',
     kind: 'known gap',
@@ -145,17 +109,25 @@ export const allowedUnreachable: readonly AllowedUnreachable[] = [
       'Settings for one dataset: nothing links to it; its own target picker only shows once you are on it.',
   },
   {
-    path: '/services/:service/test',
-    only: 'katalogOff',
-    kind: 'known gap',
-    reason:
-      'Prøv on the old service page opens only from an assistant card or action, not a tab or link.',
-  },
-  {
     path: '/datasets/new',
     only: 'katalogOn',
     kind: 'form step',
     reason: 'Katalog > Ny > Kunnskap > Fortsett, a choice in a dialog the crawl does not fill in.',
+  },
+  {
+    path: '/building-blocks/skill/:skill',
+    kind: 'deep link',
+    reason: 'The old address of a work instruction; every link now opens its editor at /setup.',
+  },
+  {
+    path: '/building-blocks/technique/:technique',
+    kind: 'deep link',
+    reason: 'Techniques are behind the techniques flag, which the crawl leaves off.',
+  },
+  {
+    path: '/building-blocks/step/:step',
+    kind: 'deep link',
+    reason: 'A step is opened from a technique, which is behind the techniques flag.',
   },
 ];
 

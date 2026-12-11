@@ -1,17 +1,22 @@
 import {
   maxPlanQuestions,
+  maxScopeFilterItems,
   planOf,
   scopeOf,
   scopeFormats,
   scopePlan,
   type ResearchPlan,
   type ResearchScope,
+  type ScopeFormat,
+  type UnitPrices,
 } from '@genai/contracts';
-import { untrustedData } from '@genai/port-model';
+import { untrustedData, type ModelPort } from '@genai/port-model';
 import { z } from 'zod';
-import type { Block } from '../blocks.js';
+import type { Block, BlockContext } from '../blocks.js';
 import { callModel, withUntrustedNote } from './model.js';
 import { asPlanner, historyText, isRefine, languageOf, planLead } from './plan.js';
+import { retrievalFor } from './retrieval.js';
+import { matchValues, scopeFieldParams, scopeFilters, scopeLookups } from './scope-filters.js';
 
 const scopeInput = z.looseObject({
   query: z.string(),
@@ -25,12 +30,17 @@ const scopeParams = z.strictObject({
   depth: z.enum(['fast', 'thorough']).default('thorough'),
   maxQuestions: z.number().int().min(1).max(maxPlanQuestions).default(5),
   maxDocuments: z.number().int().min(1).max(100).default(15),
-  baseKr: z.number().min(0).max(100).default(1.1),
-  krPerDocument: z.number().min(0).max(10).default(0.16),
-  baseSeconds: z.number().int().min(0).max(3600).default(20),
-  secondsPerDocument: z.number().int().min(0).max(600).default(6),
+  baseKr: z.number().min(0).max(100).optional(),
+  krPerDocument: z.number().min(0).max(10).optional(),
+  baseSeconds: z.number().int().min(0).max(3600).optional(),
+  secondsPerDocument: z.number().int().min(0).max(600).optional(),
+  secondsPerQuestion: z.number().int().min(0).max(600).default(0),
+  screening: z.boolean().default(false),
   temperature: z.number().min(0).max(2).default(0),
   format: z.enum(['auto', ...scopeFormats]).default('auto'),
+  perEntity: z.boolean().default(false),
+  maxEntities: z.number().int().min(1).max(maxScopeFilterItems).default(12),
+  ...scopeFieldParams,
 });
 
 type ScopeParams = z.infer<typeof scopeParams>;
@@ -86,10 +96,192 @@ export const scopeSystemPrompt = (maxQuestions: number) =>
     'format: answer-table when the answer compares the same attributes across many documents, answer when a few sentences answer it, else report. formatNamed: true only when the question itself asks for a table, a report or a short answer.',
   ].join('\n\n');
 
-const estimateOf = (params: ScopeParams) => ({
-  kr: Math.round((params.baseKr + params.krPerDocument * params.maxDocuments) * 10) / 10,
-  seconds: params.baseSeconds + params.secondsPerDocument * params.maxDocuments,
-});
+interface Tokens {
+  input: number;
+  output: number;
+}
+
+interface FormatCost {
+  primary: { base: Tokens; perDocument: Tokens };
+  verifier: { perDocument: Tokens };
+  seconds: { base: number; perDocument: number };
+}
+
+const none: Tokens = { input: 0, output: 0 };
+
+const formatCosts: Record<ScopeFormat, FormatCost> = {
+  'answer-table': {
+    primary: { base: { input: 2000, output: 1000 }, perDocument: { input: 4700, output: 0 } },
+    verifier: { perDocument: { input: 10700, output: 210 } },
+    seconds: { base: 35, perDocument: 8 },
+  },
+  report: {
+    primary: { base: { input: 3500, output: 6000 }, perDocument: { input: 3700, output: 0 } },
+    verifier: { perDocument: none },
+    seconds: { base: 65, perDocument: 3 },
+  },
+  answer: {
+    primary: { base: { input: 14000, output: 800 }, perDocument: none },
+    verifier: { perDocument: none },
+    seconds: { base: 25, perDocument: 0 },
+  },
+};
+
+const screeningCost = { verifier: { input: 150, output: 60 }, seconds: 4 };
+
+const measuredPrices: Record<'primary' | 'verifier', UnitPrices> = {
+  primary: { 'input-token': 0.00003708, 'output-token': 0.0001854 },
+  verifier: { 'input-token': 0.0000076483, 'output-token': 0.00004589 },
+};
+
+const priceOf = async (ctx: BlockContext, id: string | undefined) => {
+  const model = ctx.config.model;
+  if (!id || !model) return undefined;
+  try {
+    const port = await ctx.invocation.use<ModelPort>('model', {
+      kind: 'model',
+      id,
+      tenant: model.tenant ?? ctx.invocation.tenant,
+    });
+    const prices = port.info().prices;
+    return prices?.['input-token'] !== undefined && prices['output-token'] !== undefined
+      ? prices
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const roleModel = (ctx: BlockContext, role: string) =>
+  (ctx.config.model as { roles?: Record<string, string | undefined> } | undefined)?.roles?.[role] ??
+  ctx.config.model?.primary;
+
+const krOf = (tokens: Tokens, prices: UnitPrices) =>
+  tokens.input * (prices['input-token'] ?? 0) + tokens.output * (prices['output-token'] ?? 0);
+
+const facetValues = async (ctx: BlockContext, fields: string[]): Promise<string[] | undefined> => {
+  const retrieval = await retrievalFor(ctx, undefined);
+  if (!retrieval.facets || fields.length === 0) return undefined;
+  const found = await retrieval.facets(fields, ctx.invocation.signal);
+  return fields.flatMap((f) => (found[f] ?? []).map((v) => String(v.value)));
+};
+
+const knownOnly = async (ctx: BlockContext, asked: string[], fields: string[]) => {
+  if (asked.length === 0) return [];
+  const known = await facetValues(ctx, fields);
+  if (!known) return undefined;
+  const found = matchValues(asked, known);
+  return found.unmatched.length > 0 ? undefined : found.matched;
+};
+
+export const candidateCount = async (
+  ctx: BlockContext,
+  params: ScopeParams,
+  scope: Pick<ResearchScope, 'format' | 'filters'>,
+): Promise<number | undefined> => {
+  if (scope.format === 'answer') return undefined;
+  const asked = scope.filters;
+  if (!asked.types?.length && !asked.orgs?.length && !asked.years) return undefined;
+  try {
+    const retrieval = await retrievalFor(ctx, undefined);
+    if (!retrieval.documents) return undefined;
+    const types = await knownOnly(
+      ctx,
+      asked.types ?? [],
+      params.typeField ? [params.typeField] : [],
+    );
+    const orgs = await knownOnly(ctx, asked.orgs ?? [], params.organisationFields ?? []);
+    if (!types || !orgs) return undefined;
+    const scoped = scopeFilters(
+      { filters: { types, orgs, ...(asked.years ? { years: asked.years } : {}) } },
+      params,
+      ctx.services.now(),
+    );
+    if (!scoped) return undefined;
+    const lists = await Promise.all(
+      scopeLookups(scoped).map((filters) =>
+        retrieval.documents?.({ filters, limit: params.maxDocuments }, ctx.invocation.signal),
+      ),
+    );
+    return new Set(lists.flatMap((list) => (list ?? []).map((d) => d.id))).size;
+  } catch (error) {
+    if (ctx.invocation.signal.aborted) throw error;
+    return undefined;
+  }
+};
+
+export const entitiesOf = (
+  params: Pick<ScopeParams, 'perEntity' | 'maxEntities'>,
+  scope: Pick<ResearchScope, 'format' | 'filters'>,
+) => {
+  const named = params.perEntity && scope.format !== 'answer' ? (scope.filters.orgs ?? []) : [];
+  return { entities: named.slice(0, params.maxEntities), cut: named.slice(params.maxEntities) };
+};
+
+const estimateOf = async (
+  ctx: BlockContext,
+  params: ScopeParams,
+  scope: Pick<ResearchScope, 'format' | 'subQuestions' | 'filters'>,
+  count = params.maxDocuments,
+) => {
+  const entities = entitiesOf(params, scope).entities.length || undefined;
+  const cost = formatCosts[entities === undefined ? scope.format : 'answer-table'];
+  const documents = entities ?? Math.min(count, params.maxDocuments);
+  const reads = scope.format !== 'answer';
+  const screened = reads && params.screening && entities === undefined;
+  const primary = (await priceOf(ctx, ctx.config.model?.primary)) ?? measuredPrices.primary;
+  const verifier =
+    (await priceOf(ctx, roleModel(ctx, 'verifier'))) ??
+    (roleModel(ctx, 'verifier') === ctx.config.model?.primary ? primary : measuredPrices.verifier);
+  const verifierTokens = {
+    input:
+      documents * (cost.verifier.perDocument.input + (screened ? screeningCost.verifier.input : 0)),
+    output:
+      documents *
+      (cost.verifier.perDocument.output + (screened ? screeningCost.verifier.output : 0)),
+  };
+  const primaryTokens = {
+    input: cost.primary.base.input + documents * cost.primary.perDocument.input,
+    output: cost.primary.base.output + documents * cost.primary.perDocument.output,
+  };
+  const kr =
+    params.baseKr !== undefined || params.krPerDocument !== undefined
+      ? (params.baseKr ?? 0) + (params.krPerDocument ?? 0) * documents
+      : krOf(primaryTokens, primary) + krOf(verifierTokens, verifier);
+  const seconds =
+    (params.baseSeconds ?? cost.seconds.base) +
+    (params.secondsPerDocument ?? cost.seconds.perDocument) * documents +
+    (reads ? params.secondsPerQuestion * (entities ?? scope.subQuestions.length) : 0) +
+    (screened ? screeningCost.seconds : 0);
+  return { kr: Math.round(kr * 10) / 10, seconds: Math.round(seconds), exact: kr };
+};
+
+const leftKr = (ctx: BlockContext) => {
+  const micro = ctx.invocation.budget.remaining()?.costMicroNok;
+  return micro === undefined ? undefined : micro / 1_000_000;
+};
+
+export const plannedRun = async (
+  ctx: BlockContext,
+  params: ScopeParams,
+  scope: Pick<ResearchScope, 'format' | 'subQuestions' | 'filters'>,
+) => {
+  if (entitiesOf(params, scope).entities.length > 0) {
+    const estimate = await estimateOf(ctx, params, scope);
+    return { estimate: { kr: estimate.kr, seconds: estimate.seconds }, limit: params.maxDocuments };
+  }
+  const counted = await candidateCount(ctx, params, scope);
+  let limit = Math.min(counted || params.maxDocuments, params.maxDocuments);
+  let estimate = await estimateOf(ctx, params, scope, limit);
+  const left = leftKr(ctx);
+  if (left !== undefined && estimate.exact > left && limit > 0) {
+    const base = (await estimateOf(ctx, params, scope, 0)).exact;
+    const each = (estimate.exact - base) / limit;
+    limit = Math.max(1, Math.min(limit, each > 0 ? Math.floor((left - base) / each) : limit));
+    estimate = await estimateOf(ctx, params, scope, limit);
+  }
+  return { estimate: { kr: estimate.kr, seconds: estimate.seconds }, limit };
+};
 
 const scopeFromPlan = (plan: ResearchPlan): ResearchScope | undefined => {
   if (plan.research) return plan.research;
@@ -108,11 +300,24 @@ const scopeFromPlan = (plan: ResearchPlan): ResearchScope | undefined => {
   });
 };
 
-const running = (query: string, scope?: ResearchScope, started = false) => ({
-  next: 'run' as ScopeNext,
-  query: (started ? scope?.question : undefined) ?? query,
-  ...(scope ? { scope, format: scope.format } : {}),
-});
+const running = (
+  params: ScopeParams,
+  query: string,
+  scope?: ResearchScope,
+  started = false,
+  limit?: number,
+) => {
+  const named = scope ? entitiesOf(params, scope) : { entities: [], cut: [] };
+  return {
+    next: 'run' as ScopeNext,
+    query: (started ? scope?.question : undefined) ?? query,
+    ...(scope ? { scope, format: scope.format } : {}),
+    ...(limit === undefined ? {} : { limit }),
+    ...(named.entities.length > 0
+      ? { shape: 'per-entity', entities: named.entities, entitiesCut: named.cut }
+      : {}),
+  };
+};
 
 const draftOf = (content: string): Record<string, unknown> | undefined => {
   try {
@@ -148,7 +353,6 @@ const scopeOfDraft = (
       years: { from: draft?.yearFrom, to: draft?.yearTo },
     },
     format: formatOf(draft, params),
-    estimate: estimateOf(params),
     ...(draft?.ambiguous === true
       ? { ambiguity: { question: draft.question, options: draft.options } }
       : {}),
@@ -178,9 +382,12 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
     const edited = planOf(input.plan);
     if (edited) {
       const scope = scopeFromPlan(edited);
-      if (!scope) return running(input.query);
-      const estimated = { ...scope, estimate: estimateOf(params) };
-      return scope.ambiguity ? card(estimated) : running(input.query, estimated, true);
+      if (!scope) return running(params, input.query);
+      const planned = await plannedRun(ctx, params, scope);
+      const estimated = { ...scope, estimate: planned.estimate };
+      return scope.ambiguity
+        ? card(estimated)
+        : running(params, input.query, estimated, true, planned.limit);
     }
     const context = historyText(input.history);
     const reply = yield* callModel(asPlanner(ctx), {
@@ -203,9 +410,11 @@ export const scopeBlock: Block<z.infer<typeof scopeInput>, ScopeParams> = {
       temperature: params.temperature,
       maxTokens: 1200,
     });
-    const scope = scopeOfDraft(draftOf(reply.content), input.query, params);
-    if (!scope) return running(input.query);
+    const drafted = scopeOfDraft(draftOf(reply.content), input.query, params);
+    if (!drafted) return running(params, input.query);
+    const planned = await plannedRun(ctx, params, drafted);
+    const scope = { ...drafted, estimate: planned.estimate };
     if (params.card === 'always' || scope.ambiguity) return card(scope);
-    return running(input.query, scope);
+    return running(params, input.query, scope, false, planned.limit);
   },
 };

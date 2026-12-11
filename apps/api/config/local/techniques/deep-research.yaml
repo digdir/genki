@@ -21,6 +21,19 @@ spec:
           nb: Nevner spørsmålet dokumenttype, år eller virksomhet, leses bare de dokumentene.
           en: When the question names a document type, years or organisations, only those documents are read.
         x-order: 1
+      perQuestion:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 3
+        x-label:
+          nb: Utdrag per delspørsmål
+          en: Excerpts per sub-question
+        x-help:
+          nb: Hvert delspørsmål i planen får sitt eget søk, og så mange av de beste utdragene.
+          en: Each sub-question of the plan gets its own search, and this many of the best excerpts.
+        x-order: 2
+        x-advanced: true
       columns:
         type: array
         maxItems: 8
@@ -32,7 +45,7 @@ spec:
         x-help:
           nb: Tomt betyr at kolonnene velges ut fra spørsmålet.
           en: Empty means the columns are chosen from the question.
-        x-order: 2
+        x-order: 3
       columnsEn:
         type: array
         maxItems: 8
@@ -44,7 +57,7 @@ spec:
         x-help:
           nb: Samme rekkefølge som Kolonner. Vises på engelske skjermer.
           en: Same order as Columns. Shown on English screens.
-        x-order: 3
+        x-order: 4
         x-advanced: true
       format:
         type: string
@@ -61,7 +74,43 @@ spec:
         x-help:
           nb: Ber brukeren om en annen form, får brukeren den.
           en: A format the user asks for wins.
-        x-order: 4
+        x-order: 5
+      perEntity:
+        type: boolean
+        default: false
+        x-label:
+          nb: Én rad per virksomhet
+          en: One row per organisation
+        x-help:
+          nb: Når spørsmålet nevner virksomheter, søkes og leses dokumentene til hver av dem for seg, og hver får en rad, også når tallet ikke er oppgitt.
+          en: When the question names organisations, the documents of each are searched and read on their own, and each gets a row, also when the figure is not stated.
+        x-order: 6
+      maxEntities:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 12
+        x-label:
+          nb: Høyst antall virksomheter
+          en: Most organisations
+        x-help:
+          nb: Nevner spørsmålet flere, sier svaret hvilke som ikke ble lest.
+          en: When the question names more, the answer says which were not read.
+        x-order: 7
+        x-advanced: true
+      excerptsPerEntity:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 8
+        x-label:
+          nb: Utdrag per virksomhet
+          en: Excerpts per organisation
+        x-help:
+          nb: Så mange av de beste utdragene fra dokumentene til hver virksomhet leses.
+          en: This many of the best excerpts from the documents of each organisation are read.
+        x-order: 8
+        x-advanced: true
   technique:
     origin: deep-research@1
     purpose: documents
@@ -71,18 +120,27 @@ spec:
       - id: standard
         title: { nb: Standard, en: Standard }
         default: true
-        settings: { maxDocuments: 20 }
         models: { verifier: foundry-openai/gpt-5.4-mini }
-        budget: { kr: 10 }
+        rounds: 2
+        budget: { kr: 8, seconds: 240 }
       - id: bred
         title: { nb: Bred, en: Broad }
-        settings: { maxDocuments: 50 }
+        settings: { maxDocuments: 50, perQuestion: 8 }
         models: { verifier: foundry-openai/gpt-5.4-mini }
-        budget: { kr: 25 }
+        rounds: 3
+        budget: { kr: 20, seconds: 285 }
+      - id: per-entity
+        title: { nb: Per virksomhet, en: Per organisation }
+        settings: { perEntity: true }
+        models: { verifier: foundry-openai/gpt-5.4-mini }
+        rounds: 2
+        budget: { kr: 12, seconds: 285 }
   steps:
     - id: scope
       name: Avgrens spørsmålet
       block: scope@1
+      onError: use-default
+      default: { next: run }
       input:
         query: '{{input.query}}'
         history: '{{input.history}}'
@@ -90,7 +148,15 @@ spec:
       params:
         maxDocuments: '{{settings.maxDocuments}}'
         format: '{{settings.format}}'
+        secondsPerQuestion: 5
+        screening: true
+        perEntity: '{{settings.perEntity}}'
+        maxEntities: '{{settings.maxEntities}}'
+        typeField: type
+        yearField: concerned_years
+        organisationFields: [orgs_long, orgs_short]
     - id: by-scope
+      name: Undersøk dokumentene
       switchOn: scope.next
       cases:
         - when: plan
@@ -103,8 +169,9 @@ spec:
         - id: search
           name: Søk etter dokumentene
           block: retrieve@1
+          onError: stop
           input:
-            query: '{{scope.query}}'
+            query: '{{scope.query ?? input.query}}'
             history: '{{input.history}}'
             scope: '{{scope.scope}}'
           params:
@@ -116,88 +183,229 @@ spec:
           name: Ranger treffene
           block: rerank@1
           input:
-            query: '{{scope.query}}'
+            query: '{{scope.query ?? input.query}}'
             chunks: '{{search.chunks}}'
-        - id: find
-          name: Velg dokumentene
-          block: documents@1
-          input:
-            chunks: '{{ranked.chunks}}'
-            detections: '{{search.attribution.detections}}'
-            query: '{{scope.query}}'
-            scope: '{{search.scope}}'
-          params:
-            limit: '{{settings.maxDocuments}}'
-            typeField: type
-            yearField: concerned_years
-            organisationFields: [orgs_long, orgs_short]
         - id: by-format
           name: Velg svarformen
-          switchOn: scope.format
+          switchOn: scope.shape ?? scope.format
           cases:
             - when: answer
               steps:
                 - id: brief
                   name: Skriv svaret
                   block: synthesize@1
+                  onError: stop
                   input:
-                    query: '{{scope.query}}'
+                    query: '{{scope.query ?? input.query}}'
                     contextDocs: '{{ranked.contextDocs}}'
                   params:
                     answerLength: short
-                - id: short
-                  name: Svar
-                  block: answer@1
+                - id: brief-check
+                  name: Sjekk svaret mot kildene
+                  block: source-check@1
+                  onError: stop
                   input:
                     text: '{{brief.response}}'
-                    chunks: '{{ranked.contextChunks}}'
                     citations: '{{brief.citations}}'
-            - when: report
+                    chunks: '{{ranked.contextChunks}}'
+                    query: '{{scope.query ?? input.query}}'
+                    citeBy: excerpt
+                - id: brief-said
+                  name: Svar
+                  switchOn: brief-check.outcome
+                  cases:
+                    - when: not-covered
+                      steps:
+                        - id: brief-uncovered
+                          name: Si at kildene ikke dekker det
+                          block: synthesize@1
+                          onError: stop
+                          input:
+                            query: '{{scope.query ?? input.query}}'
+                            contextDocs: []
+                          params:
+                            answerLength: short
+                            generationPrompt: >-
+                              No claim in the draft answer could be checked against the sources, so there is
+                              nothing to answer from. Say plainly, in one or two short sentences in the language
+                              of the question, that the sources do not cover it, and name what the question asks
+                              for that is missing. Never answer from your own knowledge, never ask the user to
+                              send anything, and never mention excerpts, lists or a search note.
+
+
+                              Question: {question}
+                        - id: brief-declined
+                          name: Svar
+                          block: answer@1
+                          input:
+                            text: '{{brief-uncovered.response}}'
+                            meta: { noAnswer: true }
+                  else:
+                    - id: short
+                      name: Svar
+                      block: answer@1
+                      input:
+                        text: '{{brief-check.text}}'
+                        chunks: '{{ranked.contextChunks}}'
+                        citations: '{{brief-check.citations}}'
+                        meta: { citeBy: excerpt }
+                      params:
+                        sources: cited
+            - when: per-entity
               steps:
-                - id: reading
-                  name: Les hvert dokument
+                - id: entity-columns
+                  name: Velg kolonnene
+                  switchOn: settings.columns.0 ?? ''
+                  cases:
+                    - when: ''
+                      steps:
+                        - id: entity-proposed
+                          name: Foreslå kolonnene
+                          block: extract@1
+                          onError: use-default
+                          default:
+                            columns:
+                              - { nb: Hva dokumentene sier, en: What the documents say }
+                          input:
+                            prompt: >-
+                              Choose the columns of a table that answers the question below, one row per
+                              organisation. Give two to five short column names, each in Norwegian bokmål (nb)
+                              and English (en), without a column for the organisation itself. Use the names the
+                              question gives, if it gives any.
+
+
+                              Question: {{scope.query ?? input.query}}
+                          params:
+                            name: columns
+                            temperature: 0
+                            schema:
+                              type: object
+                              properties:
+                                columns:
+                                  type: array
+                                  items:
+                                    type: object
+                                    properties:
+                                      nb: { type: string }
+                                      en: { type: string }
+                                    required: [nb, en]
+                                    additionalProperties: false
+                              required: [columns]
+                              additionalProperties: false
+                - id: per-entity
+                  name: Les hver virksomhet
                   onError: skip
                   forEach:
-                    in: find.documents
-                    as: doc
+                    in: scope.entities
+                    as: entity
                     steps:
-                      - id: part
-                        name: Les dokumentet
-                        block: read-document@1
+                      - id: entity-search
+                        name: Søk i dokumentene til virksomheten
+                        block: retrieve@1
                         input:
-                          document: '{{doc.id}}'
-                          query: '{{scope.query}}'
+                          query: '{{scope.query ?? input.query}}'
+                          queries:
+                            - '{{scope.scope.term ?? scope.query ?? input.query}}'
+                            - '{{entity}} {{scope.scope.term}}'
+                          scope:
+                            term: '{{scope.scope.term}}'
+                            filters:
+                              orgs: ['{{entity}}']
+                              types: '{{scope.scope.filters.types}}'
+                              years: '{{scope.scope.filters.years}}'
                         params:
-                          topK: 6
-                - id: excerpts
-                  name: Samle utdragene
-                  block: rerank@1
+                          typeField: type
+                          yearField: concerned_years
+                          organisationFields: [orgs_long, orgs_short]
+                      - id: entity-best
+                        name: Velg de beste utdragene
+                        block: rerank@1
+                        input:
+                          query: '{{scope.query ?? input.query}}'
+                          chunks: '{{entity-search.chunks}}'
+                        params:
+                          contextTopK: '{{settings.excerptsPerEntity}}'
+                          maxContextLength: 40000
+                      - id: entity-found
+                        name: Sjekk at noe ble funnet
+                        switchOn: entity-best.contextChunks.length ?? 0
+                        cases:
+                          - when: 0
+                            steps:
+                              - id: entity-none
+                                name: Ingenting å lese
+                                block: template@1
+                                input: { text: '' }
+                        else:
+                          - id: entity-row
+                            name: Hent ut raden
+                            block: extract@1
+                            input:
+                              prompt: >-
+                                Fill one row of a table for the organisation «{{entity}}». The columns are, in
+                                this order: {{entity-proposed.columns ?? settings.columns}}. Give exactly one
+                                short value per column, in the same order, in the language of the question,
+                                with its unit and the year it is for when the excerpts give them. Use only what
+                                the excerpts say about «{{entity}}» itself: an excerpt about another
+                                organisation does not count. Leave a value empty when the excerpts do not state
+                                it, and never guess.
+
+
+                                Question: {{scope.query ?? input.query}}
+                              chunks: '{{entity-best.contextChunks}}'
+                            params:
+                              name: row
+                              role: verifier
+                              temperature: 0
+                              schema:
+                                type: object
+                                properties:
+                                  values:
+                                    type: array
+                                    items: { type: string }
+                                required: [values]
+                                additionalProperties: false
+                      - id: entity-check
+                        name: Sjekk cellene mot kildene
+                        block: cell-check@1
+                        input:
+                          row: '{{entity-row ?? entity-none}}'
+                          chunks: '{{entity-best.contextChunks}}'
+                          labels: '{{entity-proposed.columns ?? settings.columns}}'
+                          document: '{{entity}}'
+                          query: '{{scope.query ?? input.query}}'
+                          carry:
+                            chunks: '{{entity-best.contextChunks}}'
+                            queries: '{{entity-search.queries}}'
+                - id: entity-table
+                  name: Sett opp tabellen
+                  block: entity-table@1
                   input:
-                    query: '{{scope.query}}'
-                    chunks: '{{reading.*.chunks}}'
-                  params:
-                    keepOrder: true
-                    contextTopK: 300
-                    maxContextLength: 160000
-                - id: report
-                  name: Skriv rapporten
+                    entities: '{{scope.entities}}'
+                    cut: '{{scope.entitiesCut}}'
+                    items: '{{per-entity}}'
+                    labels: '{{entity-proposed.columns ?? settings.columns}}'
+                    labelsEn: '{{settings.columnsEn}}'
+                - id: entity-summary
+                  name: Skriv oppsummeringen
                   block: synthesize@1
+                  onError: use-default
+                  default: { response: '' }
                   input:
-                    query: '{{scope.query}}'
-                    contextDocs: '{{excerpts.contextDocs}}'
+                    query: '{{scope.query ?? input.query}}'
+                    contextDocs: '{{entity-table.contextDocs}}'
                   params:
-                    answerLength: long
-                    maxTokens: 4000
+                    answerLength: short
                     generationPrompt: >-
-                      Write a report that answers the question from the numbered excerpts, in the
-                      language of the question. Give each document that says something about the
-                      question a section of its own, headed with its title, and end with a short
-                      section on what the documents say together. Cite the excerpts with [N] after
-                      each claim. Leave out a document whose excerpts say nothing about the
-                      question. If the search note below is not empty, start with what it says.
+                      A table under your answer has one row per organisation the question names, with a
+                      source for every cell. Write a short summary of what the organisations' documents say
+                      together about the question, in two to four sentences, in the language of the question.
+                      Cite the numbered excerpts with [N], and keep each figure with the organisation its
+                      excerpt is about. Do not repeat the table row by row; refer to it as «(figur 1)». Do not
+                      repeat the search note below: it is shown above your summary.
 
 
-                      Search note: {{find.note}}
+                      Search note: {{entity-table.note}}
 
 
                       Excerpts:
@@ -206,147 +414,464 @@ spec:
 
 
                       Question: {question}
-                - id: written
+                - id: entity-summary-check
+                  name: Sjekk oppsummeringen mot kildene
+                  block: source-check@1
+                  onError: use-default
+                  default: { text: '', citations: [] }
+                  input:
+                    text: '{{entity-summary.response}}'
+                    citations: '{{entity-summary.citations}}'
+                    chunks: '{{entity-table.chunks}}'
+                    query: '{{scope.query ?? input.query}}'
+                    citeBy: excerpt
+                - id: entity-figure
+                  name: Lag figuren
+                  block: research-figure@1
+                  input:
+                    table: '{{entity-table}}'
+                    text: '{{entity-summary-check.text}}'
+                    citations: '{{entity-summary-check.citations}}'
+                  params:
+                    title: { nb: Funn per virksomhet, en: Findings per organisation }
+                    per: organisations
+                - id: entity-answer
                   name: Svar
                   block: answer@1
                   input:
-                    text: '{{report.response}}'
-                    chunks: '{{excerpts.contextChunks}}'
-                    citations: '{{report.citations}}'
+                    text: '{{entity-table.note}}{{entity-figure.text}}'
+                    chunks: '{{entity-figure.chunks}}'
+                    citations: '{{entity-figure.citations}}'
+                    meta: { citeBy: excerpt }
           else:
-            - id: propose
-              name: Velg kolonnene
-              switchOn: settings.columns.0 ?? ''
+            - id: find
+              name: Velg dokumentene
+              switchOn: scope.scope.subQuestions.0 ?? ''
               cases:
                 - when: ''
                   steps:
-                    - id: proposed
-                      name: Foreslå kolonnene
-                      block: extract@1
+                    - id: top
+                      name: Velg dokumentene
+                      block: documents@1
                       input:
-                        prompt: >-
-                          Choose the columns of a table that answers the question below, one row per
-                          document. Give two to five short column names, each in Norwegian bokmål (nb)
-                          and English (en), without a column for the document itself. Use the names the
-                          question gives, if it gives any.
-
-
-                          Question: {{scope.query}}
+                        chunks: '{{ranked.chunks}}'
+                        detections: '{{search.attribution.detections}}'
+                        query: '{{scope.query ?? input.query}}'
+                        scope: '{{search.scope}}'
                       params:
-                        name: columns
-                        temperature: 0
-                        schema:
-                          type: object
-                          properties:
-                            columns:
-                              type: array
-                              items:
+                        limit: '{{scope.limit ?? settings.maxDocuments}}'
+                        typeField: type
+                        yearField: concerned_years
+                        organisationFields: [orgs_long, orgs_short]
+              else:
+                - id: deeper
+                  name: Søk for hvert delspørsmål
+                  repeat:
+                    max: 3
+                    until:
+                      covered: scope.scope.subQuestions
+                      sources: by-round.*.contextChunks
+                    steps:
+                      - id: by-round
+                        name: Søk etter det som mangler
+                        switchOn: loop.index
+                        cases:
+                          - when: 0
+                            steps:
+                              - id: per-question
+                                name: Søk for hvert delspørsmål
+                                onError: skip
+                                forEach:
+                                  in: missing
+                                  as: sub
+                                  steps:
+                                    - id: sub-search
+                                      name: Søk etter delspørsmålet
+                                      block: retrieve@1
+                                      input:
+                                        query: '{{sub}}'
+                                        queries: ['{{sub}}']
+                                        scope: '{{search.scope ?? scope.scope}}'
+                                      params:
+                                        typeField: type
+                                        yearField: concerned_years
+                                        organisationFields: [orgs_long, orgs_short]
+                                    - id: sub-best
+                                      name: Velg de beste utdragene
+                                      block: rerank@1
+                                      input:
+                                        query: '{{sub}}'
+                                        chunks: '{{sub-search.chunks}}'
+                                      params:
+                                        contextTopK: '{{settings.perQuestion}}'
+                        else:
+                          - id: per-gap
+                            name: Søk på nytt med andre ord
+                            onError: skip
+                            forEach:
+                              in: missing
+                              as: gap
+                              steps:
+                                - id: gap-search
+                                  name: Søk med andre ord
+                                  block: retrieve@1
+                                  input:
+                                    query: '{{gap}}'
+                                    scope:
+                                      term: '{{scope.scope.term}}'
+                                      filters: '{{search.scope.filters ?? scope.scope.filters}}'
+                                  params:
+                                    typeField: type
+                                    yearField: concerned_years
+                                    organisationFields: [orgs_long, orgs_short]
+                                - id: gap-best
+                                  name: Velg de beste utdragene
+                                  block: rerank@1
+                                  input:
+                                    query: '{{gap}}'
+                                    chunks: '{{gap-search.chunks}}'
+                                  params:
+                                    contextTopK: '{{settings.perQuestion}}'
+                - id: wide
+                  name: Velg dokumentene
+                  block: documents@1
+                  input:
+                    chunks: '{{deeper.sources}}'
+                    detections: '{{search.attribution.detections}}'
+                    query: '{{scope.query ?? input.query}}'
+                    scope: '{{search.scope}}'
+                  params:
+                    limit: '{{scope.limit ?? settings.maxDocuments}}'
+                    typeField: type
+                    yearField: concerned_years
+                    organisationFields: [orgs_long, orgs_short]
+            - id: screened
+              name: Sil dokumentene
+              block: screen@1
+              onError: use-default
+              default: { unscreened: true }
+              input:
+                documents: '{{find.documents}}'
+                chunks: '{{deeper.sources ?? ranked.chunks}}'
+                searched: '{{ranked.chunks}}'
+                scope: '{{scope.scope}}'
+                query: '{{scope.query ?? input.query}}'
+                keep: '{{input.keep}}'
+              params:
+                excerpts: 3
+                excerptChars: 800
+                keepWhenNone: 3
+                keepWhenNoneFloor: 0.25
+                mergeVersionsBy: [orgs_long, type, concerned_years]
+            - id: by-kept
+              name: Sjekk at noe er igjen
+              switchOn: screened.kept.length ?? find.documents.length ?? 0
+              cases:
+                - when: 0
+                  steps:
+                    - id: uncovered
+                      name: Si at kildene ikke dekker det
+                      block: synthesize@1
+                      onError: stop
+                      input:
+                        query: '{{scope.query ?? input.query}}'
+                        contextDocs: []
+                      params:
+                        answerLength: short
+                        generationPrompt: >-
+                          No document in the sources is about the question, so there is nothing to
+                          answer from. Say plainly, in one or two short sentences in the language of
+                          the question, that the sources do not cover it, and name what the question
+                          asks for that is missing. Never answer from your own knowledge, never ask
+                          the user to send anything, and never mention excerpts, lists or a search
+                          note.
+
+
+                          Search note: {{find.note}}
+
+
+                          Question: {question}
+                    - id: declined
+                      name: Svar
+                      block: answer@1
+                      input:
+                        text: '{{uncovered.response}}'
+                        meta: { noAnswer: true }
+              else:
+                - id: by-shape
+                  name: Velg tabell eller rapport
+                  switchOn: scope.format
+                  cases:
+                    - when: report
+                      steps:
+                        - id: reading
+                          name: Les hvert dokument
+                          onError: skip
+                          forEach:
+                            in: screened.kept ?? find.documents
+                            as: doc
+                            steps:
+                              - id: part
+                                name: Les dokumentet
+                                block: read-document@1
+                                input:
+                                  document: '{{doc.id}}'
+                                  query: '{{scope.query ?? input.query}}'
+                                  about: '{{doc}}'
+                                params:
+                                  topK: 6
+                                  typeField: type
+                        - id: excerpts
+                          name: Samle utdragene
+                          block: rerank@1
+                          input:
+                            query: '{{scope.query ?? input.query}}'
+                            chunks: '{{reading.*.chunks}}'
+                          params:
+                            keepOrder: true
+                            contextTopK: 300
+                            maxContextLength: 160000
+                        - id: report
+                          name: Skriv rapporten
+                          block: synthesize@1
+                          onError: stop
+                          input:
+                            query: '{{scope.query ?? input.query}}'
+                            contextDocs: '{{excerpts.contextDocs}}'
+                          params:
+                            answerLength: long
+                            maxTokens: 12000
+                            generationPrompt: >-
+                              Write a report that answers the question from the numbered excerpts, in the
+                              language of the question. Give each document that says something about the
+                              question a section of its own, headed with its title, and end with a short
+                              section on what the documents say together. Cite the excerpts with [N] after
+                              each claim. Leave out a document whose excerpts say nothing about the
+                              question. If the search note below is not empty, start with what it says.
+                              The excerpts come from the search, not from the user: never ask the user
+                              to send them, and never mention excerpts or the search note by those names.
+                              If no excerpt says anything about the question, say plainly that the sources
+                              do not cover it.
+
+
+                              Search note: {{find.note}} {{screened.note}}
+
+
+                              Excerpts:
+
+                              {context}
+
+
+                              Question: {question}
+                        - id: report-check
+                          name: Sjekk rapporten mot kildene
+                          block: source-check@1
+                          onError: stop
+                          input:
+                            text: '{{report.response}}'
+                            citations: '{{report.citations}}'
+                            chunks: '{{excerpts.contextChunks}}'
+                            query: '{{scope.query ?? input.query}}'
+                            citeBy: excerpt
+                        - id: report-said
+                          name: Svar
+                          switchOn: report-check.outcome
+                          cases:
+                            - when: not-covered
+                              steps:
+                                - id: report-uncovered
+                                  name: Si at kildene ikke dekker det
+                                  block: synthesize@1
+                                  onError: stop
+                                  input:
+                                    query: '{{scope.query ?? input.query}}'
+                                    contextDocs: []
+                                  params:
+                                    answerLength: short
+                                    generationPrompt: >-
+                                      No claim in the draft answer could be checked against the sources, so there is
+                                      nothing to answer from. Say plainly, in one or two short sentences in the language
+                                      of the question, that the sources do not cover it, and name what the question asks
+                                      for that is missing. Never answer from your own knowledge, never ask the user to
+                                      send anything, and never mention excerpts, lists or a search note.
+
+
+                                      Question: {question}
+                                - id: report-declined
+                                  name: Svar
+                                  block: answer@1
+                                  input:
+                                    text: '{{report-uncovered.response}}'
+                                    meta: { noAnswer: true }
+                          else:
+                            - id: written
+                              name: Svar
+                              block: answer@1
+                              input:
+                                text: '{{report-check.text}}'
+                                chunks: '{{excerpts.contextChunks}}'
+                                citations: '{{report-check.citations}}'
+                                meta: { citeBy: excerpt }
+                              params:
+                                sources: cited
+                  else:
+                    - id: propose
+                      name: Velg kolonnene
+                      switchOn: settings.columns.0 ?? ''
+                      cases:
+                        - when: ''
+                          steps:
+                            - id: proposed
+                              name: Foreslå kolonnene
+                              block: extract@1
+                              onError: use-default
+                              default:
+                                columns:
+                                  - { nb: Hva dokumentet sier, en: What the document says }
+                              input:
+                                prompt: >-
+                                  Choose the columns of a table that answers the question below, one row per
+                                  document. Give two to five short column names, each in Norwegian bokmål (nb)
+                                  and English (en), without a column for the document itself. Use the names the
+                                  question gives, if it gives any.
+
+
+                                  Question: {{scope.query ?? input.query}}
+                              params:
+                                name: columns
+                                temperature: 0
+                                schema:
+                                  type: object
+                                  properties:
+                                    columns:
+                                      type: array
+                                      items:
+                                        type: object
+                                        properties:
+                                          nb: { type: string }
+                                          en: { type: string }
+                                        required: [nb, en]
+                                        additionalProperties: false
+                                  required: [columns]
+                                  additionalProperties: false
+                    - id: each
+                      name: Les hvert dokument
+                      onError: skip
+                      forEach:
+                        in: screened.kept ?? find.documents
+                        as: doc
+                        steps:
+                          - id: read
+                            name: Les dokumentet
+                            block: read-document@1
+                            input:
+                              document: '{{doc.id}}'
+                              query: '{{scope.query ?? input.query}}'
+                              about: '{{doc}}'
+                            params:
+                              topK: 8
+                              typeField: type
+                          - id: row
+                            name: Hent ut én rad
+                            block: extract@1
+                            input:
+                              prompt: >-
+                                Fill one row of a table for the document «{{doc.title}}». The columns are, in
+                                this order: {{proposed.columns ?? settings.columns}}. Give exactly one short
+                                value per column, in the same order, in the language of the question. Leave a
+                                value empty when the excerpts do not say it.
+
+
+                                Question: {{scope.query ?? input.query}}
+                              chunks: '{{read.chunks}}'
+                            params:
+                              name: row
+                              role: verifier
+                              temperature: 0
+                              schema:
                                 type: object
                                 properties:
-                                  nb: { type: string }
-                                  en: { type: string }
-                                required: [nb, en]
+                                  values:
+                                    type: array
+                                    items: { type: string }
+                                required: [values]
                                 additionalProperties: false
-                          required: [columns]
-                          additionalProperties: false
-            - id: each
-              name: Les hvert dokument
-              onError: skip
-              forEach:
-                in: find.documents
-                as: doc
-                steps:
-                  - id: read
-                    name: Les dokumentet
-                    block: read-document@1
-                    input:
-                      document: '{{doc.id}}'
-                      query: '{{scope.query}}'
-                    params:
-                      topK: 8
-                  - id: row
-                    name: Hent ut én rad
-                    block: extract@1
-                    input:
-                      prompt: >-
-                        Fill one row of a table for the document «{{doc.title}}». The columns are, in
-                        this order: {{proposed.columns ?? settings.columns}}. Give exactly one short
-                        value per column, in the same order, in the language of the question. Leave a
-                        value empty when the excerpts do not say it.
+                          - id: check
+                            name: Sjekk cellene mot kildene
+                            block: cell-check@1
+                            input:
+                              row: '{{row}}'
+                              chunks: '{{read.chunks}}'
+                              labels: '{{proposed.columns ?? settings.columns}}'
+                              document: '{{doc.title}}'
+                              query: '{{scope.query ?? input.query}}'
+                    - id: table
+                      name: Sett opp tabellen
+                      block: table@1
+                      input:
+                        items: '{{each}}'
+                        documents: '{{screened.kept ?? find.documents}}'
+                        labels: '{{proposed.columns ?? settings.columns}}'
+                        labelsEn: '{{settings.columnsEn}}'
+                      params:
+                        context: true
+                        yearField: concerned_years
+                        columns:
+                          - {
+                              key: document,
+                              label: { nb: Dokument, en: Document },
+                              from: document.title,
+                            }
+                    - id: summary
+                      name: Skriv oppsummeringen
+                      block: synthesize@1
+                      onError: use-default
+                      default: { response: '' }
+                      input:
+                        query: '{{scope.query ?? input.query}}'
+                        contextDocs: '{{table.contextDocs}}'
+                      params:
+                        answerLength: short
+                        generationPrompt: >-
+                          A table under your answer shows what each document says, with a source for every
+                          cell. Write a short summary of what the documents say together about the question, in
+                          two to four sentences, in the language of the question. Cite the numbered excerpts with
+                          [N]. Do not repeat the table row by row; refer to it as «(figur 1)». If the search note
+                          below is not empty, start with what it says.
 
 
-                        Question: {{scope.query}}
-                      chunks: '{{read.chunks}}'
-                    params:
-                      name: row
-                      role: verifier
-                      temperature: 0
-                      schema:
-                        type: object
-                        properties:
-                          values:
-                            type: array
-                            items: { type: string }
-                        required: [values]
-                        additionalProperties: false
-                  - id: check
-                    name: Sjekk cellene mot kildene
-                    block: cell-check@1
-                    input:
-                      row: '{{row}}'
-                      chunks: '{{read.chunks}}'
-                      labels: '{{proposed.columns ?? settings.columns}}'
-                      document: '{{doc.title}}'
-                      query: '{{scope.query}}'
-            - id: table
-              name: Sett opp tabellen
-              block: table@1
-              input:
-                items: '{{each}}'
-                documents: '{{find.documents}}'
-                labels: '{{proposed.columns ?? settings.columns}}'
-                labelsEn: '{{settings.columnsEn}}'
-              params:
-                context: true
-                columns:
-                  - { key: document, label: { nb: Dokument, en: Document }, from: document.title }
-            - id: summary
-              name: Skriv oppsummeringen
-              block: synthesize@1
-              input:
-                query: '{{scope.query}}'
-                contextDocs: '{{table.contextDocs}}'
-              params:
-                answerLength: short
-                generationPrompt: >-
-                  A table under your answer shows what each document says, with a source for every
-                  cell. Write a short summary of what the documents say together about the question, in
-                  two to four sentences, in the language of the question. Cite the numbered excerpts with
-                  [N]. Do not repeat the table row by row; refer to it as «(figur 1)». If the search note
-                  below is not empty, start with what it says.
+                          Search note: {{find.note}} {{screened.note}}
 
 
-                  Search note: {{find.note}}
+                          Excerpts:
+
+                          {context}
 
 
-                  Excerpts:
-
-                  {context}
-
-
-                  Question: {question}
-            - id: figure
-              name: Lag figuren
-              block: research-figure@1
-              input:
-                table: '{{table}}'
-                text: '{{summary.response}}'
-                citations: '{{summary.citations}}'
-            - id: answer
-              name: Svar
-              block: answer@1
-              input:
-                text: '{{figure.text}}'
-                chunks: '{{figure.chunks}}'
-                citations: '{{figure.citations}}'
-                meta: { citeBy: excerpt }
+                          Question: {question}
+                    - id: summary-check
+                      name: Sjekk oppsummeringen mot kildene
+                      block: source-check@1
+                      onError: use-default
+                      default: { text: '', citations: [] }
+                      input:
+                        text: '{{summary.response}}'
+                        citations: '{{summary.citations}}'
+                        chunks: '{{table.chunks}}'
+                        query: '{{scope.query ?? input.query}}'
+                        citeBy: excerpt
+                    - id: figure
+                      name: Lag figuren
+                      block: research-figure@1
+                      input:
+                        table: '{{table}}'
+                        text: '{{summary-check.text}}'
+                        citations: '{{summary-check.citations}}'
+                    - id: answer
+                      name: Svar
+                      block: answer@1
+                      input:
+                        text: '{{figure.text}}'
+                        chunks: '{{figure.chunks}}'
+                        citations: '{{figure.citations}}'
+                        meta: { citeBy: excerpt }

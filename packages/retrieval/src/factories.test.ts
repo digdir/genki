@@ -225,6 +225,29 @@ describe('agent retrieval factory', () => {
     ]);
   });
 
+  it('a search with sources searches the narrowed knowledge, and refuses sources it cannot narrow to', async () => {
+    const all = stub();
+    const some = stub();
+    const asked: (readonly string[])[] = [];
+    const agent = createAgentRetrieval({
+      knowledge: all.knowledge,
+      config: metadataOnly,
+      narrow: (ids) => {
+        asked.push(ids);
+        return ids.includes('eu') ? undefined : some.knowledge;
+      },
+    });
+
+    await agent.search(['årsverk'], { sources: ['project'] }, signal);
+    await expect(agent.search(['årsverk'], { sources: ['eu'] }, signal)).rejects.toThrow(
+      'no such source: eu',
+    );
+
+    expect(asked).toEqual([['project'], ['eu']]);
+    expect(some.searches.length).toBeGreaterThan(0);
+    expect(all.searches).toEqual([]);
+  });
+
   it('reads chunks and ranges with their content', async () => {
     const s = stub();
     const agent = createAgentRetrieval({ knowledge: s.knowledge });
@@ -280,6 +303,23 @@ describe('agent retrieval factory', () => {
     ]);
   });
 
+  it('a retrieved chunk carries the year its document is about, the latest of several, from concerned_years', async () => {
+    const s = stub([], {
+      c1: { concerned_years: [2023, 2024] },
+      c2: { concerned_years: ['2022'] },
+      c3: { concerned_years: [] },
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+
+    expect(read.map((c) => [c.chunkId, c.concernedYear])).toEqual([
+      ['c1', 2024],
+      ['c2', 2022],
+      ['c3', undefined],
+    ]);
+  });
+
   it("a retrieved chunk carries its document's type from document_type, never from a loader's type", async () => {
     const s = stub([], {
       c1: { document_type: 'Tildelingsbrev', type: 'Årsrapport' },
@@ -298,6 +338,28 @@ describe('agent retrieval factory', () => {
     ]);
     expect(read[1]).not.toHaveProperty('documentType');
     expect(found.chunks.find((c) => c.chunkId === 'c1')?.documentType).toBe('Tildelingsbrev');
+  });
+
+  it("a retrieved chunk takes its document's type from the field the retrieval config names when document_type is missing", async () => {
+    const s = stub([], {
+      c1: { document_type: 'Tildelingsbrev', type: 'Årsrapport' },
+      c2: { type: ['Evaluering'] },
+      c3: { type: 'Statusrapport' },
+    });
+    const agent = createAgentRetrieval({
+      knowledge: s.knowledge,
+      config: { documentTypeField: 'type' },
+    });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['årsverk'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.documentType])).toEqual([
+      ['c1', 'Tildelingsbrev'],
+      ['c2', 'Evaluering'],
+      ['c3', 'Statusrapport'],
+    ]);
+    expect(found.chunks.find((c) => c.chunkId === 'c3')?.documentType).toBe('Statusrapport');
   });
 
   it("a retrieved chunk carries its document's publisher, several joined with a comma", async () => {
@@ -377,6 +439,22 @@ describe('agent retrieval factory', () => {
       fileUrl: pdf,
       headers: ['3 Funn', '3.1 Kommunene'],
     });
+  });
+
+  it("a hit's element id reaches the source record from the chunk's metadata", async () => {
+    const s = stub([], { c1: { element_id: 'art_26' }, c3: { element_id: 42 } });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, config: metadataOnly });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['plikter'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.elementId])).toEqual([
+      ['c1', 'art_26'],
+      ['c2', undefined],
+      // Only a non-empty string is an id.
+      ['c3', undefined],
+    ]);
+    expect(found.chunks.find((c) => c.chunkId === 'c1')?.elementId).toBe('art_26');
   });
 
   it('a search result names the records of one report it left out for a hit', async () => {

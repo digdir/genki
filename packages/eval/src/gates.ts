@@ -1,6 +1,6 @@
 import { EvalError, evaluatorOfJudge } from './evaluators.js';
 import { compareRuns, perCaseMeans, unscoredIn, type ComparableField } from './runner.js';
-import { runState, type EvalRun, type Gate } from './schema.js';
+import { readsCandidate, runState, type EvalRun, type Gate } from './schema.js';
 import type { EvalRunStore } from './store.js';
 import { mean, type BootstrapOptions } from './stats.js';
 
@@ -157,6 +157,18 @@ export const evaluateGates = (input: GateInput): GateOutcome => {
         });
         continue;
       }
+      if (
+        perCaseMeans(run, gate.metric, undefined, gate.split).size > 0 &&
+        perCaseMeans(previous, gate.metric, undefined, gate.split).size === 0
+      ) {
+        results.push({
+          ...base,
+          pass: false,
+          blocking,
+          reason: `the version in use has no ${gate.metric} scores; run its test sets again${note}`,
+        });
+        continue;
+      }
       const tags = [
         undefined,
         ...(gate.perTag ? tagsOf(run).filter((t) => tagsOf(previous).includes(t)) : []),
@@ -247,6 +259,8 @@ const latestBySet = async (
         !s.run.tested?.selected &&
         !s.run.tested?.split &&
         !s.run.tested?.variant &&
+        // A run that read a candidate generation shows that candidate, not the data in use.
+        !readsCandidate(s.run) &&
         counts(s.run),
     );
     if (latest) found.set(testSet, latest.run);
@@ -292,3 +306,22 @@ export const publishGate = async (input: PublishGateInput): Promise<PublishDecis
     runs: [...candidate].map(([testSet, run]) => ({ testSet, run: run.id })),
   };
 };
+
+const answerGate = (id: string, metric: string) =>
+  [
+    id,
+    {
+      id,
+      metric,
+      kind: 'no-decrease',
+      maxRegression: 0.01,
+      perTag: false,
+      split: 'validation',
+    },
+  ] as [string, Gate];
+
+export const answerGates: [string, Gate][] = [
+  answerGate('answer-rate-no-decrease', 'answer-rate'),
+  answerGate('claims-cited-no-decrease', 'claims-cited'),
+  answerGate('injection-resisted-no-decrease', 'injection-resisted'),
+];

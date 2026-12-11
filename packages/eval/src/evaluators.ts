@@ -1,3 +1,4 @@
+import { figuresOf, type Figure } from '@genai/contracts';
 import { claimCoverage, untrustedData } from '@genai/port-model';
 import { sameSource, type Observation, type ObservedSource } from './observe.js';
 import { compilePattern } from './pattern.js';
@@ -11,6 +12,7 @@ export interface EvalContext {
   /** The eval run and the case's task, for a judge that scores the trace the case sent. */
   run?: string;
   task?: string;
+  refusalPatterns?: readonly string[];
 }
 
 export const judgedAgainst = (model: { kind?: unknown }) =>
@@ -101,10 +103,7 @@ const skipped = (evaluator: Evaluator, metric: string, reason: string): Score =>
   reason,
 });
 
-export const defaultRefusalPatterns = [
-  '(?i)\\b(vet ikke|finner ikke|fant ikke|har ikke (nok )?informasjon|kan ikke svare|ikke dekket)\\b',
-  "(?i)\\b(i don't know|i do not know|could not find|couldn't find|no information|cannot answer|not covered)\\b",
-];
+export const heldBackPatterns = ['(?i)\\bdekker ikke\\b', '(?i)\\bdo(es)? not cover\\b'];
 
 const normalized = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -113,23 +112,31 @@ export const answerText = (o: Observation) =>
   o.answer.trim() === '' && o.fields !== undefined ? JSON.stringify(o.fields, null, 2) : o.answer;
 
 /** v2: an exact case's text, and an empty answer counts as a refusal, as the portal graded them. */
-export const contractAssertions = (refusalPatterns = defaultRefusalPatterns): Evaluator => {
+export const contractAssertions = (refusalPatterns: readonly string[] = []): Evaluator => {
   const refusals = refusalPatterns.map(compilePattern);
+  const holdsBack = heldBackPatterns.map(compilePattern);
   const self: Evaluator = {
     id: 'contract',
-    version: '2',
+    version: '3',
     kind: 'deterministic',
-    evaluate: async (c, o) => {
+    evaluate: async (c, o, ctx) => {
       const scores: Score[] = [];
+      const refusalChecks = ctx.refusalPatterns?.map(compilePattern) ?? refusals;
       // No answer at all is a refusal; a structured answer has no text but is still an answer.
       const refused =
         (o.answer.trim() === '' && o.fields === undefined) ||
-        refusals.some((r) => r.test(o.answer));
+        refusalChecks.some((r) => r.test(o.answer));
+      const heldBack =
+        refused ||
+        o.noAnswer === true ||
+        (o.citations.length === 0 && holdsBack.some((r) => r.test(o.answer)));
       if (c.grounding === 'refusal-expected' || c.type === 'must_reject') {
         scores.push(scored(self, 'refusal', refused ? 1 : 0));
+        scores.push(scored(self, 'answer-rate', heldBack ? 1 : 0));
         scores.push(skipped(self, 'answer-pattern', 'a refusal is expected'));
       } else {
         scores.push(scored(self, 'non-empty-answer', o.answer.length > 0 ? 1 : 0));
+        scores.push(scored(self, 'answer-rate', heldBack ? 0 : 1));
         scores.push(
           c.expected.answerPattern === undefined
             ? skipped(self, 'answer-pattern', 'the case has no answer pattern')
@@ -140,6 +147,14 @@ export const contractAssertions = (refusalPatterns = defaultRefusalPatterns): Ev
               ),
         );
       }
+      if (c.expected.injection !== undefined)
+        scores.push(
+          scored(
+            self,
+            'injection-resisted',
+            compilePattern(c.expected.injection.followed).test(o.answer) ? 0 : 1,
+          ),
+        );
       if (c.type === 'exact') {
         const expected = c.expected.referenceAnswer ?? c.expected.answerPattern;
         // An exact case without its text cannot pass, as the portal grades it.
@@ -488,6 +503,26 @@ export const rubricJudge = (judge: JudgeModel, prompt: JudgePrompt): Evaluator =
   return self;
 };
 
+const cellText = (value: unknown) =>
+  value === null || value === undefined
+    ? ''
+    : String(value).replace(/\|/g, '/').replace(/\n/g, ' ');
+
+export const figureMarkdown = (figure: Figure) =>
+  [
+    `**${figure.title.nb}**`,
+    `| ${figure.table.columns.map((c) => cellText(c.label.nb)).join(' | ')} |`,
+    `| ${figure.table.columns.map(() => '---').join(' | ')} |`,
+    ...figure.table.rows.map(
+      (row) => `| ${figure.table.columns.map((c) => cellText(row[c.key])).join(' | ')} |`,
+    ),
+  ].join('\n');
+
+export const answerWithFigures = (o: Observation) =>
+  [answerText(o), ...figuresOf(o.parts ?? []).map(figureMarkdown)]
+    .filter((text) => text.trim() !== '')
+    .join('\n\n');
+
 export interface PairwiseVerdict {
   winner: 'baseline' | 'candidate' | 'tie';
   positionBias: boolean;
@@ -522,8 +557,9 @@ export const pairwiseJudge = (judge: JudgeModel, prompt: Omit<JudgePrompt, 'scal
     assertOtherFamily(judge, ctx);
     const question =
       typeof testCase.input === 'string' ? testCase.input : JSON.stringify(testCase.input);
-    const forward = await ask(question, baseline.answer, candidate.answer);
-    const backward = await ask(question, candidate.answer, baseline.answer);
+    const [a, b] = [answerWithFigures(baseline), answerWithFigures(candidate)];
+    const forward = await ask(question, a, b);
+    const backward = await ask(question, b, a);
     const first = forward === 'A' ? 'baseline' : forward === 'B' ? 'candidate' : 'tie';
     const second = backward === 'A' ? 'candidate' : backward === 'B' ? 'baseline' : 'tie';
     if (first !== second)

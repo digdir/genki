@@ -58,7 +58,14 @@ export type SourcesVariant = 'panel' | 'compact' | 'tool';
 
 /** What became of the answer the sources belong to, or `unasked` before the first question. */
 export type SourcesAnswerStatus =
-  'unasked' | 'streaming' | 'complete' | 'aborted' | 'failed' | 'clarification';
+  | 'unasked'
+  | 'streaming'
+  | 'checking'
+  | 'complete'
+  | 'aborted'
+  | 'failed'
+  | 'clarification'
+  | 'plan';
 
 export interface SourcesProps {
   sources?: readonly SourceDocument[] | undefined;
@@ -138,6 +145,9 @@ const classes = (...names: (string | false | undefined)[]) => names.filter(Boole
 /** A «Les side N» link is drawn only where the address opens that page. */
 export const reachesPage = (url: string, page: number) => url.endsWith(`#page=${page}`);
 
+/** A «Les avsnittet» link is drawn only where an http(s) address opens an element, `#<id>`. */
+export const reachesElement = (url: string) => /^https?:\/\/[^#]*#./i.test(url);
+
 /** «side 12», or «side 12–13» for an excerpt that runs on to a later page. */
 export const usePageText = () => {
   const t = useT();
@@ -186,13 +196,9 @@ const titleKey = (title: string) => title.trim().replace(/\s+/g, ' ').toLocaleLo
 const attachedFile = (source: SourceDocument) =>
   source.documentId?.startsWith('attached:') ?? false;
 
-/**
- * Each document's name, with its id after it when another document has the same title. A kept
- * document counts like any other, so two «Eget dokument» stay apart where no host names them (#1377).
- */
 export const distinctNames = (
   sources: readonly SourceDocument[],
-  name: (title: string, id: string) => string,
+  name: (title: string, n: string) => string,
 ) => {
   const counts = new Map<string, number>();
   for (const source of sources.filter((s) => !attachedFile(s)))
@@ -202,6 +208,7 @@ export const distinctNames = (
   for (const source of sources.filter((s) => s.kind === 'lookup'))
     lookupCounts.set(titleKey(source.title), (lookupCounts.get(titleKey(source.title)) ?? 0) + 1);
   const lookupsSoFar = new Map<string, number>();
+  const documentsSoFar = new Map<string, number>();
   return sources.map((source) => {
     const key = titleKey(source.title);
     if (attachedFile(source) || (counts.get(key) ?? 0) < 2) return source.title.trim();
@@ -211,9 +218,10 @@ export const distinctNames = (
       lookupsSoFar.set(key, n);
       return `${source.title.trim()} (${n})`;
     }
-    return source.documentId
-      ? name(source.title.trim(), source.documentId.split('::').at(-1) ?? source.documentId)
-      : source.title.trim();
+    if (!source.documentId) return source.title.trim();
+    const n = (documentsSoFar.get(key) ?? 0) + 1;
+    documentsSoFar.set(key, n);
+    return name(source.title.trim(), String(n));
   });
 };
 
@@ -385,7 +393,7 @@ export const useExcerptName = () => {
           : t('sources.excerptNameUnnumbered');
 };
 
-/** «Les side N på Kudos», named in one piece: a hidden box would add a space before a comma. */
+/** «Les side N på Kudos» or «Les avsnittet», named in one piece, so no space before a comma. */
 export const PageLink = ({
   href,
   page,
@@ -395,7 +403,8 @@ export const PageLink = ({
   className,
 }: {
   href: string;
-  page: number;
+  /** Undefined for a link to the element of a web page the excerpt starts in. */
+  page: number | undefined;
   /** The excerpt, as `useExcerptName` calls it. */
   name: string;
   /** The document's title. */
@@ -404,7 +413,14 @@ export const PageLink = ({
   className: string;
 }) => {
   const t = useT();
-  const read = corpus ? t('sources.readPageOn', { page, corpus }) : t('sources.readPage', { page });
+  const read =
+    page === undefined
+      ? corpus
+        ? t('sources.readSectionOn', { corpus })
+        : t('sources.readSection')
+      : corpus
+        ? t('sources.readPageOn', { page, corpus })
+        : t('sources.readPage', { page });
   return (
     <Link
       href={href}
@@ -468,7 +484,15 @@ const AnswerSwitcher = ({
 };
 
 type EmptyKind =
-  'unasked' | 'none' | 'aborted' | 'failed' | 'clarification' | 'notStored' | 'notKept';
+  | 'unasked'
+  | 'none'
+  | 'aborted'
+  | 'failed'
+  | 'clarification'
+  | 'checking'
+  | 'plan'
+  | 'notStored'
+  | 'notKept';
 
 /** Why an answer has no sources; from a store that keeps none, they are unknown, not empty. */
 const emptyKind = (
@@ -477,7 +501,7 @@ const emptyKind = (
   sourcesNotStored: boolean,
 ): EmptyKind => {
   if (status === 'unasked' || status === 'aborted' || status === 'failed') return status;
-  if (status === 'clarification') return 'clarification';
+  if (status === 'clarification' || status === 'checking' || status === 'plan') return status;
   if (citationCount > 0) return 'notStored';
   return sourcesNotStored ? 'notKept' : 'none';
 };
@@ -511,6 +535,10 @@ const EmptyState = ({
             : t('sources.clarificationTitleUnnamed'),
           t('sources.clarification'),
         ];
+      case 'checking':
+        return [t('sources.checkingTitle'), t('sources.checking')];
+      case 'plan':
+        return [t('sources.unaskedTitle'), t('sources.plan')];
       case 'notStored':
         return [t('sources.notStoredTitle'), t('sources.notStored')];
       case 'notKept':
@@ -543,6 +571,9 @@ export const useSourceSubtitle = (source: SourceDocument): string => {
   if (isToolResult(source)) return t('sources.toolResult');
   return [
     sourceDataset(source),
+    source.concernedYear
+      ? t('sources.concerns', { year: String(source.concernedYear) })
+      : undefined,
     published && !Number.isNaN(published.getTime())
       ? t('sources.published', { date: f.date(published, 'long') })
       : undefined,
@@ -569,7 +600,7 @@ export const DocumentLink = ({
   noLinkClassName: string;
 }) => {
   const t = useT();
-  if (isOwn(source) || isToolResult(source) || !source.url)
+  if (isOwn(source) || !source.url)
     return (
       <Paragraph data-size="xs" className={noLinkClassName}>
         {isOwn(source)
@@ -581,7 +612,7 @@ export const DocumentLink = ({
     );
   // A tool's data is no document in the collection: its link leads to the data's own site (#758).
   const readDocument =
-    source.kind === 'lookup'
+    source.kind === 'lookup' || isToolResult(source)
       ? t('sources.openData')
       : corpus
         ? t('sources.readDocumentOn', { corpus })
@@ -880,7 +911,8 @@ const SourceItem = ({
             const page = excerpt?.page;
             const fetching = !excerpt?.textUnavailable && excerpt?.textLoading && !text;
             const pageLink =
-              excerpt?.url && page !== undefined && reachesPage(excerpt.url, page)
+              excerpt?.url &&
+              (page !== undefined ? reachesPage(excerpt.url, page) : reachesElement(excerpt.url))
                 ? excerpt.url
                 : undefined;
             const quoteId = `${rowId}-${i}`;
@@ -988,7 +1020,7 @@ const SourceItem = ({
                       }
                     />
                   )}
-                  {isOpen && pageLink && page !== undefined ? (
+                  {isOpen && pageLink ? (
                     <PageLink
                       href={pageLink}
                       page={page}
@@ -998,7 +1030,7 @@ const SourceItem = ({
                       className="uib-sources-link"
                     />
                   ) : null}
-                  {isOpen && excerpt && excerptActions && source.kind !== 'lookup' ? (
+                  {isOpen && excerpt && excerptActions ? (
                     <div className="uib-sources-actions">{excerptActions({ source, excerpt })}</div>
                   ) : null}
                   {isOpen && here && onReturn ? <BackButton onClick={onReturn} /> : null}

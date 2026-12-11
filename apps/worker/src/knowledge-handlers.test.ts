@@ -165,12 +165,17 @@ const scenario = async (
     unprepared?: boolean;
     /** How the dataset differs at an engine switch's endpoint, for runs that name the switch. */
     switched?: Partial<DatasetConfig>;
+    /** The chunking an engine switch that rebuilds the dataset fills its generation with. */
+    switchChunking?: unknown;
     /** A platform dataset, such as digdir/genki-docs, instead of one of the organisation's. */
     platform?: boolean;
     /** What a copy run reads from the dataset's current engine. */
     copy?: Omit<CopyListingOptions, 'earlierIds'>;
     /** Holds an embedding call until it resolves. */
     embedWait?: (texts: string[]) => Promise<void>;
+    /** Holds each source load, and each write into the generation, until it resolves. */
+    loadWait?: () => Promise<void>;
+    storeWait?: () => Promise<void>;
     /** Collects the options each index job opens its embedder with. */
     opened?: unknown[];
     /** Collects the worker's log lines. */
@@ -208,8 +213,15 @@ const scenario = async (
   const sentTo: { queue: string; data: Record<string, string>; startAfter?: Date }[] = [];
   const sentAgain: { queue: string; data: Record<string, string>; startAfter: Date }[] = [];
   const failing = { load: false };
+  const records = knowledgeRecordsOf(writer());
   const work = knowledgeWork({
-    records: knowledgeRecordsOf(writer()),
+    records: {
+      ...records,
+      replace: async (...args) => {
+        await extra.storeWait?.();
+        return records.replace(...args);
+      },
+    },
     knowledge: {
       send: async (queue, data, options) => {
         sent.push(data as Record<string, string>);
@@ -241,6 +253,10 @@ const scenario = async (
       run.dataset === dataset.id && run.engineSwitch === 'docs:1' && extra.switched
         ? { ...dataset, ...extra.switched }
         : undefined,
+    switchChunking: async (run) =>
+      run.dataset === dataset.id && run.engineSwitch === 'docs:1'
+        ? extra.switchChunking
+        : undefined,
     generationExists: async (generation) =>
       Boolean(
         (await owner().query(`select 1 from kn_generations where generation = $1`, [generation]))
@@ -258,10 +274,11 @@ const scenario = async (
       const listing = await knowledgeListingOf(pipeline, sourceOptions ?? { folderRoot }, scope, s);
       return {
         ...listing,
-        load: (record) =>
-          failing.load
-            ? Promise.reject(new Error('the file share went away'))
-            : listing.load(record),
+        load: async (record) => {
+          if (failing.load) throw new Error('the file share went away');
+          await extra.loadWait?.();
+          return listing.load(record);
+        },
       };
     },
     embedder: (d, _ctx, request) => {
@@ -709,10 +726,21 @@ describe('knowledge.ingest and knowledge.index', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let embedding = () => {};
+    const heldEmbedding = new Promise<void>((resolve) => {
+      embedding = resolve;
+    });
     try {
       const s = await scenario({}, undefined, {
         builtWith: { model: 'fake/small', dimensions: 3 },
-        embedWait: (texts) => (texts.some((t) => t.includes('Holdt')) ? held : Promise.resolve()),
+        embedWait: (texts) => {
+          if (!texts.some((t) => t.includes('Holdt'))) return Promise.resolve();
+          embedding();
+          return held;
+        },
+        // The fetch and the write each take a known time, so their sums never round to 0 on a fast runner.
+        loadWait: () => new Promise((resolve) => setTimeout(resolve, 20)),
+        storeWait: () => new Promise((resolve) => setTimeout(resolve, 20)),
         progress,
       });
       await s.file('a.md', '# A\n\nInnhold i a.');
@@ -720,6 +748,8 @@ describe('knowledge.ingest and knowledge.index', () => {
       const { run, sent } = await ingestOnly(s);
       const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
       const jobs = sent.map((data) => index(job(knowledgeIndexQueue.name, data)));
+      // The job that is not held has ended, its counts in the minute, before the minute is logged.
+      await Promise.race(jobs);
       await vi.waitFor(async () => expect(await reportOf(run)).toMatchObject({ stored: 1 }));
 
       vi.advanceTimersByTime(60_000);
@@ -731,14 +761,28 @@ describe('knowledge.ingest and knowledge.index', () => {
           stored: 1,
           chunks: expect.any(Number),
           active: 1,
+          // The job that stored has ended; the held one is still active.
+          jobs: 1,
+          waiting: 0,
+          kept: 0,
+          fetchMs: expect.any(Number),
+          embedMs: expect.any(Number),
+          storeMs: expect.any(Number),
         },
       ]);
       expect(lines[0]?.chunks).toBeGreaterThan(0);
+      // The stored job's fetch and its write into Postgres reach the line (issue 1376).
+      expect(lines[0]?.fetchMs).toBeGreaterThanOrEqual(15);
+      expect(lines[0]?.storeMs).toBeGreaterThanOrEqual(15);
 
+      // The held job's embed waits at least this long, and its time lands in the minute it ends.
+      await heldEmbedding;
+      await new Promise((resolve) => setTimeout(resolve, 50));
       release();
       await Promise.all(jobs);
       vi.advanceTimersByTime(60_000);
       expect(lines[1]).toMatchObject({ stored: 1, active: 0 });
+      expect(lines[1]?.embedMs).toBeGreaterThanOrEqual(40);
 
       vi.advanceTimersByTime(60_000);
       expect(lines).toHaveLength(2);
@@ -850,6 +894,57 @@ describe('knowledge.ingest and knowledge.index', () => {
     });
     expect((await docsIn(target)).map((d) => d.title)).toEqual(['B']);
     expect(switched.sent.slice(before).every((d) => d.generation === target)).toBe(true);
+  }, 60_000);
+});
+
+describe('a rebuild of a dataset on the knowledge database', () => {
+  it("a rebuild's run chunks with the switch's chunking and records it in the generation's recipe", async () => {
+    const rebuilt = await scenario({}, undefined, {
+      switched: {},
+      switchChunking: {
+        strategy: { kind: 'fixed-width', width: 12, overlap: 0 },
+        minimumLength: 1,
+        maximumLength: 4000,
+      },
+    });
+    await rebuilt.file('a.md', '# A\n\nInnhold i a som er langt nok til flere biter.');
+    const target = `g-20261209-r${String(datasets).padStart(5, '0')}`;
+    const run = await startRun(rebuilt.dataset.id, { generation: target, engineSwitch: 'docs:1' });
+    const before = rebuilt.sent.length;
+    await handler(
+      rebuilt.work.platform,
+      knowledgeIngestQueue.name,
+    )(job(knowledgeIngestQueue.name, { run, tenant: ORG }));
+    for (const data of rebuilt.sent.slice(before))
+      await handler(
+        rebuilt.work.knowledge,
+        knowledgeIndexQueue.name,
+      )(job(knowledgeIndexQueue.name, data));
+    const { rows } = await admin.query<{ recipe: { chunking: Record<string, unknown> } }>(
+      `select recipe from kn_generations where generation = $1`,
+      [target],
+    );
+    expect(rows[0]?.recipe.chunking.docs).toMatchObject({
+      strategy: { kind: 'fixed-width', width: 12, overlap: 0 },
+    });
+    const chunks = await admin.query<{ text: string }>(
+      `select text from ${partitionOf('kn_chunks', target)} order by position`,
+    );
+    expect(chunks.rows.length).toBeGreaterThan(2);
+    expect(chunks.rows.every((c) => c.text.length <= 12)).toBe(true);
+    // The dataset's active generation is chunked as its pipeline says, untouched by the rebuild.
+    await platform.pool.query(
+      `update ingestion_executions set status = 'succeeded', ended_at = now() where id = $1`,
+      [run],
+    );
+    await runOnce(rebuilt);
+    const active = await admin.query<{ recipe: { chunking: Record<string, unknown> } }>(
+      `select recipe from kn_generations where generation = $1`,
+      [rebuilt.generation],
+    );
+    expect(active.rows[0]?.recipe.chunking.docs).toMatchObject({
+      strategy: { kind: 'header-based' },
+    });
   }, 60_000);
 });
 

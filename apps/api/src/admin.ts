@@ -21,6 +21,7 @@ import {
   type SettingsRegistry,
   type SettingWriter,
   type ValidationError,
+  newEditionProblems,
 } from '@genai/definitions';
 import {
   createKernel,
@@ -429,6 +430,13 @@ export const createAdmin = (options: AdminOptions) => {
       : [{ path: 'spec.availableTo', message: t('problems.shareOperatorOnly') }];
   };
 
+  const latestBlockOf = async (definition: unknown) => {
+    const d = definition as { kind?: unknown; metadata?: { tenant?: unknown; id?: unknown } };
+    if (d?.kind !== 'Block') return undefined;
+    return (await store.get('Block', String(d.metadata?.tenant), String(d.metadata?.id)))
+      ?.definition;
+  };
+
   const archivedProblems = async (definition: unknown) =>
     options.lifecycle
       ? ((await archivedPublishRefusal(definition, options.lifecycle))?.errors ?? [])
@@ -498,12 +506,21 @@ export const createAdmin = (options: AdminOptions) => {
     (input: ActionInput, principal: Principal) => Promise<Outcome>
   > = {
     'platform.service.publish': async (input, principal) => {
+      if (typeof input.reason !== 'string' || input.reason.trim() === '')
+        return {
+          ok: false,
+          errors: [{ path: 'reason', message: t('services.publishNeedsReason') }],
+          target: definitionTarget(input.definition),
+        };
       const files = (input.files ?? {}) as PromptFiles;
       const sharing = await sharingProblems(input.definition, principal);
       const refusedTarget = definitionTarget(input.definition);
       if (sharing.length > 0)
         return { ok: false, errors: sharing, target: refusedTarget, type: shareOperatorOnlyType };
-      const code = await codeProblems(input.definition, files, principal);
+      const code = [
+        ...(await codeProblems(input.definition, files, principal)),
+        ...newEditionProblems(input.definition, await latestBlockOf(input.definition)),
+      ];
       if (code.length > 0) return { ok: false, errors: code, target: refusedTarget };
       const newService = input.newService === true;
       const expectedLatest = newService

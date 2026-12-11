@@ -135,6 +135,11 @@
                 shows the document and the section, and no page (<a
                   href="https://github.com/digdir/genki/issues/1277"
                   >genki#1277</a
+                >). An excerpt of a web page whose index knows the element it starts in, such as
+                Article 26 of an EU act (<code>#art_26</code>), gets «Les avsnittet», which opens
+                the page at that element; «Les dokumentet» still opens the page at its top (<a
+                  href="https://github.com/digdir/genki/issues/1351"
+                  >genki#1351</a
                 >). A card of the person's own file, one sent in the chat or a kept one, has a
                 document icon before its name (the source's <code>own</code> field). A file sent in
                 the chat is named by its PDF's own title when that is a real one, else by its file
@@ -145,7 +150,7 @@
                 its cleaned file name from the reader's own list. Every own file, a kept one too, is
                 «Ditt dokument» under its name, says it has no link, and turns the disclaimer to the
                 one that names the person's own documents; two kept documents with the same title
-                are still told apart by their id where the host does not name them (<a
+                are still told apart by their order where the host does not name them (<a
                   href="https://github.com/digdir/genki/issues/1377"
                   >genki#1377</a
                 >).
@@ -153,18 +158,20 @@
               <li>
                 <strong>A tool's data</strong> (<code>kind: lookup</code>): a source from a tool
                 with its own data, such as a sum in the state accounts or a lookup in
-                Enhetsregisteret, is «Oppslag» where an excerpt is «Utdrag». It is the tool source
-                of its call: the answer cites it with a footnote like an excerpt, and when it does
-                not, it is listed after the answer's other sources. Its subtitle and link are the
-                data's, not «Svar fra verktøyet». Its text is the tool's own Markdown, tables drawn
-                as tables in a box named «Tabell fra {title}» that scrolls sideways rather than
-                break its amounts, ending with the data's cite line and credit. Its link reads «Åpne
-                dataene hos kilden», not «Les dokumentet på …», and it offers no excerpt actions
-                such as «Vis i dokumentet», since it is no document. Its title says what was looked
-                up, «sum for 596 Velferdstiltak» or «koder for «julebord»». Two lookups with the
-                same title are told apart as «(1)» and «(2)», not by their ids. When one is listed,
-                the footer says «All tekst er sitater fra dokumentene fra {corpus} eller hentet
-                uendret fra dataene. Ikke generert av kunstig intelligens.» (#758).
+                Enhetsregisteret, or a case or written question from <code>stortinget@1</code>, is
+                «Oppslag» where an excerpt is «Utdrag». It is the tool source of its call: the
+                answer cites it with a footnote like an excerpt, and when it does not, it is listed
+                after the answer's other sources. Its subtitle and link are the data's, not «Svar
+                fra verktøyet». Its text is the tool's own Markdown, tables drawn as tables in a box
+                named «Tabell fra {title}» that scrolls sideways rather than break its amounts,
+                ending with the data's cite line and credit. Its link reads «Åpne dataene hos
+                kilden», not «Les dokumentet på …», and it offers the host's excerpt actions, such
+                as «Vis i dokumentet», like a document, so it opens in Dokumentvisning in its own
+                wording. Its title says what was looked up, «sum for 596 Velferdstiltak» or «koder
+                for «julebord»». Two lookups with the same title are told apart as «(1)» and «(2)»,
+                not by their ids. When one is listed, the footer says «All tekst er sitater fra
+                dokumentene fra {corpus} eller hentet uendret fra dataene. Ikke generert av kunstig
+                intelligens.» (#758).
               </li>
               <li>
                 <strong>Panel</strong>, with a search over the excerpts, and
@@ -208,10 +215,12 @@
               <li>
                 <code>answerStatus</code> and <code>sourcesNotStored</code>: an empty panel says
                 why. Nothing asked yet, stopped before the sources came, failed, waiting on a
-                question back, or sources the store did not keep. <code>streaming</code> shows the
-                loading state. <code>loading</code> shows it too, before anything is known.
-                <code>assistantName</code> names who asked back, «KI-assistenten» without it. Under
-                a host's <code>ChristmasShown</code>, «Ingen kilder ennå» has a small tree over it.
+                question back, a plan not started yet (<code>plan</code>), the answer being checked
+                against the sources (<code>checking</code>), or sources the store did not keep.
+                <code>streaming</code> shows the loading state. <code>loading</code> shows it too,
+                before anything is known. <code>assistantName</code> names who asked back,
+                «KI-assistenten» without it. Under a host's <code>ChristmasShown</code>, «Ingen
+                kilder ennå» has a small tree over it.
               </li>
               <li>
                 <code>variant</code>: <code>panel</code> (the default), <code>compact</code>, or
@@ -245,7 +254,11 @@
                 search steps through the hits in the order drawn. An answer that cites none of them,
                 which genki sends up to 10 read documents for, has all of them folded and no list
                 over them. An agent-loop service with <code>strictAnswers</code> sends none. Nothing
-                is folded without <code>citations</code>, or while the answer streams.
+                is folded without <code>citations</code>, or while the answer streams. A step flow's
+                <code>answer@1</code> with <code>sources: cited</code>, which the
+                <code>deep-research</code> technique uses for its report and short answer, sends
+                only the excerpts the answer cites, so there is nothing for «Andre kilder som ble
+                lest».
               </li>
               <li>
                 <code>corpus</code> names the collection in the disclaimer and the links, «Les
@@ -259,8 +272,11 @@
                 A source whose <code>documentId</code> starts with <code>tool:</code> is what a tool
                 returned: its title is a readable name for the tool, its excerpt the result and the
                 heading what the tool was asked. Its subtitle says it came from a tool, «Svar fra et
-                verktøy», and it has no link. A data tool's lookup (<code>kind: lookup</code>,
-                above) is drawn as «Oppslag» instead.
+                verktøy». It links to its address, «Åpne dataene hos kilden», when it has one, and
+                says «Dette er det verktøyet svarte, ikke et dokument.» when it has none; a host
+                never builds it a link from the collection's templates. A data tool's lookup (<code
+                  >kind: lookup</code
+                >, above) is drawn as «Oppslag» instead.
               </li>
               <li>
                 <code>details</code> shows each document's and chunk's ids behind an info control.
@@ -304,8 +320,10 @@
               </li>
             </ul>
             <p>
-              Styles: <code>--genai-screened-gap</code> between the rows and
-              <code>--genai-screened-reason-color</code> for the reason.
+              Styles: <code>--genai-screened-gap</code> between the rows,
+              <code>--genai-screened-reason-color</code> for the reason and
+              <code>--genai-screened-button-radius</code> (<code>--ds-border-radius-xl</code>) for
+              the corner of «Ta med».
             </p>
             <h2>Related</h2>
             <ul>
@@ -426,6 +444,14 @@
                   <td><code>--genai-sources-empty-gap</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>empty state gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-sources-ex-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    The excerpts: the corners of «Alle utdrag», the steps and «Åpne i
+                    dokumentvisning»
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-sources-excerpt-active-background</code></td>
@@ -651,7 +677,7 @@
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-card-radius</code></td>
-                  <td><code>--ds-border-radius-lg</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
                   <td>The excerpts: an excerpt’s card’s corners</td>
                 </tr>
                 <tr>
@@ -853,7 +879,7 @@
                 </tr>
                 <tr>
                   <td><code>--genai-sources-ex-text-border-radius</code></td>
-                  <td><code>--ds-border-radius-md</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
                   <td>The excerpts: that box’s corners</td>
                 </tr>
                 <tr>
@@ -1038,11 +1064,24 @@
             <h2>What we have learned</h2>
             <ul>
               <li>
+                A 2023 annual report published in 2024 read as 2024. A source with
+                <code>concerned_year</code> now says «Gjelder 2023» before its publish date, in a
+                live answer as after a reload: the client keeps a source's publisher, type,
+                concerned year, lookup credit and own kind.
+              </li>
+              <li>
                 An answer from a data tool alone said «Svaret har ingen kilder», with its source
                 only as «Kilde» lines the model wrote (#700). The tool's result now gives its own
                 source, built from its data: «Oppslag» in «Kilder», cited like a document (#758).
                 The block's flattening of PDF tables to «a · b» is skipped for it, since its tables
                 are its own.
+              </li>
+              <li>
+                Kunnskapsassistenten held back answers from the Stortinget tool with «Jeg fant ikke
+                kilder». The tool had found cases, but the model's reply was empty, and the retry
+                started over from the question alone, without the tool's result or its
+                <code>[T1]</code>, so its answer could cite nothing. The retry now keeps the turn's
+                messages when a tool returned something citable.
               </li>
               <li>
                 An empty list of footnotes once counted as footnotes that all name excerpts, so an
@@ -1082,6 +1121,14 @@
                 (22 no title, 13 real). The filter takes only a template's own form: «Mal for
                 risikovurdering», «Åpent brev» and «Presentasjon 2024» are kept (#1377).
               </li>
+              <li>
+                Stortinget's innstillinger have no heading tags in their HTML or XML: each section
+                is a block with a title. Written as headings by their nesting, h2 to h5, an excerpt
+                from <code>digdir/stortinget</code> is titled by its section, such as «Innst. 81 S
+                (2025–2026) &gt; Komiteens merknader», and its link opens the innstilling's page on
+                www.stortinget.no. The committee's «vedtak:» stays text, not a heading, so the
+                proposed decision is in the same excerpt as the recommendation it ends (#1322).
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -1095,10 +1142,14 @@
                 «, s. 2», now stands after the name with a space and no comma.
               </li>
               <li>
-                A source with a link, such as an EU act whose listing gives its EUR-Lex page, opens
-                that page at its top, and its heading path names the article. Opening it at the
-                cited element (<code>#art_26</code>) waits for
-                <a href="https://github.com/digdir/genki/issues/1351">genki#1351</a>.
+                «Les avsnittet» lands on the element only where the live page has the id the indexed
+                file had. EUR-Lex's act pages do, but on a first visit its bot check reloads the
+                page at its top. Should a page whose ids differ get a text fragment with the quote
+                instead?
+              </li>
+              <li>
+                A Stortinget excerpt opens its innstilling's page at the top, not at the cited
+                section. Should it open there too, as the EU acts wait to (#1322)?
               </li>
             </ul>
           </div>

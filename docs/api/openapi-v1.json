@@ -385,7 +385,7 @@
             }
           },
           "400": {
-            "description": "invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable, invalid_research, research_off, invalid_mode, mode_off",
+            "description": "invalid_input, invalid_filters, invalid_version, invalid_environment, invalid_documents, documents_not_accepted, missing_model, missing_messages, invalid_messages, invalid_conversation_id, invalid_overrides, no_dataset_scope, conversations_unavailable, live_only, invalid_plan, invalid_refine, invalid_keep, invalid_research, research_off, invalid_mode, mode_off",
             "content": {
               "application/json": {
                 "schema": {
@@ -405,7 +405,7 @@
             }
           },
           "403": {
-            "description": "The credential may not reach the service or dataset",
+            "description": "agent_disabled, agent_not_authorized, mode_not_authorized, dataset_not_authorized, environment_not_authorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -415,7 +415,7 @@
             }
           },
           "404": {
-            "description": "model_not_found, agent_not_found, conversation_not_found",
+            "description": "model_not_found, agent_not_found, mode_not_allowed, conversation_not_found, answer_not_found",
             "content": {
               "application/json": {
                 "schema": {
@@ -425,7 +425,7 @@
             }
           },
           "409": {
-            "description": "version_not_found",
+            "description": "version_not_found, environment_not_found",
             "content": {
               "application/json": {
                 "schema": {
@@ -465,11 +465,26 @@
             }
           },
           "429": {
-            "description": "mode_limit_reached, research_limit_reached",
+            "description": "mode_limit_reached, research_limit_reached as V1Error; the monthly token quota as application/problem+json with a `retry-after` header.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/V1Error"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrontendProblem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A run that failed without streaming (`invoke_failed`, with `failure_code`), or a question that could not be stored (`internal_error`). A streamed run that fails ends its stream with `finish_reason: \"error\"` and the same `error` object instead.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1RunError"
                 }
               }
             }
@@ -615,7 +630,7 @@
     "/v1/tasks/{task}/stream": {
       "get": {
         "summary": "Pick up a dropped answer stream where it stopped",
-        "description": "The same `chat.completion.chunk` frames as a streamed `POST /v1/chat/completions`, for a run the caller started there in a conversation. Every frame after the opening one carries its number in the answer as its SSE `id`; send the last one you got as `Last-Event-ID` (or `after`), and the numbered frames up to it are left out. Follows a run on another instance until it ends or 330 s pass, then ends with `deadline_exceeded`.",
+        "description": "The same `chat.completion.chunk` frames as a streamed `POST /v1/chat/completions`, for a run the caller started there in a conversation. Every frame after the opening one carries its number in the answer as its SSE `id`; send the last one you got as `Last-Event-ID` (or `after`), and the numbered frames up to it are left out. Follows a run on another instance until it ends or 330 s pass, then ends with `failure_code: \"still_running\"`: the run goes on, so read the conversation again later.",
         "parameters": [
           {
             "schema": {
@@ -1383,7 +1398,7 @@
           "genai_mode": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,31}$",
-            "description": "Run this one question in a mode the service's owner listed on the chat block (`modes` in `spec.interface.layout`), such as `research`. The server takes the mode's technique and preset from the service definition only. Refused with `mode_off` when the service offers no mode with that id, and with 429 `mode_limit_reached` once the login has spent the mode's monthly kroner cap (ADR 0091)."
+            "description": "Run this one question in a mode the service's owner listed on the chat block (`modes` in `spec.interface.layout`), such as `research`. The server takes the mode's technique and preset from the service definition only. Refused with `invalid_mode` when it is not a well-formed mode id, with `mode_off` when a well-formed id names no mode the service offers, and with 429 `mode_limit_reached` once the login has spent the mode's monthly kroner cap (ADR 0091)."
           },
           "genai_keep": {
             "type": "array",
@@ -1545,6 +1560,37 @@
                     "suffix"
                   ],
                   "description": "The words the marker rests on, found word for word in its excerpt text (W3C TextQuoteSelector). Present only when the model cited sentences of the excerpt."
+                },
+                "quotes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "TextQuoteSelector"
+                        ]
+                      },
+                      "exact": {
+                        "type": "string"
+                      },
+                      "prefix": {
+                        "type": "string"
+                      },
+                      "suffix": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "exact",
+                      "prefix",
+                      "suffix"
+                    ],
+                    "description": "The words the marker rests on, found word for word in its excerpt text (W3C TextQuoteSelector). Present only when the model cited sentences of the excerpt."
+                  },
+                  "description": "Every place the answer cites this excerpt with its own words, when there are two or more; `quote` is the first."
                 }
               },
               "required": [
@@ -1629,10 +1675,31 @@
             "$ref": "#/components/schemas/ResearchPlan"
           },
           "no_answer": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when the run found no answer: the text is empty, or it is the service's own words for declining. Show no sources warning, refine choices or follow-ups for it."
           },
           "notice": {
-            "type": "string"
+            "type": "string",
+            "description": "With `no_answer`: the text to show, the service's own decline when it wrote one, else «Fant ikke noe svar.»."
+          },
+          "clarification": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "question",
+              "options"
+            ],
+            "description": "A clarifying question instead of an answer: `question` is also the text, and `options` the choices to offer as buttons, empty when the person should write. A stream sends it in a chunk of its own before the one with `finish_reason: stop`."
           },
           "table": {
             "type": "object",
@@ -1708,6 +1775,53 @@
           "model",
           "choices",
           "ai_generated"
+        ]
+      },
+      "FrontendProblem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "description": "Same text as `title`; kept for headless-rag clients."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "message"
+              ]
+            }
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status"
         ]
       },
       "InputField": {
@@ -2338,7 +2452,7 @@
                 },
                 "url": {
                   "type": "string",
-                  "description": "The excerpt's PDF opened at its page, `…#page=N`: the address the document's own record gives the excerpt's file. Present only for an http or https PDF; the source's `url` stays the document's page."
+                  "description": "Where the excerpt opens. For a PDF excerpt with a `page`: its PDF opened at that page, `…#page=N`, the address the document's own record gives the excerpt's file, present only for an http or https PDF. For an excerpt of a web page with no `page`: the document's http or https page opened at the element the excerpt starts in, `…#<id>`, present only when the index knows that element's id. The source's `url` stays the document's page."
                 },
                 "markers": {
                   "type": "array",
@@ -2466,6 +2580,51 @@
                 "message"
               ]
             }
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "V1RunError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "param": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "description": "`invoke_failed` for a run that failed, `internal_error` otherwise."
+              },
+              "failure_code": {
+                "type": "string",
+                "description": "Why the run failed: `model_error`, `deadline_exceeded`, `cancelled`, `strategy_error` or a code the run reported."
+              },
+              "model_failed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "message",
+              "type",
+              "param",
+              "code"
+            ]
+          },
+          "conversation_id": {
+            "type": "string"
           }
         },
         "required": [

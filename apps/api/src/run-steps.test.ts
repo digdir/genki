@@ -122,6 +122,69 @@ describe('the run mapper', () => {
     expect(starter?.reads?.[0]?.request).toBeUndefined();
   });
 
+  it('shows each sub-question of a deep research run as covered, thin or missing', () => {
+    seq = 0;
+    const steps = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(700, {
+        kind: 'coverage',
+        step: 'deeper',
+        round: 1,
+        coverage: [
+          { question: 'Hvilke tiltak er evaluert?', status: 'covered', documents: 3 },
+          { question: 'Hva var effekten?', status: 'thin', documents: 1 },
+          { question: 'Hvilke anbefalinger gis?', status: 'missing', documents: 0 },
+        ],
+      }),
+      notice(900, {
+        kind: 'coverage',
+        step: 'deeper',
+        round: 2,
+        coverage: [{ question: 'Hvilke anbefalinger gis?', status: 'thin', documents: 1 }],
+      }),
+    ]).steps;
+
+    const [first, again] = steps.filter((s) => s.title.startsWith('Dekning'));
+    expect(first).toMatchObject({
+      title: 'Dekning av delspørsmålene',
+      summary: '1 dekket, 1 tynt, 1 mangler',
+      warning: true,
+      blocks: [
+        {
+          kind: 'kv',
+          rows: [
+            ['Hvilke tiltak er evaluert?', 'Dekket · 3 dokumenter'],
+            ['Hva var effekten?', 'Tynt · 1 dokument'],
+            ['Hvilke anbefalinger gis?', 'Mangler kilde'],
+          ],
+        },
+      ],
+    });
+    expect(again?.title).toBe('Dekning etter nytt søk');
+    expect(again?.warning).toBeUndefined();
+  });
+
+  it('says how many documents the screening kept and names the ones it set aside', () => {
+    seq = 0;
+    const steps = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(700, {
+        kind: 'screened',
+        step: 'screened',
+        count: 20,
+        kept: 15,
+        dropped: [{ id: 'bio', title: 'Bioteknologiloven', reason: 'Annet tema.' }],
+      }),
+    ]).steps;
+
+    expect(steps.find((s) => s.title === 'Silte dokumentene')).toMatchObject({
+      summary: 'Beholdt 15 av 20',
+      blocks: [
+        { kind: 'list', label: 'Valgt bort', items: [['Bioteknologiloven', 'Annet tema.']] },
+      ],
+    });
+  });
+
   it('shows what a search detected in the query and how it was used', () => {
     seq = 0;
     const steps = mapRun([
@@ -154,6 +217,26 @@ describe('the run mapper', () => {
         'type: Evaluering, brukt som filter',
       ],
     });
+  });
+
+  it('says on the search step which asked filter values the dataset did not know', () => {
+    seq = 0;
+    const steps = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(700, { kind: 'retrieval', queries: ['a'], hits: [], unmatched: ['Ukjent etat'] }),
+    ]).steps;
+
+    const notes = steps
+      .filter((s) => s.type === 'search')
+      .flatMap((s) => s.blocks)
+      .filter((b) => b.kind === 'note');
+    expect(notes).toEqual([
+      {
+        kind: 'note',
+        text: 'Fant ikke Ukjent etat i datasettet, så det ble søkt uten filter for dem.',
+      },
+    ]);
+    expect(steps.find((s) => s.type === 'search')?.warning).toBe(true);
   });
 
   it('a failed search strategy shows as a warning on the search step in the timeline', () => {
@@ -425,7 +508,7 @@ describe('the run mapper', () => {
   it('fills the answer block with the answer text and source titles, not raw JSON', () => {
     const result = mapRun(ragRun()).steps.at(-1);
 
-    expect(result).toMatchObject({ type: 'result', summary: 'Svar med 1 kilde' });
+    expect(result).toMatchObject({ type: 'result', summary: 'Svar med 1 dokument' });
     expect(result?.blocks).toEqual([
       { kind: 'answer', text: 'Svaret [1].', sources: ['Rapport om veiledning'] },
     ]);
@@ -441,7 +524,7 @@ describe('the run mapper', () => {
       ['search', 'Feilet, brukte rekkefølgen fra søket'],
       ['read', '2 tekstbiter fra 2 dokumenter'],
       ['model', 'gpt-test · 900 inn, 40 ut'],
-      ['result', 'Svar med 1 kilde'],
+      ['result', 'Svar med 1 dokument'],
     ]);
     const [, plan, search, rerank, , model] = mapper.steps;
     expect(plan).toMatchObject({ at: 0.01, durationSeconds: 0.4, tokens: 150, model: 'planner' });
@@ -802,6 +885,26 @@ describe('the run mapper', () => {
     expect(mapper.steps.some((s) => s.title === 'Ukjent hendelse')).toBe(false);
   });
 
+  it('leaves out the located share when no sentence carried a quote, so an answer the agent wrote does not read as a failed check', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, {
+        stage: 'sentence-citations',
+        located: 0,
+        missed: 0,
+        cited: 5,
+        uncited: 1,
+        filled: 3,
+        claims: 20,
+        uncitedClaims: 5,
+      }),
+    ]).steps;
+
+    expect(steps[0]?.summary).toBe(
+      'La til kildehenvisninger i 3 avsnitt · 5 av 20 setninger uten kildehenvisning',
+    );
+  });
+
   it('shows the paragraphs without a citation when a run from before the sentence count has only those', () => {
     seq = 0;
     const steps = mapRun([
@@ -838,6 +941,54 @@ describe('the run mapper', () => {
       summary: 'Svaret nådde lengdegrensen på 4\u00a0000 tokens og ble kuttet.',
       warning: true,
     });
+  });
+
+  it('says why a run stopped on its time budget, and what it skipped at the end', () => {
+    seq = 0;
+    const run = mapRun([
+      notice(0, { stage: 'time-budget', reason: 'loop', seconds: 150, answerSeconds: 30 }),
+      notice(1, {
+        stage: 'time-budget',
+        reason: 'finalize',
+        seconds: 150,
+        skipped: ['citations', 'citation-gaps', 'verifier'],
+      }),
+    ]);
+
+    expect(run.steps.map((s) => [s.title, s.summary, s.warning])).toEqual([
+      [
+        'Tiden var brukt opp',
+        'Agenten sluttet å søke og lese for å holde tidsgrensen på 150 sekunder.',
+        true,
+      ],
+      [
+        'Tiden var brukt opp',
+        'Tidsgrensen på 150 sekunder var nådd, så dette ble ikke gjort: fotnotene, kontrollen av svaret.',
+        true,
+      ],
+    ]);
+  });
+
+  it('a model round stopped when the time ran out says so instead of thinking', () => {
+    seq = 0;
+    const run = mapRun([
+      notice(0, { event: 'agent/iteration-started', iteration: 4 }),
+      notice(206, {
+        stage: 'time-budget',
+        reason: 'loop',
+        seconds: 200,
+        iteration: 4,
+        stopped: 'model-call',
+      }),
+    ]);
+
+    expect(run.steps.map((s) => [s.title, s.summary])).toEqual([
+      ['Modellkall · runde 5', 'Stoppet da tiden var brukt opp'],
+      [
+        'Tiden var brukt opp',
+        'Agenten sluttet å søke og lese for å holde tidsgrensen på 200 sekunder.',
+      ],
+    ]);
   });
 
   it.each([
@@ -892,6 +1043,19 @@ describe('the run mapper', () => {
     ]);
   });
 
+  it('shows refusal in the raw details of the citations step on the run timeline', () => {
+    const mapper = new RunMapper({ details: true });
+    mapper.push(
+      notice(0, { stage: 'citations', action: 'backfill', adopted: true, refusal: false }),
+    );
+
+    expect(mapper.steps[0]).toMatchObject({
+      title: 'Kontrollerte kildehenvisningene',
+      summary: 'La til kildehenvisninger i svaret',
+      raw: { refusal: false },
+    });
+  });
+
   it('shows the final verifier with its claims, what it removed and what is missing', () => {
     const mapper = new RunMapper({ details: true });
     [
@@ -909,7 +1073,11 @@ describe('the run mapper', () => {
 
     expect(mapper.steps.map((s) => [s.title, s.summary, s.warning])).toEqual([
       ['Kontrollerte svaret mot kildene', 'Delvis svar: noe mangler eller ble tatt ut', true],
-      ['Svarutkast forkastet', 'Påstander uten støtte i kildene ble tatt ut av svaret.', true],
+      [
+        'Påstander tatt ut',
+        'Påstander uten støtte i kildene ble tatt ut. Resten av svaret ble levert.',
+        true,
+      ],
     ]);
     expect(mapper.steps[0]?.blocks).toEqual([
       {
@@ -939,6 +1107,88 @@ describe('the run mapper', () => {
 
     expect(mapper.steps.map((s) => [s.summary, s.warning])).toEqual([
       ['Svaret kunne ikke kontrolleres', true],
+    ]);
+  });
+
+  it('calls claims the verifier trimmed removed with the rest delivered, not a discarded draft', () => {
+    const mapper = new RunMapper({ details: true });
+    mapper.push(notice(0, { stage: 'answer-discarded', reason: 'unsupported-claims' }));
+
+    expect(mapper.steps[0]?.title).toBe('Påstander tatt ut');
+    expect(mapper.steps[0]?.summary).toContain('levert');
+  });
+
+  it('shows why a verifier could not check the answer to those who see the details', () => {
+    const failed = notice(0, {
+      stage: 'verifier',
+      outcome: 'partial',
+      called: true,
+      claims: 0,
+      removed: 0,
+      gaps: [],
+      degraded: true,
+      errors: ['model ai-gateway/x is not granted to this service'],
+    });
+    const detailed = new RunMapper({ details: true });
+    detailed.push(failed);
+    const plain = new RunMapper({ details: false });
+    plain.push(failed);
+
+    expect(detailed.steps[0]?.blocks).toContainEqual({
+      kind: 'list',
+      label: 'Feil',
+      items: ['model ai-gateway/x is not granted to this service'],
+    });
+    expect(plain.steps[0]?.blocks).toEqual([]);
+  });
+
+  it('shows every model call a guard step adds its tokens up from', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, { stage: 'gate', status: 'sufficient' }),
+      usage(1000, 11477, 135),
+      usage(1100, 15000, 730),
+      notice(1200, {
+        stage: 'verifier',
+        outcome: 'answer',
+        called: true,
+        claims: 3,
+        removed: 0,
+        gaps: [],
+      }),
+    ].flatMap((e) => mapper.push(e));
+
+    const step = mapper.steps.find((s) => s.title === 'Kontrollerte svaret mot kildene');
+    expect(step?.tokens).toBe(11477 + 135 + 15000 + 730);
+    expect(step?.blocks.filter((b) => b.usage)).toHaveLength(2);
+  });
+
+  it('shows a verifier cut short with how many claims it checked', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, {
+        stage: 'verifier',
+        outcome: 'partial',
+        called: true,
+        claims: 34,
+        checked: 30,
+        removed: 0,
+        gaps: [],
+      }),
+    ].flatMap((e) => mapper.push(e));
+
+    expect(mapper.steps.map((s) => [s.summary, s.warning])).toEqual([
+      ['30 av 34 påstander kontrollert', true],
+    ]);
+    expect(mapper.steps[0]?.blocks).toEqual([
+      {
+        kind: 'kv',
+        rows: [
+          ['Påstander', '34'],
+          ['Kontrollert', '30'],
+          ['Tatt ut', '0'],
+        ],
+      },
     ]);
   });
 
@@ -993,6 +1243,140 @@ describe('the run mapper', () => {
       event: 'x/new-thing',
       value: 1,
     });
+  });
+
+  it('shows failed follow-up models as a partial warning step, never a failed one, with the error only for people with details', () => {
+    seq = 0;
+    const events = [
+      notice(0, {
+        stage: 'follow-ups',
+        model: 'billig',
+        questions: 0,
+        failed: [{ model: 'billig', error: 'model billig does not support reasoning' }],
+      }),
+    ];
+    const run = mapRun(events, { details: true });
+
+    expect(mapRun(events).steps[0]?.blocks).toEqual([]);
+
+    expect(run.steps[0]).toMatchObject({
+      title: 'Foreslo oppfølgingsspørsmål',
+      summary: 'Modellen feilet',
+      state: 'partial',
+      warning: true,
+      blocks: [{ kind: 'error', items: [['billig', 'model billig does not support reasoning']] }],
+    });
+    expect(run.stats().warnings).toContain('En modell for oppfølgingsspørsmålene feilet.');
+  });
+
+  it('shows the follow-up questions as «Foreslo oppfølgingsspørsmål» with how many, not as an unknown event', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, { stage: 'follow-ups', model: 'billig', questions: 3, 'duration-ms': 800 }),
+      notice(1, { stage: 'follow-ups', model: 'billig', questions: 0, timedOut: true }),
+    ]).steps;
+
+    expect(steps[0]).toMatchObject({
+      title: 'Foreslo oppfølgingsspørsmål',
+      summary: '3 spørsmål',
+    });
+    expect(steps[1]).toMatchObject({
+      title: 'Foreslo oppfølgingsspørsmål',
+      summary: 'Ingen forslag',
+    });
+  });
+
+  it('names a cleared context and the plan coverage instead of showing them as unknown events', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, {
+        stage: 'context-cleared',
+        iteration: 1,
+        results: 3,
+        'tokens-before': 40000,
+        'tokens-after': 9000,
+      }),
+      notice(1, { stage: 'plan-coverage', questions: 3, uncovered: [] }),
+    ]).steps;
+
+    expect(steps.map((s) => [s.title, s.summary])).toEqual([
+      ['Ryddet i konteksten', 'Tok ut 3 verktøysvar, 40\u00a0000 til 9\u00a0000 tokens'],
+      ['Dekning av planen', 'Alle 3 delspørsmål har kilde'],
+    ]);
+  });
+
+  it('counts a partial verifier outcome, a missing sub-question and an unmatched filter value as warnings', () => {
+    seq = 0;
+    const run = mapRun([
+      notice(0, { stage: 'verifier', outcome: 'partial', claims: 2, removed: 1, gaps: [] }),
+      notice(1, {
+        kind: 'coverage',
+        coverage: [{ question: 'Hva sier KI-rådet?', status: 'missing', documents: 0 }],
+      }),
+      notice(2, { kind: 'retrieval', queries: ['frist'], hits: [], unmatched: ['NAVs'] }),
+    ]);
+
+    expect(run.stats().warnings).toEqual([
+      'Delvis svar: noe mangler eller ble tatt ut',
+      '1 delspørsmål mangler kilde.',
+      'Fant ikke NAVs i datasettet, så det ble søkt uten filter for dem.',
+    ]);
+  });
+
+  it('shows the applied settings only to people with details', () => {
+    seq = 0;
+    const events = [
+      at(
+        0,
+        'x.settings.applied',
+        { effective: { 'retrieval.retrieveTopK': { value: 30, source: 'call' } } },
+        'audit',
+      ),
+    ];
+
+    expect(mapRun(events, { details: true }).steps[0]).toMatchObject({
+      title: 'Innstillinger',
+      summary: '1 innstilling satt',
+      blocks: [{ kind: 'kv', rows: [['retrieval.retrieveTopK', '30 (fra kallet)']] }],
+    });
+    expect(mapRun(events).steps).toEqual([]);
+  });
+
+  it('shows removed claims only to people with details', () => {
+    seq = 0;
+    const events = [
+      notice(0, {
+        stage: 'verifier',
+        outcome: 'partial',
+        claims: 2,
+        removed: 1,
+        gaps: [],
+        removedClaims: ['Fristen er alltid 30 dager.'],
+      }),
+    ];
+    const label = (details: boolean) =>
+      mapRun(events, { details }).steps[0]?.blocks.some((b) => b.label === 'Tatt ut av svaret');
+
+    expect(label(true)).toBe(true);
+    expect(label(false)).toBe(false);
+  });
+
+  it('shows a verifier notice without removed claims as before', () => {
+    seq = 0;
+    const step = mapRun(
+      [notice(0, { stage: 'verifier', outcome: 'partial', claims: 2, removed: 1, gaps: [] })],
+      { details: true },
+    ).steps[0];
+
+    expect(step?.blocks).toEqual([
+      {
+        kind: 'kv',
+        rows: [
+          ['Påstander', '2'],
+          ['Tatt ut', '1'],
+        ],
+      },
+    ]);
   });
 
   it('shows a checked row as «Rad sjekket» with its document and place, not as an unknown event', () => {
@@ -1135,6 +1519,19 @@ describe('the reading step of a question that waited on its files (#1316)', () =
           ['b.docx', 'Word-leseren · 1 s · i kø 0 s'],
         ],
       },
+    ]);
+  });
+
+  it('an HTML file’s reading step names the HTML reader (#1527)', () => {
+    const [first] = mapRun(
+      readRun({
+        waitedMs: 3_000,
+        files: [{ name: 'side.html', by: 'html', queuedMs: 0, readMs: 1_000, busyWaits: 0 }],
+      }),
+    ).steps;
+
+    expect(first?.blocks).toEqual([
+      { kind: 'kv', rows: [['side.html', 'HTML-leseren · 1 s · i kø 0 s']] },
     ]);
   });
 

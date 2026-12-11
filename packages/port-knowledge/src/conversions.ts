@@ -88,6 +88,9 @@ export const docxPartsDerivation: Derivation = { name: 'docx-parts', version: 1 
 /** The converter a Word file's parts are stored under: the derivation reads the file's own bytes. */
 export const docxConverter = { converter: 'docx', version: '1', settings: {} } as const;
 
+/** `markdown-parts` 1: markdown text's parts, one unit, made in memory and never stored (#1524). */
+export const markdownPartsDerivation: Derivation = { name: 'markdown-parts', version: 1 };
+
 /**
  * The derivations stored as parts, a unit a row, beside the pages derivations (ADR 0055). Storing
  * one ends only the waits on parts, which a pipeline with a parts chunking makes (issue 635).

@@ -79,13 +79,8 @@ export const FlagsOn = ({
 
 export const useFlags = () => useContext(FlagsContext);
 
-export const impliedBy: Partial<Record<FlagKey, FlagKey>> = { serviceV3: 'serviceV4' };
-
-export const flagOn = (states: readonly FlagState[], key: FlagKey) => {
-  const on = (k: FlagKey) => states.some((s) => s.key === k && s.on);
-  const parent = impliedBy[key];
-  return on(key) || (parent !== undefined && on(parent));
-};
+export const flagOn = (states: readonly FlagState[], key: FlagKey) =>
+  states.some((s) => s.key === key && s.on);
 
 export const useFlag = (key: FlagKey) => flagOn(useFlags().states, key);
 

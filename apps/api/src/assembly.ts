@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +32,7 @@ export interface AssemblyAnswer {
   styles: string[];
 }
 
-const sha256Hex = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const sha256Hex = (bytes: Uint8Array) => hasher('content').update(bytes).digest('hex');
 
 const named = (name: string, bytes: Uint8Array) =>
   assemblyFile.exec(name)?.[1] === sha256Hex(bytes);

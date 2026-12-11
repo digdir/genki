@@ -35,6 +35,7 @@ export const hitFieldNames: readonly string[] = [
   'page',
   'pageEnd',
   'headingPath',
+  'element_id',
   'ingested_at',
   'owner_orgnr',
 ];

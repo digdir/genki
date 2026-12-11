@@ -8,7 +8,7 @@ import { kari } from '../../test-utils';
 import { forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
 
-const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
+const v3On = { features: { flags: { tenant: {} } } };
 
 beforeEach(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe('Publiser for a service never published', () => {
   it(
-    'says it is the first publish and not measured, never that the test edition equals the one in use or was measured before a change',
+    'says it is the first publish, never that the test edition equals the one in use, and has no Kvalitet section before the first publish',
     {
       timeout: 60_000,
     },
@@ -48,11 +48,8 @@ describe('Publiser for a service never published', () => {
         }),
       ).toBeTruthy();
       expect(screen.queryByText('Testutgaven er lik den i bruk.')).toBeNull();
-      const quality = screen
-        .getByRole('heading', { level: 2, name: 'Kvalitet' })
-        .closest('section') as HTMLElement;
-      expect(quality.textContent).toMatch(/Ikke målt/);
-      expect(quality.textContent).not.toMatch(/Målt før siste endring/);
+      expect(screen.queryByRole('heading', { level: 2, name: 'Kvalitet' })).toBeNull();
+      expect(screen.queryByText(/Målt før siste endring/)).toBeNull();
     },
   );
 });

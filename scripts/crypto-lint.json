@@ -1,0 +1,159 @@
+[
+  {
+    "file": "apps/admin-mcp/src/login.ts",
+    "literal": "sha256",
+    "count": 1,
+    "reason": "PKCE S256 is SHA-256 by protocol (RFC 7636)"
+  },
+  {
+    "file": "apps/assistant/src/login.ts",
+    "literal": "SHA-256",
+    "count": 1,
+    "reason": "PKCE S256 is SHA-256 by protocol (RFC 7636)"
+  },
+  {
+    "file": "apps/api/src/design-connector/oauth.ts",
+    "literal": "sha256",
+    "count": 1,
+    "reason": "PKCE S256 is SHA-256 by protocol (RFC 7636)"
+  },
+  {
+    "file": "apps/api/src/bff/oidc.ts",
+    "literal": "sha256",
+    "count": 1,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy; PKCE S256 is SHA-256 by protocol (RFC 7636)"
+  },
+  {
+    "file": "apps/api/src/bff/oidc.ts",
+    "literal": "RS256",
+    "count": 2,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "apps/api/src/binder-token.ts",
+    "literal": "sha256",
+    "count": 1,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "apps/api/src/binder-token.ts",
+    "literal": "RS256",
+    "count": 1,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "packages/identity/src/keys.ts",
+    "literal": "RS256",
+    "count": 2,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "packages/identity/src/maskinporten-client.ts",
+    "literal": "RS256",
+    "count": 2,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "packages/identity/src/mock-ansattporten.ts",
+    "literal": "sha256",
+    "count": 4,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "packages/identity/src/mock-ansattporten.ts",
+    "literal": "RS256",
+    "count": 4,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "packages/identity/src/mock-maskinporten.ts",
+    "literal": "RS256",
+    "count": 3,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "packages/identity/src/verify.ts",
+    "literal": "sha256",
+    "count": 2,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "packages/identity/src/verify.ts",
+    "literal": "RS256",
+    "count": 1,
+    "reason": "pqc-token-algorithms lane owns this file and moves its algorithms to tokenAlgorithms in @genai/crypto-policy"
+  },
+  {
+    "file": "packages/kernel/src/kernel.ts",
+    "literal": "SHA-256",
+    "count": 1,
+    "reason": "kernel may import only contracts (.dependency-cruiser.cjs); a content hash, not a secret"
+  },
+  {
+    "file": "packages/kernel/src/media.ts",
+    "literal": "SHA-256",
+    "count": 1,
+    "reason": "kernel may import only contracts (.dependency-cruiser.cjs); a content hash, not a secret"
+  },
+  {
+    "file": "packages/operations/src/module.ts",
+    "literal": "sha256",
+    "count": 4,
+    "reason": "the WebAssembly host functions sha256 and hmac_sha256 (ADR 0049) promise SHA-256 by name, in their list and in the worker source that runs them"
+  },
+  {
+    "file": "packages/operations/src/websocket.ts",
+    "literal": "sha1",
+    "count": 1,
+    "reason": "Sec-WebSocket-Accept is SHA-1 by protocol (RFC 6455)"
+  },
+  {
+    "file": "packages/valuehash/src/index.ts",
+    "literal": "sha256",
+    "count": 1,
+    "reason": "byte-compatible with the Clojure valuehash library ids; not security"
+  },
+  {
+    "file": "packages/valuehash/src/index.ts",
+    "literal": "sha1",
+    "count": 1,
+    "reason": "byte-compatible with the Clojure valuehash library ids; not security"
+  },
+  {
+    "file": "packages/valuehash/src/index.ts",
+    "literal": "md5",
+    "count": 1,
+    "reason": "byte-compatible with the Clojure valuehash library ids; not security"
+  },
+  {
+    "file": "packages/providers-documents/src/testing/index.ts",
+    "literal": "md5",
+    "count": 1,
+    "reason": "builds an RC4/MD5 encrypted PDF test fixture; not used to protect anything"
+  },
+  {
+    "under": "packages/ingest/src/",
+    "literal": "sha256",
+    "reason": "Kent's knowledge pipeline; content addresses and stored sha256 fields, not edited by this lane"
+  },
+  {
+    "under": "packages/port-knowledge/src/",
+    "literal": "sha256",
+    "reason": "Kent's knowledge pipeline; content addresses and stored sha256 fields, not edited by this lane"
+  },
+  {
+    "under": "packages/providers-pgvector/src/",
+    "literal": "sha256",
+    "reason": "Kent's knowledge pipeline; content addresses and stored sha256 fields, not edited by this lane"
+  },
+  {
+    "under": "packages/port-blob/src/",
+    "literal": "sha256",
+    "reason": "Kent's knowledge pipeline; content addresses and stored sha256 fields, not edited by this lane"
+  },
+  {
+    "under": "packages/providers-documents/src/",
+    "literal": "sha256",
+    "reason": "Kent's knowledge pipeline; content addresses and stored sha256 fields, not edited by this lane"
+  }
+]

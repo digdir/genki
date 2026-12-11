@@ -34,6 +34,7 @@ export interface ChunkSummary {
   page?: number;
   pageEnd?: number;
   fileUrl?: string;
+  elementId?: string;
   score?: number;
   rerankScore?: number;
   rank?: number;
@@ -41,12 +42,15 @@ export interface ChunkSummary {
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  concernedYear?: number;
   hitCount?: number;
   searchTypes?: string[];
   matchedQuestions?: string[];
   snippet?: string;
   /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
   own?: 'conversation' | 'kept';
+  /** A kept file's name, for the model's view only; steps keep «Eget dokument» (#1528). */
+  fileName?: string;
 }
 
 export interface Chunk extends ChunkSummary {
@@ -116,10 +120,19 @@ export interface PartsAround {
   cut: boolean;
 }
 
+/** A source the run may read, which `search` can be narrowed to by its id (#1528). */
+export interface RunSource {
+  id: string;
+  kind: 'dataset' | 'project' | 'own';
+  /** The files, newest first; `document` is the key their chunks carry. */
+  files?: { document: string; name: string }[];
+}
+
 export interface AgentRetrieval {
   search(
     queries: string[],
-    options: { filters?: FilterField[]; userIntent?: string },
+    /** `sources` narrows the search to these ids of `runSources`; without it, every source. */
+    options: { filters?: FilterField[]; userIntent?: string; sources?: string[] },
     signal: AbortSignal,
   ): Promise<SearchOutcome>;
   read(chunkIds: string[], signal: AbortSignal): Promise<Chunk[]>;
@@ -155,6 +168,8 @@ export interface AgentRetrieval {
     signal: AbortSignal,
   ): Promise<Record<string, { value: string; count: number }[]>>;
   sourceFacts?(request: SourceFactsQuery, signal: AbortSignal): Promise<SourceFactsReport[]>;
+  /** The sources this run may read, read fresh on every run: never cached across runs (#1528). */
+  runSources?(signal: AbortSignal): Promise<RunSource[]>;
 }
 
 export interface BudgetLimits {
@@ -298,6 +313,8 @@ export class Workspace {
   readCharsUsed = 0;
   contextDocs: Chunk[] = [];
   lastUserIntent: string | undefined;
+  /** The ids of the run's sources, which `search`'s `sources` may name (#1528). */
+  sourceIds: string[] = [];
   queryIntent: QueryIntent | undefined;
   evidencePlan: EvidencePlan | undefined;
   pendingEval: Chunk[] = [];
@@ -317,6 +334,8 @@ export class Workspace {
   lastGenerateInsufficient = false;
   citations: Citation[] = [];
   citationIndex: CitationIndex = new Map();
+  excerptNumbers = new Map<string, number>();
+  excerptChunks: CitationIndex = new Map();
   /** The cited sentences of each excerpt marker, when the model cited them by id (#971). */
   citationQuotes: CitationQuotes = new Map();
   /** Sentence ids in the adopted answer: found in their excerpt, or not. */
@@ -521,6 +540,20 @@ export class Workspace {
         return a.index - b.index;
       })
       .map((x) => x.chunk);
+  }
+
+  numberExcerpt(chunkId: string, place?: string): number {
+    const key = place === undefined ? chunkId : `${chunkId}#${place}`;
+    const known = this.excerptNumbers.get(key);
+    if (known !== undefined) return known;
+    const n = this.excerptNumbers.size + 1;
+    this.excerptNumbers.set(key, n);
+    this.excerptChunks.set(n, chunkId);
+    return n;
+  }
+
+  excerptIndex(): CitationIndex {
+    return new Map(this.excerptChunks);
   }
 
   readChunkIds(): Set<string> {
@@ -805,7 +838,7 @@ export const rangeReadSuggestion = (workspace: Workspace) => {
   );
   const candidates = new Map<
     string,
-    { total: number; title?: string; url?: string; chunkId: string }[]
+    { total: number; title?: string; url?: string; chunkId: string; position?: number }[]
   >();
   for (const id of last.returnedChunkIds) {
     const chunk = workspace.chunks.get(id);
@@ -818,6 +851,7 @@ export const rangeReadSuggestion = (workspace: Workspace) => {
       ...(chunk.title === undefined ? {} : { title: chunk.title }),
       ...(chunk.url === undefined ? {} : { url: chunk.url }),
       chunkId: chunk.chunkId,
+      ...(chunk.position === undefined ? {} : { position: chunk.position }),
     });
     candidates.set(chunk.document, list);
   }
@@ -832,19 +866,37 @@ export const rangeReadSuggestion = (workspace: Workspace) => {
     const unread = Array.from({ length: first.total }, (_, i) => i).filter(
       (i) => !readIndices.has(i),
     );
-    if (unread.length > 0) {
+    const anchor = bestHitIndex(workspace, document) ?? first.position ?? 0;
+    const from = anchor === 0 ? 0 : Math.max(1, anchor - 1);
+    const chunkRange = {
+      from,
+      to: Math.min(first.total - 1, from + workspace.budget().chunksPerRead - 1),
+    };
+    if (unread.some((i) => i >= chunkRange.from && i <= chunkRange.to)) {
       return {
         document,
         title: first.title,
         totalChunks: first.total,
         readIndices: [...readIndices].sort((a, b) => a - b),
         unreadIndices: unread,
-        chunkRange: { from: 0, to: first.total - 1 },
+        chunkRange,
         triggeringChunkId: first.chunkId,
       };
     }
   }
   return undefined;
+};
+
+const bestHitIndex = (workspace: Workspace, document: string) => {
+  let best: { index: number; score: number[] } | undefined;
+  for (const search of workspace.searches)
+    for (const s of search.summaries) {
+      const index = s['chunk-index'];
+      if (s['doc-num'] !== document || index === null) continue;
+      const score = hitScore(s);
+      if (!best || higher(score, best.score)) best = { index, score };
+    }
+  return best?.index;
 };
 
 const ednVector = (xs: number[]) => `[${xs.join(' ')}]`;
@@ -853,7 +905,7 @@ export const rangeReadHintText = (s: NonNullable<ReturnType<typeof rangeReadSugg
   `\n\n[SYSTEM: The chunks you just read came from doc_num="${s.document}"` +
   (s.title ? ` (title="${s.title}", total_chunks=${s.totalChunks})` : '') +
   `. You have read chunk_index(es) ${ednVector(s.readIndices)} from this doc but chunk_index(es) ${ednVector(s.unreadIndices)} are still unread in the SAME doc.` +
-  ' The answer is often in an adjacent chunk — before issuing any new search, call read_chunks with these exact args: {"doc_num": "' +
+  ' The answer is often in an adjacent chunk, so before issuing any new search, call read_chunks with these exact args: {"doc_num": "' +
   s.document +
   `", "chunk_range": {"from": ${s.chunkRange.from}, "to": ${s.chunkRange.to}}}.]`;
 

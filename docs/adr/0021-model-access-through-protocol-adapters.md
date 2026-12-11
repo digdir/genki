@@ -1,6 +1,8 @@
 # 0021 Model access through protocol adapters
 
-Status: accepted, 2026-10-12 (built; Responses API behind `openai-chat`, ADR 0044, 2026-11-03; adapters per protocol and the endpoint protocol superseded by [ADR 0048](0048-connections-serve-many-apis.md), 2026-11-05; discovered models' capabilities checked by genki, 2026-11-20; stored listings, grace period and scheduled re-list, 2026-11-21). Proposed 2026-10-06
+Status: accepted, 2026-10-12 (built; Responses API behind `openai-chat`, ADR 0044, 2026-11-03; adapters per protocol and the endpoint protocol superseded by [ADR 0048](0048-connections-serve-many-apis.md), 2026-11-05; discovered models' capabilities checked by genki, 2026-11-20; stored listings, grace period and scheduled re-list, 2026-11-21; superseded parts marked, 2026-12-06). Proposed 2026-10-06
+
+Superseded in part by [ADR 0048](0048-connections-serve-many-apis.md): the adapters per protocol and the endpoint's protocol below no longer hold. A connection has no protocol, serves many APIs, and a model binds one API per operation. The port, the catalog as configuration and the capability rules still hold.
 
 ## Decision
 
@@ -29,3 +31,10 @@ New API specifications and new providers will keep arriving. A new provider that
 - Claude on Azure AI Foundry is available today with residency `global`, so only services that allow global residency can use it.
 - A gateway such as LiteLLM can be added later as one more `openai-chat` endpoint. It is not required.
 - Image and document input to models needs a port extension when the first service needs it.
+
+## Verified by
+
+- A model that passed is not checked again: `packages/port-model/src/router.test.ts` "keeps a capability that passed and does not check it again, even when the model would now refuse"
+- Learned capabilities are rechecked only when stale: `packages/port-model/src/router.test.ts` "does not check again while a result is fresh, and checks a missing capability again once stale"
+- An operator classifies a model and it stays: `packages/port-model/src/router.test.ts` "lets an operator classify a model, keeps it across refreshes, and updates the live map publish checks use"
+- Operators see what was learned and when: `apps/api/src/model-capabilities.test.ts` "the operator model list shows which capabilities were learned and when"

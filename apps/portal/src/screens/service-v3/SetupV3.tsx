@@ -7,7 +7,6 @@ import { useStrategySchema } from '../service/strategy-schema';
 import { ServiceV3Provider, useServiceV3 } from './context';
 import { areaMatches, resetArea, type Recommendation, type SetupArea } from './recommended';
 import {
-  RecommendedSetup,
   useFillFromRecipe,
   useRecommendationFrom,
   useRecommendationSources,
@@ -15,7 +14,6 @@ import {
 import { AboutSection, HowSection } from './setup-how';
 import { BigEditor, InstructionsSection } from './setup-instructions';
 import { ModelSection } from './setup-model';
-import { MoreSection } from './setup-more';
 import { useModelName } from './setup-models';
 import {
   ComparedEdition,
@@ -27,7 +25,8 @@ import {
   type SectionMarker,
   type SetupNotice,
 } from './setup-parts';
-import { SourcesSection } from './setup-sources';
+import { LanguageSetting } from './setup-language';
+import { SourcesSection, ToolsSection } from './setup-sources';
 import { V3Layout } from './layout';
 import './setup.css';
 import { setupAreaOf } from './tabs';
@@ -42,11 +41,6 @@ const noRuns: EvalRun[] = [];
 
 const keptNotices = new Map<string, SetupNotice>();
 export const forgetSetupNotices = () => keptNotices.clear();
-
-const tunedAreas = new Set(['model', 'how']);
-
-const wantsCardLayout = () =>
-  new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('oppsett') === 'a';
 
 export const SetupV3 = () => {
   const t = useT();
@@ -88,27 +82,13 @@ export const SetupV3 = () => {
   const sources = useRecommendationSources();
   useFillFromRecipe(sources);
   const recommendation = useRecommendationFrom(sources);
-  const cardLayout = wantsCardLayout();
-  const [tuning, setTuning] = useState(() => !!area && tunedAreas.has(area));
-  useEffect(() => {
-    if (area && tunedAreas.has(area)) setTuning(true);
-  }, [area]);
   const rec = recommendation.status === 'ready' ? recommendation.data : undefined;
-  const settingsShown =
-    !cardLayout ||
-    tuning ||
-    recommendation.status === 'error' ||
-    (recommendation.status === 'ready' && !rec);
   useEffect(() => {
     if (!area || big) return;
     document.getElementById(`omrade-${area}`)?.scrollIntoView?.({ block: 'start' });
     focusSection(`omrade-${area}`);
   }, [area, big]);
-  const picking = open === 'model';
-  useEffect(() => {
-    if (picking) document.getElementById('omrade-model')?.scrollIntoView?.({ block: 'start' });
-  }, [picking]);
-  const matches = rec && !cardLayout ? areaMatches(definition, rec) : {};
+  const matches = rec ? areaMatches(definition, rec) : {};
   const markerText = (key: SetupArea, of: Recommendation) =>
     key === 'model'
       ? { target: modelName(of.model.primary) }
@@ -151,40 +131,29 @@ export const SetupV3 = () => {
           <div className="visually-hidden" aria-live="polite">
             {readOnly ? '' : announced}
           </div>
-          {cardLayout && rec ? (
-            <RecommendedSetup
-              rec={rec}
-              open={tuning}
-              onToggle={() => setTuning(!tuning)}
-              {...(tuning ? {} : { onSwitchModel: () => setOpen('model') })}
-            />
-          ) : null}
-          <AboutSection />
+          <AboutSection
+            extra={
+              <LanguageSetting mainLanguage={definition.spec.strategy.id !== 'remote-agent'} />
+            }
+          />
           <InstructionsSection
-            classic={cardLayout}
             onBig={() => {
               setBig(true);
               window.scrollTo?.({ top: 0 });
             }}
           />
           <SourcesSection />
-          {settingsShown ? (
-            <HowSection
-              schema={schema}
-              marker={markerFor('how', rec)}
-              classic={cardLayout}
-              recommended={rec?.recommended ?? false}
-            />
-          ) : null}
-          {settingsShown || picking ? (
-            <ModelSection
-              catalog={catalog}
-              runs={runs.status === 'ready' && Array.isArray(runs.data) ? runs.data : noRuns}
-              marker={markerFor('model', rec)}
-              classic={cardLayout}
-            />
-          ) : null}
-          {settingsShown ? <MoreSection catalog={catalog} /> : null}
+          <ToolsSection />
+          <HowSection
+            schema={schema}
+            marker={markerFor('how', rec)}
+            recommended={rec?.recommended ?? false}
+          />
+          <ModelSection
+            catalog={catalog}
+            runs={runs.status === 'ready' && Array.isArray(runs.data) ? runs.data : noRuns}
+            marker={markerFor('model', rec)}
+          />
         </V3Layout>
       </OpenRowContext.Provider>
     </NoticeContext.Provider>

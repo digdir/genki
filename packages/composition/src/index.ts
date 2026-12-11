@@ -42,6 +42,7 @@ export * from './state-organisation-tool.js';
 export * from './state-accounts-store.js';
 export * from './state-accounts-rows.js';
 export * from './state-accounts-tool.js';
+export * from './stortinget-copy.js';
 export * from './stortinget-store.js';
 export * from './stortinget-sync.js';
 export * from './stortinget-tool.js';

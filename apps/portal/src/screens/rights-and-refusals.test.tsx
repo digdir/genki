@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { createApiClient } from '../api';
 import { mockAnsattporten } from '../auth';
-import { logTimelines } from '../data/log';
+
 import { exampleModels, exampleOrganisations, mockFetch, serviceTemplate } from '../mock';
-import type { DatasetView } from '../api/datasets';
+
 import type { AccessRequest } from '../api/onboarding';
 import type { OnboardingMockOptions } from '../mock/onboarding';
 import type { Organisation } from '../types';
@@ -43,10 +43,6 @@ const renderAs = async (
   window.location.hash = path;
   return render(<App auth={auth} fetch={fetch} live />);
 };
-
-const useOnly: Organisation[] = [
-  { orgNumber: '999888777', name: 'Testetaten', actions: ['use-services'] },
-];
 
 describe('refusals from the API', () => {
   it('shows the API title for a refused usage tile and change list, without retry', async () => {
@@ -111,71 +107,6 @@ describe('refusals from the API', () => {
       ),
     );
     expect(await screen.findByText('For mange kall. Prøv igjen om 12 sekunder.')).toBeTruthy();
-  });
-
-  it('shows the refusal in the builder assistant instead of an outage', async () => {
-    const fetch = answering(
-      /\/assistant\/turns$/,
-      forbidden('Du trenger rettigheten «Administrere tjenester»'),
-    );
-    await renderAs('#/services/new', fetch);
-    await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
-    const panel = screen.getByRole('complementary', { name: 'Byggeassistent' });
-    fireEvent.change(within(panel).getByLabelText('Skriv til assistenten'), {
-      target: { value: 'Svar på spørsmål' },
-    });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Send' }));
-
-    expect(
-      await within(panel).findByText('Du trenger rettigheten «Administrere tjenester»'),
-    ).toBeTruthy();
-    expect(within(panel).queryByText(/svarer ikke akkurat nå/)).toBeNull();
-  });
-});
-
-describe('rights in the UI', () => {
-  it('hides create and publish actions from someone who can only use services', async () => {
-    const empty = answering(
-      /\/overview$/,
-      () =>
-        Response.json({
-          services: [],
-          recentTasks: [],
-          usageThisMonth: { inputTokens: 0, outputTokens: 0, requests: 0, costMicroNok: 0 },
-          qualityWarnings: [],
-          review: { pendingToolChanges: 0, failedTasksLastDay: 0 },
-        }),
-      mockFetch(undefined, undefined, undefined, undefined, {
-        features: { datasets: { datasets: [] } },
-      }),
-    );
-    await renderAs('#/overview', empty, useOnly);
-
-    const start = await screen.findByRole('region', { name: /^Kom i gang med/ });
-    expect(
-      await within(start).findByText('Du trenger rettigheten «Administrere dokumentsamlinger».'),
-    ).toBeTruthy();
-    expect(within(start).queryByRole('link', { name: 'Ny dokumentsamling' })).toBeNull();
-    expect(within(start).queryByRole('link', { name: 'Ny tjeneste' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Ny tjeneste' })).toBeNull();
-    cleanup();
-
-    await renderAs('#/services', mockFetch(), useOnly);
-    await screen.findByRole('heading', { level: 1, name: 'Tjenester' });
-    expect(screen.queryByRole('button', { name: 'Ny tjeneste' })).toBeNull();
-    cleanup();
-
-    await renderAs('#/datasets', mockFetch(), useOnly);
-    await screen.findByRole('heading', { level: 1, name: 'Dokumentsamlinger' });
-    expect(screen.queryByRole('button', { name: 'Ny dokumentsamling' })).toBeNull();
-    expect(screen.queryByText(/Teknisk: katalogoppføringer/)).toBeNull();
-    cleanup();
-
-    await renderAs('#/services/rapportassistenten', mockFetch(), useOnly);
-    expect(
-      await screen.findByText('Du trenger rettigheten «Administrere tjenester».'),
-    ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Publiser' })).toBeNull();
   });
 });
 
@@ -427,75 +358,6 @@ describe('empty lists and deep links', () => {
     );
 
     await waitFor(() => expect(window.location.hash).toBe('#/building-blocks/skill'));
-  });
-
-  it('opens a dataset from a link with its full id', async () => {
-    const views: DatasetView[] = [
-      {
-        id: 'veiledere',
-        fullId: '999888777/veiledere',
-        name: 'Veiledere og rapporter',
-        scope: '999888777',
-        editable: true,
-        source: 'upload',
-        documents: 6,
-        chunks: 48,
-        lastExecution: null,
-        nextRunAt: null,
-      },
-    ];
-    await renderAs(
-      '#/datasets/999888777%2Fveiledere',
-      mockFetch(undefined, logTimelines, exampleModels, undefined, {
-        features: { datasets: { datasets: views } },
-      }),
-    );
-
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Veiledere og rapporter' }),
-    ).toBeTruthy();
-    window.location.hash = '#/datasets';
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(screen.getAllByText('Veiledere og rapporter')).toHaveLength(1));
-  });
-});
-
-describe('the step flow picker', () => {
-  it('chooses a published step flow and links to the editor', async () => {
-    const template = serviceTemplate('999888777');
-    const fetch = answering(/\/definitions\/template/, () =>
-      Response.json({
-        definition: {
-          ...template,
-          spec: {
-            ...template.spec,
-            strategy: { id: 'step-flow', version: 1, config: {} },
-          },
-        },
-      }),
-    );
-    await renderAs('#/services/new', fetch);
-    await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
-    window.location.hash = window.location.hash.replace(/\/setup$/, '/advanced/how');
-    await screen.findByRole('heading', { level: 2, name: 'Teknikk' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Bytt teknikk' }));
-
-    const picker = await screen.findByRole('combobox', { name: 'Arbeidsflyt' });
-    expect(picker.tagName).toBe('INPUT');
-    await screen.findByText('postruting, utgave 2 (nyeste)');
-    const item = document.createElement('data');
-    item.value = 'postruting@2';
-    item.textContent = 'postruting, utgave 2 (nyeste)';
-    act(() => {
-      picker
-        .closest('ds-suggestion')
-        ?.dispatchEvent(
-          new CustomEvent('comboboxbeforeselect', { detail: item, cancelable: true }),
-        );
-    });
-    const editors = screen.getAllByRole('link', { name: 'Rediger arbeidsflyten' });
-    for (const a of editors)
-      expect(a.getAttribute('href')).toMatch(/^#\/developer\/step-flows\/postruting(\?|$)/);
   });
 });
 

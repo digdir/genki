@@ -6,8 +6,6 @@ export const flags = defineNamespace({
   noneTitle: 'Ingen funksjonsbrytere',
   noneText: 'Ingen funksjoner er registrert bak en bryter nå.',
   nameBlockStudio: 'Utforming',
-  nameServiceV3: 'Ny tjenesteside',
-  nameServiceV4: 'Ny Katalog og prøveområde',
   nameTechniques: 'Teknikker',
   selfService: 'Selvbetjent',
   operatorOnly: 'Bare driften',

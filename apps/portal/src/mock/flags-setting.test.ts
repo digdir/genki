@@ -4,8 +4,8 @@ import { flagsFromSetting } from './flags';
 
 describe('flags named for the example portal', () => {
   it('turns on each registered flag in the comma list and ignores unknown keys', () => {
-    expect(flagsFromSetting('serviceV3, blokkStudio,blockStudio')).toEqual({
-      serviceV3: true,
+    expect(flagsFromSetting('techniques, blokkStudio,blockStudio,newPage')).toEqual({
+      techniques: true,
       blockStudio: true,
     });
   });

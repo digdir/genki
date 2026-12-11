@@ -58,7 +58,7 @@ describe('ported headless-rag flows', () => {
     );
     expect(prompt).toContain('Claim: Digdir har fått økt bevilgning i 2025');
     expect(models.seen[0]?.request.messages[0]?.content).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${untrustedDataNotes.nb}`,
     );
     expect(answerOf(out.result)).toEqual({
       mime: 'text/plain',
@@ -74,10 +74,11 @@ describe('ported headless-rag flows', () => {
     expect(notices(out.events)).toContainEqual(expect.objectContaining({ kind: 'retrieval' }));
   });
 
-  it("a source carries its chunk's page, page range, PDF address and heading path", async () => {
+  it("a source carries its chunk's page, page range, PDF address, element id and heading path", async () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
     const paged = chunk('c3', { page: 12, pageEnd: 13, fileUrl: pdf, headers: ['3 Funn'] });
-    const retrieval = stubRetrieval([chunk('c1'), paged], [paged, chunk('c1')]);
+    const anchored = chunk('c1', { elementId: 'art_26' });
+    const retrieval = stubRetrieval([anchored, paged], [paged, anchored]);
     const models = fakeModels({ primary: ['Påstanden stemmer, se [1] og [2].'] });
 
     const out = await run(
@@ -86,9 +87,11 @@ describe('ported headless-rag flows', () => {
     );
 
     const sources = sourcesOf(out.result) as Record<string, unknown>[];
-    expect(sources.map((s) => [s.chunkId, s.page, s.pageEnd, s.fileUrl, s.headers])).toEqual([
-      ['c3', 12, 13, pdf, ['3 Funn']],
-      ['c1', undefined, undefined, undefined, ['Kapittel']],
+    expect(
+      sources.map((s) => [s.chunkId, s.page, s.pageEnd, s.fileUrl, s.elementId, s.headers]),
+    ).toEqual([
+      ['c3', 12, 13, pdf, undefined, ['3 Funn']],
+      ['c1', undefined, undefined, undefined, 'art_26', ['Kapittel']],
     ]);
   });
 

@@ -8,6 +8,8 @@ import {
   serviceDefinition,
   stepFlowDefinition,
   techniqueGuarantees,
+  techniqueLimits,
+  techniquePreset,
   toCapabilities,
   validateDefinition,
   type PluginSchemas,
@@ -51,9 +53,11 @@ const plugins: PluginSchemas = {
     'source-check@1',
     'cell-check@1',
     'research-figure@1',
+    'entity-table@1',
     'plan@1',
     'refine@1',
     'scope@1',
+    'screen@1',
   ]),
   models: new Map(),
 };
@@ -95,6 +99,13 @@ const withAgentFill = (fill: Record<string, string>) => {
     },
   };
 };
+
+const kaVocabulary = () =>
+  (
+    yamlIn('services').find((s) => s.file === 'kunnskapsassistenten.yaml')?.value as {
+      spec: { strategy: { config: { vocabulary: unknown } } };
+    }
+  ).spec.strategy.config.vocabulary;
 
 describe('techniques', () => {
   it('every existing flow and service still validates and gains no technique fields', () => {
@@ -139,6 +150,7 @@ describe('techniques', () => {
       maxIterations: 30,
       temperature: 0.3,
       instructionsInAnswer: true,
+      vocabulary: kaVocabulary(),
       citeBy: 'excerpt',
       sources: 'cited',
     });
@@ -156,7 +168,13 @@ describe('techniques', () => {
       temperature: 0.3,
       synthesisMaxTokens: 12000,
       noAnswerText: 'Kildene i Kudos dekker ikke dette.',
+      readBeforeDecline: true,
+      declineNote: {
+        searched: 'Jeg søkte etter {queries}.',
+        closest: 'Det nærmeste Kudos har, er {documents}.',
+      },
       instructionsInAnswer: true,
+      vocabulary: kaVocabulary(),
       citeBy: 'excerpt',
       sources: 'cited',
       strictAnswers: true,
@@ -166,6 +184,73 @@ describe('techniques', () => {
       abstain: { partial: 'gaps' },
     });
     expect(recommended?.instructions).not.toBe(today?.instructions);
+  });
+
+  it('ka-agent keeps time for the answer and continues cut answers only in its whole-run preset', () => {
+    const recommended = compiled(technique('ka-agent'), 'recommended').agents.research;
+    const wholeRun = compiled(technique('ka-agent'), 'recommended-whole-run').agents.research;
+    const today = compiled(technique('ka-agent'), 'today').agents.research;
+
+    expect(wholeRun).toEqual({
+      ...recommended,
+      budget: { ...(recommended?.budget as object), answerSeconds: 30 },
+      continueCutAnswers: true,
+    });
+    for (const config of [today, recommended]) {
+      expect(config?.continueCutAnswers).toBeUndefined();
+      expect((config?.budget as { answerSeconds?: number }).answerSeconds).toBeUndefined();
+    }
+  });
+
+  it('ka-agent «Rimelige kontroller» judges and verifies on a free gateway model and stops when the model answers', () => {
+    const cheap = compiled(technique('ka-agent'), 'low-cost-checks');
+
+    expect(cheap.models).toEqual({
+      judge: 'ai-gateway/sigma2-qwen3.8-27b',
+      verifier: 'ai-gateway/sigma2-qwen3.8-27b',
+    });
+    expect(cheap.fills.stopRule).toBe('model-answers@1');
+    expect(cheap.agents.research).toMatchObject({
+      verification: 'final',
+      budget: { reads: 20, seconds: 150, searches: 30, readChars: 90000 },
+    });
+    expect(compiled(technique('ka-agent'), 'recommended').models).toBeUndefined();
+  });
+
+  it("ka-agent «Rimelige kontroller» runs on KA's instructions and vocabulary and cites gaps on its judge model", () => {
+    const cheap = compiled(technique('ka-agent'), 'low-cost-checks').agents.research;
+    const recommended = compiled(technique('ka-agent'), 'recommended').agents.research;
+
+    expect(cheap?.instructions).toBe(recommended?.instructions);
+    expect(cheap?.vocabulary).toEqual(kaVocabulary());
+    expect(cheap).toMatchObject({ gapCitations: 'judge', readBeforeDecline: true });
+    expect(recommended?.gapCitations).toBeUndefined();
+  });
+
+  it('ka-agent reads before it declines in every preset but the one that runs as today', () => {
+    for (const preset of [
+      'recommended',
+      'recommended-whole-run',
+      'low-cost-checks',
+      'recommended-ledger',
+    ])
+      expect(compiled(technique('ka-agent'), preset).agents.research?.readBeforeDecline).toBe(true);
+    const today = compiled(technique('ka-agent'), 'today').agents.research;
+    expect(today?.readBeforeDecline).toBeUndefined();
+    expect(today?.declineNote).toBeUndefined();
+    expect(today?.gapCitations).toBeUndefined();
+    expect(compiled(technique('ka-agent'), 'recommended').fills.stopRule).toBe('model-answers@1');
+  });
+
+  it('ka-agent lists its golden sets and the gates a service on it publishes through', () => {
+    expect(techniqueOf(technique('ka-agent'))).toMatchObject({
+      testSets: ['ka-kudos-draft', 'ka-hierarchy'],
+      gates: expect.arrayContaining([
+        'answer-rate-no-decrease',
+        'claims-cited-no-decrease',
+        'claim-support-no-decrease',
+      ]),
+    });
   });
 
   it('a service on ka-agent sets its own instructions and answer length, up to the budget Kunnskapsassistenten runs today', () => {
@@ -218,12 +303,28 @@ describe('techniques', () => {
   });
 
   it('publish refuses a fill that is not honoured yet', () => {
-    expect(errorsOf(withAgentFill({ context: 'ledger@1' }))).toEqual([
-      'ledger@1 for the slot context is not something the runtime can run yet',
+    expect(errorsOf(withAgentFill({ afterTools: 'injection-screen@1' }))).toEqual([
+      'injection-screen@1 for the slot afterTools is not something the runtime can run yet',
     ]);
-    expect(compileTechnique(technique('agent'), undefined, { context: 'ledger@1' })).toMatchObject({
-      ok: false,
-      errors: [{ path: 'fills.context' }],
+    expect(
+      compileTechnique(technique('agent'), undefined, { afterTools: 'injection-screen@1' }),
+    ).toMatchObject({ ok: false, errors: [{ path: 'fills.afterTools' }] });
+  });
+
+  it('ledger@1 runs: the agent clears used results into an evidence ledger', () => {
+    expect(errorsOf(withAgentFill({ context: 'ledger@1' }))).toEqual([]);
+    expect(agentLoopConfigOf({}, { context: 'ledger@1' })).toEqual({ context: 'ledger' });
+  });
+
+  it('ka-agent «Anbefalt, tømmer brukte svar» is «Anbefalt» with the ledger, and «Anbefalt» keeps everything', () => {
+    const ka = technique('ka-agent');
+    const recommended = compiled(ka, 'recommended').agents.research;
+
+    expect(recommended).not.toHaveProperty('context');
+    expect(compiled(ka, 'today').agents.research).not.toHaveProperty('context');
+    expect(compiled(ka, 'recommended-ledger').agents.research).toEqual({
+      ...recommended,
+      context: 'ledger',
     });
   });
 
@@ -412,14 +513,17 @@ describe('techniques', () => {
     );
   });
 
-  it('only custom effort runs until effort presets exist', () => {
-    expect(() => agentLoopConfigOf({ effort: 'custom' })).not.toThrow();
+  it('effort fast and deep run as low and high reasoning effort on agent turns, custom leaves it to advanced', () => {
+    expect(agentLoopConfigOf({ effort: 'fast' }).effort).toBe('low');
+    expect(agentLoopConfigOf({ effort: 'deep' }).effort).toBe('high');
+    expect(agentLoopConfigOf({ effort: 'custom' }).effort).toBeUndefined();
+    expect(agentLoopConfigOf({ effort: 'custom', advanced: { effort: 'medium' } }).effort).toBe(
+      'medium',
+    );
     const agent = technique('agent');
-    const step = { ...firstStep(agent), params: { effort: 'fast' } };
+    const step = { ...firstStep(agent), params: { effort: 'deep' } };
 
-    expect(errorsOf({ ...agent, spec: { ...agent.spec, steps: [step] } })).toEqual([
-      'effort fast is not something the runtime can run yet; use custom',
-    ]);
+    expect(errorsOf({ ...agent, spec: { ...agent.spec, steps: [step] } })).toEqual([]);
   });
 });
 
@@ -488,6 +592,18 @@ describe('a service binding a technique', () => {
         budget: { searches: 30, reads: 20, readChars: 16000, seconds: 150 },
       });
     expect(config).toMatchObject({ preset: 'fast', answer });
+  });
+
+  it('refuses budget.seconds above the 300 seconds every run stops at, in presets and limits', () => {
+    const message = 'budget.seconds can be at most 300: every run stops after 300 seconds';
+
+    expect(techniquePreset.safeParse({ id: 'slow', budget: { seconds: 300 } }).success).toBe(true);
+    expect(
+      techniquePreset.safeParse({ id: 'slow', budget: { seconds: 301 } }).error?.issues[0]?.message,
+    ).toBe(message);
+    expect(techniqueLimits.safeParse({ budget: { seconds: 301 } }).error?.issues[0]?.message).toBe(
+      message,
+    );
   });
 
   it('refuses an answer setting above the technique limit', () => {

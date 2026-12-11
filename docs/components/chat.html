@@ -282,6 +282,16 @@
                   <td>why a file was not attached</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-composer-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of «Last opp dokumenter» and of «Prøv igjen» beside a file</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-composer-mode-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the mode chips, such as «Dyp research»</td>
+                </tr>
+                <tr>
                   <td><code>--genai-composer-attachment-gap</code></td>
                   <td><code>--ds-size-1</code></td>
                   <td>gap in one attachment's row</td>
@@ -670,6 +680,13 @@
                 file is read, the answer shows «Leser rapport.pdf · 23 s» from
                 <code>genai_reading</code>, counting up, until the run starts (#1316). The chips
                 still have no state for <code>skipped_documents</code>.
+              </li>
+              <li>
+                An HTML or XHTML page attached to a question is read by the worker as a PDF or Word
+                file is, to its main text, and a page too big for the prompt is cut by its own
+                section headings (<a href="https://github.com/digdir/genki/issues/1527"
+                  >genki#1527</a
+                >). A genki with no worker does not offer it.
               </li>
               <li>
                 A file the API refuses after sending (<code>document_too_long</code>,

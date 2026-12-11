@@ -166,6 +166,7 @@ export type PlatformOptions = Authentication & {
   serviceAddress?: DefinitionsApiOptions['serviceAddress'];
   unmaskedInput?: DefinitionsApiOptions['unmaskedInput'];
   themeProblems?: DefinitionsApiOptions['themeProblems'];
+  missingFlows?: DefinitionsApiOptions['missingFlows'];
   names?: ActorNames;
   targetNames?: AuditTargetNames;
   now?: () => Date;
@@ -344,6 +345,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
         : {}),
       ...(options.platform.unmaskedInput ? { unmaskedInput: options.platform.unmaskedInput } : {}),
       ...(options.platform.themeProblems ? { themeProblems: options.platform.themeProblems } : {}),
+      ...(options.platform.missingFlows ? { missingFlows: options.platform.missingFlows } : {}),
       ...(options.platform.names ? { names: options.platform.names } : {}),
       ...(options.platform.registered ? { registered: options.platform.registered } : {}),
     });

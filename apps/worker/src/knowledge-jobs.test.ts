@@ -10,6 +10,7 @@ import {
   knowledgeServerQueues,
   type JobQueue,
   type QueueDefinition,
+  type RunJobs,
 } from '@genai/jobs';
 import {
   installJobQueue,
@@ -28,17 +29,20 @@ import {
   runtimeRole,
   workerRole,
 } from '@genai/providers-postgres';
+import { CellarQueryRefused } from '@genai/ingest';
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   admissionRanOutMessage,
   admittedWork,
+  conversionRunJobs,
   expiredQueuedRunMessage,
   knowledgeReaderRole,
   knowledgeWriterRole,
   notAdmittedMessage,
   openWorkerJobs,
+  type ConversionWaits,
   type WorkerJobs,
 } from './knowledge-jobs.js';
 import {
@@ -459,6 +463,28 @@ describe('the worker and the knowledge queues', () => {
       status: 'failed',
       error: listingFailedMessage,
       report: { failedDocuments: 1 },
+    });
+  }, 90_000);
+
+  it("a run whose listing the source refuses fails with the source's message", async () => {
+    const started = await start(pipeline());
+    const ingest = await work(jobs.platform, knowledgeIngestQueue, async () => {
+      throw new CellarQueryRefused(
+        'cellar:subjects:REG',
+        10_000,
+        500,
+        'Virtuoso 22023 Error SR353: Sorted TOP clause specifies more then 15000 rows to sort. Only 10000 are allowed.',
+      );
+    });
+    await expect
+      .poll(() => platformStates(started.id, 'knowledge.ingest.dead'), { timeout: 30_000 })
+      .toEqual(['created']);
+    await ingest();
+    await reconcile();
+    expect(await run(started.id)).toMatchObject({
+      status: 'failed',
+      error:
+        'the source refused the listing, and sending the run back gets the same answer: CELLAR refused the query cellar:subjects:REG at offset 10000, HTTP 500: Virtuoso 22023 Error SR353: Sorted TOP clause specifies more then 15000 rows to sort. Only 10000 are allowed.',
     });
   }, 90_000);
 
@@ -939,6 +965,30 @@ describe('the worker and the knowledge queues', () => {
     });
     expect(sent.ok).toBe(false);
     expect(await run(id)).toMatchObject({ status: 'failed' });
+  });
+});
+
+describe('the conversion run jobs', () => {
+  it("passes on the stored error of a run's dead letter", async () => {
+    const stored = { name: 'CellarQueryRefused', message: 'CELLAR refused', sourceRefusal: true };
+    const inner: RunJobs = {
+      open: async () => 0,
+      deadLetters: async () => ({}),
+      deadLetterError: async (r, queue) =>
+        r === 'r-1' && queue === 'knowledge.ingest' ? stored : undefined,
+      cancel: async () => 0,
+      redrive: async () => 0,
+      runs: async () => [],
+    };
+    const waits: ConversionWaits = {
+      waitKeys: async () => [],
+      waitsSince: async () => [],
+      release: async () => {},
+      waitedKeys: async () => [],
+    };
+    const wrapped = conversionRunJobs(inner, waits);
+    expect(await wrapped.deadLetterError?.('r-1', 'knowledge.ingest')).toEqual(stored);
+    expect(await wrapped.deadLetterError?.('r-2', 'knowledge.ingest')).toBeUndefined();
   });
 });
 

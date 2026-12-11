@@ -1,8 +1,8 @@
 # 0030 Frontends from schemas
 
-Status: accepted, 2026-10-12 (a: partly built; b: built, proven by two contract-only builds)
+Status: accepted, 2026-10-12 (partly built; a: partly built; b: built, proven by two contract-only builds; the retired workspace noted, 2026-12-06)
 
-Not built yet (a): portal screens for settings, guardrails, service input fields, tool-connection registration, datasets, triggers and the catalogues still use handwritten forms. Built: the server, the shared renderer, the console schema browser, portal step-flow block params and portal service strategy settings.
+Not built yet (a): portal screens for settings, guardrails, service input fields, tool-connection registration, datasets, triggers and the catalogues still use handwritten forms. Built: the server, the shared renderer, the console schema browser, portal step-flow block params, portal service strategy settings and the console's chunking picker for a pipeline (`ChunkStrategy@v1`, issue 1276).
 
 The decision has two parts that can succeed or fail separately: (a) schemas and the shared renderer for the platform's own screens, and (b) schemas and the published contract for external and LLM-generated frontends.
 
@@ -23,7 +23,7 @@ Every configurable thing on the platform is described by a published, versioned 
   - `x-readOnly`, `x-advanced`, `x-showIf`: published-and-locked fields, fields hidden by default, and conditions on other fields;
   - `x-sensitive`: never echoed back (secrets, keys).
 - **Where it is served.** `GET /schemas` lists kinds and versions; `GET /schemas/{kind}@{version}` returns one schema, with `ETag`. Strategy, block and plug-in schemas are listed under the kind that uses them, so a service editor can fetch the config schema for the strategy a service picks. Tenant-specific choices (`x-options` routes) are resolved by the frontend with the person's own token.
-- **One renderer.** A shared React package renders a schema with Designsystemet: fields, groups, validation messages from the API's problems, rights (disabled with the reason), and read-only views. The portal and console use it for every config screen; the workspace keeps rendering services from their input fields and output.
+- **One renderer.** A shared React package renders a schema with Designsystemet: fields, groups, validation messages from the API's problems, rights (disabled with the reason), and read-only views. The portal and console use it for every config screen. The workspace that rendered services from their input fields and output was retired on 2026-11-26; hosted apps draw a service from its layout instead (ADR 0054, ADR 0061).
 - **Proven by tests.** A test fails when a property has no `x-label` in both languages, when a widget hint is unknown, when a route is missing from `/openapi.json`, or when a config screen sets a value its schema does not describe.
 
 ### (b) Schemas and a contract for external and LLM-generated frontends
@@ -45,3 +45,15 @@ The platform's promise is configuration and API first (ADR 0023): a new service,
 - Labels and help texts for configuration move from the portal and console catalogues to the schema metadata, in one catalogue per package next to the schemas. The apps keep catalogues only for their own chrome.
 - A new strategy, block or plug-in kind shows up in the portal when its schema has metadata, without a UI change. The console's Katalog lists tools and the design elements and work instructions waiting for review.
 - Schema versions follow the definition versions (`genai/v1`). A breaking change to a schema is a new version, and both are served while clients move.
+
+## Verified by
+
+- Schemas are served with an ETag: `apps/api/src/schemas.test.ts` "answers a schema with an ETag, and with 304 when If-None-Match matches it"
+- Every property has a label in both languages: `apps/api/src/schemas.test.ts` "every property in every served schema has an x-label in bokmål and English"
+- Widgets come from the fixed list: `apps/api/src/schemas.test.ts` "every x-widget in a served schema is one of the widgets ADR 0030 lists"
+- Labels follow Accept-Language: `apps/api/src/schemas.test.ts` "resolves x-label to the language Accept-Language names, and gives both without it"
+- A service schema is hidden from other services: `apps/api/src/service-schema.test.ts` "a service key cannot see the schema of another service or another tenant"
+- The form schema validates like the API: `apps/api/src/service-schema.test.ts` "the form schema accepts and rejects the same input as the API validation"
+- The strategy screen sets only described keys: `apps/portal/src/screens/service/strategy-schema.test.tsx` "writes no key the served strategy schema leaves undescribed"
+- The chunking strategies are served as a schema: `apps/api/src/schemas.test.ts` "/schemas serves ChunkStrategy with every kind the pipeline schema accepts, labelled in bokmål and English"
+- The console draws the chunking picker from it: `apps/console/src/chunking-picker.test.tsx` "the pipeline form lists the strategy kinds the API serves, with their labels in bokmål and English"

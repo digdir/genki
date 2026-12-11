@@ -1,6 +1,6 @@
 # 0063 A service's theme comes from Designsystemet
 
-Status: proposed, 2026-11-19 (built with the organisation layer and its Testutgave and I bruk with «Ta i bruk» and «Gå tilbake», inheritance, the assistant shell's sizes and the «Tema» screen, 2026-11-29; built from genki's own template without the CLI package at runtime, 2026-11-30; Christmas decorations on a service's own layer, 2026-12-04)
+Status: accepted, 2026-12-06 (built: the organisation layer and its Testutgave and I bruk with «Ta i bruk» and «Gå tilbake», inheritance, the assistant shell's sizes and the «Tema» screen, 2026-11-29; built from genki's own template without the CLI package at runtime, 2026-11-30; Christmas decorations on a service's own layer, 2026-12-04). Proposed 2026-11-19
 
 Left: logos and images; fonts other than Inter; more than one theme per service or organisation; colours set by hand per token (the config's `overrides`); themes for the portal and console; and a recheck of every service's own layer when the organisation layer changes. Each needs its own change.
 
@@ -85,3 +85,12 @@ Rejected:
 - Your own theme: https://designsystemet.no/en/fundamentals/start-here/own-theme
 - Theme builder and its contrast levels: https://theme.designsystemet.no, https://github.com/digdir/designsystemet/blob/main/apps/themebuilder/app/model/contrast.ts
 - Default theme: https://github.com/digdir/designsystemet/blob/v1.24.0/designsystemet.config.json
+
+## Verified by
+
+- The service layer is laid over the organisation's: `apps/api/src/themes.test.ts` "lays the service’s own theme over the organisation’s"
+- Decorations only on a service's own layer: `apps/api/src/themes.test.ts` "takes Christmas decorations only on a service’s own layer, never the organisation’s"
+- A colour below 3:1 is refused: `apps/api/src/themes.test.ts` "refuses a colour below 3:1 against the surface with the pair, at validation and publish"
+- A theme saves to the Testutgave and goes live on promote: `apps/api/src/themes.test.ts` "saves to the Testutgave, which «Ta i bruk» puts I bruk for hosts in prod"
+- The CSS equals the library's byte for byte: `apps/api/src/theme-css.test.ts` "writes the library’s CSS byte for byte for any theme genki accepts"
+- Each value comes from the nearest layer: `packages/definitions/src/theme.test.ts` "takes each value from the nearest layer that sets it, colour by colour"

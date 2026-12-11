@@ -74,9 +74,7 @@ const verdictLabel: Record<Verdict, PlainKey> = {
   Nei: 'qualityMatrix.no',
 };
 
-const minimumReason = 20;
 const runReasonMinimum = 10;
-const maxDrop = 3;
 const pollMs = 2000;
 
 const reasonError = (t: T, text: string, min: number) => {
@@ -86,6 +84,9 @@ const reasonError = (t: T, text: string, min: number) => {
 
 const points = (score: { score: number | null } | null) =>
   score?.score == null ? null : score.score * 100;
+
+const measuresNothing = (scores: (number | null)[]) =>
+  scores.some((v) => v === 0) && scores.every((v) => v == null || v === 0);
 
 const problemTitle = (error: unknown) =>
   error instanceof ApiError && error.problem?.title ? error.problem.title : undefined;
@@ -102,77 +103,6 @@ const ApiCall = ({ line, body }: { line: string; body: unknown }) => {
         </div>
       </DetailsContent>
     </Details>
-  );
-};
-
-const ReleaseModel = ({
-  api,
-  model,
-  min,
-  hint,
-  onReleased,
-}: {
-  api: ApiClient;
-  model: string;
-  min: number;
-  hint: string;
-  onReleased: (model: string) => void;
-}) => {
-  const t = useT();
-  const tRef = useRef(t);
-  tRef.current = t;
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | undefined>();
-  const [failed, setFailed] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
-  const release = async () => {
-    const problem = reasonError(t, reason, min);
-    setError(problem);
-    if (problem) return;
-    setBusy(true);
-    setFailed(undefined);
-    try {
-      await api.releaseMatrixColumn('models', model, reason.trim());
-      onReleased(model);
-    } catch (e) {
-      setFailed(problemTitle(e) ?? tRef.current('qualityMatrix.releaseFailed', { model }));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="card stack form-card" aria-labelledby="release-h">
-      <Heading level={2} data-size="xs" id="release-h">
-        {t('qualityMatrix.releaseTitle')}
-      </Heading>
-      <Paragraph data-size="sm">{t('qualityMatrix.releaseText')}</Paragraph>
-      <ReasonField
-        description={hint}
-        value={reason}
-        error={error}
-        onChange={(value) => {
-          setReason(value);
-          setError(undefined);
-        }}
-      />
-      <ApiCall
-        line="POST /operator/quality/matrix/release"
-        body={{ kind: 'models', name: model }}
-      />
-      {failed ? (
-        <Alert data-color="danger" data-size="sm" role="alert">
-          {failed}
-        </Alert>
-      ) : null}
-      <div>
-        <Button
-          aria-disabled={busy || undefined}
-          onClick={() => void (busy ? undefined : release())}
-        >
-          {t('qualityMatrix.releaseTitle')}
-        </Button>
-      </div>
-    </section>
   );
 };
 
@@ -234,81 +164,76 @@ const RunResult = ({ run }: { run: MatrixRunDetail }) => {
     const before = points(r.current);
     const after = points(r.candidate);
     const delta = before === null || after === null ? null : after - before;
-    return { r, before, after, delta };
+    return { r, before, after, delta, empty: measuresNothing([before, after]) };
   });
-  const worst = rows
-    .filter((x) => x.delta !== null && x.delta < -maxDrop)
-    .sort((a, b) => (a.delta ?? 0) - (b.delta ?? 0))[0];
+  const score = (value: number | null, of: MatrixRunDetail['rows'][number]['current']) =>
+    value === null ? (
+      '–'
+    ) : (
+      <span className="two-line">
+        <span>{f.decimal(value, 1)}</span>
+        {of ? (
+          <span className="meta">
+            {t('qualityMatrix.casesOf', { passed: of.passed, total: of.total })}
+          </span>
+        ) : null}
+      </span>
+    );
   return (
-    <>
-      <section className="stack" aria-labelledby="mx-h">
-        <Heading level={2} data-size="xs" id="mx-h">
-          {t('qualityMatrix.resultTitle')}
-        </Heading>
-        <TableRegion label={t('qualityMatrix.resultLabel')}>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableHeaderCell scope="col">{t('qualityMatrix.colTestSet')}</TableHeaderCell>
-                <TableHeaderCell scope="col" className="num">
-                  {run.current}
-                </TableHeaderCell>
-                <TableHeaderCell scope="col" className="num">
-                  {run.model}
-                </TableHeaderCell>
-                <TableHeaderCell scope="col" className="num">
-                  {t('qualityMatrix.colChange')}
-                </TableHeaderCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {rows.map(({ r, before, after, delta }) => (
-                <TableRow key={`${r.tenant}/${r.service}/${r.testSet}`}>
-                  <TableHeaderCell scope="row" className="row-head">
-                    <span className="two-line">
-                      <span>{r.testSet}</span>
-                      <span className="meta">{r.name}</span>
-                    </span>
-                  </TableHeaderCell>
-                  <TableCell className="num">
-                    {before === null ? '–' : f.decimal(before, 1)}
-                  </TableCell>
-                  <TableCell className="num">
-                    {after === null ? '–' : f.decimal(after, 1)}
-                  </TableCell>
-                  <TableCell className="num">
-                    {delta === null ? (
-                      '–'
-                    ) : (
-                      <Tag
-                        data-size="sm"
-                        data-color={delta < -maxDrop ? 'danger' : delta < 0 ? 'warning' : 'success'}
-                      >
-                        {`${delta > 0 ? '+' : delta < 0 ? '−' : ''}${f.decimal(Math.abs(delta), 1)}`}
+    <section className="stack" aria-labelledby="mx-h">
+      <Heading level={2} data-size="xs" id="mx-h">
+        {t('qualityMatrix.resultTitle')}
+      </Heading>
+      <TableRegion label={t('qualityMatrix.resultLabel')}>
+        <Table>
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell scope="col">{t('qualityMatrix.colTestSet')}</TableHeaderCell>
+              <TableHeaderCell scope="col" className="num">
+                {run.current}
+              </TableHeaderCell>
+              <TableHeaderCell scope="col" className="num">
+                {run.model}
+              </TableHeaderCell>
+              <TableHeaderCell scope="col" className="num">
+                {t('qualityMatrix.colChange')}
+              </TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map(({ r, before, after, delta, empty }) => (
+              <TableRow key={`${r.tenant}/${r.service}/${r.testSet}`}>
+                <TableHeaderCell scope="row" className="row-head">
+                  <span className="two-line">
+                    <span>{r.testSet}</span>
+                    <span className="meta">{r.name}</span>
+                    {empty ? (
+                      <Tag data-size="sm" data-color="neutral">
+                        {t('qualityMatrix.measuresNothing')}
                       </Tag>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableRegion>
-      </section>
-      {worst ? (
-        <Alert data-color="danger">
-          <Heading level={3} data-size="2xs">
-            {t('qualityMatrix.cannotRelease')}
-          </Heading>
-          <Paragraph>
-            {t('qualityMatrix.cannotReleaseText', {
-              testSet: worst.r.testSet,
-              drop: f.decimal(-(worst.delta ?? 0), 1),
-              max: maxDrop,
-            })}
-          </Paragraph>
-        </Alert>
-      ) : null}
-    </>
+                    ) : null}
+                  </span>
+                </TableHeaderCell>
+                <TableCell className="num">{empty ? '–' : score(before, r.current)}</TableCell>
+                <TableCell className="num">{empty ? '–' : score(after, r.candidate)}</TableCell>
+                <TableCell className="num">
+                  {delta === null || empty ? (
+                    '–'
+                  ) : (
+                    <Tag
+                      data-size="sm"
+                      data-color={delta < 0 ? 'warning' : delta > 0 ? 'success' : 'neutral'}
+                    >
+                      {`${delta > 0 ? '+' : delta < 0 ? '−' : ''}${f.decimal(Math.abs(delta), 1)}`}
+                    </Tag>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableRegion>
+    </section>
   );
 };
 
@@ -337,6 +262,7 @@ const RunMatrix = ({
   const [runReason, setRunReason] = useState('');
   const [runReasonError, setRunReasonError] = useState<string | undefined>();
   const [released, setReleased] = useState<string | undefined>();
+  const [releasing, setReleasing] = useState(false);
   const runs = [...started, ...(quality.matrixRuns ?? [])];
   const nothingToCompare = candidates.find((c) => c.id === model)?.testSets === 0;
   const activeId = active?.id;
@@ -400,18 +326,22 @@ const RunMatrix = ({
       setBusy(false);
     }
   };
-  const blocked =
-    active?.status === 'succeeded' &&
-    active.rows.some((r) => {
-      const before = points(r.current);
-      const after = points(r.candidate);
-      return before !== null && after !== null && after - before < -maxDrop;
-    });
+  const release = async (reason: string) => {
+    try {
+      await api.releaseMatrixColumn('models', model, reason);
+    } catch (e) {
+      throw new DialogError(
+        problemTitle(e) ?? tRef.current('qualityMatrix.allowFailed', { name: model }),
+      );
+    }
+    setReleased(model);
+  };
+  const makeAvailable = t('qualityMatrix.actionMakeAvailable');
   return (
     <div className="stack">
       <section className="card stack form-card" aria-labelledby="matrix-run-h">
         <Heading level={2} data-size="xs" id="matrix-run-h">
-          {t('qualityMatrix.runMatrixTitle')}
+          {t('qualityMatrix.candidatesTitle')}
         </Heading>
         <Paragraph data-size="sm">{t('qualityMatrix.runMatrixText')}</Paragraph>
         {candidates.length === 0 ? (
@@ -436,6 +366,21 @@ const RunMatrix = ({
                 ))}
               </Select>
             </div>
+            <Button
+              aria-disabled={!model || released === model || undefined}
+              aria-label={t('qualityMatrix.actionLabel', { action: makeAvailable, name: model })}
+              onClick={() => (model && released !== model ? setReleasing(true) : undefined)}
+            >
+              {makeAvailable}
+            </Button>
+          </div>
+        )}
+        {candidates.length === 0 ? null : nothingToCompare ? (
+          <Paragraph data-size="sm" className="meta">
+            {t('qualityMatrix.nothingToCompare')}
+          </Paragraph>
+        ) : (
+          <div className="toolbar">
             <div className="field">
               <Label htmlFor="matrix-current">{t('qualityMatrix.compareWith')}</Label>
               <Select
@@ -450,25 +395,15 @@ const RunMatrix = ({
                 ))}
               </Select>
             </div>
-            {nothingToCompare ? null : (
-              <Button
-                variant="secondary"
-                aria-disabled={busy || !model || !current || undefined}
-                onClick={() => void (busy || !model || !current ? undefined : price())}
-              >
-                {t('qualityMatrix.estimateCost')}
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              aria-disabled={busy || !model || !current || undefined}
+              onClick={() => void (busy || !model || !current ? undefined : price())}
+            >
+              {t('qualityMatrix.estimateCost')}
+            </Button>
           </div>
         )}
-        {nothingToCompare && !released ? (
-          <Alert data-color="warning" data-size="sm">
-            <Paragraph data-size="sm">
-              <strong>{t('qualityMatrix.nothingToCompare')}</strong>
-              {t('qualityMatrix.nothingToCompareText', { model, min: minimumReason })}
-            </Paragraph>
-          </Alert>
-        ) : null}
         {estimate ? (
           <div className="stack">
             <Paragraph data-size="sm">
@@ -518,20 +453,6 @@ const RunMatrix = ({
       ) : null}
       {active && active.rows.length > 0 ? <RunProgress run={active} /> : null}
       {active?.status === 'succeeded' ? <RunResult run={active} /> : null}
-      {!released && (nothingToCompare || (active?.status === 'succeeded' && !blocked)) ? (
-        <ReleaseModel
-          key={model}
-          api={api}
-          model={nothingToCompare ? model : (active?.model ?? model)}
-          min={nothingToCompare ? minimumReason : runReasonMinimum}
-          hint={
-            nothingToCompare
-              ? t('qualityMatrix.reasonHintNoSets', { min: minimumReason })
-              : t('qualityMatrix.reasonHintAudited', { min: runReasonMinimum })
-          }
-          onReleased={setReleased}
-        />
-      ) : null}
       {runs.length > 0 ? (
         <>
           <TableRegion label={t('qualityMatrix.runsLabel')}>
@@ -577,6 +498,19 @@ const RunMatrix = ({
           </div>
         </>
       ) : null}
+      <ReasonDialog
+        open={releasing}
+        title={t('qualityMatrix.actionLabel', { action: makeAvailable, name: model })}
+        text={t('qualityMatrix.releaseText')}
+        confirmLabel={makeAvailable}
+        onClose={() => setReleasing(false)}
+        onConfirm={release}
+      >
+        <ApiCall
+          line="POST /operator/quality/matrix/release"
+          body={{ kind: 'models', name: model }}
+        />
+      </ReasonDialog>
     </div>
   );
 };
@@ -615,45 +549,15 @@ const MatrixView = ({
     const nn = j?.kappaByLanguage?.Nynorsk?.[0];
     return nn != null ? nn < threshold : j ? j.kappa < threshold : false;
   };
-  const worst = (ci: number) =>
-    Math.min(
-      0,
-      ...m.rows.flatMap((r) => {
-        const v = r.scores[ci];
-        const base = r.scores[m.baseline[ci] ?? 0];
-        return v == null || base == null ? [] : [v - base];
-      }),
-    );
-  const verdicts = m.columns.map((c, ci) => {
-    const w = worst(ci);
-    const current = c.status === 'in_use';
-    const bad = w < -3;
-    return {
-      ...c,
-      verdict: current
-        ? t('qualityMatrix.verdictBase')
-        : bad
-          ? t('qualityMatrix.verdictBlocked')
-          : w < 0
-            ? t('qualityMatrix.verdictRegression')
-            : t('qualityMatrix.verdictAllowed'),
-      color: current ? 'neutral' : bad ? 'danger' : w < 0 ? 'warning' : 'success',
-      action:
-        current || c.status === 'allowed'
-          ? ''
-          : kind === 'models' && c.status !== 'new'
-            ? t('qualityMatrix.actionAllowModel')
-            : t('qualityMatrix.actionMakeAvailable'),
-      bad,
-    } as const;
-  });
-  const act = (c: (typeof verdicts)[number]) => {
-    if (c.bad) {
-      flash.show(t('qualityMatrix.blockedFlash', { name: c.name }), 'danger');
-      return;
-    }
+  const actionOf = (status: MatrixColumnStatus) =>
+    status === 'in_use' || status === 'allowed'
+      ? ''
+      : kind === 'models' && status !== 'new'
+        ? t('qualityMatrix.actionAllowModel')
+        : t('qualityMatrix.actionMakeAvailable');
+  const act = (name: string, action: string) => {
     flash.clear();
-    setReleasing({ name: c.name, action: c.action });
+    setReleasing({ name, action });
   };
   const release = async (reason: string) => {
     if (!releasing) return;
@@ -697,83 +601,82 @@ const MatrixView = ({
             <TableHead>
               <TableRow>
                 <TableHeaderCell scope="col">{t('qualityMatrix.colTestSet')}</TableHeaderCell>
-                {m.columns.map((c) => (
-                  <TableHeaderCell scope="col" key={c.name}>
-                    <span className="two-line">
-                      <span>{c.name}</span>
-                      <Tag data-size="sm" data-color={statusTag[c.status][1]}>
-                        {t(statusTag[c.status][0])}
-                      </Tag>
-                    </span>
-                  </TableHeaderCell>
-                ))}
+                {m.columns.map((c) => {
+                  const action = actionOf(c.status);
+                  return (
+                    <TableHeaderCell scope="col" key={c.name}>
+                      <span className="two-line">
+                        <span>{c.name}</span>
+                        <Tag data-size="sm" data-color={statusTag[c.status][1]}>
+                          {t(statusTag[c.status][0])}
+                        </Tag>
+                        {action ? (
+                          <Button
+                            variant="secondary"
+                            data-size="sm"
+                            aria-label={t('qualityMatrix.actionLabel', { action, name: c.name })}
+                            onClick={() => act(c.name, action)}
+                          >
+                            {action}
+                          </Button>
+                        ) : null}
+                      </span>
+                    </TableHeaderCell>
+                  );
+                })}
               </TableRow>
             </TableHead>
             <TableBody>
-              {m.rows.map((r) => (
-                <TableRow key={r.testSet}>
-                  <TableHeaderCell scope="row" className="row-head">
-                    <span className="two-line">
-                      <span>{r.testSet}</span>
-                      <span className="meta">{r.kind}</span>
-                      {advisory(r.advisoryJudge) ? (
-                        <Tag data-size="sm" data-color="warning">
-                          {t('qualityMatrix.advisoryJudge')}
-                        </Tag>
-                      ) : null}
-                    </span>
-                  </TableHeaderCell>
-                  {r.scores.map((v, ci) => {
-                    if (v == null) return <TableCell key={ci}>–</TableCell>;
-                    const base = r.scores[m.baseline[ci] ?? 0] ?? v;
-                    const isBase = ci === m.baseline[ci] || m.columns[ci]?.status === 'in_use';
-                    const d = v - base;
-                    return (
-                      <TableCell key={ci} className={!isBase && d < -3 ? 'cell-bad' : undefined}>
-                        <span className="two-line">
-                          <span className="strong">{v}</span>
-                          {isBase ? null : (
-                            <span
-                              className={d < -3 ? 'delta bad' : d < 0 ? 'delta warn' : 'delta good'}
-                            >
-                              {d === 0 ? '±0' : d > 0 ? `+${d}` : `−${Math.abs(d)}`}
-                              {d < -3 ? t('qualityMatrix.regressionSuffix') : ''}
-                            </span>
-                          )}
-                        </span>
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
-              ))}
-              <TableRow>
-                <TableHeaderCell scope="row" className="row-head">
-                  {t('qualityMatrix.verdictRow')}
-                </TableHeaderCell>
-                {verdicts.map((c) => (
-                  <TableCell key={c.name}>
-                    <span className="two-line">
-                      <Tag data-size="sm" data-color={c.color}>
-                        {c.verdict}
-                      </Tag>
-                      {c.action ? (
-                        <Button
-                          variant="secondary"
-                          data-size="sm"
-                          aria-disabled={c.bad || undefined}
-                          aria-label={t('qualityMatrix.actionLabel', {
-                            action: c.action,
-                            name: c.name,
-                          })}
-                          onClick={() => act(c)}
-                        >
-                          {c.action}
-                        </Button>
-                      ) : null}
-                    </span>
-                  </TableCell>
-                ))}
-              </TableRow>
+              {m.rows.map((r) => {
+                const empty = measuresNothing(r.scores);
+                return (
+                  <TableRow key={r.testSet}>
+                    <TableHeaderCell scope="row" className="row-head">
+                      <span className="two-line">
+                        <span>{r.testSet}</span>
+                        <span className="meta">{r.kind}</span>
+                        {empty ? (
+                          <Tag data-size="sm" data-color="neutral">
+                            {t('qualityMatrix.measuresNothing')}
+                          </Tag>
+                        ) : null}
+                        {advisory(r.advisoryJudge) ? (
+                          <Tag data-size="sm" data-color="warning">
+                            {t('qualityMatrix.advisoryJudge')}
+                          </Tag>
+                        ) : null}
+                      </span>
+                    </TableHeaderCell>
+                    {r.scores.map((v, ci) => {
+                      if (v == null || empty) return <TableCell key={ci}>–</TableCell>;
+                      const base = r.scores[m.baseline[ci] ?? 0] ?? v;
+                      const isBase = ci === m.baseline[ci] || m.columns[ci]?.status === 'in_use';
+                      const d = v - base;
+                      const cases = r.cases?.[ci];
+                      return (
+                        <TableCell key={ci}>
+                          <span className="two-line">
+                            <span className="strong">{v}</span>
+                            {cases ? (
+                              <span className="meta">
+                                {t('qualityMatrix.casesOf', {
+                                  passed: cases.passed,
+                                  total: cases.total,
+                                })}
+                              </span>
+                            ) : null}
+                            {isBase ? null : (
+                              <span className={d < 0 ? 'delta warn' : 'delta good'}>
+                                {d === 0 ? '±0' : d > 0 ? `+${d}` : `−${Math.abs(d)}`}
+                              </span>
+                            )}
+                          </span>
+                        </TableCell>
+                      );
+                    })}
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </TableRegion>

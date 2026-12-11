@@ -1,6 +1,7 @@
 import { Button, Heading, Link, Tag } from '@digdir/designsystemet-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { flowOf } from '../../data/service-form';
+import { useFlag } from '../../flags';
 import { useT, type PlainKey } from '../../i18n';
 import { ConfigView } from './config-view';
 import { useServiceV3 } from './context';
@@ -8,28 +9,42 @@ import { openRecipeSave } from './recipe-save';
 import { differencesFrom } from './recommended';
 import { recipesHref } from '../catalogue/entries';
 import { V3Section } from './layout';
+import { EnvironmentsSection } from '../service/EnvironmentsSection';
 import { RecommendedSetup, useRecommendation } from './recommended-setup';
 import { FlowWay, StrategyWay, useFlow, type LoadedFlow } from './step-composer';
 import { flowRefParts, recipeChangeCount } from './step-flow';
-import { v3AdvancedItemOf, v3AdvancedItems, v3Href, type V3AdvancedItem } from './tabs';
+import {
+  v3AdvancedItemOf,
+  v3AdvancedItems,
+  v3Href,
+  type V3AdvancedItem,
+  type V3MenuItem,
+} from './tabs';
 import './advanced.css';
 import { TechniqueAdvanced, useServiceUsesTechnique } from '../techniques/ServiceTechnique';
 import { wayName } from './way-name';
+import { LanguageTexts } from './setup-instructions';
+import { ExamplesEditor, MemoryItem } from './advanced-items';
 
-const itemLabels: Record<V3AdvancedItem, PlainKey> = {
+const itemLabels: Record<V3MenuItem, PlainKey> = {
   how: 'v3Advanced.itemHow',
+  instructions: 'v3Advanced.itemInstructions',
   tools: 'v3Advanced.itemTools',
   variants: 'v3Advanced.itemVariants',
+  memory: 'v3Advanced.itemMemory',
   limits: 'v3Advanced.itemLimits',
   channels: 'v3Advanced.itemChannels',
+  environments: 'v3Advanced.itemEnvironments',
   app: 'v3Advanced.itemApp',
   access: 'v3Advanced.itemAccess',
   config: 'v3Advanced.itemConfig',
 };
 
-const itemLeads: Partial<Record<V3AdvancedItem, PlainKey>> = {
+const itemLeads: Partial<Record<V3MenuItem, PlainKey>> = {
+  instructions: 'v3Advanced.leadInstructions',
   tools: 'v3Advanced.leadTools',
   variants: 'v3Advanced.leadVariants',
+  memory: 'v3Advanced.leadMemory',
   limits: 'v3Advanced.leadLimits',
   channels: 'v3Advanced.leadChannels',
   app: 'v3Advanced.leadApp',
@@ -39,6 +54,7 @@ const itemLeads: Partial<Record<V3AdvancedItem, PlainKey>> = {
 
 const HowItem = () => {
   const t = useT();
+  const techniques = useFlag('techniques');
   const { definition, routeId, edition, readOnly, id } = useServiceV3();
   const recommendation = useRecommendation();
   const rec = recommendation.status === 'ready' ? recommendation.data : undefined;
@@ -102,9 +118,11 @@ const HowItem = () => {
       action={
         readOnly ? undefined : (
           <>
-            <Button asChild variant="tertiary" data-size="sm">
-              <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
-            </Button>
+            {techniques ? (
+              <Button asChild variant="tertiary" data-size="sm">
+                <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
+              </Button>
+            ) : null}
             <Button variant="secondary" data-size="sm" onClick={openRecipeSave}>
               {t('v3Advanced.saveRecipe')}
             </Button>
@@ -112,7 +130,7 @@ const HowItem = () => {
         )
       }
     >
-      {rec && !wayMatches ? <RecommendedSetup rec={rec} wayOnly /> : null}
+      {rec && !wayMatches ? <RecommendedSetup rec={rec} /> : null}
       <div className="v3-adv-how">{body}</div>
     </V3Section>
   );
@@ -120,7 +138,7 @@ const HowItem = () => {
 
 export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => ReactNode }) => {
   const t = useT();
-  const { routeId, edition, detail } = useServiceV3();
+  const { api, tenant, id, routeId, edition, detail } = useServiceV3();
   const current = v3AdvancedItemOf(detail);
   const lead = itemLeads[current];
   const techniquesOn = useServiceUsesTechnique();
@@ -145,6 +163,19 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
           <TechniqueAdvanced />
         ) : current === 'how' ? (
           <HowItem />
+        ) : current === 'instructions' ? (
+          <V3Section title={t(itemLabels[current])} lead={lead ? t(lead) : undefined}>
+            <LanguageTexts />
+            <ExamplesEditor />
+          </V3Section>
+        ) : current === 'memory' ? (
+          <V3Section title={t(itemLabels[current])} lead={lead ? t(lead) : undefined}>
+            <MemoryItem />
+          </V3Section>
+        ) : current === 'environments' ? (
+          <div className="v3-adv-environments">
+            <EnvironmentsSection api={api} tenant={tenant} serviceId={id} />
+          </div>
         ) : current === 'config' ? (
           <ConfigView
             title={

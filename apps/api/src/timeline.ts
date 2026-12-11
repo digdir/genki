@@ -58,7 +58,21 @@ type UsageStats =
 const seconds = (from: string, to: string) =>
   Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 10) / 100);
 
-const auditKept = new Set(['kernel.error', 'kernel.usage', 'kernel.task.input', 'x.search.error']);
+const auditKept = new Set([
+  'kernel.error',
+  'kernel.usage',
+  'kernel.task.input',
+  'x.search.error',
+  'x.settings.applied',
+]);
+
+const auditNoticesKept = new Set(['follow-ups']);
+
+const keptForTimeline = (e: Event) =>
+  e.audience !== 'audit' ||
+  auditKept.has(e.type) ||
+  (e.type === 'kernel.notice' &&
+    auditNoticesKept.has(String((e.data as { stage?: unknown } | null)?.stage)));
 
 export async function* withoutFeedback(events: AsyncIterable<Event>): AsyncGenerator<Event> {
   for await (const e of events) if (e.type !== 'kernel.feedback') yield e;
@@ -98,9 +112,7 @@ export const kernelTaskReader = (
       if (error instanceof KernelError && error.code === 'not_found') return [];
       throw error;
     }
-    return events.filter(
-      (e) => e.type !== 'kernel.feedback' && (e.audience !== 'audit' || auditKept.has(e.type)),
-    );
+    return events.filter((e) => e.type !== 'kernel.feedback' && keptForTimeline(e));
   },
 });
 

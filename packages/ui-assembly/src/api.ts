@@ -57,6 +57,7 @@ export interface AnswerData {
   dropped?: readonly DroppedDocument[] | undefined;
   /** The files sent with the question that genki reads before the run starts, since when (#1316). */
   reading?: AnswerReading | undefined;
+  checking?: boolean | undefined;
 }
 
 export interface Turn {
@@ -65,6 +66,7 @@ export interface Turn {
   askedAt: number;
   /** The names of the files sent with the question (#1170). */
   attachments?: readonly string[] | undefined;
+  running?: boolean | undefined;
   /** The plan it started or the answer it rewrote, sent again when it is regenerated. */
   steering?: TurnSteering | undefined;
   mode?: string | false | undefined;
@@ -117,7 +119,10 @@ export interface ProjectDocumentsApi {
   /** The new row, `reading`; a refusal rejects with a `DocumentUploadError` that says why. */
   upload(projectId: string, file: File): Promise<OwnDocument>;
   remove(projectId: string, id: string): Promise<void>;
+  saveAnswer?(projectId: string, threadId: string, runId: string): Promise<OwnDocument>;
 }
+
+export type AnswerDocumentFormat = 'docx' | 'pdf';
 
 /** The reader's own kept documents, «Dine dokumenter» (#1169, #1171). */
 export interface KeptDocumentsApi {
@@ -190,6 +195,11 @@ export interface AssistantApi {
   cancel?(taskId: string): Promise<void>;
   /** «Om deg» and what the assistant remembers, for a service with `spec.memory`. */
   memory?: MemoryApi | undefined;
+  answerDocument?(
+    threadId: string,
+    runId: string,
+    format: AnswerDocumentFormat,
+  ): Promise<{ blob: Blob; name: string }>;
 }
 
 export class HttpError extends Error {
@@ -399,6 +409,10 @@ interface WireSource {
   kind?: string;
   /** The person's own file: «conversation» for one sent in this chat, «kept» for a kept one (#1377). */
   own?: unknown;
+  concerned_year?: unknown;
+  concernedYear?: unknown;
+  documentType?: string;
+  credit?: unknown;
 }
 
 interface ApiChunk {
@@ -429,6 +443,8 @@ interface ApiMessage {
   runState?: unknown;
   followUps?: unknown;
   stopped?: boolean;
+  noAnswer?: unknown;
+  no_answer?: unknown;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -437,6 +453,22 @@ const corpusOf = (tags: readonly string[]) =>
 
 const wholePage = (value: unknown) =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+
+const concernedYearField = (raw: unknown) =>
+  typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? { concernedYear: raw } : {};
+
+const creditField = (raw: unknown) => {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const { text, licence, url } = raw as Record<string, unknown>;
+  if (typeof text !== 'string' || !text.trim()) return {};
+  return {
+    credit: {
+      text: text.trim(),
+      ...(typeof licence === 'string' && licence.trim() ? { licence: licence.trim() } : {}),
+      ...(typeof url === 'string' && /^https?:\/\//i.test(url) ? { url } : {}),
+    },
+  };
+};
 
 /**
  * One source as the blocks take it. A title it lacks stays empty, for the blocks to name in the
@@ -449,8 +481,13 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
   const documentId = raw.documentId ?? raw.document_id;
   const publishedAt = raw.publishedAt ?? raw.published_at;
   const publisher = typeof raw.publisher === 'string' ? raw.publisher.trim() : undefined;
-  const documentType = typeof raw.document_type === 'string' ? raw.document_type.trim() : undefined;
-  const url = raw.url ?? (documentId ? documentLink(corpus, documentId) : undefined);
+  const type = raw.documentType ?? raw.document_type;
+  const documentType = typeof type === 'string' ? type.trim() : undefined;
+  const ownUrl = typeof raw.url === 'string' && /^https?:\/\//i.test(raw.url) ? raw.url : undefined;
+  // A tool's source is in no collection: only a link of its own leads anywhere.
+  const url =
+    ownUrl ??
+    (documentId && !documentId.startsWith('tool:') ? documentLink(corpus, documentId) : undefined);
   const minted = (excerpt: number) => `minted:${documentId ?? `source-${at}`}:${excerpt}`;
   return {
     ...(raw.index !== undefined ? { index: raw.index } : {}),
@@ -462,6 +499,8 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
     ...(publisher ? { publisher } : {}),
     ...(documentType ? { documentType } : {}),
     ...(raw.kind === 'lookup' ? { kind: 'lookup' as const } : {}),
+    ...(raw.kind === 'lookup' ? creditField(raw.credit) : {}),
+    ...concernedYearField(raw.concernedYear ?? raw.concerned_year),
     ...(raw.own === 'conversation' || raw.own === 'kept' ? { own: raw.own } : {}),
     excerpts: (raw.excerpts ?? []).map((e, i) => {
       const text = e.text ?? '';
@@ -476,7 +515,8 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
         ...(typeof heading === 'string' ? { heading } : {}),
         ...(page === undefined ? {} : { page }),
         ...(pageEnd !== undefined && page !== undefined && pageEnd > page ? { pageEnd } : {}),
-        ...(page !== undefined && typeof link === 'string' && /^https?:\/\//i.test(link)
+        ...(typeof link === 'string' &&
+        (page !== undefined ? /^https?:\/\//i : /^https?:\/\/[^#]*#./i).test(link)
           ? { url: link }
           : {}),
         ...(text ? {} : { textUnavailable: true }),
@@ -495,7 +535,10 @@ const fromChunks = (chunks: readonly ApiChunk[], corpus?: CorpusProfile): Source
     const documentId = chunk.docNum ?? chunk.chunkId;
     let document = documents.get(documentId);
     if (!document) {
-      const url = chunk.docNum ? documentLink(corpus, chunk.docNum) : undefined;
+      const url =
+        chunk.docNum && !chunk.docNum.startsWith('tool:')
+          ? documentLink(corpus, chunk.docNum)
+          : undefined;
       document = {
         index: documents.size + 1,
         title: chunk.docTitle?.trim() ?? '',
@@ -619,6 +662,7 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
     ...figuresField(message.figures),
     ...planField(message.plan),
     ...followUpsField(message.followUps),
+    ...(message.noAnswer === true || message.no_answer === true ? { noAnswer: true } : {}),
   };
   if (message.sources && message.sources.length > 0) {
     const sources = message.sources.map((s, at) => sourceFromWire(s, corpus, at));
@@ -632,6 +676,16 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
   return stored;
 };
 
+const maxThreadTitle = 60;
+
+/** A new thread's name, as genki's `titleOf` makes it: the first line, at most 60 characters. */
+const threadTitle = (question: string) => {
+  const line = [...(question.trim().split('\n')[0] ?? '').replace(/\s+/g, ' ').trim()];
+  if (line.length <= maxThreadTitle) return line.join('');
+  const cut = line.slice(0, maxThreadTitle - 1).join('');
+  return `${cut.trimEnd()}…`;
+};
+
 /**
  * The latest attempt per question, as kunnskapsassistenten's `withoutRetriedAttempts`: genki stores
  * a retry as a new turn, so a reload would show a retried question two or three times.
@@ -642,14 +696,18 @@ const withoutRetriedAttempts = (messages: readonly ApiMessage[]): ApiMessage[] =
     const text = m.text.trim().replace(/\s+/g, ' ');
     return typeof refined === 'string' ? `${text}\u0000${refined}` : text;
   };
-  const lastAsked = new Map<string, number>();
-  messages.forEach((m, at) => {
-    if (m.role === 'user') lastAsked.set(question(m), at);
-  });
+  const asked = messages.flatMap((m, at) => (m.role === 'user' ? [at] : []));
+  const retried = new Set(
+    asked.filter((at, i) => {
+      const now = messages[at];
+      const next = messages[asked[i + 1] ?? -1];
+      return now !== undefined && next !== undefined && question(next) === question(now);
+    }),
+  );
   const kept: ApiMessage[] = [];
   let dropping = false;
   messages.forEach((m, at) => {
-    if (m.role === 'user') dropping = lastAsked.get(question(m)) !== at;
+    if (m.role === 'user') dropping = retried.has(at);
     if (!dropping) kept.push(m);
   });
   return kept;
@@ -882,6 +940,13 @@ export const createGenkiApi = ({
     list: (projectId) => keptPlace(`${projectPath(projectId)}/documents`).list(),
     upload: (projectId, file) => keptPlace(`${projectPath(projectId)}/documents`).upload(file),
     remove: (projectId, id) => keptPlace(`${projectPath(projectId)}/documents`).remove(id),
+    saveAnswer: async (projectId, threadId, runId) =>
+      ownDocumentOf(
+        await sendForJson<KeptDocument>('POST', `${projectPath(projectId)}/documents/answers`, {
+          conversation: threadId,
+          task: runId,
+        }),
+      ),
   });
   const keptDocuments = ({ maxBytes }: { maxBytes: number }): KeptDocumentsApi => ({
     maxBytes,
@@ -921,6 +986,23 @@ export const createGenkiApi = ({
         ...(reasons.length > 0 ? { reasons: [...reasons] } : {}),
         ...(comment ? { comment } : {}),
       });
+    },
+    answerDocument: async (threadId, runId, format) => {
+      const response = await send(
+        `${baseUrl}/api/conversations/${encodeURIComponent(threadId)}/answers/${encodeURIComponent(runId)}/document?format=${format}`,
+        { headers: { 'Accept-Language': language } },
+      );
+      if (!response.ok) throw await httpError(response);
+      const named = /filename\*=UTF-8''([^;]+)/.exec(
+        response.headers.get('content-disposition') ?? '',
+      )?.[1];
+      let name = `svar.${format}`;
+      try {
+        if (named) name = decodeURIComponent(named);
+      } catch {
+        name = `svar.${format}`;
+      }
+      return { blob: await response.blob(), name };
     },
     renameThread: (thread, title) => sendJson('PUT', conversationPath(thread), { title }),
     deleteThread: (thread) => sendJson('DELETE', conversationPath(thread)),
@@ -977,6 +1059,7 @@ export const createGenkiApi = ({
             askedAt: message.created,
             ...(attachments.length ? { attachments } : {}),
             ...(steering ? { steering } : {}),
+            ...(message.runState === 'running' ? { running: true } : {}),
             ...(message.runState === 'failed' || message.runState === 'cancelled'
               ? {
                   answer: {
@@ -1111,7 +1194,7 @@ export const createGenkiApi = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({
-            title: params.question.trim().replace(/\s+/g, ' '),
+            title: threadTitle(params.question),
             'agent-id': params.model.split('__')[0],
             tags: params.dataset ? [`corpus:${params.dataset.key}`] : [],
           }),

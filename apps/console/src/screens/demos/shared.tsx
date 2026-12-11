@@ -74,6 +74,12 @@ export const ServiceAppPicker = ({
       : data.length === 0
         ? t('demos.serviceAppsNone')
         : undefined;
+  if (!signIn || !tenant)
+    return (
+      <Paragraph data-size="sm">
+        {signIn ? <Link href="#/demos?settings=1">{note}</Link> : note}
+      </Paragraph>
+    );
   if (note) return <Paragraph data-size="sm">{note}</Paragraph>;
   const chosen = data.find((a) => a.service === value);
   return (
@@ -83,7 +89,7 @@ export const ServiceAppPicker = ({
         {chosen ? null : <Select.Option value="">{''}</Select.Option>}
         {data.map((a) => (
           <Select.Option key={a.service} value={a.service}>
-            {nameOf(a.name, locale)}
+            {`${nameOf(a.name, locale)} (${a.service})`}
           </Select.Option>
         ))}
       </Select>

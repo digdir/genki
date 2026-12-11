@@ -197,9 +197,19 @@
                 </thead>
                 <tbody>
                   <tr>
+                    <td><code>--genai-settings-button-radius</code></td>
+                    <td><code>--ds-border-radius-xl</code></td>
+                    <td>the corners of the buttons on the pages</td>
+                  </tr>
+                  <tr>
                     <td><code>--genai-settings-experiments-gap</code></td>
                     <td><code>--ds-size-4</code></td>
                     <td>between the trials' switches</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-settings-field-radius</code></td>
+                    <td><code>--ds-border-radius-xl</code></td>
+                    <td>the corners of the text fields on the pages, «Om deg» among them</td>
                   </tr>
                   <tr>
                     <td><code>--genai-settings-font-family</code></td>
@@ -287,10 +297,12 @@
                 the sign-in, locked; <code>role</code>, <code>subjects</code>, <code>note</code>,
                 <code>remember</code> and <code>memories</code> (groups of what the assistant
                 remembers, with <code>onForget</code>, <code>onEdit(id, text)</code> as an edit in
-                place with «Lagre» and «Avbryt», and <code>onForgetAll</code> for «Glem alt» after a
-                confirm in place), which tailor the answers and bring the page's line and box.
-                <code>subjects.onAdd(subject)</code> takes a subject typed in place. «Fagområder»
-                has no line of its own: the subjects reach the answer, not the search (ADR 0088).
+                place with «Lagre» and «Avbryt», <code>onForgetAll</code> for «Glem alt» after a
+                confirm in place, and <code>retentionDays</code> for how long an unused note is
+                kept), which tailor the answers and bring the page's line and box. With no groups
+                the list says «Ingenting ennå.». <code>subjects.onAdd(subject)</code> takes a
+                subject typed in place. «Fagområder» has no line of its own: the subjects reach the
+                answer, not the search (ADR 0088).
               </li>
               <li>
                 <code>MemoryLine</code>, the «Husket» line under an answer:
@@ -311,8 +323,11 @@
               <li>
                 <code>SettingsPrivacy</code>: <code>keepThreads</code> in days,
                 <code>improve</code>, <code>shared</code> threads with «Slutt å dele»,
-                <code>download</code> and <code>clearHistory</code>, and <code>corpus</code> for the
-                box.
+                <code>download</code> and <code>clearHistory</code>, <code>memory</code> (how many
+                notes the assistant keeps, <code>retentionDays</code>, «Se alt» with
+                <code>onShow</code> and «Glem alt» with <code>onForgetAll</code>), and
+                <code>corpus</code> for the box. The hosted assistant gives the profile's note only
+                to «Generelt» and «Beta-funksjoner», whose choices the browser keeps.
               </li>
               <li>
                 <code>SettingsPage</code> and <code>SettingsRow</code> for an app's own page: the
@@ -406,6 +421,11 @@
                     <td><code>--genai-memory-line-gap</code></td>
                     <td><code>--ds-size-1</code></td>
                     <td>between the «Husket» lines, and between a line's words and «Angre»</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-memory-button-radius</code></td>
+                    <td><code>--ds-border-radius-xl</code></td>
+                    <td>the corner of «Angre» beside what was remembered</td>
                   </tr>
                   <tr>
                     <td><code>--genai-memory-line-color</code></td>
@@ -671,6 +691,11 @@
           <div class="wide">
             <h2>What is built</h2>
             <ul>
+              <li>
+                «Om deg» says so in a warning when a change was not saved, and keeps what the reader
+                typed. When a later read of the memory fails, it keeps the last view it had and says
+                so, rather than hiding «Om deg».
+              </li>
               <li>
                 «Innstillinger», then the section «Fargemodus»: a Designsystemet
                 <code>ToggleGroup</code> with «Lys», «Mørk» and «Auto», each with its icon (sun,

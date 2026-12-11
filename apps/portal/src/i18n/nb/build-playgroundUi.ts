@@ -116,6 +116,8 @@ export const playgroundUi = {
     detailPages: '{from} til {to}',
     readPage: 'Les side {page}',
     readPageNewTab: 'Les side {page} i {title} (åpnes i ny fane)',
+    readSection: 'Les avsnittet',
+    readSectionNewTab: 'Les avsnittet i {title} (åpnes i ny fane)',
     detailRelevance: 'Relevans',
     sourceOf: 'Kilde {n} av {total}: {title}',
     previousSource: 'Forrige kilde',
@@ -268,9 +270,7 @@ export const playgroundUi = {
     doneEditing: 'Ferdig',
     candidateName: '{name} (ikke sluppet)',
     sideRunning: 'Kjører oppsett {key}',
-    viewsLabel: 'Prøveområdet',
     tabFrontend: 'Frontend',
-    tabBackend: 'Backend',
     frontendLead:
       'Prøv utformingen av en tjeneste med de samme designelementene som i Utforming. Bare samtalen svarer på ordentlig, de andre designelementene viser eksempler.',
     frontendAddress: 'tjeneste.genki.no',

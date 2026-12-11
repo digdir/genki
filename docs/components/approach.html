@@ -489,6 +489,26 @@
                   <td>the list: the spinner (pinned)</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-approach-mark-warning-background</code></td>
+                  <td><code>--ds-color-warning-surface-tinted</code></td>
+                  <td>the list: a warning step's mark</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-warning-color</code></td>
+                  <td><code>--ds-color-warning-text-subtle</code></td>
+                  <td>a warning or stopped step's icon, and «stoppet»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-failed-background</code></td>
+                  <td><code>--ds-color-danger-surface-tinted</code></td>
+                  <td>the list: a failed step's mark</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-approach-mark-failed-color</code></td>
+                  <td><code>--ds-color-danger-text-subtle</code></td>
+                  <td>a failed step's icon, and «feilet»</td>
+                </tr>
+                <tr>
                   <td><code>--genai-approach-entry-gap</code></td>
                   <td><code>--ds-size-1</code></td>
                   <td>the list: between a step's title and its line</td>
@@ -570,8 +590,57 @@
                 the answer, and the sentence check showed as «Ukjent hendelse». The sentence check
                 is now «Kontrollerte kildehenvisningene per setning». With
                 <code>strictAnswers</code>
-                an answer the strategy writes after the gate has its own step, «Skrev svaret», and a
-                cut answer is a warning step, «Svaret ble kuttet».
+                an answer the strategy writes after the gate has its own step, «Skrev svaret».
+              </li>
+              <li>
+                A cut answer is a warning step, «Svaret ble kuttet», in every service, with or
+                without <code>strictAnswers</code>, and it names the length limit of the call that
+                was cut. A run that stops on its time budget is a warning step, «Tiden var brukt
+                opp»: it says the agent stopped searching and reading to keep the limit, or, with
+                <code>budget.answerSeconds</code>, which finishing steps were skipped.
+              </li>
+              <li>
+                <code>budget.seconds</code> stops the agent's model calls that are still waiting
+                when the time runs out: a model round ends as «Stoppet da tiden var brukt opp» and
+                the agent answers from what it read, and a check of what was read that has not come
+                back counts as no verdict, so an answer the model already wrote stands. Before this,
+                the limit was only checked between rounds: in a golden set run on 8 December 2026
+                with Borealis through the AI gateway, 6 of 45 runs waited on one model call or check
+                until the run's own limit of 300 seconds failed them, with no answer.
+              </li>
+              <li>
+                The audit of Ny KA on 9 December 2026 found that the final check declined follow-ups
+                such as «Oppsummer det», since it never saw the thread; rewrote a decline into an
+                answer about a nearby year; added «Dette mangler» to declines and to answers that
+                already named the gap; wrote notes in bokmål under English answers; and showed
+                «Error executing generate_response» or an earlier rejected draft when a write
+                failed. With <code>verification: final</code> the check now also reads the earlier
+                answers in the thread and keeps a follow-up claim they support, a decline stays as
+                written, the notes follow the answer's language, and the text is sent once, after
+                the check, instead of being retracted and sent again. A failed write never becomes
+                the answer, and a failed citation or gap call shows in its step.
+                <code>budget.seconds</code> above 300 is refused, since every run stops at 300
+                seconds. The calls after the loop, such as the last write, the citation calls and
+                the verifier, now also stop when <code>budget.seconds</code>
+                runs out, instead of only at the run's own limit.
+              </li>
+              <li>
+                In the ka-agent-test smoke test on 9 December 2026, every sentence check read «0 av
+                N peker på setninger i kilden» on answers the agent wrote itself, where no sentence
+                can carry a quote, and «Svarutkast forkastet» showed on answers that were delivered
+                with a few claims taken out. The sentence check now leaves that share out when no
+                sentence carried a quote and says how many paragraphs the gap call cited; trimmed
+                claims are «Påstander tatt ut». A verifier step that could not check the answer
+                lists why, for those who see the details. A guard step whose tokens add up from
+                several model calls, such as a verifier in batches, shows each call.
+              </li>
+              <li>
+                In the smoke test after the deploy of 9 December 2026, the agent wrote a cited draft
+                from two documents it had read, and the judge of the sources asked the user to
+                clarify instead. The draft was discarded and the answer was a question with no
+                sources. A judge that wants a clarification after a cited draft now gives the agent
+                its one repair pass, as a rejected cited draft already got, so the run ends with a
+                cited answer.
               </li>
               <li>
                 Hypothesis: A4 works best. It allows for the filter changing, and the placement
@@ -612,9 +681,21 @@
                 again in a row as one step, so it draws no count.
               </li>
               <li>
-                Each step is done, in progress or waiting. The status is always text: «· pågår» and
-                «· venter» are visible, «ferdig» is for screen readers. The step in progress has
+                Each step is done, in progress, waiting, stopped, failed or a warning. The status is
+                always text: «· pågår», «· venter», «· stoppet» and «· feilet» are visible, «ferdig»
+                and «med avvik» are for screen readers. A warning or stopped step has a warning icon
+                in the warning colour before its title, a failed step one in the danger colour, so
+                it stands apart from a normal step in every variant. The step a stopped or failed
+                run ended on says so, never «ferdig». The step in progress has
                 <code>aria-current="step"</code>. A step that waits shows only its title.
+              </li>
+              <li>
+                The hosted assistant shows what the run skipped or threw away as warning steps: a
+                check skipped for time («Hoppet over kontrollen, tiden var ute»), a loop out of time
+                («Tiden gikk ut»), claims taken out («Fjernet påstander kildene ikke støtter»), a
+                discarded draft («Forkastet et utkast») and a cut answer («Svaret ble kuttet»). A
+                renumbering of markers is not shown. A read that found nothing is a warning with
+                «Noe kunne ikke leses», and its passages are not counted as read.
               </li>
               <li>
                 One polite live region says «Steg 4 av 7: …» when the step in progress changes,
@@ -647,11 +728,23 @@
                 genki sends again under its id with the new title rather than adding one (#758).
               </li>
               <li>
-                The service owner's view is in the portal's v3 service page, behind the
-                <code>serviceV3</code> flag. A run opened from the page shows the same steps grouped
-                under the phase they belong to, or under the round for an agent loop. Avansert ›
-                Teknikk lists the phases of the service's technique with their settings and, from
-                the strategy's phase map, the model each phase calls.
+                A deep research run that searches each sub-question of its plan sends one step per
+                round with the coverage of each sub-question, «Delspørsmål: 2 dekket, 1 tynt, 1
+                mangler»: covered with two or more documents behind it, thin with one, missing with
+                none. The portal's run view lists each sub-question with its status and how many
+                documents back it, and how many documents the screening kept of those it found.
+              </li>
+              <li>
+                With the «Per virksomhet» preset, a deep research run for a table names one step per
+                organisation the question names, «Les hver virksomhet», each with its own search,
+                row and cell check, and the answer opens with the organisations whose documents do
+                not state a value, what was searched, and any the cap left out.
+              </li>
+              <li>
+                The service owner's view is in the portal's service page. A run opened from the page
+                shows the same steps grouped under the phase they belong to, or under the round for
+                an agent loop. Avansert › Teknikk lists the phases of the service's technique with
+                their settings and, from the strategy's phase map, the model each phase calls.
               </li>
               <li>
                 On Oppsett in the v3 page, Teknikk, Grundighet and Modell are each a card with a
@@ -660,7 +753,31 @@
                 steps and settings (a technique's <code>maxSources</code> reads «Leser høyst 6
                 utdrag»), with the technical values (steps, strategy, technique id) under
                 «Detaljer». Oppsett has no Kildekrav section; «Når kildene ikke dekker» is set under
-                Avansert › Teknikk with the strategy's other settings.
+                Avansert › Teknikk with the strategy's other settings. The Teknikk card's chips
+                («Spørsmål → Svar») open «Brukeren sender» and «Resultat» in the card; Modell's
+                «Detaljer» has «Reservemodell» with «Endre», and a service whose variants use
+                different models gets one line pointing to Avansert › Varianter. The Teknikk card
+                names the technique by its recipe title in the reader's language («Svar kort med
+                kilder»), and has one «Bytt teknikk» that opens the technique chooser on the page;
+                where the chooser cannot bind the service, the same button goes to Katalog.
+              </li>
+              <li>
+                Oppsett has Kunnskap (document collections) and Verktøy (platform and integration
+                tools) as two sections, each with its own «Legg til fra Katalog». Instruksjoner
+                shows the service's own text right under the lead, with the technique's built-in
+                instruction folded away under «Kommer i tillegg til standardinstruksen».
+              </li>
+              <li>
+                Choosing a technique («Bytt teknikk» or Katalog) keeps the owner's own instructions
+                and leaves Formål for the publish step. A prompt file is never joined with other
+                text: when the service also has language text, the file becomes the technique's
+                service instructions and the language text stays per language.
+              </li>
+              <li>
+                When the agent asks for several searches or reads in one round, they run at once (at
+                most four), and their steps come in the order the agent asked for them. With the
+                context policy «Tøm brukte svar» (<code>ledger@1</code>), a read the agent has
+                already done is not read again, and its step says so.
               </li>
             </ul>
           </div>

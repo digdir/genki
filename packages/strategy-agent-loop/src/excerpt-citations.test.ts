@@ -9,7 +9,12 @@ import {
   retrieval,
   run,
 } from './harness.test-utils.js';
-import { buildCitationIndex, dropUnknownMarkers, numberByExcerpt } from './citations.js';
+import {
+  buildCitationIndex,
+  dropUnknownMarkers,
+  numberByExcerpt,
+  numberByPublished,
+} from './citations.js';
 import type { AgentLoopRuntimeConfig } from './index.js';
 
 const store = new Map([
@@ -128,7 +133,12 @@ describe('citing excerpts, not documents', () => {
       citations: [{ index: 1, chunkId: 'c2', document: 'd1' }],
       citeBy: 'excerpt',
     });
-    expect(out.notices).toContainEqual({ stage: 'citations', action: 'backfill', adopted: true });
+    expect(out.notices).toContainEqual({
+      stage: 'citations',
+      action: 'backfill',
+      adopted: true,
+      refusal: false,
+    });
   });
 
   it('keeps a bracketed year and every marker that leads to an excerpt', () => {
@@ -136,6 +146,21 @@ describe('citing excerpts, not documents', () => {
 
     expect(dropUnknownMarkers('Tall for [2023] [1], [3] og [2].', index)).toBe(
       'Tall for [2023] [1], og [2].',
+    );
+  });
+
+  it('keeps a Markdown link whole when it drops and renumbers markers', () => {
+    const text =
+      'Vedtaket gjelder fra mars [2], se [1](https://example.no/b) og [3](https://example.no/c).';
+    const published = [chunk(2)];
+
+    expect(dropUnknownMarkers(text, buildCitationIndex(['c1', 'c2']))).toBe(text);
+    expect(
+      numberByPublished(text, [{ index: 2, chunkId: 'c2' }], published, (id) =>
+        published.find((c) => c.chunkId === id),
+      ).text,
+    ).toBe(
+      'Vedtaket gjelder fra mars [1], se [1](https://example.no/b) og [3](https://example.no/c).',
     );
   });
 
@@ -189,12 +214,12 @@ describe('the sources published under an answer', () => {
   it('publishes only the cited excerpts, in footnote order, when citing excerpts', async () => {
     const out = await readFive('Avsnitt fire [4]. Avsnitt to [2].', byExcerpt);
 
-    expect(out.text).toBe('Avsnitt fire [4]. Avsnitt to [2].');
+    expect(out.text).toBe('Avsnitt fire [1]. Avsnitt to [2].');
     expect(out.meta?.citations).toEqual([
+      { index: 1, chunkId: 'c4', document: 'd1' },
       { index: 2, chunkId: 'c2', document: 'd1' },
-      { index: 4, chunkId: 'c4', document: 'd1' },
     ]);
-    expect(out.sources.map((s) => s.chunkId)).toEqual(['c2', 'c4']);
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c4', 'c2']);
   });
 
   it('publishes every chunk read from a cited document when citing documents', async () => {

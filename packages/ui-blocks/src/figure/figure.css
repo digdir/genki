@@ -3,6 +3,7 @@
 
 @layer genai.components {
   .uib-figure {
+    --dsc-card-border-radius: var(--genai-figure-border-radius, var(--ds-border-radius-xl));
     margin-inline: 0;
     margin-block: 0 var(--genai-figure-spacing, var(--ds-size-4));
   }
@@ -45,7 +46,13 @@
     color: var(--genai-figure-subtle-color, var(--ds-color-text-subtle));
   }
   .uib-figure-views {
+    --dsc-togglegroup-border-radius: var(--genai-figure-views-radius, var(--ds-border-radius-xl));
     align-self: center;
+  }
+  /* The card's and the large format's buttons in the card's corner. */
+  .uib-figure .ds-button,
+  .uib-figure-dialog .ds-button {
+    --dsc-button-border-radius: var(--genai-figure-button-radius, var(--ds-border-radius-xl));
   }
   .uib-figure-body {
     display: flex;
@@ -64,7 +71,7 @@
     gap: var(--genai-figure-tree-gap, var(--ds-size-2));
     padding: var(--genai-figure-tree-padding-block, var(--ds-size-4))
       var(--genai-figure-tree-padding-inline, var(--ds-size-5));
-    border-radius: var(--genai-figure-tree-border-radius, var(--ds-border-radius-md));
+    border-radius: var(--genai-figure-tree-border-radius, var(--ds-border-radius-xl));
     background: var(--genai-figure-tree-background, var(--ds-color-background-tinted));
   }
   .uib-figure-canvas .uib-figure-tree {
@@ -183,11 +190,17 @@
 
   /* ds-ok: the large format is 1080 px wide, wider than the dialog's own maximum. */
   .uib-figure-dialog {
-    margin: auto;
     --dsc-dialog-max-width: min(
       var(--genai-figure-dialog-width, 1080px),
       calc(100% - var(--genai-figure-dialog-margin, 64px))
     );
+  }
+  .ds-dialog.uib-figure-dialog[open] {
+    margin: auto;
+  }
+  /* The dialog draws its corner from lg, square where it fills the screen: lg is ours here. */
+  .uib-figure-dialog {
+    --ds-border-radius-lg: var(--genai-figure-dialog-radius, var(--ds-border-radius-xl));
   }
   .uib-figure-big-head {
     display: flex;
@@ -210,7 +223,7 @@
     padding: var(--genai-figure-canvas-padding, var(--ds-size-6));
     border: var(--genai-figure-line-width, var(--ds-border-width-default)) solid
       var(--genai-figure-canvas-border-color, var(--ds-color-border-subtle));
-    border-radius: var(--genai-figure-canvas-border-radius, var(--ds-border-radius-lg));
+    border-radius: var(--genai-figure-canvas-border-radius, var(--ds-border-radius-xl));
     background: var(--genai-figure-canvas-background, var(--ds-color-background-default));
   }
   .uib-figure-canvas .uib-figure-bars {

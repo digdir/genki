@@ -63,6 +63,11 @@ const Form = ({
   const set = (change: Partial<DemoSettings>) => setDraft((d) => ({ ...d, ...change }));
   const number = (value: string) => (value === '' ? 0 : Number(value));
   const tenantInvalid = draft.tenant !== null && !/^\d{9}$/.test(draft.tenant);
+  const tenantError = !tenantInvalid
+    ? undefined
+    : /\D/.test(draft.tenant ?? '')
+      ? t('demos.settingsTenantDigitsOnly')
+      : t('demos.settingsTenantLength', { count: draft.tenant?.length ?? 0 });
   const dirty = JSON.stringify(draft) !== JSON.stringify(settingsOf(view));
   return (
     <>
@@ -114,8 +119,8 @@ const Form = ({
             description={t('demos.settingsTenantHelp')}
             inputMode="numeric"
             value={draft.tenant ?? ''}
-            error={tenantInvalid ? t('demos.settingsTenantHelp') : undefined}
-            onChange={(e) => set({ tenant: e.target.value.trim() || null })}
+            error={tenantError}
+            onChange={(e) => set({ tenant: e.target.value.replace(/\s/g, '') || null })}
           />
           <Textfield
             label={t('demos.settingsLogin')}

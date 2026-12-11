@@ -1,6 +1,6 @@
-import { Button, Tag, Textarea } from '@digdir/designsystemet-react';
+import { Button, Skeleton, Tag, Textarea } from '@digdir/designsystemet-react';
 import { ArrowUpIcon, SparklesIcon } from '@navikt/aksel-icons';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { AssistantProposal } from '../../api/assistant';
 import { Icon } from '../../components/Icon';
 import {
@@ -8,7 +8,7 @@ import {
   asServiceDefinition,
   type ServiceDefinition,
 } from '../../data/service-definition';
-import { sharedInstructionsOf, withSharedInstructions } from '../../data/service-languages';
+import { ownInstructionsOf, withOwnInstructions } from '../../data/service-languages';
 import { useT } from '../../i18n';
 import { Questions } from '../services/assistant/cards';
 import { proposalKey, type TurnEntry } from '../services/assistant/useAssistant';
@@ -39,6 +39,26 @@ const DiffRows = ({ rows, label }: { rows: ProposalRow[]; label: string }) => (
   </div>
 );
 
+const More = ({ thinking }: { thinking: boolean }) => {
+  const t = useT();
+  return (
+    <>
+      {thinking ? (
+        <p className="v3-ask-waiting" role="status">
+          {t('v3Ask.thinking')}
+        </p>
+      ) : null}
+      <Skeleton className="v3-ask-more" variant="text" width={thinking ? '80%' : '40%'} />
+    </>
+  );
+};
+
+const Thinking = () => (
+  <div className="v3-ask-reply" aria-busy>
+    <More thinking />
+  </div>
+);
+
 const ProposalCard = ({
   title,
   rows,
@@ -50,6 +70,7 @@ const ProposalCard = ({
   reasons = [],
   note,
   failed,
+  onUndone,
 }: {
   title: string;
   rows: ProposalRow[];
@@ -61,10 +82,13 @@ const ProposalCard = ({
   reasons?: string[];
   note?: string | undefined;
   failed?: string | undefined;
+  onUndone?: () => void;
 }) => {
   const t = useT();
+  const { definition, replace } = useServiceV3();
   const { latest, running, run } = useProposalTrial(trial.id);
   const [applying, setApplying] = useState(false);
+  const [before, setBefore] = useState<ServiceDefinition>();
   const question = trial.question;
   const proposed = trial.proposed;
   return (
@@ -86,9 +110,24 @@ const ProposalCard = ({
       {failed ? <p className="v3-ask-note">{failed}</p> : null}
       <ProposalTrial answer={latest} />
       {decision ? (
-        <p className="v3-ask-decided" role="status">
-          {decision === 'applied' ? t('v3Ask.applied') : t('v3Ask.discarded')}
-        </p>
+        <div className="v3-ask-proposal-actions">
+          <p className="v3-ask-decided" role="status">
+            {decision === 'applied' ? t('v3Ask.applied') : t('v3Ask.discarded')}
+          </p>
+          {decision === 'applied' && before && onUndone ? (
+            <Button
+              variant="tertiary"
+              data-size="sm"
+              onClick={() => {
+                replace(before);
+                setBefore(undefined);
+                onUndone();
+              }}
+            >
+              {t('v3Ask.undo')}
+            </Button>
+          ) : null}
+        </div>
       ) : (
         <div className="v3-ask-proposal-actions">
           {canApply ? (
@@ -97,6 +136,7 @@ const ProposalCard = ({
               aria-disabled={applying || undefined}
               onClick={() => {
                 if (applying) return;
+                setBefore(definition);
                 setApplying(true);
                 void Promise.resolve(onApply()).finally(() => setApplying(false));
               }}
@@ -146,8 +186,14 @@ export const AskPane = () => {
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (rail.askTopic) input.current?.focus();
+    input.current?.focus({ preventScroll: true });
   }, [rail.askTopic]);
+  useLayoutEffect(() => {
+    const box = input.current;
+    if (!box) return;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+  }, [text]);
   const scope = `${tenant}/${id}`;
   const decisions = useSyncExternalStore(askDecisions.subscribe, () => askDecisions.read(scope));
   const entries = Object.values(assistant.entries).sort((a, b) => order(a.id) - order(b.id));
@@ -155,13 +201,14 @@ export const AskPane = () => {
   const busy = assistant.pending || assistant.streaming;
   const improveLabel = t('v3Ask.improve');
 
+  const last = entries.at(-1);
   useEffect(() => {
     scrollRailToEnd(end.current);
-  }, [entries.length, improve.status]);
+  }, [entries.length, improve.status, last?.streaming, last?.proposals.length]);
 
   const startImprove = () => {
     if (!readOnly && improve.status === 'idle')
-      void assistant.startImprove(sharedInstructionsOf(definition.spec));
+      void assistant.startImprove(ownInstructionsOf(definition.spec));
   };
 
   const send = () => {
@@ -169,7 +216,12 @@ export const AskPane = () => {
     if (!message || busy || readOnly) return;
     setText('');
     if (message.toLowerCase() === improveLabel.toLowerCase()) startImprove();
-    else void assistant.send(message);
+    else
+      void assistant.send(
+        rail.askTopic ? `${t('v3Ask.topic', { topic: rail.askTopic })}\n\n${message}` : message,
+        undefined,
+        message,
+      );
   };
 
   const decide = (key: string, decision: AskDecision) => askDecisions.set(scope, key, decision);
@@ -208,6 +260,7 @@ export const AskPane = () => {
           highlight(diff?.field ?? proposal.section ?? 'instructions');
         }}
         onDiscard={() => decide(key, 'discarded')}
+        onUndone={() => askDecisions.unset(scope, key)}
         reasons={
           diff && proposal.detail && proposal.detail !== proposal.title ? [proposal.detail] : []
         }
@@ -222,7 +275,7 @@ export const AskPane = () => {
   };
 
   const improveCard = () => {
-    if (improve.status === 'busy') return <p className="v3-ask-waiting">{t('v3Ask.thinking')}</p>;
+    if (improve.status === 'busy') return <Thinking />;
     if (improve.status !== 'open' && improve.status !== 'applied') return null;
     const after = improve.data.after;
     return (
@@ -233,15 +286,16 @@ export const AskPane = () => {
         decision={improve.status === 'applied' ? 'applied' : undefined}
         canApply={!readOnly}
         onApply={() => {
-          patch((current) => withSharedInstructions(current.spec, after));
+          patch((current) => withOwnInstructions(current.spec, after));
           assistant.setImprove({ ...improve, status: 'applied' });
           highlight('instructions');
         }}
         onDiscard={() => assistant.setImprove({ status: 'idle' })}
+        onUndone={() => assistant.setImprove({ ...improve, status: 'open' })}
         trial={{
           id: `improve:${after}`,
           question: readOnly ? undefined : tryQuestion,
-          proposed: applySpec(definition, (d) => withSharedInstructions(d.spec, after)),
+          proposed: applySpec(definition, (d) => withOwnInstructions(d.spec, after)),
         }}
       />
     );
@@ -266,18 +320,17 @@ export const AskPane = () => {
           <div key={entry.id} className="v3-ask-turn">
             {entry.message ? <p className="v3-ask-you">{entry.message}</p> : null}
             {entry.text || entry.streaming ? (
-              <div className="v3-ask-reply">
-                {entry.text ? (
-                  entry.text.split('\n\n').map((part, i) => <p key={i}>{part}</p>)
-                ) : (
-                  <p className="v3-ask-waiting">{t('v3Ask.thinking')}</p>
-                )}
+              <div className="v3-ask-reply" aria-busy={entry.streaming || undefined}>
+                {entry.text
+                  .split('\n\n')
+                  .flatMap((part, i) => (part ? [<p key={i}>{part}</p>] : []))}
+                {entry.streaming ? <More thinking={!entry.text} /> : null}
               </div>
             ) : null}
             {entry.questions.length && !entry.streaming && !readOnly ? (
               <Questions entry={entry} onSend={(answers) => assistant.answer(entry, answers)} />
             ) : null}
-            {entry.streaming ? null : entry.proposals.map((p) => proposalCard(entry, p))}
+            {entry.proposals.map((p) => proposalCard(entry, p))}
             {entry.rejected.map((r) => (
               <p key={`${r.code}-${r.attempted}`} className="v3-ask-note">
                 {t('v3Ask.rejected', { what: r.attempted, reason: r.reason })}
@@ -317,7 +370,7 @@ export const AskPane = () => {
           <Textarea
             ref={input}
             data-size="sm"
-            rows={1}
+            rows={3}
             aria-label={t('v3Ask.composerLabel')}
             placeholder={rail.askQuestion ?? t('v3Ask.composer')}
             value={text}

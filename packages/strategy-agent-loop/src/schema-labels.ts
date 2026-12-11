@@ -22,6 +22,10 @@ const nb = {
     label: 'Lengste tid (sekunder)',
     help: 'Når tiden er brukt, svarer agenten med det den har lest. Ikke satt gir ingen tidsgrense.',
   },
+  'budget.answerSeconds': {
+    label: 'Tid satt av til svaret (sekunder)',
+    help: 'Trekkes fra den lengste tiden. Når tiden er brukt, hoppes fotnoter og kontroll over. Ikke satt gir ingen egen tid.',
+  },
   maxIterations: {
     label: 'Flest runder',
     help: 'Den siste runden er alltid et svar uten verktøy.',
@@ -29,10 +33,45 @@ const nb = {
   temperature: { label: 'Temperatur mens agenten jobber' },
   synthesisTemperature: { label: 'Temperatur for svaret' },
   synthesisMaxTokens: { label: 'Lengste svar (tokens)' },
+  maxOutputTokens: { label: 'Lengste svar per rolle (tokens)' },
+  'maxOutputTokens.agent': { label: 'Agentens runder' },
+  'maxOutputTokens.writer': { label: 'Svaret' },
+  'maxOutputTokens.judge': { label: 'Egenvurderingen' },
+  'maxOutputTokens.verifier': { label: 'Kontrollen til slutt' },
+  effort: {
+    label: 'Tenkning i agentens runder',
+    help: 'Tenkningen teller med i lengden. Ikke satt gir ingen tenkning.',
+    values: { low: 'Lite', medium: 'Middels', high: 'Mye' },
+  },
+  continueCutAnswers: {
+    label: 'Fortsett et svar som ble kuttet',
+    help: 'Et svar som når lengdegrensen, bes én gang om å fortsette der det stoppet.',
+  },
   evaluatorTemperature: { label: 'Temperatur for egenvurderingen' },
   noToolCallRetry: {
     label: 'Krev søk før svar',
     help: 'Svarer modellen på et spørsmål uten å søke, bes den søke inntil to ganger. Gjør den det ikke, blir svaret at kildene ikke dekker spørsmålet. Et oppfølgingsspørsmål kan bygge på samtalen og slipper gjennom etter det. Hilsener og spørsmål om hva tjenesten kan hjelpe med besvares som vanlig.',
+  },
+  readBeforeDecline: {
+    label: 'Les før avslag',
+    help: 'Avslår agenten uten å ha lest noe, bes den lese de beste treffene først.',
+  },
+  declineNote: {
+    label: 'Tillegg til avslaget',
+    help: 'Legges etter svaret når kildene ikke dekker spørsmålet.',
+  },
+  'declineNote.searched': { label: 'Hva det ble søkt etter', help: '{queries} blir søkene.' },
+  'declineNote.closest': {
+    label: 'Det nærmeste som finnes',
+    help: '{documents} blir dokumentene som ble lest.',
+  },
+  gapCitations: {
+    label: 'Kildehenvisninger der de mangler',
+    values: {
+      writer: 'Med svarmodellen',
+      judge: 'Med modellen for egenvurdering',
+      pages: 'Bare ut fra sidetall',
+    },
   },
   noAnswerText: {
     label: 'Svar når kildene ikke dekker spørsmålet',
@@ -62,6 +101,11 @@ const nb = {
   'search.autoReadTopK': { label: 'Dokumenter som leses automatisk' },
   'search.displayLimit': { label: 'Dokumenter som vises til modellen per side' },
   'search.snippets': { label: 'Vis utdrag i treffene' },
+  context: {
+    label: 'Kontekst',
+    help: 'Tøm brukte svar fjerner teksten fra tidligere lesinger når den blir lang, beholder kilde og et kort notat, og leser ikke det samme igjen.',
+    values: { 'keep-all': 'Behold alt', ledger: 'Tøm brukte svar' },
+  },
   ablate: {
     label: 'Steg som slås av',
     help: 'Bare for testing av kvalitet.',
@@ -90,6 +134,22 @@ const nb = {
     label: 'Stopperegel',
     values: { 'model-answers': 'Når modellen svarer', 'plan-covered': 'Når planen har kilder' },
   },
+  vocabulary: {
+    label: 'Fagord i spørsmålene',
+    help: 'Ord agenten kjenner igjen i spørsmål for å søke og vurdere kildene bedre.',
+  },
+  'vocabulary.metrics': { label: 'Måltall' },
+  'vocabulary.documentFamilies': { label: 'Dokumenttyper' },
+  'vocabulary.documentFamilies.terms': { label: 'Ord for dokumenttypen' },
+  'vocabulary.countedFamily': { label: 'Dokumenttype for tall i et år' },
+  'vocabulary.datedTerms': { label: 'Søkeord når spørsmålet har et år' },
+  'vocabulary.organisations': { label: 'Virksomheter' },
+  'vocabulary.wholeOrganisationTerms': { label: 'Ord for hele virksomheten' },
+  'vocabulary.qualifiers': { label: 'Ord som presiserer et måltall' },
+  'vocabulary.norwegianWords': { label: 'Ord som viser at spørsmålet er norsk' },
+  'vocabulary.expansions': { label: 'Utvidelser av søk' },
+  'vocabulary.expansions.term': { label: 'Ord' },
+  'vocabulary.expansions.alternatives': { label: 'Søk også etter' },
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
@@ -114,6 +174,10 @@ const en: Record<keyof typeof nb, LabelText> = {
     label: 'Longest time (seconds)',
     help: 'When the time is used up, the agent answers from what it has read. Not set means no time limit.',
   },
+  'budget.answerSeconds': {
+    label: 'Time kept for the answer (seconds)',
+    help: 'Taken from the longest time. When the time is used up, footnotes and the check are skipped. Not set keeps no time apart.',
+  },
   maxIterations: {
     label: 'Most rounds',
     help: 'The last round is always an answer without tools.',
@@ -121,10 +185,48 @@ const en: Record<keyof typeof nb, LabelText> = {
   temperature: { label: 'Temperature while the agent works' },
   synthesisTemperature: { label: 'Temperature for the answer' },
   synthesisMaxTokens: { label: 'Longest answer (tokens)' },
+  maxOutputTokens: { label: 'Longest reply per role (tokens)' },
+  'maxOutputTokens.agent': { label: "The agent's rounds" },
+  'maxOutputTokens.writer': { label: 'The answer' },
+  'maxOutputTokens.judge': { label: 'The self-check' },
+  'maxOutputTokens.verifier': { label: 'The final check' },
+  effort: {
+    label: "Thinking in the agent's rounds",
+    help: 'Thinking counts towards the length. Not set means no thinking.',
+    values: { low: 'Little', medium: 'Medium', high: 'A lot' },
+  },
+  continueCutAnswers: {
+    label: 'Continue an answer that was cut',
+    help: 'An answer that reaches the length limit is asked once to continue where it stopped.',
+  },
   evaluatorTemperature: { label: 'Temperature for the self-check' },
   noToolCallRetry: {
     label: 'Require a search before answering',
     help: 'When the model answers a question without searching, it is asked to search, up to twice. If it still does not, the answer is that the sources do not cover the question. A follow-up may rest on the conversation and passes after that. Greetings and questions about what the service can help with are answered as usual.',
+  },
+  readBeforeDecline: {
+    label: 'Read before declining',
+    help: 'When the agent declines without reading anything, it is asked to read the best hits first.',
+  },
+  declineNote: {
+    label: 'Added to a decline',
+    help: 'Comes after the answer when the sources do not cover the question.',
+  },
+  'declineNote.searched': {
+    label: 'What was searched for',
+    help: '{queries} becomes the searches.',
+  },
+  'declineNote.closest': {
+    label: 'The closest there is',
+    help: '{documents} becomes the documents that were read.',
+  },
+  gapCitations: {
+    label: 'Citations where they are missing',
+    values: {
+      writer: 'With the answer model',
+      judge: 'With the self-check model',
+      pages: 'From page numbers only',
+    },
   },
   noAnswerText: {
     label: 'Answer when the sources do not cover the question',
@@ -154,6 +256,11 @@ const en: Record<keyof typeof nb, LabelText> = {
   'search.autoReadTopK': { label: 'Documents read automatically' },
   'search.displayLimit': { label: 'Documents shown to the model per page' },
   'search.snippets': { label: 'Show excerpts in the results' },
+  context: {
+    label: 'Context',
+    help: 'Clear used results removes the text of earlier reads once it grows long, keeps the source and a short note, and does not read the same again.',
+    values: { 'keep-all': 'Keep everything', ledger: 'Clear used results' },
+  },
   ablate: {
     label: 'Steps turned off',
     help: 'Only for quality testing.',
@@ -185,6 +292,22 @@ const en: Record<keyof typeof nb, LabelText> = {
       'plan-covered': 'When the plan has sources',
     },
   },
+  vocabulary: {
+    label: 'Domain words in the questions',
+    help: 'Words the agent recognises in questions to search and judge the sources better.',
+  },
+  'vocabulary.metrics': { label: 'Metrics' },
+  'vocabulary.documentFamilies': { label: 'Document types' },
+  'vocabulary.documentFamilies.terms': { label: 'Words for the document type' },
+  'vocabulary.countedFamily': { label: 'Document type for figures in a year' },
+  'vocabulary.datedTerms': { label: 'Search words when the question has a year' },
+  'vocabulary.organisations': { label: 'Organisations' },
+  'vocabulary.wholeOrganisationTerms': { label: 'Words for the whole organisation' },
+  'vocabulary.qualifiers': { label: 'Words that narrow a metric' },
+  'vocabulary.norwegianWords': { label: 'Words that show the question is Norwegian' },
+  'vocabulary.expansions': { label: 'Search expansions' },
+  'vocabulary.expansions.term': { label: 'Word' },
+  'vocabulary.expansions.alternatives': { label: 'Also search for' },
 };
 
 export const agentLoopSchemaLabels: SchemaLabels = {
@@ -195,8 +318,15 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     generationPrompt: { 'x-widget': 'prompt', 'x-advanced': true },
     budget: { 'x-advanced': true },
     search: { 'x-advanced': true },
+    context: { 'x-advanced': true },
     ablate: { 'x-advanced': true, 'x-operator': true },
     evaluatorTemperature: { 'x-advanced': true },
+    maxOutputTokens: { 'x-advanced': true },
+    effort: { 'x-advanced': true },
+    continueCutAnswers: { 'x-advanced': true },
+    readBeforeDecline: { 'x-advanced': true },
+    declineNote: { 'x-advanced': true },
+    gapCitations: { 'x-advanced': true },
     noToolCallRetry: { 'x-advanced': true },
     citeBy: { 'x-advanced': true },
     sources: { 'x-advanced': true },
@@ -204,6 +334,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     abstain: { 'x-advanced': true },
     stopRule: { 'x-advanced': true },
     strictAnswers: { 'x-advanced': true },
+    vocabulary: { 'x-advanced': true },
   },
   titles: { 'agent-loop': { nb: 'Agent (søker selv)', en: 'Agent (searches by itself)' } },
 };

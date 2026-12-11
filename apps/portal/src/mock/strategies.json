@@ -77,13 +77,13 @@
             "maxTokens",
             "reasoning"
           ],
+          "tools": [],
+          "instructions": "instructions",
           "models": [
             {
               "use": "primary"
             }
-          ],
-          "tools": [],
-          "instructions": "instructions"
+          ]
         },
         {
           "id": "guardrails",
@@ -211,12 +211,18 @@
             "budget.readChars",
             "budget.chunksPerRead",
             "budget.seconds",
+            "budget.answerSeconds",
+            "maxOutputTokens.agent",
+            "effort",
             "search.titleOverlapWeight",
             "search.strategyQuota",
             "search.autoReadTopK",
             "search.displayLimit",
             "search.snippets",
+            "vocabulary",
+            "context",
             "noToolCallRetry",
+            "readBeforeDecline",
             "stopRule"
           ],
           "instructions": "promptSections.reasoning",
@@ -241,6 +247,8 @@
           "settings": [
             "promptSections.gate",
             "evaluatorTemperature",
+            "maxOutputTokens.judge",
+            "maxOutputTokens.verifier",
             "ablate",
             "verification",
             "abstain.partial"
@@ -272,12 +280,16 @@
             "generationPrompt",
             "synthesisTemperature",
             "synthesisMaxTokens",
+            "maxOutputTokens.writer",
+            "continueCutAnswers",
             "instructionsInAnswer",
             "languageInstructions",
             "citeBy",
             "sources",
             "strictAnswers",
-            "noAnswerText"
+            "noAnswerText",
+            "declineNote",
+            "gapCitations"
           ],
           "instructions": "generationPrompt",
           "models": [
@@ -419,13 +431,13 @@
             "en": "One search in the document collections with the question."
           },
           "settings": ["topK"],
+          "tools": [],
           "models": [
             {
               "use": "planner",
               "fallback": "primary"
             }
-          ],
-          "tools": []
+          ]
         },
         {
           "id": "rank",
@@ -458,14 +470,14 @@
             "synthesisTemperature",
             "synthesisMaxTokens"
           ],
+          "tools": [],
+          "instructions": "generationPrompt",
           "models": [
             {
               "use": "synthesis",
               "fallback": "primary"
             }
-          ],
-          "tools": [],
-          "instructions": "generationPrompt"
+          ]
         }
       ],
       "newConfig": {},
@@ -475,8 +487,8 @@
       },
       "defaultInstructions": {
         "text": {
-          "nb": "You are a helpful assistant. The date this conversation was created at is {date} (Norwegian time).",
-          "en": "You are a helpful assistant. The date this conversation was created at is {date} (Norwegian time)."
+          "nb": "Answer the question from the sources you are given. The date this conversation was created at is {date} (Norwegian time).",
+          "en": "Answer the question from the sources you are given. The date this conversation was created at is {date} (Norwegian time)."
         },
         "note": {
           "nb": "Ved kjøring blir {date} dagens dato, og plattformen legger til arbeidsinstruksene tjenesten har. Spørsmålet og treffene sendes i en egen melding.",

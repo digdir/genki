@@ -149,7 +149,9 @@
                 the house style and the answer language, so the organisation's text comes last and
                 wins. remote-agent does not get it. It adds no model call. The service's input
                 checks read the goal with the question, and its personal-data rule masks the goal as
-                it masks the question.
+                it masks the question. A goal with an ID number, a phone number, an email address or
+                an account number is refused when it is saved (<code>goal_has_personal_data</code>),
+                so a service that refuses personal data cannot refuse every question in the project.
               </li>
               <li>
                 A thread is in at most one project, of its own owner. With «Prosjekter» on, a thread
@@ -195,7 +197,7 @@
                 «Last opp» on the project's page, where each shows «Leses», «Klar», or the intake's
                 reason it was refused. A file removed while it uploads is deleted once genki has it.
                 The note on a new project, «Legg i prosjekt» and the delete warning name the
-                documents too. PDF, Word, text and Markdown of at most 10 MB, the intake's own
+                documents too. PDF, Word, HTML, text and Markdown of at most 10 MB, the intake's own
                 limit.
               </li>
               <li>
@@ -204,6 +206,17 @@
                 and never by the file name. A thread outside the project, another person's turn and
                 an API key never reach them: the server gives a turn the project only after it found
                 the thread's project owned by the caller.
+              </li>
+              <li>
+                An agent-loop service tells the model which files the project has: its service card
+                lists the project's documents as the source <code>project</code> and «Dine
+                dokumenter» as <code>own</code>, by file name, at most 30 each, beside each dataset
+                with the first sentence of its description. The model can search only some of them
+                with <code>sources</code>, such as only the project's files for «hva står i
+                fakturaen?». The model reads a project excerpt under its file name and may name the
+                file in the answer; the answer's sources, the run's steps and the audit still say
+                «Eget dokument». A turn whose card names a file is hidden from operators as if it
+                had read one (genki#1528).
               </li>
               <li>
                 They are kept documents with the project (ADR 0077): stored at
@@ -218,11 +231,11 @@
                 technique searches (not single-call or remote-agent) and the environment keeps
                 documents: the service's interface then says
                 <code>projectDocuments</code> with the size limit (genki#1374). A service owner
-                turns them on with «Dokumenter i prosjekter» under «Valg for Samtale» in Utforming
-                or in Oppsett's «Flere innstillinger», which writes
-                <code>uploads.projectDocuments</code>. A definition without that field follows
-                <code>uploads.kept</code>, as before. With «Brukernes egne dokumenter» off, a
-                project's documents are still searched in its threads, and the person's own are not.
+                turns them on with «Dokumenter i prosjekter» under «Valg for Samtale» in Utforming,
+                which writes <code>uploads.projectDocuments</code>. A definition without that field
+                follows <code>uploads.kept</code>, as before. With «Brukernes egne dokumenter» off,
+                a project's documents are still searched in its threads, and the person's own are
+                not.
               </li>
             </ul>
           </div>
@@ -593,6 +606,10 @@
           <div class="wide open-questions">
             <h2>Open questions</h2>
             <ul>
+              <li>
+                rag-single-shot does not list the project's files to the model yet, and no technique
+                can search one named file: both wait for a later issue, not filed yet.
+              </li>
               <li>Does the goal win over «Om deg» once «Om deg» reaches the model?</li>
               <li>
                 Open in the left panel board: should «Tråder» stay the panel's heading now that it

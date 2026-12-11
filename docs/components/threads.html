@@ -102,9 +102,14 @@
                 «Ny tråd» across the panel, a plus before its words, in a row of its own that stays
                 in view while the list scrolls under it, a row reached by keyboard stopping below
                 it. A row's «…» stands over the row's end on hover or focus, and always beside it
-                where nothing can hover. A cut title's box opens down over the row, at its width,
-                and moves up as far as it must to stay inside the box the list scrolls in, so it
-                never covers what is pinned under the list, such as the reader at the panel's foot.
+                where nothing can hover. A cut title's box opens beside the row, level with its top,
+                outside the list and over the edge of what stands beside it, so it covers no row and
+                every row can still be clicked. It is at most
+                <code>--genai-threads-overlay-max-inline-size</code> wide, and no wider than the
+                window has room for; from a row near the window's foot it moves up. With less room
+                beside the list than a row is wide, as in the shell's drawer, there is no box, since
+                it could only cover other rows: the title stays cut, and the link is still named by
+                the whole title.
               </li>
             </ul>
             <h2>What it does</h2>
@@ -117,8 +122,10 @@
               <li>
                 One line per title, cut with «…» where the row ends, not after the last whole word;
                 in <code>nav</code> a host's <code>--genai-threads-title-lines</code> of 2 or more
-                wraps it to that many lines instead. A cut title shows the whole row in a box on
-                hover or focus (WCAG 1.4.13). The link's name is the title alone.
+                wraps it to that many lines instead. A cut title shows the row in a box on hover or
+                focus (WCAG 1.4.13), its title cut with «…» after
+                <code>--genai-threads-overlay-title-lines</code>, four by default, so a long title
+                cannot cover the list. The link's name is the title alone.
               </li>
               <li>
                 A thread with <code>done</code> set shows a small «Ferdig» tag beside its date, if
@@ -224,6 +231,15 @@
                   <td>gap between «Lagre» and «Avbryt», and in the delete dialog</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-threads-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    the corners of Designsystemet's buttons in the block: «Ny tråd» outside
+                    <code>nav</code>, «Vis filtre», «Prøv igjen», «…», its menu, renaming and
+                    deleting
+                  </td>
+                </tr>
+                <tr>
                   <td><code>--genai-threads-current-background</code></td>
                   <td>
                     <code>--ds-color-surface-active</code>;
@@ -245,9 +261,22 @@
                   <td>the open thread's title</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-threads-dialog-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the dialog that asks before a thread is deleted</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-threads-field-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of the search and the field for a thread's new name</td>
+                </tr>
+                <tr>
                   <td><code>--genai-threads-focus-color</code></td>
                   <td><code>--ds-color-focus-outer</code></td>
-                  <td>the focus ring on the whole-title box</td>
+                  <td>
+                    the focus ring on the whole-title box over a row; none in <em>nav</em>, where
+                    the row's own ring shows
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-threads-focus-width</code></td>
@@ -327,9 +356,14 @@
                   </td>
                 </tr>
                 <tr>
+                  <td><code>--genai-threads-menu-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>the corners of a thread's menu</td>
+                </tr>
+                <tr>
                   <td><code>--genai-threads-menu-size</code></td>
                   <td><code>--ds-size-8</code></td>
-                  <td>a row's «…», and the room a cut title's box keeps for it (<em>nav</em>)</td>
+                  <td>a row's «…» (<em>nav</em>)</td>
                 </tr>
                 <tr>
                   <td><code>--genai-threads-meta-color</code></td>
@@ -395,6 +429,14 @@
                   <td>space the box keeps from the window's edge</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-threads-overlay-max-inline-size</code></td>
+                  <td>45ch</td>
+                  <td>
+                    the widest the box beside a row gets, so its title wraps to a readable line
+                    (<em>nav</em>)
+                  </td>
+                </tr>
+                <tr>
                   <td><code>--genai-threads-overlay-padding-block</code></td>
                   <td><code>--ds-size-1</code></td>
                   <td>the box's padding above and below</td>
@@ -408,6 +450,11 @@
                   <td><code>--genai-threads-overlay-shadow</code></td>
                   <td><code>--ds-shadow-md</code></td>
                   <td>the box's shadow</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-threads-overlay-title-lines</code></td>
+                  <td>4</td>
+                  <td>the lines the box's title takes before «…»</td>
                 </tr>
                 <tr>
                   <td><code>--genai-threads-rename-gap</code></td>
@@ -534,6 +581,16 @@
                 Don't put «Kilder» and «Tråder» side by side, for example in a tab selector. The
                 filter belongs to one thread and shows the documents for it.
               </li>
+              <li>
+                A title is the question's first line, at most 60 characters, as genki names a
+                thread. Whole questions as titles made the hover box tens of lines tall, over the
+                rows the reader was moving to (kunnskapsassistenten #289).
+              </li>
+              <li>
+                A box opened down over the rows under it took their clicks: a click where the next
+                row stood opened the hovered thread instead, which made it hard to switch threads
+                (kunnskapsassistenten #289). Beside the list it covers no row.
+              </li>
               <li>No counter for the number of threads.</li>
               <li>
                 Collapsed, the primary sidebar shows only the show button, «Ny tråd» and «Tråder».
@@ -551,6 +608,16 @@
               <li>
                 Should the list sort by the last answer rather than the start? That needs a time of
                 the last change on <code>Conversation</code>.
+              </li>
+              <li>
+                Should a cut title's box open toward the inline start when the list stands at the
+                window's inline end? The assistant puts the list at the inline start, so today a
+                list at the other end shows no box.
+              </li>
+              <li>
+                While it is open, the box covers the panel's edge, its resize handle included, and
+                the column beside the list at the hovered row's height. Should it start past the
+                panel's edge, with a short delay to cross the gap?
               </li>
             </ul>
           </div>

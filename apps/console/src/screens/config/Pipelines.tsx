@@ -1,9 +1,17 @@
 import { Alert, Button, Heading, Paragraph, Tag, Textfield } from '@digdir/designsystemet-react';
-import { useRef, useState } from 'react';
+import { useLocale } from '@genai/i18n/react';
+import { useSchema } from '@genai/schema-forms';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
-import type { PipelineRun, ValidationProblem } from '../../types';
+import type {
+  IngestionBackend,
+  PipelineChunking,
+  PipelineRun,
+  ValidationProblem,
+} from '../../types';
+import { ChunkingPicker, strategyIncomplete } from './ChunkingPicker';
 import { ErrorState, Loading } from '../../states';
 import { PipelineRuns } from './PipelineRuns';
 import { Registry } from './Registry';
@@ -160,11 +168,28 @@ const PipelineDetail = ({ api, base, id }: { api: ApiClient; base: string; id: s
 
 export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
   const t = useT();
-  const [state, retry] = useAsync((signal) => api.configList(base, signal), [api, base]);
+  const { locale } = useLocale();
+  // In the person's language, so the reasons in chunking read as the rest of the screen.
+  const [state, retry] = useAsync(
+    async (signal) =>
+      (await api.getJson(base, signal, locale)) as {
+        backend?: IngestionBackend;
+        chunking?: PipelineChunking;
+      },
+    [api, base],
+  );
+  // A new language reads the reasons again, keeping the list and an open form on screen.
+  const shownIn = useRef(locale);
+  useEffect(() => {
+    if (shownIn.current === locale) return;
+    shownIn.current = locale;
+    retry();
+  }, [locale, retry]);
+  const strategies = useSchema(api.getJson, 'ChunkStrategy');
   if (state.status === 'loading')
     return <Loading label={t('config.loadingPipelines')} shape="list" onRetry={retry} />;
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
-  const backend = state.data.backend;
+  const { backend, chunking } = state.data;
   return (
     <section className="stack-sm" aria-label={t('config.ingestion')}>
       <Heading level={4} data-size="2xs">
@@ -189,6 +214,22 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
         template={pipelineTemplate}
         describe={(p) => String((p.spec as { name?: string }).name ?? '')}
         detail={(p) => <PipelineDetail api={api} base={base} id={p.id} />}
+        onChanged={retry}
+        fieldsIncomplete={(spec) =>
+          strategies.status === 'ready' && strategyIncomplete(strategies.data, spec)
+        }
+        fields={({ entry, newId, spec, readOnly, attempt, onChange }) => (
+          <ChunkingPicker
+            api={api}
+            facts={chunking}
+            spec={spec}
+            pipeline={entry?.id}
+            newId={newId}
+            readOnly={readOnly}
+            attempt={attempt}
+            onChange={onChange}
+          />
+        )}
       />
     </section>
   );

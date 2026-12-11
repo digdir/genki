@@ -1,10 +1,18 @@
-import { errorResult, type BuiltinTool, type ToolResult } from '@genai/port-tools';
+import {
+  errorResult,
+  type BuiltinTool,
+  type Localized,
+  type Source,
+  type ToolResult,
+} from '@genai/port-tools';
 import { z } from 'zod';
+import { both, lookupId, plainMarkdown, quoted, table } from './lookup-text.js';
 import { nlod } from './state-organisation-tool.js';
 import type {
   CaseHit,
   QuestionHit,
   StortingetCase,
+  StortingetFound,
   StortingetKind,
   StortingetQuestion,
   StortingetStore,
@@ -168,6 +176,210 @@ const questionView = (q: StortingetQuestion) => ({
   url: questionUrl(q.id),
 });
 
+const spanIn = (from: string, to: string, l: 'nb' | 'en') =>
+  from === to ? from : `${from} ${l === 'nb' ? 'til' : 'to'} ${to}`;
+
+/** The lookup source of a call (#758): what was looked up, as Markdown, with Stortinget's cite and credit. */
+const lookup = (
+  args: Input,
+  given: { title: Localized; text: Localized; cite: Localized; url: string },
+): Source => ({
+  id: lookupId('stortinget', args),
+  url: given.url,
+  lookup: {
+    source: stortingetSource,
+    title: given.title,
+    text: given.text,
+    cite: given.cite,
+    credit: {
+      text: { nb: stortingetCredit.nb, en: stortingetCredit.en },
+      licence: stortingetCredit.licence,
+      url: stortingetCredit.source,
+    },
+  },
+});
+
+const findSubject = (args: Input, l: 'nb' | 'en') =>
+  [
+    args.words ? quoted(args.words)[l] : undefined,
+    args.minister ? `${l === 'nb' ? 'statsråd' : 'minister'} ${args.minister}` : undefined,
+    args.asker ? `${l === 'nb' ? 'spurt av' : 'asked by'} ${args.asker}` : undefined,
+    args.committee ? `${l === 'nb' ? 'komité' : 'committee'} ${args.committee}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(', ') || everything(args.kind, l);
+
+const everything = (kind: Input['kind'], l: 'nb' | 'en') =>
+  kind === 'case'
+    ? l === 'nb'
+      ? 'alle saker'
+      : 'all cases'
+    : kind === 'question'
+      ? l === 'nb'
+        ? 'alle skriftlige spørsmål'
+        : 'all written questions'
+      : l === 'nb'
+        ? 'alle saker og spørsmål'
+        : 'all cases and questions';
+
+const counted = (label: string, total: number, shown: number, l: 'nb' | 'en') => {
+  const found = l === 'nb' ? `${total} treff` : `${total} ${total === 1 ? 'match' : 'matches'}`;
+  const newest =
+    total > shown
+      ? l === 'nb'
+        ? `, de nyeste ${shown} vises`
+        : `, the newest ${shown} shown`
+      : '';
+  return `**${label}:** ${found}${newest}`;
+};
+
+const findText = (
+  found: StortingetFound,
+  cases: ReturnType<typeof caseHit>[] | undefined,
+  questions: ReturnType<typeof questionHit>[] | undefined,
+  notStored: readonly string[],
+  l: 'nb' | 'en',
+) => {
+  const nb = l === 'nb';
+  const blocks: string[] = [];
+  if (found.cases && cases) {
+    blocks.push(counted(nb ? 'Saker' : 'Cases', found.cases.total, cases.length, l));
+    if (cases.length)
+      blocks.push(
+        table(
+          nb
+            ? ['Sesjon', 'Sak', 'Tittel', 'Komité', 'Status', 'Oppdatert']
+            : ['Session', 'Case', 'Title', 'Committee', 'Status', 'Updated'],
+          cases.map((c) => [
+            c.session,
+            String(c.id),
+            c.title,
+            c.committee ?? '',
+            caseStatus(c.done, l),
+            c.updated ?? '',
+          ]),
+        ),
+      );
+  }
+  if (found.questions && questions) {
+    blocks.push(
+      counted(
+        nb ? 'Skriftlige spørsmål' : 'Written questions',
+        found.questions.total,
+        questions.length,
+        l,
+      ),
+    );
+    if (questions.length)
+      blocks.push(
+        table(
+          nb
+            ? ['Sesjon', 'Nr.', 'Tittel', 'Spurt av', 'Til', 'Besvart']
+            : ['Session', 'No.', 'Title', 'Asked by', 'To', 'Answered'],
+          questions.map((q) => [
+            q.session,
+            String(q.number),
+            q.title,
+            q.asked_by ?? '',
+            q.to ?? '',
+            q.answered ?? '',
+          ]),
+        ),
+      );
+  }
+  if (notStored.length)
+    blocks.push(
+      nb ? `Ingen data for ${notStored.join(', ')}.` : `No data for ${notStored.join(', ')}.`,
+    );
+  return blocks.join('\n\n');
+};
+
+const caseStatus = (done: boolean, l: 'nb' | 'en') =>
+  done ? (l === 'nb' ? 'ferdigbehandlet' : 'done') : l === 'nb' ? 'til behandling' : 'in progress';
+
+/** Text with its paragraphs kept, each as plain text in Markdown. */
+const paragraphs = (text: string) =>
+  text
+    .split(/\n\s*\n|\n/)
+    .map(plainMarkdown)
+    .filter(Boolean)
+    .join('\n\n');
+
+const count = (n: number | undefined) => (n === undefined ? '' : String(n));
+
+/** Labelled fields as a Markdown list, «- **Komité:** …», each value as plain text; empty ones left out. */
+const fields = (rows: [string, string | null | undefined][]) =>
+  rows
+    .filter((row): row is [string, string] => !!row[1])
+    .map(([label, value]) => `- **${label}:** ${plainMarkdown(value)}`)
+    .join('\n');
+
+const caseText = (c: StortingetCase, l: 'nb' | 'en') => {
+  const nb = l === 'nb';
+  return [
+    `**${plainMarkdown(c.title)}**`,
+    fields([
+      [nb ? 'Sesjon' : 'Session', c.session],
+      [nb ? 'Referanse' : 'Reference', c.reference],
+      [nb ? 'Komité' : 'Committee', c.committee?.name],
+      ['Status', caseStatus(c.done, l)],
+      [nb ? 'Innstilling' : 'Recommendation', c.innstilling],
+      [nb ? 'Vedtak i kort form' : 'Decision in short', c.decisionSummary],
+      [nb ? 'Sist oppdatert' : 'Last updated', day(c.updated)],
+    ]),
+    c.votes.length ? `**${nb ? 'Voteringer' : 'Votes'}**` : undefined,
+    c.votes.length
+      ? table(
+          nb
+            ? ['Tema', 'Resultat', 'Dato', 'For', 'Mot', 'Fraværende']
+            : ['Topic', 'Result', 'Date', 'For', 'Against', 'Absent'],
+          c.votes.map((v) => [
+            v.topic,
+            v.result ??
+              (v.adopted ? (nb ? 'Vedtatt' : 'Adopted') : nb ? 'Ikke vedtatt' : 'Not adopted'),
+            day(v.at) ?? '',
+            count(v.for),
+            count(v.against),
+            count(v.absent),
+          ]),
+        )
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+};
+
+const questionText = (q: StortingetQuestion, l: 'nb' | 'en') => {
+  const nb = l === 'nb';
+  const answeredBy = [
+    q.answeredBy?.title,
+    q.onBehalfOf ? `${nb ? 'på vegne av' : 'on behalf of'} ${q.onBehalfOf}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const text = (label: string, value: string | null) =>
+    value ? `**${label}**\n\n${paragraphs(value)}` : undefined;
+  return [
+    `**${plainMarkdown(q.title)}**`,
+    fields([
+      [nb ? 'Spurt av' : 'Asked by', asker(q)],
+      [nb ? 'Til' : 'To', q.to?.title],
+      [
+        nb ? 'Sesjon og nummer' : 'Session and number',
+        `${q.session}, ${nb ? 'nr.' : 'no.'} ${q.number}`,
+      ],
+      [nb ? 'Datert' : 'Dated', day(q.dated)],
+      [nb ? 'Besvart' : 'Answered', day(q.answered)],
+      [nb ? 'Besvart av' : 'Answered by', answeredBy],
+    ]),
+    text(nb ? 'Spørsmål' : 'Question', q.question),
+    text(nb ? 'Begrunnelse' : 'Reasons', q.reasons),
+    text(nb ? 'Svar' : 'Answer', q.answer),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+};
+
 export const stortingetTool = (deps: StortingetToolDeps): BuiltinTool<Input> => {
   /** The stored sessions, or the given ones when every one is stored: no data is never an empty list. */
   const storedSessions = async (given?: readonly string[]) => {
@@ -239,21 +451,28 @@ export const stortingetTool = (deps: StortingetToolDeps): BuiltinTool<Input> => 
         ? `${found.questions.total} written questions match; the newest ${found.questions.hits.length} are listed.`
         : undefined,
     ].filter(Boolean);
-    const none = (found.cases?.total ?? 0) + (found.questions?.total ?? 0) === 0;
+    const caseHits = found.cases?.hits.map(caseHit);
+    const questionHits = found.questions?.hits.map(questionHit);
+    const total = (found.cases?.total ?? 0) + (found.questions?.total ?? 0);
+    const none = total === 0;
+    const only = total === 1 ? (caseHits?.[0] ?? questionHits?.[0]) : undefined;
+    const source = lookup(args, {
+      title: both(
+        (l) =>
+          `Stortinget, ${l === 'nb' ? 'sesjon' : 'session'} ${spanIn(from, to, l)}: ${findSubject(args, l)}`,
+      ),
+      text: both((l) => findText(found, caseHits, questionHits, notStored, l)),
+      cite: cite(from, to),
+      url: only?.url ?? stortingetCredit.source,
+    });
     return {
+      source,
       period: { from, to },
       cite: cite(from, to),
       ...(notStored.length > 0 ? { not_stored: notStored } : {}),
-      ...(found.cases
-        ? { cases: { total: found.cases.total, hits: found.cases.hits.map(caseHit) } }
-        : {}),
-      ...(found.questions
-        ? {
-            questions: {
-              total: found.questions.total,
-              hits: found.questions.hits.map(questionHit),
-            },
-          }
+      ...(found.cases && caseHits ? { cases: { total: found.cases.total, hits: caseHits } } : {}),
+      ...(found.questions && questionHits
+        ? { questions: { total: found.questions.total, hits: questionHits } }
         : {}),
       note: [
         noDataFor(notStored),
@@ -277,6 +496,14 @@ export const stortingetTool = (deps: StortingetToolDeps): BuiltinTool<Input> => 
         `no case ${args.id} in the stored sessions (${range}): check the id with find`,
       );
     return {
+      source: lookup(args, {
+        title: both(
+          (l) => `Stortinget, ${l === 'nb' ? 'sak' : 'case'} ${found.id}: ${short(found.title)}`,
+        ),
+        text: both((l) => caseText(found, l)),
+        cite: cite(found.session, found.session),
+        url: caseUrl(found.id),
+      }),
       period: { from: found.session, to: found.session },
       cite: cite(found.session, found.session),
       case: caseView(found),
@@ -300,6 +527,15 @@ export const stortingetTool = (deps: StortingetToolDeps): BuiltinTool<Input> => 
         `no written question ${'id' in by ? by.id : `${by.number} in ${by.session}`} in the stored sessions (${range}): check it with find`,
       );
     return {
+      source: lookup(args, {
+        title: both(
+          (l) =>
+            `Stortinget, ${l === 'nb' ? 'skriftlig spørsmål nr.' : 'written question no.'} ${found.number} (${found.session}): ${short(found.title)}`,
+        ),
+        text: both((l) => questionText(found, l)),
+        cite: cite(found.session, found.session),
+        url: questionUrl(found.id),
+      }),
       period: { from: found.session, to: found.session },
       cite: cite(found.session, found.session),
       question: questionView(found),
@@ -320,8 +556,10 @@ export const stortingetTool = (deps: StortingetToolDeps): BuiltinTool<Input> => 
             : args.action === 'case'
               ? await oneCase(args)
               : await oneQuestion(args);
-        const answer = { source: stortingetSource, ...result, credit: stortingetCredit };
+        const { source, ...rest } = result;
+        const answer = { source: stortingetSource, ...rest, credit: stortingetCredit };
         return {
+          sources: [source],
           parts: [
             {
               mime: 'application/json',

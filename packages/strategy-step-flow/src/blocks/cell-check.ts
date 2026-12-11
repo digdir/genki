@@ -44,6 +44,7 @@ const checkInput = z.looseObject({
   labels: columnLabels,
   document: z.string().nullish(),
   query: z.string().nullish(),
+  carry: z.record(z.string(), z.unknown()).nullish(),
 });
 
 const checkParams = z.strictObject({
@@ -150,7 +151,7 @@ export const cellCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof ch
         asVerifier(ctx),
         verifierRequest(input.query ?? '', lines, evidence, params.temperature),
       );
-      const verdict = parseVerdict(reply.content);
+      const verdict = parseVerdict(reply.content, evidence);
       const byId = new Map(verdict.segments.map((s) => [s.id, s]));
       judged.forEach((cell, i) => {
         const said = byId.get(i + 1);
@@ -196,6 +197,7 @@ export const cellCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof ch
       citations: checkedCitations,
       evidence: chunks.filter((c) => supporting.has(c.chunkId)),
       checked: { cells: cells.length, supported: kept.size },
+      ...(input.carry ? { carry: input.carry } : {}),
     };
   },
 };

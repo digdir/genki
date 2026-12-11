@@ -16,7 +16,8 @@ import {
   Textarea,
   Textfield,
 } from '@digdir/designsystemet-react';
-import { useFormat } from '@genai/i18n/react';
+import { useFormat, useLocale } from '@genai/i18n/react';
+import { resolveText, useSchema, variantsOf } from '@genai/schema-forms';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../api';
 import type { Residency } from '../../types';
@@ -157,6 +158,25 @@ const filterChoices: [FilterKind | '', PlainKey][] = [
 ];
 
 const filterSample = 50;
+
+/** The pipeline's stored chunking, read only, named from ChunkStrategy@v1 (issue 1276). */
+const ChunkingFact = ({ api, spec }: { api: ApiClient; spec: Record<string, unknown> }) => {
+  const { locale } = useLocale();
+  const loaded = useSchema(api.getJson, 'ChunkStrategy');
+  const chunking = spec.chunking as { strategy?: { kind?: unknown } } | undefined;
+  const kind = chunking?.strategy?.kind;
+  if (loaded.status !== 'ready' || typeof kind !== 'string') return null;
+  const variant = variantsOf(loaded.data)?.options.find((o) => o.value === kind);
+  const label = resolveText(loaded.data['x-label'], locale);
+  const name = variant && resolveText(variant.schema['x-label'], locale);
+  if (!label || !name) return null;
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{name}</dd>
+    </div>
+  );
+};
 
 export const SourceSettings = ({
   api,
@@ -306,6 +326,7 @@ export const SourceSettings = ({
             <dt>{t('datasets.factSource')}</dt>
             <dd>{t(sourceText[view.source])}</dd>
           </div>
+          {pipeline ? <ChunkingFact api={api} spec={pipeline.spec} /> : null}
         </dl>
         {ownEndpoint ? (
           <Field className="year-field">
@@ -578,37 +599,29 @@ export const Technical = ({
   );
 };
 
-export const DeleteDataset = ({
+export const DeleteDatasetDialog = ({
   api,
   tenant,
   view,
+  onClose,
   onDeleted,
 }: {
   api: ApiClient;
   tenant: string;
   view: DatasetDetailView;
+  onClose: () => void;
   onDeleted: (result: DatasetDeleteResult) => void;
 }) => {
   const t = useT();
   const tRef = useRef(t);
   tRef.current = t;
-  const readers = view.usedBy ?? [];
-  const blocked = readers.length > 0;
-  const [confirming, setConfirming] = useState(false);
+  const blocked = (view.usedBy ?? []).length > 0;
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const matches = typed.trim() === view.name.trim();
-
-  const close = () => {
-    setConfirming(false);
-    setTyped('');
-    setReason('');
-    setTried(false);
-    setFailure('');
-  };
 
   const confirm = async () => {
     setTried(true);
@@ -622,6 +635,72 @@ export const DeleteDataset = ({
       setBusy(false);
     }
   };
+
+  return (
+    <Dialog
+      open
+      modal
+      onClose={onClose}
+      aria-labelledby="slett-dialog-h"
+      closeButton={t('common.close')}
+    >
+      <div className="stack-sm">
+        <Heading level={2} data-size="xs" id="slett-dialog-h">
+          {t('datasets.deleteQuestion', { name: view.name })}
+        </Heading>
+        <Paragraph>
+          {view.source === 'endpoint'
+            ? t('datasets.deleteEndpointToo')
+            : t('datasets.deleteForGood')}
+        </Paragraph>
+        <Textfield
+          label={t('datasets.typeNameToConfirm')}
+          autoComplete="off"
+          value={typed}
+          error={tried && !matches ? t('datasets.typeNameProblem') : undefined}
+          onChange={(e) => setTyped(e.target.value)}
+        />
+        <ReasonField value={reason} onChange={setReason} showError={tried} rows={1} />
+        <div aria-live="polite">
+          {failure ? (
+            <Alert data-color="danger" data-size="sm" role="alert">
+              {t('datasets.deleteFailed', { problem: failure })}
+            </Alert>
+          ) : null}
+        </div>
+        <div className="actions">
+          <Button variant="secondary" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            data-color="danger"
+            aria-disabled={!matches || busy || undefined}
+            onClick={() => void confirm()}
+          >
+            {busy ? t('datasets.deleting') : t('datasets.deleteDataset')}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+};
+
+export const DeleteDataset = ({
+  api,
+  tenant,
+  view,
+  onDeleted,
+}: {
+  api: ApiClient;
+  tenant: string;
+  view: DatasetDetailView;
+  onDeleted: (result: DatasetDeleteResult) => void;
+}) => {
+  const t = useT();
+  const readers = view.usedBy ?? [];
+  const blocked = readers.length > 0;
+  const [confirming, setConfirming] = useState(false);
 
   return (
     <section aria-labelledby="slett-h" className="source-card">
@@ -653,52 +732,13 @@ export const DeleteDataset = ({
         {t('datasets.deleteDataset')}
       </Button>
       {confirming ? (
-        <Dialog
-          open
-          modal
-          onClose={close}
-          aria-labelledby="slett-dialog-h"
-          closeButton={t('common.close')}
-        >
-          <div className="stack-sm">
-            <Heading level={2} data-size="xs" id="slett-dialog-h">
-              {t('datasets.deleteQuestion', { name: view.name })}
-            </Heading>
-            <Paragraph>
-              {view.source === 'endpoint'
-                ? t('datasets.deleteEndpointToo')
-                : t('datasets.deleteForGood')}
-            </Paragraph>
-            <Textfield
-              label={t('datasets.typeNameToConfirm')}
-              autoComplete="off"
-              value={typed}
-              error={tried && !matches ? t('datasets.typeNameProblem') : undefined}
-              onChange={(e) => setTyped(e.target.value)}
-            />
-            <ReasonField value={reason} onChange={setReason} showError={tried} rows={1} />
-            <div aria-live="polite">
-              {failure ? (
-                <Alert data-color="danger" data-size="sm" role="alert">
-                  {t('datasets.deleteFailed', { problem: failure })}
-                </Alert>
-              ) : null}
-            </div>
-            <div className="actions">
-              <Button variant="secondary" onClick={close}>
-                {t('common.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                data-color="danger"
-                aria-disabled={!matches || busy || undefined}
-                onClick={() => void confirm()}
-              >
-                {busy ? t('datasets.deleting') : t('datasets.deleteDataset')}
-              </Button>
-            </div>
-          </div>
-        </Dialog>
+        <DeleteDatasetDialog
+          api={api}
+          tenant={tenant}
+          view={view}
+          onClose={() => setConfirming(false)}
+          onDeleted={onDeleted}
+        />
       ) : null}
     </section>
   );

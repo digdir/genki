@@ -9,6 +9,23 @@ export interface PromptSection {
   text: string;
 }
 
+const workflowSteps: readonly (readonly [string, string])[] = [
+  ['search', 'SEARCH: Use search with diverse queries. Returns metadata only, no content.'],
+  ['read_chunks', 'READ: Use read_chunks to fetch full content of promising results.'],
+  [
+    'rerank_results',
+    'RERANK: Use rerank_results to surface the most relevant chunks in your workspace.',
+  ],
+  ['generate_response', 'GENERATE: Use generate_response to produce an answer.'],
+];
+
+export const workflowText = (offered: readonly string[]): string => {
+  const steps = workflowSteps.filter(([name]) => offered.includes(name));
+  return steps.length
+    ? `Workflow (repeat as needed):\n${steps.map(([, step], i) => `${i + 1}. ${step}`).join('\n')}`
+    : '';
+};
+
 export const searchPromptSections: PromptSection[] = [
   {
     id: 'role',
@@ -20,11 +37,7 @@ export const searchPromptSections: PromptSection[] = [
   },
   {
     id: 'workflow',
-    text: `Workflow (repeat as needed):
-1. SEARCH: Use search with diverse queries. Returns metadata only, no content.
-2. READ: Use read_chunks to fetch full content of promising results.
-3. RERANK: Use rerank_results to surface the most relevant chunks in your workspace.
-4. GENERATE: Use generate_response to produce an answer.`,
+    text: workflowText(['search', 'read_chunks', 'rerank_results', 'generate_response']),
   },
   {
     id: 'gate',
@@ -42,6 +55,11 @@ export const toolsOnlyPromptSections: PromptSection[] = [
     text: 'When you call a tool, you may first say in one short sentence what you are looking for. When you have what you need, answer in your message text without calling a tool.',
   },
 ];
+
+export const searchPromptSectionsFor = (offered: readonly string[]): PromptSection[] =>
+  searchPromptSections.map((s) =>
+    s.id === 'workflow' ? { ...s, text: workflowText(offered) } : s,
+  );
 
 export type PromptSectionEdits = Partial<Record<PromptSectionId, string>>;
 
@@ -65,7 +83,7 @@ export const toolsOnlySystemPrompt = composeSystemPrompt(toolsOnlyPromptSections
 
 const documentPageCite = 'cite that page as plain text, such as "s. 67", never in square brackets.';
 const excerptPageCite =
-  'write that page right after the [N] of the excerpt it comes from, as in "[12] (s. 67)", never alone and never inside the square brackets.';
+  'cite an excerpt you read by the cite_as=[N] in its header, and write that page right after that [N], as in "[12] (s. 67)", never alone and never inside the square brackets.';
 
 export const agentTools: ToolSpec[] = [
   {
@@ -78,6 +96,12 @@ export const agentTools: ToolSpec[] = [
           type: 'array',
           items: { type: 'string' },
           description: 'Search queries to execute against the document collection',
+        },
+        sources: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional ids of the sources to search, as the list of sources in "About this service" names them, such as "project" for the documents of this project. Leave it out to search every source. An id that is not in the list is refused.',
         },
         page: {
           type: 'integer',
@@ -263,7 +287,7 @@ const excerptPageRule =
 
 export const citationInstruction = `When making claims based on the provided sources, cite them using [N] notation where N is the source number. Every factual claim should have at least one citation. Place citations immediately after the relevant statement. ${pageRule}`;
 
-export const excerptCitationInstruction = `Each excerpt in the context has its own number. When making claims based on the provided sources, cite the excerpt the claim rests on using [N] notation, where N is that excerpt's number. ${sentenceRule} Cite the excerpt, not the document as a whole: when two sentences rest on different excerpts, each cites its own, even when the excerpts come from the same document. Every factual claim should have at least one citation. Place citations immediately after the relevant statement. ${excerptPageRule}`;
+export const excerptCitationInstruction = `Each excerpt in the context has its own number. When making claims based on the provided sources, cite the excerpt the claim rests on using [N] notation, where N is that excerpt's number. ${sentenceRule} Cite the excerpt, not the document as a whole: when two sentences rest on different excerpts, each cites its own, even when the excerpts come from the same document. Refer to an excerpt only through its [N]: never name it in the text, as in "excerpt 4" or "utdrag 4". Every factual claim should have at least one citation. Place citations immediately after the relevant statement. ${excerptPageRule}`;
 
 export const ambiguityInstruction =
   'If the sources contain multiple plausible values, labels, or interpretations, do not hide the ambiguity. Compare the user’s wording to the source labels, preserve the source terminology, and explicitly mention ambiguity when the question is underspecified. Do not silently collapse distinct source labels into one concept. Do not merge or arithmetic-combine values from different labels, sentences, or chunks unless the source explicitly states that they belong together. If one label is clearly the closest semantic match, use it and state that label in the answer. If different chunks describe different scopes or definitions, explain that difference instead of producing a single blended number.';
@@ -290,7 +314,7 @@ const norwegianMonths = [
 ];
 
 export const datedSystemPromptTemplate =
-  'You are a helpful assistant. The date this conversation was created at is {date} (Norwegian time).';
+  'Answer the question from the sources you are given. The date this conversation was created at is {date} (Norwegian time).';
 
 export const norwegianDate = (now: Date): string => {
   const parts = Object.fromEntries(
@@ -322,6 +346,12 @@ export const remainingBudgetNote = (parts: readonly (readonly [string, number, n
 
 export const readBeforeAnswerNudge =
   'You answered from the search results without reading any document. Search results are only titles and snippets, not evidence. Read the hits you mean to use with read_chunks, then answer from what you read.';
+
+export const readUnreadHitsNudge = (titles: string[]) =>
+  `Your answer uses documents you only saw in the search results: ${titles.map((t) => JSON.stringify(t)).join(', ')}. A search result is not evidence. Read the parts you use with read_chunks, then answer only from what you read.`;
+
+export const readBeforeDeclineNudge =
+  'You declined without reading any document. Search results are only titles and snippets, so they cannot show that the sources lack the answer. Read the best hits with read_chunks first. If they do not answer the question, say so, and say what the closest documents you read do cover, with citations.';
 
 export const citeDraftPrompt = (context: string, draft: string, sentences = false) =>
   `Add source references to the draft answer below. Put [N] right after each statement a numbered source supports, where N is that source's number.${sentences ? ` ${sentenceRule}` : ''} Keep the draft as it is: the same content, order, wording, list items and language. Do not shorten it, leave items out or add facts. Leave a statement without a reference when no source supports it. Do not mention the sources, the context or this task. Reply with the answer only.\n\nSources:\n${context}\n\nDraft answer:\n${draft}`;
@@ -373,7 +403,7 @@ const languageMarkers: Record<AnswerLanguage, Set<string>> = {
   ),
 };
 
-export const questionLanguage = (text: string, fallback: unknown = 'nb'): AnswerLanguage => {
+export const markedLanguage = (text: string): AnswerLanguage | undefined => {
   const words = text.toLowerCase().match(/[a-zæøåòé]+/g) ?? [];
   const score = (l: AnswerLanguage) => words.filter((w) => languageMarkers[l].has(w)).length;
   const nb = score('nb');
@@ -382,8 +412,11 @@ export const questionLanguage = (text: string, fallback: unknown = 'nb'): Answer
   if (en > nb && en > nn) return 'en';
   if (nn > nb && nn >= en && nn > 0) return 'nn';
   if (nb > 0 && nb >= en) return 'nb';
-  return fallback === 'nn' || fallback === 'en' ? fallback : 'nb';
+  return undefined;
 };
+
+export const questionLanguage = (text: string, fallback: unknown = 'nb'): AnswerLanguage =>
+  markedLanguage(text) ?? (fallback === 'nn' || fallback === 'en' ? fallback : 'nb');
 
 export const noToolCallNudge =
   'You produced a response WITHOUT searching the knowledge base. You must answer ONLY from retrieved documents, never from prior knowledge — so you MUST search FIRST. Emit an actual search tool call now; do not answer from memory and do not write the query as prose, pseudo-code, a `[SEARCH]` block, or `<tool_code>`.';

@@ -15,6 +15,7 @@ responsibilities:
   - Kudos, website and folder loaders
   - "One host pacer per process for every website and CELLAR request: one request a second per host, a longer robots.txt Crawl-delay up to 60 s, holds on 429 and 503, and a pipeline's own slower pace (hostPacer, issue 1399)"
   - 'The cellar source: every EU act in force and COM and SWD documents listed by paged SPARQL queries, complete or failed, read as XHTML by article with inline images left out, one request a second through the host pacer (cellarListing, issues 1376 and 1399)'
+  - "The stortinget source: every innstilling since 2011-2012 from data.stortinget.no (HTML from 2016-2017, XML before) and every answered written question from stortinget@1's copy, written as HTML with headings by Stortinget's nesting, through the one Stortinget client and host pacer the tool's sync uses too (stortingetListing, issue 1322)"
   - 'Conversion and chunking: converters return pages, and chunks on the knowledge database name their file, pages and heading path, with ids from document, file, page and position (ADR 0042)'
   - Pages from a DoclingDocument (doclingPages, derivation docling-pages 1), with heading levels from section numbers
   - Parts from a DoclingDocument (doclingParts, derivation docling-parts 1, or 2 with heading levels from the PDF's outline, section numbers and text sizes, headingLevels, or 3 with those levels and the running headers Docling put in the body made furniture) - every item with its regions and its span of the conversion's text, one row a page (ADR 0055); both derivations share one walk (docling-walk.ts)
@@ -28,12 +29,17 @@ responsibilities:
   - Chunk a file's stored conversion parts a page a chunk, with no furniture and each chunk's span of the conversion's text (partsUnitChunks, ADR 0055)
   - Parts from an HTML or XHTML page (htmlParts, derivation html-parts 1), parsed with parse5 as a browser parses it, a section a unit, with what the extractor leaves out as furniture and a CssSelector for each part (ADR 0055, issue 1306)
   - Parts from a Word file (docxParts, derivation docx-parts 1), walked over Word's own XML and styles with jszip and xmldom, a section a unit, with headers, footers and the table of contents as furniture and notes at their anchors (ADR 0055, issue 1277)
+  - Parts from markdown text (markdownParts, derivation markdown-parts 1), one unit with its ATX and setext headings as the heading path and headings in code fences left as text, made in memory for a text read without a file where the recipe names it (ADR 0055, issue 1524)
+  - The picker of a file's parts by its media type and bytes (partsFormatOf, filePartsOf), for conversation files, kept documents, the knowledge convert job's Word files and the API's cutter (ADR 0055, issue 1524)
 files:
   - packages/ingest/src/throttled-embedder.ts
   - packages/ingest/src/pipeline.ts
   - packages/ingest/src/kudos.ts
   - packages/ingest/src/cellar.ts
   - packages/ingest/src/cellar-xhtml.ts
+  - packages/ingest/src/stortinget.ts
+  - packages/ingest/src/stortinget-client.ts
+  - packages/ingest/src/stortinget-text.ts
   - packages/ingest/src/website.ts
   - packages/ingest/src/chunking.ts
   - packages/ingest/src/pipeline-sources.ts
@@ -46,6 +52,8 @@ files:
   - packages/ingest/src/heading-levels.ts
   - packages/ingest/src/html-parts.ts
   - packages/ingest/src/docx-parts.ts
+  - packages/ingest/src/markdown-parts.ts
+  - packages/ingest/src/file-parts.ts
   - packages/ingest/src/flow-parts.ts
   - packages/ingest/src/docling-output.ts
   - packages/ingest/src/text-layer-parts.ts
@@ -118,8 +126,15 @@ edges:
     witness:
       file: packages/ingest/src/cellar.ts
       contains: publications.europa.eu/webapi/rdf/sparql
+  - to: data-stortinget
+    label: Each session's list of innstillinger and their texts, one call per 650 ms shared with the tool's sync
+    kind: http
+    target: http
+    witness:
+      file: packages/ingest/src/stortinget-client.ts
+      contains: https://${stortingetHost}/eksport/
 contract:
   - name: config
     file: packages/ingest/src/pipeline.ts
     export: ingestConfig
-keywords: ingest pipeline loaders kudos cellar website chunking
+keywords: ingest pipeline loaders kudos cellar stortinget website chunking

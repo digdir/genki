@@ -563,14 +563,25 @@ const furnitureNames = (zip: JSZip, kind: 'header' | 'footer') =>
  * past `maxBytes`, XML past `maxXmlBytes` or `maxElements` in all its parts together, or XML that
  * cannot be read or nests too deep.
  */
-export const docxParts = async (
+export const docxParts = (bytes: Uint8Array, options: DocxPartsOptions = {}) => {
+  const parsed = parsing.then(() => readDocx(bytes, options));
+  parsing = parsed.catch(() => undefined);
+  return parsed;
+};
+
+interface DocxPartsOptions {
+  sectionSize?: number;
+  maxBytes?: number;
+  maxXmlBytes?: number;
+  maxElements?: number;
+}
+
+/** The Word file being parsed: one parse at the XML limit takes about half the worker's heap (#1524). */
+let parsing: Promise<unknown> = Promise.resolve();
+
+const readDocx = async (
   bytes: Uint8Array,
-  options: {
-    sectionSize?: number;
-    maxBytes?: number;
-    maxXmlBytes?: number;
-    maxElements?: number;
-  } = {},
+  options: DocxPartsOptions,
 ): Promise<ConversionUnit[]> => {
   const maxBytes = options.maxBytes ?? docxPartsMaxBytes;
   const maxXmlBytes = options.maxXmlBytes ?? docxPartsMaxXmlBytes;

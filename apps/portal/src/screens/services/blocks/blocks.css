@@ -15,6 +15,11 @@
   display: flex;
 }
 
+/* Lifts the 1240px --v3-column cap from the builder, its menu row and the full-screen preview only. */
+.v3-main > :is(.blocks-split, .blocks-fullscreen, .stack-sm:has(> .blocks-transfer-menu)) {
+  max-inline-size: none;
+}
+
 .blocks-left {
   flex: 0 0 var(--left-width);
   min-width: 0;
@@ -216,9 +221,16 @@
   zoom: calc(1 / var(--preview-scale, 1));
 }
 
-/* A thread's title over its row has the row's text size; its box keeps screen-size padding. */
+/* A thread's whole title has the row's text size; its box keeps screen-size padding. */
 .service-preview-frame .uib-threads-overlay > * {
   zoom: var(--preview-scale, 1);
+}
+
+/* The box beside a row in the design's list is as many characters wide as at full size. */
+.service-preview-frame .uib-threads[data-variant='nav'] .uib-threads-overlay {
+  max-inline-size: calc(
+    var(--genai-threads-overlay-max-inline-size, 45ch) * var(--preview-scale, 1)
+  );
 }
 
 .service-preview-frame {
@@ -365,6 +377,11 @@
 }
 
 /* «Kopier oppsettet» and «Lim inn oppsett», under the templates or the blocks. */
+.blocks-transfer-menu {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .blocks-transfer {
   margin-top: var(--ds-size-8);
   padding-top: var(--ds-size-6);

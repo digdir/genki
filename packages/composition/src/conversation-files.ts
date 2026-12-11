@@ -8,7 +8,8 @@ import {
   type KeptDocument,
   type KeptDocumentStore,
   type KeptJob,
-  runDocumentFolder,
+  runDocumentServiceFolder,
+  serviceDocumentFolder,
 } from '@genai/jobs';
 import type { Principal } from '@genai/contracts';
 import { KernelError, type InvocationContext, type PortContext } from '@genai/kernel';
@@ -121,10 +122,10 @@ export const conversationKnowledge = async (
   if (!conversation) return undefined;
   // A conversation is not bound to one service: a run searches only the files its own service took,
   // as it reads again only its own service's whole files.
-  const own = `${runDocumentFolder(ctx.capability.id)}/`;
+  const own = serviceDocumentFolder(ctx.capability.id);
   const ownFiles = async () =>
-    (await deps.store.conversationFiles(ctx.tenant, conversation)).filter((f) =>
-      f.folder?.startsWith(own),
+    (await deps.store.conversationFiles(ctx.tenant, conversation)).filter(
+      (f) => f.folder !== undefined && runDocumentServiceFolder(f.folder) === own,
     );
   let files = await ownFiles();
   if (files.length === 0) return undefined;
