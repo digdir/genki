@@ -188,6 +188,8 @@ export interface AskRequest {
   conversationId?: string;
   newConversation?: boolean;
   filters?: FilterSet;
+  /** Documents of the filter's selection the person took out (`genai_left_out`), from `dataset` when given. */
+  leftOut?: string[];
   dataset?: { tenant: string; key: string };
   input?: Record<string, unknown>;
   overrides?: Record<string, unknown>;

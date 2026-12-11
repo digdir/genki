@@ -13,6 +13,7 @@ export * from './figures.js';
 export * from './follow-ups.js';
 export * from './input-fields.js';
 export * from './kudos-earlier-ids.js';
+export * from './left-out.js';
 export * from './phases.js';
 export * from './plan.js';
 export * from './right-names.js';

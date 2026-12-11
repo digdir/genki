@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   figuresPart,
+  maxLeftOut,
   textPart,
   type CapabilityDescriptor,
   type Figure,
@@ -42,7 +43,7 @@ const chunks: SourceRecord[] = [
 ];
 let pool = chunks;
 
-const seen: { history?: unknown; overrides?: unknown } = {};
+const seen: { history?: unknown; overrides?: unknown; leftOut?: unknown } = {};
 
 const byDocument = {
   answer: 'Svar [1] og [2].',
@@ -63,9 +64,10 @@ const strategy: Strategy = {
   version: '1',
   requires: { kernel: 1, ports: [], features: [] },
   run: async function* (_ctx, input): AsyncIterable<Emitted> {
-    const data = input.data as { history?: unknown; overrides?: unknown };
+    const data = input.data as { history?: unknown; overrides?: unknown; leftOut?: unknown };
     seen.history = data.history;
     seen.overrides = data.overrides;
+    seen.leftOut = data.leftOut;
     yield { type: 'kernel.notice', data: { event: 'agent/iteration-started', iteration: 1 } };
     yield { type: 'kernel.notice', data: { kind: 'retrieval', hits: 3 } };
     for (const data of notices) yield { type: 'kernel.notice', data };
@@ -484,6 +486,69 @@ describe('/v1 frontend contract: filters', () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: 'invalid_filters' } });
+  });
+});
+
+describe('/v1 frontend contract: left-out documents', () => {
+  const filters = { fields: [{ field: 'type', 'selected-options': ['Tildelingsbrev'] }] };
+
+  it('hands the left-out documents to the run beside the filter, once each, with the dataset the question names', async () => {
+    const response = await setup().ask({
+      filters,
+      tenant: 'digdir',
+      dataset_config_key: 'kudos',
+      genai_left_out: ['d2', 'd7', 'd2'],
+    });
+
+    expect(response.status).toBe(200);
+    expect(seen.overrides).toEqual({ 'retrieve-filter-by': filters });
+    expect(seen.leftOut).toEqual({ documents: ['d2', 'd7'], dataset: 'digdir/kudos' });
+  });
+
+  it('leaves them out of every dataset of the service when the question names none', async () => {
+    const response = await setup().ask({ genai_left_out: ['d2'] });
+
+    expect(response.status).toBe(200);
+    expect(seen.leftOut).toEqual({ documents: ['d2'] });
+  });
+
+  it('leaves nothing out for an empty list', async () => {
+    const response = await setup().ask({ genai_left_out: [] });
+
+    expect(response.status).toBe(200);
+    expect(seen.leftOut).toBeUndefined();
+  });
+
+  it(`takes at most ${maxLeftOut} left-out documents and answers 400 invalid_left_out past that`, async () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `d${i}`);
+
+    const most = await setup().ask({ genai_left_out: ids(maxLeftOut) });
+    expect(most.status).toBe(200);
+    expect((seen.leftOut as { documents: string[] }).documents).toHaveLength(maxLeftOut);
+
+    const over = await setup().ask({ genai_left_out: ids(maxLeftOut + 1) });
+    expect(over.status).toBe(400);
+    expect(await over.json()).toMatchObject({ error: { code: 'invalid_left_out' } });
+  });
+
+  it.each([
+    ['not a list', 'd2'],
+    ['an empty id', ['']],
+    ['an id of whitespace only', ['  ']],
+    ['an id that is not text', [7]],
+    ['an id over 200 characters', ['x'.repeat(201)]],
+  ])('answers 400 invalid_left_out to %s', async (_, value) => {
+    const response = await setup().ask({ genai_left_out: value });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: 'invalid_left_out' } });
+  });
+
+  it('trims each left-out id and sends it once', async () => {
+    const response = await setup().ask({ genai_left_out: [' d1', 'd1 ', 'd2'] });
+
+    expect(response.status).toBe(200);
+    expect(seen.leftOut).toMatchObject({ documents: ['d1', 'd2'] });
   });
 });
 
