@@ -198,7 +198,12 @@ describe('the answer actions', () => {
     const order = [...row.querySelectorAll(':scope > * button, :scope > button')]
       .filter((b) => !b.closest('.ds-dropdown'))
       .map((b) => b.getAttribute('aria-label') ?? b.textContent);
-    expect(order).toEqual(['Nyttig', 'Ikke nyttig', 'Kopier', 'Søk i svaret']);
+    expect(order).toEqual([
+      'Svaret var nyttig',
+      'Svaret var ikke nyttig',
+      'Kopier',
+      'Søk i svaret',
+    ]);
     const end = screen.getByText('slutt');
     expect(end.closest('button')).toBeNull();
     expect(end.closest('.uib-answer-actions-end')).not.toBeNull();

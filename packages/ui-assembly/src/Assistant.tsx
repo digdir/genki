@@ -356,6 +356,7 @@ const AnswerRow = ({
       }}
       feedbackStatus={status}
       {...(a.assistantName ? { serviceName: a.assistantName } : {})}
+      feedbackForm={a.look === 'next' ? 'dialog' : 'inline'}
       actions={search}
     />
   );

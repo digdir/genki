@@ -1,18 +1,23 @@
 import {
   Button,
   Chip,
+  Dialog,
   Field,
   Fieldset,
+  Heading,
   Label,
+  Tag,
   Textarea,
   Tooltip,
   ValidationMessage,
 } from '@digdir/designsystemet-react';
 import {
+  PaperplaneIcon,
   ThumbDownFillIcon,
   ThumbDownIcon,
   ThumbUpFillIcon,
   ThumbUpIcon,
+  XMarkIcon,
 } from '@navikt/aksel-icons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { translator, useT } from './i18n.js';
@@ -30,11 +35,15 @@ const stored = translator('nb');
 
 export const FEEDBACK_MAX_LENGTH = 300;
 
+/** Where the details after a thumb are asked for: under the row, or in «Tilbakemelding». */
+export type FeedbackForm = 'inline' | 'dialog';
+
 interface FeedbackProps {
   status: AnswerFeedbackStatus | undefined;
   /** The service the thanks names, «Tilbakemeldingen din gjør Kunnskapsassistenten bedre». */
   serviceName?: string | undefined;
   onSend: (feedback: AnswerFeedback) => void;
+  form: FeedbackForm;
 }
 
 /**
@@ -47,6 +56,7 @@ export const useFeedback = ({
   status,
   serviceName,
   onSend,
+  form: shape,
 }: FeedbackProps): {
   thumbs: ReactNode;
   panel: ReactNode;
@@ -69,10 +79,14 @@ export const useFeedback = ({
   const result = awaiting ? undefined : status;
   const commentId = useId();
   const counterId = useId();
+  const headingId = useId();
   const busy = status === 'sending';
+  const inDialog = shape === 'dialog';
   const form = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const thumbs = useRef<Partial<Record<AnswerRating, HTMLButtonElement | null>>>({});
   const opened = useRef(false);
+  const wasOpen = useRef(false);
 
   const send = (feedback: AnswerFeedback, full: boolean) => {
     setWithDetails(full);
@@ -102,12 +116,21 @@ export const useFeedback = ({
   useEffect(() => {
     if (!opened.current) return;
     opened.current = false;
-    form.current?.scrollIntoView?.({ block: 'nearest' });
+    if (!inDialog) form.current?.scrollIntoView?.({ block: 'nearest' });
   }, [rating]);
+
+  // The dialog's field takes focus once it is shown, and the chosen thumb once it is closed.
+  useEffect(() => {
+    if (!inDialog) return;
+    if (open) field.current?.focus();
+    else if (wasOpen.current && rating) thumbs.current[rating]?.focus();
+    wasOpen.current = open;
+  }, [open]);
 
   // Closing the form takes away the button that had focus, so focus goes to the chosen thumb.
   const close = () => {
-    if (form.current?.contains(document.activeElement) && rating) thumbs.current[rating]?.focus();
+    if (!inDialog && form.current?.contains(document.activeElement) && rating)
+      thumbs.current[rating]?.focus();
     setOpen(false);
   };
 
@@ -124,19 +147,26 @@ export const useFeedback = ({
     send({ rating, reasons, comment }, true);
   };
 
-  // Thanks only after «Send» or «Hopp over»; a failure is said at once.
+  // Thanks only once the person is done (after «Send», «Hopp over» or the dialog); a failure is said at once.
   const message: { text: string; color: 'success' | 'danger' } | undefined =
     result === 'failed'
       ? { text: t('answerActions.notSent'), color: 'danger' }
       : result === 'sent' && !open
         ? {
-            text: t('answerActions.thanks', {
-              service: serviceName ?? t('answerActions.theService'),
-            }),
+            text: inDialog
+              ? t('answerActions.thanksFeedback')
+              : t('answerActions.thanks', {
+                  service: serviceName ?? t('answerActions.theService'),
+                }),
             color: 'success',
           }
         : undefined;
-
+  const failed =
+    result === 'failed' ? (
+      <ValidationMessage data-size="sm" data-color="danger">
+        {t('answerActions.notSent')}
+      </ValidationMessage>
+    ) : null;
   // Icons alone, named and with a tooltip, so the row stays one quiet line under the answer.
   const thumb = (value: AnswerRating) => {
     const pressed = rating === value;
@@ -168,17 +198,78 @@ export const useFeedback = ({
     );
   };
 
+  const group = (thanks?: ReactNode) => (
+    <span role="group" aria-label={t('answerActions.useful')} className="uib-answer-actions-thumbs">
+      {thumb('up')}
+      {thumb('down')}
+      {thanks}
+    </span>
+  );
+
+  if (inDialog)
+    return {
+      // Always drawn, and quiet while the dialog is open, which says it there.
+      thumbs: group(
+        <span role="status" className="uib-answer-actions-thanks">
+          {open ? '' : message?.text}
+        </span>,
+      ),
+      panel: (
+        <Dialog
+          open={Boolean(rating) && open}
+          onClose={() => close()}
+          closeButton={t('answerActions.close')}
+          aria-labelledby={headingId}
+          data-size="md"
+          data-color="accent"
+        >
+          <Dialog.Block>
+            <Heading level={2} data-size="xs" id={headingId}>
+              {t('answerActions.feedbackTitle')}
+            </Heading>
+          </Dialog.Block>
+          <Dialog.Block className="uib-answer-actions-dialog" ref={form}>
+            <Field>
+              <Label htmlFor={commentId}>
+                {t('answerActions.tellMore')}{' '}
+                <Tag data-size="sm" data-color="info">
+                  {t('answerActions.optional')}
+                </Tag>
+              </Label>
+              <Textarea
+                ref={field}
+                id={commentId}
+                rows={3}
+                placeholder={
+                  rating === 'down' ? t('answerActions.rateDown') : t('answerActions.rateUp')
+                }
+                maxLength={FEEDBACK_MAX_LENGTH}
+                value={comment}
+                aria-describedby={counterId}
+                onChange={(event) => setComment(event.target.value)}
+              />
+              <span id={counterId} className="uib-answer-actions-counter">
+                {t('answerActions.counter', { length: comment.length, max: FEEDBACK_MAX_LENGTH })}
+              </span>
+            </Field>
+            <div className="uib-answer-actions-form-actions">
+              <Button loading={busy} onClick={submit}>
+                <PaperplaneIcon aria-hidden />
+                {t('answerActions.send')}
+              </Button>
+              <Button variant="secondary" onClick={() => close()}>
+                <XMarkIcon aria-hidden />
+                {t('answerActions.cancel')}
+              </Button>
+              <div role="status">{failed}</div>
+            </div>
+          </Dialog.Block>
+        </Dialog>
+      ),
+    };
+
   return {
-    thumbs: (
-      <span
-        role="group"
-        aria-label={t('answerActions.useful')}
-        className="uib-answer-actions-thumbs"
-      >
-        {thumb('up')}
-        {thumb('down')}
-      </span>
-    ),
+    thumbs: group(),
     panel: (
       <>
         {rating && open ? (
