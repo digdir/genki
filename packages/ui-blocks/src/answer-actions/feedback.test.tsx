@@ -284,7 +284,7 @@ describe('the feedback in a dialog', () => {
     return within(shown);
   };
 
-  it('sends the rating on the click and opens «Tilbakemelding» with focus in «Fortell oss mer», no reasons and no scrolling', () => {
+  it('sends the rating on the click and opens «Tilbakemelding» with focus in «Fortell oss mer» and no scrolling', () => {
     const scrolled: Element[] = [];
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element) {
@@ -300,11 +300,10 @@ describe('the feedback in a dialog', () => {
     expect(scrolled).toEqual([]);
     expect(sent).toEqual([{ rating: 'down', reasons: [], comment: '' }]);
     const field = open().getByRole('textbox', { name: /^Fortell oss mer/ });
-    expect(open().getByText('Valgfritt').closest('label')).not.toBeNull();
+    expect(document.querySelector(`label[for="${field.id}"]`)?.textContent).toMatch(/Valgfritt$/);
     expect(field.getAttribute('placeholder')).toBe('Svaret var ikke nyttig');
     expect(field.getAttribute('maxlength')).toBe(String(FEEDBACK_MAX_LENGTH));
     expect(document.activeElement).toBe(field);
-    expect(open().queryByRole('checkbox')).toBeNull();
     expect(open().getByRole('button', { name: 'Send' })).toBeTruthy();
     expect(open().getByRole('button', { name: 'Avbryt' })).toBeTruthy();
     expect(open().getByRole('button', { name: 'Lukk dialogvindu' })).toBeTruthy();
@@ -378,6 +377,71 @@ describe('the feedback in a dialog', () => {
     const said = open().getByRole('status');
     expect(said.textContent).toBe('Tilbakemeldingen ble ikke sendt. Prøv å sende den på nytt.');
     expect(said.querySelector('.ds-validation-message')?.getAttribute('data-color')).toBe('danger');
+  });
+
+  it('sends the reasons chosen in the dialog with a thumbs down, as the form under the row sends them', () => {
+    const { sent, redraw } = drawDialog();
+    fireEvent.click(thumb('Svaret var ikke nyttig'));
+    redraw('sending');
+    redraw('sent');
+    const reasons = open().getByRole('group', { name: /^Hva var galt\?/ });
+    expect(within(reasons).getByText('Valgfritt')).toBeTruthy();
+    expect(
+      within(reasons)
+        .getAllByRole('checkbox')
+        .map((chip) => chip.closest('label')?.textContent),
+    ).toEqual(['Feil', 'Mangler kilde', 'Utdatert', 'Vanskelig å forstå']);
+    // Above «Fortell oss mer».
+    const field = open().getByRole('textbox', { name: /^Fortell oss mer/ });
+    expect(reasons.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(within(reasons).getByRole('checkbox', { name: 'Mangler kilde' }));
+    fireEvent.click(within(reasons).getByRole('checkbox', { name: 'Utdatert' }));
+    fireEvent.change(field, { target: { value: 'Gammel lov' } });
+    fireEvent.click(open().getByRole('button', { name: 'Send' }));
+    const fromDialog = sent.at(-1);
+    expect(fromDialog).toEqual({
+      rating: 'down',
+      reasons: ['Mangler kilde', 'Utdatert'],
+      comment: 'Gammel lov',
+    });
+
+    cleanup();
+    const inline = draw();
+    fireEvent.click(button('Svaret var ikke nyttig'));
+    inline.redraw('sent');
+    fireEvent.click(within(group()).getByRole('checkbox', { name: 'Mangler kilde' }));
+    fireEvent.click(within(group()).getByRole('checkbox', { name: 'Utdatert' }));
+    fireEvent.change(within(group()).getByRole('textbox'), { target: { value: 'Gammel lov' } });
+    fireEvent.click(button('Send'));
+    expect(inline.sent.at(-1)).toEqual(fromDialog);
+  });
+
+  it('shows no reasons for a thumbs up', () => {
+    const { sent, redraw } = drawDialog();
+    fireEvent.click(thumb('Svaret var nyttig'));
+    redraw('sending');
+    redraw('sent');
+    expect(open().queryByRole('group', { name: /^Hva var galt\?/ })).toBeNull();
+    expect(open().queryByRole('checkbox')).toBeNull();
+    fireEvent.click(open().getByRole('button', { name: 'Send' }));
+    expect(sent.at(-1)).toEqual({ rating: 'up', reasons: [], comment: '' });
+  });
+
+  it('sends the reasons chosen in the dialog in bokmål whatever language the person reads', () => {
+    const sent: AnswerFeedback[] = [];
+    render(
+      <InLocale locale="en">
+        <AnswerActions feedback feedbackForm="dialog" onFeedback={(f) => sent.push(f)} />
+      </InLocale>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'The answer was not useful' }));
+    const shown = within(screen.getByRole('dialog', { name: 'Feedback' }));
+    const reasons = shown.getByRole('group', { name: /^What was wrong\?/ });
+    expect(within(reasons).getByText('Optional')).toBeTruthy();
+    fireEvent.click(within(reasons).getByRole('checkbox', { name: 'Missing source' }));
+    fireEvent.click(shown.getByRole('button', { name: 'Send' }));
+    expect(sent.at(-1)).toEqual({ rating: 'down', reasons: ['Mangler kilde'], comment: '' });
   });
 
   it('marks the block for the dev board’s row, the thumbs together and a size-1 to «Kopier»', () => {

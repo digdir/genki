@@ -42,6 +42,8 @@ export const nbAnswerActions = defineNamespace({
   thanksFeedback: 'Takk for tilbakemeldingen!',
   notSent: 'Tilbakemeldingen ble ikke sendt. Prøv å sende den på nytt.',
   feedbackTitle: 'Tilbakemelding',
+  // The reasons' heading in «Tilbakemelding», where a «Valgfritt» tag says they are optional.
+  whatWrongLegend: 'Hva var galt?',
   tellMore: 'Fortell oss mer',
   optional: 'Valgfritt',
   cancel: 'Avbryt',
@@ -93,6 +95,7 @@ export const enAnswerActions = {
   thanksFeedback: 'Thank you for the feedback!',
   notSent: 'The feedback was not sent. Please try sending it again.',
   feedbackTitle: 'Feedback',
+  whatWrongLegend: 'What was wrong?',
   tellMore: 'Tell us more',
   optional: 'Optional',
   cancel: 'Cancel',

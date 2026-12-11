@@ -545,6 +545,7 @@ export const chatLook = {
     'answerActions.thanksFeedback': [],
     'answerActions.notSent': [],
     'answerActions.feedbackTitle': [],
+    'answerActions.whatWrongLegend': [],
     'answerActions.tellMore': [],
     'answerActions.optional': [],
     'answerActions.cancel': [],

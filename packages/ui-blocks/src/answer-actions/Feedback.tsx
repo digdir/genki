@@ -167,6 +167,33 @@ export const useFeedback = ({
         {t('answerActions.notSent')}
       </ValidationMessage>
     ) : null;
+
+  // «Hva var galt?»: a no's reasons as chips, sent in bokmål with the rating as genki stores them.
+  const reasonChips = (legend: ReactNode, size?: 'sm') => (
+    <Fieldset {...(size ? { 'data-size': size } : {})}>
+      <Fieldset.Legend>{legend}</Fieldset.Legend>
+      <div className="uib-answer-actions-reasons">
+        {reasonKeys.map((key) => {
+          const reason = stored(key);
+          return (
+            <Chip.Checkbox
+              key={key}
+              {...(size ? { 'data-size': size } : {})}
+              checked={picked.includes(reason)}
+              onChange={() =>
+                setPicked((list) =>
+                  list.includes(reason) ? list.filter((r) => r !== reason) : [...list, reason],
+                )
+              }
+            >
+              {t(key)}
+            </Chip.Checkbox>
+          );
+        })}
+      </div>
+    </Fieldset>
+  );
+
   // Icons alone, named and with a tooltip, so the row stays one quiet line under the answer.
   const thumb = (value: AnswerRating) => {
     const pressed = rating === value;
@@ -229,6 +256,16 @@ export const useFeedback = ({
             </Heading>
           </Dialog.Block>
           <Dialog.Block className="uib-answer-actions-dialog" ref={form}>
+            {rating === 'down'
+              ? reasonChips(
+                  <>
+                    {t('answerActions.whatWrongLegend')}{' '}
+                    <Tag data-size="sm" data-color="info">
+                      {t('answerActions.optional')}
+                    </Tag>
+                  </>,
+                )
+              : null}
             <Field>
               <Label htmlFor={commentId}>
                 {t('answerActions.tellMore')}{' '}
@@ -279,32 +316,7 @@ export const useFeedback = ({
             className="uib-answer-actions-form"
             ref={form}
           >
-            {rating === 'down' ? (
-              <Fieldset data-size="sm">
-                <Fieldset.Legend>{t('answerActions.whatWrong')}</Fieldset.Legend>
-                <div className="uib-answer-actions-reasons">
-                  {reasonKeys.map((key) => {
-                    const reason = stored(key);
-                    return (
-                      <Chip.Checkbox
-                        key={key}
-                        data-size="sm"
-                        checked={picked.includes(reason)}
-                        onChange={() =>
-                          setPicked((list) =>
-                            list.includes(reason)
-                              ? list.filter((r) => r !== reason)
-                              : [...list, reason],
-                          )
-                        }
-                      >
-                        {t(key)}
-                      </Chip.Checkbox>
-                    );
-                  })}
-                </div>
-              </Fieldset>
-            ) : null}
+            {rating === 'down' ? reasonChips(t('answerActions.whatWrong'), 'sm') : null}
             <Field data-size="sm">
               <Label htmlFor={commentId}>{t('answerActions.comment')}</Label>
               <Textarea

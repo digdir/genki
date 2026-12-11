@@ -5033,7 +5033,7 @@ describe('feedback on an answer', () => {
     expect(given).toEqual([expect.objectContaining({ runId: 'task-1', rating: 'up' })]);
   });
 
-  it('asks for more in a «Tilbakemelding» dialog in the next look, and sends the comment with the rating', async () => {
+  it('asks for more in a «Tilbakemelding» dialog in the next look, and sends the reasons and the comment with the rating', async () => {
     const given: AssistantFeedback[] = [];
     render(
       <Assistant
@@ -5051,6 +5051,7 @@ describe('feedback on an answer', () => {
     expect(group.getAttribute('data-feedback-form')).toBe('dialog');
     expect(group.querySelector('.uib-answer-actions-form')).toBeNull();
     const dialog = within(screen.getByRole('dialog', { name: 'Tilbakemelding' }));
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Mangler kilde' }));
     fireEvent.change(dialog.getByRole('textbox', { name: /^Fortell oss mer/ }), {
       target: { value: 'Mangler årstall' },
     });
@@ -5058,7 +5059,12 @@ describe('feedback on an answer', () => {
       fireEvent.click(dialog.getByRole('button', { name: 'Send' }));
     });
     expect(given.at(-1)).toEqual(
-      expect.objectContaining({ runId: 'task-1', rating: 'down', comment: 'Mangler årstall' }),
+      expect.objectContaining({
+        runId: 'task-1',
+        rating: 'down',
+        reasons: ['Mangler kilde'],
+        comment: 'Mangler årstall',
+      }),
     );
     await within(group).findByText('Takk for tilbakemeldingen!');
     expect(screen.queryByRole('dialog', { name: 'Tilbakemelding' })).toBeNull();

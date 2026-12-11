@@ -63,7 +63,7 @@
   .uib-answer-actions[data-feedback-form='dialog'] .uib-answer-actions-thumbs {
     gap: var(--genai-answer-actions-thumbs-gap, var(--ds-size-0));
   }
-  /* «Tilbakemelding»: the comment, then «Send» and «Avbryt». */
+  /* «Tilbakemelding»: a no's reasons, the comment, then «Send» and «Avbryt». */
   .uib-answer-actions-dialog {
     display: flex;
     flex-direction: column;
