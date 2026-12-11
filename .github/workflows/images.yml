@@ -102,7 +102,7 @@ jobs:
             echo "docling=$docling"
           } >> "$GITHUB_OUTPUT"
       - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+        uses: useblacksmith/setup-docker-builder@00b770997181b0ea829a64add3dbd306fe9cfa25 # v1.15.0
         if: steps.have.outputs.api == '' || steps.have.outputs.worker == '' || steps.have.outputs.apps == '' || steps.have.outputs.recorder == '' || steps.have.outputs.docling == ''
       - run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - if: steps.have.outputs.api == '' || steps.have.outputs.worker == '' || steps.have.outputs.apps == '' || steps.have.outputs.recorder == ''
@@ -111,7 +111,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - id: api
         if: steps.have.outputs.api == ''
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2.3.0
         with:
           context: .
           target: api
@@ -136,7 +136,7 @@ jobs:
           sbom-path: ${{ runner.temp }}/cbom-api.json
       - id: worker
         if: steps.have.outputs.worker == ''
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2.3.0
         with:
           context: .
           target: worker
@@ -161,7 +161,7 @@ jobs:
           sbom-path: ${{ runner.temp }}/cbom-worker.json
       - id: apps
         if: steps.have.outputs.apps == ''
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2.3.0
         with:
           context: .
           target: apps
@@ -186,7 +186,7 @@ jobs:
           sbom-path: ${{ runner.temp }}/cbom-apps.json
       - id: recorder
         if: steps.have.outputs.recorder == ''
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2.3.0
         with:
           context: .
           target: recorder
@@ -212,7 +212,7 @@ jobs:
       # The Docling server (docker/docling): the parser benchmark winner's Docling and Tesseract on Debian, packages locked.
       - id: docling
         if: steps.have.outputs.docling == ''
-        uses: useblacksmith/build-push-action@v2 # v7.4.0
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2.3.0
         with:
           context: docker/docling
           outputs: type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true
