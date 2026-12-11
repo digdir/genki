@@ -1,0 +1,2408 @@
+{
+  "seed": 20261203,
+  "listing": "45912 documents",
+  "made": "2026-12-01T13:07:40.756Z",
+  "short": [],
+  "documents": [
+    {
+      "uuid": "838acd1e-6cff-4488-b0a4-268a77f9b8c4",
+      "role": "question-source",
+      "stratum": "Årsrapport | 2010-2019",
+      "title": "Årsrapport Høgskolen i Østfold 2016 (KD)",
+      "type": "Årsrapport",
+      "owner": "Høgskolen i Østfold (HIØ)",
+      "year": 2016,
+      "file": {
+        "uuid": "68f55888-917e-4953-9166-52f09b5847e9",
+        "url": "https://kudos.dfo.no/dokument/838acd1e-6cff-4488-b0a4-268a77f9b8c4/filer/68f55888-917e-4953-9166-52f09b5847e9.pdf",
+        "sha256": "ace64408a83c913e8639831fba90345571f0ac78c15767a17b89d1cc4f9f0af4",
+        "size": 3355939,
+        "pages": 157
+      }
+    },
+    {
+      "uuid": "84dca3a9-7686-4eb7-8458-9d49790e2a9b",
+      "role": "question-source",
+      "stratum": "Årsrapport | 2010-2019",
+      "title": "Årsrapport Kriminalomsorgen 2017 (JD)",
+      "type": "Årsrapport",
+      "owner": "Kriminalomsorgsdirektoratet",
+      "year": 2017,
+      "file": {
+        "uuid": "92d26375-3273-4291-a94e-11c46fb2a5f7",
+        "url": "https://kudos.dfo.no/dokument/84dca3a9-7686-4eb7-8458-9d49790e2a9b/filer/92d26375-3273-4291-a94e-11c46fb2a5f7.pdf",
+        "sha256": "976501ba82fc6a8c2bafdbcc5c2390f0e88e808adf16e4687db7674a59818d35",
+        "size": 2220538,
+        "pages": 152
+      }
+    },
+    {
+      "uuid": "37442164-99c2-42df-9d3b-b6dafc84b863",
+      "role": "question-source",
+      "stratum": "Årsrapport | 2010-2019",
+      "title": "Årsrapport Universitetet i Sørøst-Norge 2019 (KD)",
+      "type": "Årsrapport",
+      "owner": "Universitetet i Sørøst-Norge (USN)",
+      "year": 2019,
+      "file": {
+        "uuid": "8e03b82c-c030-4b46-af94-49e240040983",
+        "url": "https://kudos.dfo.no/dokument/37442164-99c2-42df-9d3b-b6dafc84b863/filer/8e03b82c-c030-4b46-af94-49e240040983.pdf",
+        "sha256": "b57d81674016fca7b9daa783927e44a795d45761e616d576d879a94c559f5015",
+        "size": 4194748,
+        "pages": 140
+      }
+    },
+    {
+      "uuid": "2dd050a2-1277-407b-8d12-2afd9624431b",
+      "role": "question-source",
+      "stratum": "Årsrapport | 2010-2019",
+      "title": "Årsrapport Statens pensjonskasse 2012 (AID)",
+      "type": "Årsrapport",
+      "owner": "Statens pensjonskasse (SPK)",
+      "year": 2012,
+      "file": {
+        "uuid": "ba0a5910-d871-46bc-92a2-9803883f59b7",
+        "url": "https://kudos.dfo.no/dokument/2dd050a2-1277-407b-8d12-2afd9624431b/filer/ba0a5910-d871-46bc-92a2-9803883f59b7.pdf",
+        "sha256": "ff100c075888c6558edfaaebb373e86723bf8f4f8e942548bd502ee11011f25a",
+        "size": 6846467,
+        "pages": 36
+      }
+    },
+    {
+      "uuid": "2362d64f-be80-44c0-9cd4-a55e54ff3eea",
+      "role": "question-source",
+      "stratum": "Årsrapport | 2020 on",
+      "title": "Årsrapport Direktoratet for e-helse 2021 (HOD)",
+      "type": "Årsrapport",
+      "owner": "Helsedirektoratet",
+      "year": 2021,
+      "file": {
+        "uuid": "9aba5370-56ed-4ea3-824f-48ce56fb7750",
+        "url": "https://kudos.dfo.no/dokument/2362d64f-be80-44c0-9cd4-a55e54ff3eea/filer/9aba5370-56ed-4ea3-824f-48ce56fb7750.pdf",
+        "sha256": "36e7bf970e1ab3fcffe1cf793fd174b80aa460a399cb4e55aebf0f5e9af9808a",
+        "size": 1300810,
+        "pages": 82
+      }
+    },
+    {
+      "uuid": "4ebd4468-8852-4fa0-bf35-da566d96e2d1",
+      "role": "question-source",
+      "stratum": "Årsrapport | 2020 on",
+      "title": "Årsrapport Innovasjon Norge 2022",
+      "type": "Årsrapport",
+      "owner": "Innovasjon Norge",
+      "year": 2022,
+      "file": {
+        "uuid": "e8200dfe-a4da-43b7-95a6-92d74397e56f",
+        "url": "https://kudos.dfo.no/dokument/4ebd4468-8852-4fa0-bf35-da566d96e2d1/filer/e8200dfe-a4da-43b7-95a6-92d74397e56f.pdf",
+        "sha256": "0b3a3f219181000596679b0657abbd47edc0521686870e0ccd9f19c773b16fc0",
+        "size": 101733050,
+        "pages": 90
+      }
+    },
+    {
+      "uuid": "696d75dd-2d8b-47e7-8057-5b85c1e8536d",
+      "role": "question-source",
+      "stratum": "Årsrapport | 2020 on",
+      "title": "Årsrapport Barneombudet 2023 (BFD)",
+      "type": "Årsrapport",
+      "owner": "Barneombudet",
+      "year": 2023,
+      "file": {
+        "uuid": "ed1238aa-4ca8-44d7-9d68-c5be63f8c108",
+        "url": "https://kudos.dfo.no/dokument/696d75dd-2d8b-47e7-8057-5b85c1e8536d/filer/ed1238aa-4ca8-44d7-9d68-c5be63f8c108.pdf",
+        "sha256": "4db41c625ea156337cf771c0245ab095e416f937ac67edc36bb9a4cecd28dda9",
+        "size": 1055433,
+        "pages": 23
+      }
+    },
+    {
+      "uuid": "40b5bed8-2170-4545-9cdd-6eea2182a5cb",
+      "role": "question-source",
+      "stratum": "Årsrapport | 2020 on",
+      "title": "Årsrapport Politiet 2022 (JD)",
+      "type": "Årsrapport",
+      "owner": "Politiet",
+      "year": 2022,
+      "file": {
+        "uuid": "54b5b3b3-b622-441e-a66f-53d142a3b52a",
+        "url": "https://kudos.dfo.no/dokument/40b5bed8-2170-4545-9cdd-6eea2182a5cb/filer/54b5b3b3-b622-441e-a66f-53d142a3b52a.pdf",
+        "sha256": "8d731eb2af7ac303cf29cb733ec3eabb86e6fe1f95ed978adbbb777c3bbb7b46",
+        "size": 4792907,
+        "pages": 259
+      }
+    },
+    {
+      "uuid": "a24900c2-fa28-496d-9519-6b3f55bd10b0",
+      "role": "question-source",
+      "stratum": "Årsrapport | 2020 on",
+      "title": "Årsrapport Universitetet i Bergen 2020 (KD)",
+      "type": "Årsrapport",
+      "owner": "Universitetet i Bergen (UIB)",
+      "year": 2020,
+      "file": {
+        "uuid": "0ff1821b-56dd-4bf4-b5b2-25a78ffc179c",
+        "url": "https://kudos.dfo.no/dokument/a24900c2-fa28-496d-9519-6b3f55bd10b0/filer/0ff1821b-56dd-4bf4-b5b2-25a78ffc179c.pdf",
+        "sha256": "3496a6a8f31bc8c3e3e339d4474a33aa2748c9d6947866fae1b3054d8dd32d2b",
+        "size": 2916261,
+        "pages": 108
+      }
+    },
+    {
+      "uuid": "60b181db-851d-465c-be3d-9c769871fdba",
+      "role": "question-source",
+      "stratum": "Evaluering | 2000-2009",
+      "title": "Forebygging av bruk av fysisk straff i oppdragelsen : nett- og telefontjenester",
+      "type": "Evaluering",
+      "owner": "Barne- og familiedepartementet (BFD)",
+      "year": 2007,
+      "file": {
+        "uuid": "042aeabc-6f62-4c52-ac1a-88d9d51e6bfc",
+        "url": "https://kudos.dfo.no/dokument/60b181db-851d-465c-be3d-9c769871fdba/filer/042aeabc-6f62-4c52-ac1a-88d9d51e6bfc.pdf",
+        "sha256": "4eb2d02a07bf5105ec22d1f134ebf87727e28e46e1b6872d52ab6622138ddd96",
+        "size": 297796,
+        "pages": 48
+      }
+    },
+    {
+      "uuid": "1b68c2f2-bb50-48a4-b3c5-bfc5a024fedf",
+      "role": "question-source",
+      "stratum": "Evaluering | 2000-2009",
+      "title": "Yei Education Programme",
+      "type": "Evaluering",
+      "owner": "Norad (NORAD)",
+      "year": 2009,
+      "file": {
+        "uuid": "d1550935-e2f5-4f0f-95dd-763c4599d9aa",
+        "url": "https://kudos.dfo.no/dokument/1b68c2f2-bb50-48a4-b3c5-bfc5a024fedf/filer/d1550935-e2f5-4f0f-95dd-763c4599d9aa.pdf",
+        "sha256": "5b80114bf061765a352a4c95677439cbcd3a2504bef2a78b4aec2ff8b7fb1a75",
+        "size": 264796,
+        "pages": 48
+      }
+    },
+    {
+      "uuid": "8e554ff9-dff3-4098-9ded-fa57df3d3e7b",
+      "role": "question-source",
+      "stratum": "Evaluering | 2000-2009",
+      "title": "The Long-term Impacts of Vocational Rehabilitation",
+      "type": "Evaluering",
+      "owner": "Arbeids- og inkluderingsdepartementet (AID)",
+      "year": 2008,
+      "file": {
+        "uuid": "5cb6b1d9-bdb0-439f-8faf-a1d4c43cbe59",
+        "url": "https://kudos.dfo.no/dokument/8e554ff9-dff3-4098-9ded-fa57df3d3e7b/filer/5cb6b1d9-bdb0-439f-8faf-a1d4c43cbe59.pdf",
+        "sha256": "b74473159bc36729021e3e2f4fe33fffa67dc6ad4b029a12498790e1a5948db6",
+        "size": 367488,
+        "pages": 39
+      }
+    },
+    {
+      "uuid": "8cd9d450-0452-44be-9aaa-d4c93cca78cd",
+      "role": "question-source",
+      "stratum": "Evaluering | 2000-2009",
+      "title": "2005 06 Sma virksomheter uklar styring",
+      "type": "Evaluering",
+      "owner": "Direktoratet for forvaltning og økonomistyring (DFØ)",
+      "year": 2005,
+      "file": {
+        "uuid": "413393f6-f966-41b2-909b-aec5f00042bb",
+        "url": "https://kudos.dfo.no/dokument/8cd9d450-0452-44be-9aaa-d4c93cca78cd/filer/413393f6-f966-41b2-909b-aec5f00042bb.pdf",
+        "sha256": "11f702e165adf368adf891cbb2ce72229cf6fc62b39d8ee83b8f31bde6e2b135",
+        "size": 248177,
+        "pages": 25
+      }
+    },
+    {
+      "uuid": "5e9644a6-3116-45bb-bf81-dc85fd274976",
+      "role": "question-source",
+      "stratum": "Evaluering | 2000-2009",
+      "title": "OECD-rapport om opplæring for minoritetsspråklige i Norge",
+      "type": "Evaluering",
+      "owner": "Kunnskapsdepartementet (KD)",
+      "year": 2009,
+      "file": {
+        "uuid": "a98e4bb9-9c2d-41d2-a2cd-79b28bf3ac7a",
+        "url": "https://kudos.dfo.no/dokument/5e9644a6-3116-45bb-bf81-dc85fd274976/filer/a98e4bb9-9c2d-41d2-a2cd-79b28bf3ac7a.pdf",
+        "sha256": "3ef40545dd62bba45b6a508c5a616a5f71ceae60f735a40bdb4f000a99a5aa5c",
+        "size": 1095349,
+        "pages": 70
+      }
+    },
+    {
+      "uuid": "0ba303e9-c3f8-47bd-9b6b-28fd8f26c45a",
+      "role": "question-source",
+      "stratum": "Evaluering | 2000-2009",
+      "title": "\"Intensjon og effekt, snørr og bart\"",
+      "type": "Evaluering",
+      "owner": "Departementenes sikkerhets- og serviceorganisasjon (DSS)",
+      "year": 2004,
+      "file": {
+        "uuid": "7046100d-712c-404a-a463-df814c0760ef",
+        "url": "https://kudos.dfo.no/dokument/0ba303e9-c3f8-47bd-9b6b-28fd8f26c45a/filer/7046100d-712c-404a-a463-df814c0760ef.pdf",
+        "sha256": "8ca6f3974369469d01e0efabd2b9ec9dc973c4ea79d62ec2c0fd45b3a9d47b2c",
+        "size": 5443322,
+        "pages": 88
+      }
+    },
+    {
+      "uuid": "ffad12a3-c8f7-4204-b6dc-c1edbb3e7c5b",
+      "role": "question-source",
+      "stratum": "Evaluering | 2000-2009",
+      "title": "Hva kan forbedres i VÆR røykFri-programmet?",
+      "type": "Evaluering",
+      "owner": "Helsedirektoratet",
+      "year": 2005,
+      "file": {
+        "uuid": "dfd40e40-986e-4f83-aa6b-578a50d27131",
+        "url": "https://kudos.dfo.no/dokument/ffad12a3-c8f7-4204-b6dc-c1edbb3e7c5b/filer/dfd40e40-986e-4f83-aa6b-578a50d27131.pdf",
+        "sha256": "7e367b27b95fe7511df500c7f5548fc871d041d4d226dc606d674ded7da8a2f6",
+        "size": 425696,
+        "pages": 62
+      }
+    },
+    {
+      "uuid": "a2a2fcfd-beb3-4ea2-b47a-e1e11458ad93",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "In a position to tell: Evaluation of Sørfond - the Norwegian South Film Fund",
+      "type": "Evaluering",
+      "owner": "Norad (NORAD)",
+      "year": 2014,
+      "file": {
+        "uuid": "a2a2fcfe-17fb-4901-8284-7bd5c9cdb23c",
+        "url": "https://kudos.dfo.no/dokument/a2a2fcfd-beb3-4ea2-b47a-e1e11458ad93/filer/a2a2fcfe-17fb-4901-8284-7bd5c9cdb23c.pdf",
+        "sha256": "91df31017ea939654164a9ba8441cdc3e12c6dc60b0ea2ee399a261270cc83c9",
+        "size": 1012983,
+        "pages": 41
+      }
+    },
+    {
+      "uuid": "772c2a9b-b98d-44c3-b111-c41958d8fb23",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "EkomROS 2017",
+      "type": "Evaluering",
+      "owner": "Nasjonal kommunikasjonsmyndighet (NKOM)",
+      "year": 2017,
+      "file": {
+        "uuid": "f9d9f80b-fe42-43e3-90c8-e713936efeed",
+        "url": "https://kudos.dfo.no/dokument/772c2a9b-b98d-44c3-b111-c41958d8fb23/filer/f9d9f80b-fe42-43e3-90c8-e713936efeed.pdf",
+        "sha256": "6b94dc7239217bcadbf82c76479798c9586fd6e0208d8252c3b910adc5b06139",
+        "size": 1113749,
+        "pages": 34
+      }
+    },
+    {
+      "uuid": "3644f9ba-59e0-4029-86bf-94aa25c9b5b6",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "Bondens miljøplan",
+      "type": "Evaluering",
+      "owner": "Landbruksdirektoratet",
+      "year": 2013,
+      "file": {
+        "uuid": "3834fae8-595e-4025-9373-a43d0f3cc299",
+        "url": "https://kudos.dfo.no/dokument/3644f9ba-59e0-4029-86bf-94aa25c9b5b6/filer/3834fae8-595e-4025-9373-a43d0f3cc299.pdf",
+        "sha256": "7fb4da517d0b68c2902aa0d1903fffdbb57c925378f694a94d587fd22415ab6b",
+        "size": 9716618,
+        "pages": 198
+      }
+    },
+    {
+      "uuid": "90761638-dee5-4638-ae32-3d39962550dc",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "End-review Cabo Delgado Rural Electrification Project",
+      "type": "Evaluering",
+      "owner": "Norad (NORAD)",
+      "year": 2016,
+      "file": {
+        "uuid": "b447dd87-be7f-4dc6-affc-54eee84eef37",
+        "url": "https://kudos.dfo.no/dokument/90761638-dee5-4638-ae32-3d39962550dc/filer/b447dd87-be7f-4dc6-affc-54eee84eef37.pdf",
+        "sha256": "59d1b2bd84e354db4219f1f74d5a801b64f32e8dd75e702c633650cabfdd3a60",
+        "size": 2240242,
+        "pages": 56
+      }
+    },
+    {
+      "uuid": "185d0303-ee78-4880-9b8e-04cff081fb72",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "Husrom uten hjerterom",
+      "type": "Evaluering",
+      "owner": "Husbanken",
+      "year": 2012,
+      "file": {
+        "uuid": "ddeaf8f0-da95-405b-9a99-511449d31ade",
+        "url": "https://kudos.dfo.no/dokument/185d0303-ee78-4880-9b8e-04cff081fb72/filer/ddeaf8f0-da95-405b-9a99-511449d31ade.pdf",
+        "sha256": "48baa7f75cd6bc501cc30f49b13f51f2f0b8bde51bac1464d4fdc18011ee453e",
+        "size": 2847315,
+        "pages": 98
+      }
+    },
+    {
+      "uuid": "2a698ec0-f8dc-4b60-8fce-8cde5720f55b",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "Rammebetingelsers betydning for HMS-arbeid",
+      "type": "Evaluering",
+      "owner": "Havindustritilsynet (HAVTIL)",
+      "year": 2011,
+      "file": {
+        "uuid": "c5d66274-e7ae-487b-875e-91fb2a3517d1",
+        "url": "https://kudos.dfo.no/dokument/2a698ec0-f8dc-4b60-8fce-8cde5720f55b/filer/c5d66274-e7ae-487b-875e-91fb2a3517d1.pdf",
+        "sha256": "3e8e23ff92963f036a0f36660ecba785253e5808a39977d08897be6cef1b738d",
+        "size": 4808731,
+        "pages": 35
+      }
+    },
+    {
+      "uuid": "2dccde36-76fe-4ee8-a05d-3934088d50c2",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "Virksomhetenes seniortiltak",
+      "type": "Evaluering",
+      "owner": "NAV Arbeids- og velferdsetaten (NAV)",
+      "year": 2013,
+      "file": {
+        "uuid": "d269df56-3e22-428e-b985-93a743807457",
+        "url": "https://kudos.dfo.no/dokument/2dccde36-76fe-4ee8-a05d-3934088d50c2/filer/d269df56-3e22-428e-b985-93a743807457.pdf",
+        "sha256": "4441d433b922cbe624b19e9b2b6dac3e4d97b32da4d9108b96880e463acf2436",
+        "size": 472982,
+        "pages": 28
+      }
+    },
+    {
+      "uuid": "465da8db-bb6f-489b-9feb-d34685265738",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "Ringvirkninger av store vegprosjekter i Norge",
+      "type": "Evaluering",
+      "owner": "Samferdselsdepartementet (SD)",
+      "year": 2010,
+      "file": {
+        "uuid": "dff0afa9-2d21-4eff-a46b-12ead986d54c",
+        "url": "https://kudos.dfo.no/dokument/465da8db-bb6f-489b-9feb-d34685265738/filer/dff0afa9-2d21-4eff-a46b-12ead986d54c.pdf",
+        "sha256": "55d5a2ee615ca2388a4759316d26dbac1753aac7dec86afcb5305cd88f616707",
+        "size": 5373089,
+        "pages": 98
+      }
+    },
+    {
+      "uuid": "6402ea92-dd34-4887-bc60-d31e738fe74b",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "\"Når livsløp veves sammen med administrative tilfeldigheter\"",
+      "type": "Evaluering",
+      "owner": "Husbanken",
+      "year": 2013,
+      "file": {
+        "uuid": "cc8f3d15-c2cf-4f35-a4dc-2fb35aeee013",
+        "url": "https://kudos.dfo.no/dokument/6402ea92-dd34-4887-bc60-d31e738fe74b/filer/cc8f3d15-c2cf-4f35-a4dc-2fb35aeee013.pdf",
+        "sha256": "7c3e8046793c328880a49ed50635241606e97b4f17e87b7d5b6ffbf3eb0a15fc",
+        "size": 1495342,
+        "pages": 173
+      }
+    },
+    {
+      "uuid": "60ee83e8-38cc-4769-abe2-ea202085842e",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "Vitalt om kreft",
+      "type": "Evaluering",
+      "owner": "Innovasjon Norge",
+      "year": 2010,
+      "file": {
+        "uuid": "bcf2170c-6913-4470-b251-c0b712dc6abc",
+        "url": "https://kudos.dfo.no/dokument/60ee83e8-38cc-4769-abe2-ea202085842e/filer/bcf2170c-6913-4470-b251-c0b712dc6abc.pdf",
+        "sha256": "4d4258d1243678d09d5b0b9b235408938aaba612338dcf025fbd51402d417fd4",
+        "size": 1057187,
+        "pages": 41
+      }
+    },
+    {
+      "uuid": "445d233d-f26b-4f7b-b9e3-e83af46dfd1b",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "Evaluering av Utviklingsprosjekt Træna : Midtveisevaluering",
+      "type": "Evaluering",
+      "owner": "Træna kommune",
+      "year": 2017,
+      "file": {
+        "uuid": "7733b689-319f-4685-9c64-8f1e2023da22",
+        "url": "https://kudos.dfo.no/dokument/445d233d-f26b-4f7b-b9e3-e83af46dfd1b/filer/7733b689-319f-4685-9c64-8f1e2023da22.pdf",
+        "sha256": "25c02e591c0c51ae60161f74e70991ce0db3d0534ffa3c7006aa744b81749993",
+        "size": 1829686,
+        "pages": 24
+      }
+    },
+    {
+      "uuid": "bdda5699-f484-4402-84b6-b41c28685542",
+      "role": "question-source",
+      "stratum": "Evaluering | 2010-2019",
+      "title": "Bostøtte, marginalpriser og flytting",
+      "type": "Evaluering",
+      "owner": "Husbanken",
+      "year": 2012,
+      "file": {
+        "uuid": "c468adf5-2a2f-4ee1-b983-74b79991f164",
+        "url": "https://kudos.dfo.no/dokument/bdda5699-f484-4402-84b6-b41c28685542/filer/c468adf5-2a2f-4ee1-b983-74b79991f164.pdf",
+        "sha256": "8aca7772e6c9c7a9ad8e51be99597b7d586b9ca3d4ebb21ff6603ac3e4aeb331",
+        "size": 151580,
+        "pages": 14
+      }
+    },
+    {
+      "uuid": "19c33c98-2511-481f-893c-4b3c1a2d2b33",
+      "role": "question-source",
+      "stratum": "Evaluering | 2020 on",
+      "title": "Evaluering av veiledningstilbudet til nyutdannede lærere",
+      "type": "Evaluering",
+      "owner": "Utdanningsdirektoratet (UDIR)",
+      "year": 2020,
+      "file": {
+        "uuid": "6fa1c9d1-1eda-40e9-aef4-cb538375c37c",
+        "url": "https://kudos.dfo.no/dokument/19c33c98-2511-481f-893c-4b3c1a2d2b33/filer/6fa1c9d1-1eda-40e9-aef4-cb538375c37c.pdf",
+        "sha256": "857b7556ba67069d630fba8964b4ce413a49474529c4a239b742bf00413edbf9",
+        "size": 879704,
+        "pages": 82
+      }
+    },
+    {
+      "uuid": "d64be101-be4a-426c-94af-ea6947471a3d",
+      "role": "question-source",
+      "stratum": "Evaluering | 2020 on",
+      "title": "To år med Åpenhetsloven",
+      "type": "Evaluering",
+      "owner": "Barne- og familiedepartementet (BFD)",
+      "year": 2024,
+      "file": {
+        "uuid": "f51a046f-36a4-4937-af75-4c90e52cf83f",
+        "url": "https://kudos.dfo.no/dokument/d64be101-be4a-426c-94af-ea6947471a3d/filer/f51a046f-36a4-4937-af75-4c90e52cf83f.pdf",
+        "sha256": "6f39e5fc15cf2b63485b8338aa2711d41ee4328797c4aba2b71e35fc021da844",
+        "size": 1836483,
+        "pages": 32
+      }
+    },
+    {
+      "uuid": "3752d05f-a7d0-4efc-a563-9b512ab46267",
+      "role": "question-source",
+      "stratum": "Evaluering | 2020 on",
+      "title": "Arealdimensjonen i byvekstavtalene: Case  Trondheimsområdet",
+      "type": "Evaluering",
+      "owner": "Kommunal- og distriktsdepartementet (KDD)",
+      "year": 2021,
+      "file": {
+        "uuid": "61b0438d-ef19-4773-b9ad-799e164a7fde",
+        "url": "https://kudos.dfo.no/dokument/3752d05f-a7d0-4efc-a563-9b512ab46267/filer/61b0438d-ef19-4773-b9ad-799e164a7fde.pdf",
+        "sha256": "778ecc2a1073e6d62cc46f1027f83c756217c1d6b9915ff013334f1ff33b2b25",
+        "size": 965067,
+        "pages": 64
+      }
+    },
+    {
+      "uuid": "a4e5efeb-35c0-4f7c-9bc2-3440956959b6",
+      "role": "question-source",
+      "stratum": "Evaluering | 2020 on",
+      "title": "Evaluation of contaminants in wild-caught Norwegian seafood",
+      "type": "Evaluering",
+      "owner": "Mattilsynet",
+      "year": 2025,
+      "file": {
+        "uuid": "988c142a-f952-493a-a82c-41ddfa2f7a91",
+        "url": "https://kudos.dfo.no/dokument/a4e5efeb-35c0-4f7c-9bc2-3440956959b6/filer/988c142a-f952-493a-a82c-41ddfa2f7a91.pdf",
+        "sha256": "9b6ba251870a808c58bf69015e67a9a4c311d054d29422ec4be11ad82a0e3bc0",
+        "size": 2848862,
+        "pages": 150
+      }
+    },
+    {
+      "uuid": "7341c068-a319-40e7-b9b6-798ec8482a85",
+      "role": "question-source",
+      "stratum": "Evaluering | 2020 on",
+      "title": "Rigget for omstilling – et mer kraftfullt og brukervennlig virkemiddelapparat i Agder\r\nRegional virkemiddelgjennomgang i Agder",
+      "type": "Evaluering",
+      "owner": "Agder fylkeskommune",
+      "year": 2020,
+      "file": {
+        "uuid": "f8f0143d-d0b9-44b5-8165-258a73f43d71",
+        "url": "https://kudos.dfo.no/dokument/7341c068-a319-40e7-b9b6-798ec8482a85/filer/f8f0143d-d0b9-44b5-8165-258a73f43d71.pdf",
+        "sha256": "7042a2d65980e0eaa6a9eebbffefbf151a978d0876c57b6eaa5dd59cff1f9c29",
+        "size": 936384,
+        "pages": 46
+      }
+    },
+    {
+      "uuid": "f9802068-a0fb-49fc-b6d7-cd15a80c002d",
+      "role": "question-source",
+      "stratum": "Evaluering | 2020 on",
+      "title": "Evaluering av utviklingstillatelser for havbruksnæringen og vurdering av alternative ordninger for fremtiden",
+      "type": "Evaluering",
+      "owner": "Nærings- og fiskeridepartementet (NFD)",
+      "year": 2021,
+      "file": {
+        "uuid": "512f9eb1-ce12-4c1b-9d19-c1037bb7ac22",
+        "url": "https://kudos.dfo.no/dokument/f9802068-a0fb-49fc-b6d7-cd15a80c002d/filer/512f9eb1-ce12-4c1b-9d19-c1037bb7ac22.pdf",
+        "sha256": "7d78650acc14f1758a33299baaef8b031fa3aaade1290ea2901a9c3e8bdabf5b",
+        "size": 2242669,
+        "pages": 145
+      }
+    },
+    {
+      "uuid": "a0c5ef12-ceed-47a8-bbbd-e0cd04d91cdb",
+      "role": "question-source",
+      "stratum": "Evaluering | before 2000",
+      "title": "Evaluering av informasjonsstøtten til RORGene",
+      "type": "Evaluering",
+      "owner": "Norad (NORAD)",
+      "year": 1998,
+      "file": {
+        "uuid": "eedb0663-39e2-4048-b6f7-e6de70647f9b",
+        "url": "https://kudos.dfo.no/dokument/a0c5ef12-ceed-47a8-bbbd-e0cd04d91cdb/filer/eedb0663-39e2-4048-b6f7-e6de70647f9b.pdf",
+        "sha256": "6a0efde0dbb96f9bbdb297df8cac33aff742c0033f9d07416b21841919b6a191",
+        "size": 29776365,
+        "pages": 114
+      }
+    },
+    {
+      "uuid": "4e17072c-d824-47ba-89f1-d4cd1e5d2f58",
+      "role": "question-source",
+      "stratum": "Forhåndsutredning | 2010-2019",
+      "title": "Stedskvalitet i Oslo og Akershus",
+      "type": "Forhåndsutredning",
+      "owner": "Statens vegvesen (SVV)",
+      "year": 2010,
+      "file": {
+        "uuid": "234b541b-9e7c-4342-953d-f7e02e53b25b",
+        "url": "https://kudos.dfo.no/dokument/4e17072c-d824-47ba-89f1-d4cd1e5d2f58/filer/234b541b-9e7c-4342-953d-f7e02e53b25b.pdf",
+        "sha256": "6145582ccd0e71b811cf5743e89416363373f5d10aa7ff90022a1d4ba5f86bd4",
+        "size": 6120796,
+        "pages": 116
+      }
+    },
+    {
+      "uuid": "0a20260a-8d0f-4cff-86a8-8a4a60fe6442",
+      "role": "question-source",
+      "stratum": "Forhåndsutredning | 2010-2019",
+      "title": "Samfunnsøkonomisk analyse av frekvensavgifter",
+      "type": "Forhåndsutredning",
+      "owner": "Nasjonal kommunikasjonsmyndighet (NKOM)",
+      "year": 2015,
+      "file": {
+        "uuid": "afd4296b-a5f3-45fb-941a-a7181032c9f5",
+        "url": "https://kudos.dfo.no/dokument/0a20260a-8d0f-4cff-86a8-8a4a60fe6442/filer/afd4296b-a5f3-45fb-941a-a7181032c9f5.pdf",
+        "sha256": "1ddcdee884d07f3dd690ed3e8ba4d100b54e0763f89f6929b1c3712833c6462b",
+        "size": 693927,
+        "pages": 34
+      }
+    },
+    {
+      "uuid": "8a396e2b-d7c0-446f-bcf2-a7c7746b7406",
+      "role": "question-source",
+      "stratum": "Forhåndsutredning | 2020 on",
+      "title": "Antibiotikaresistens: Kunnskapshull, utfordringer og aktuelle tiltak",
+      "type": "Forhåndsutredning",
+      "owner": "Folkehelseinstituttet (FHI)",
+      "year": 2020,
+      "file": {
+        "uuid": "ed644815-18cd-4d06-966c-bb86121e5ebd",
+        "url": "https://kudos.dfo.no/dokument/8a396e2b-d7c0-446f-bcf2-a7c7746b7406/filer/ed644815-18cd-4d06-966c-bb86121e5ebd.pdf",
+        "sha256": "2f6d14017add8ffe537dafd182e54d8352cf783f0c4a311d0c8cb36696108cfc",
+        "size": 2128684,
+        "pages": 119
+      }
+    },
+    {
+      "uuid": "89d15520-15db-4525-9ae5-7c40eca1b7b2",
+      "role": "question-source",
+      "stratum": "Forhåndsutredning | 2020 on",
+      "title": "En barndom for livet",
+      "type": "Forhåndsutredning",
+      "owner": "Barne- og familiedepartementet (BFD)",
+      "year": 2023,
+      "file": {
+        "uuid": "659f1b0e-f430-43f2-8e6e-26cd316dba35",
+        "url": "https://kudos.dfo.no/dokument/89d15520-15db-4525-9ae5-7c40eca1b7b2/filer/659f1b0e-f430-43f2-8e6e-26cd316dba35.pdf",
+        "sha256": "65ba7c2f681a1be8a8dd22181068588873d3309336dc47dbceb267e2b3dfd4bf",
+        "size": 8040380,
+        "pages": 277
+      }
+    },
+    {
+      "uuid": "21c2878e-5397-4a23-8d46-8c0a2ad293fb",
+      "role": "question-source",
+      "stratum": "Forhåndsutredning | 2020 on",
+      "title": "Bistandens bidrag til å redusere klimagassutslipp: Løsninger for mennesker, klima og miljø",
+      "type": "Forhåndsutredning",
+      "owner": "Norad (NORAD)",
+      "year": 2021,
+      "file": {
+        "uuid": "a510b644-6bd9-4c02-93cb-0b8bde4840d3",
+        "url": "https://kudos.dfo.no/dokument/21c2878e-5397-4a23-8d46-8c0a2ad293fb/filer/a510b644-6bd9-4c02-93cb-0b8bde4840d3.pdf",
+        "sha256": "6f39e4e70983b706beeba03f54e866724b70f24654d65953ff62bc6981573e66",
+        "size": 3310136,
+        "pages": 105
+      }
+    },
+    {
+      "uuid": "0a567ae3-e800-4c5c-b077-1b2adee717ea",
+      "role": "question-source",
+      "stratum": "Instruks | 2020 on",
+      "title": "Hovedinstruks Havforskningsinstituttet 2020",
+      "type": "Instruks",
+      "owner": "Nærings- og fiskeridepartementet (NFD)",
+      "year": 2020,
+      "file": {
+        "uuid": "a1dfad7d-750f-40b2-b528-62033fb6ecce",
+        "url": "https://kudos.dfo.no/dokument/0a567ae3-e800-4c5c-b077-1b2adee717ea/filer/a1dfad7d-750f-40b2-b528-62033fb6ecce.pdf",
+        "sha256": "bc051ae7b8ba5d6a0bfc60895bec5ba99d635288ed4c2cef8325d5a239de5379",
+        "size": 649915,
+        "pages": 7
+      }
+    },
+    {
+      "uuid": "b9a9db25-21ee-4866-b4f9-745f123d4e66",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2000-2009",
+      "title": "Kartlegging av praksisopplæringen i lærerutdanningene",
+      "type": "Kartlegging",
+      "owner": "Kunnskapsdepartementet (KD)",
+      "year": 2007,
+      "file": {
+        "uuid": "7459ed1b-d31b-4847-ac2e-66d06cdd4449",
+        "url": "https://kudos.dfo.no/dokument/b9a9db25-21ee-4866-b4f9-745f123d4e66/filer/7459ed1b-d31b-4847-ac2e-66d06cdd4449.pdf",
+        "sha256": "ba00825a08af4424b483f67c1f9448a43bf904a9607f907b479b6dea6f05d1dd",
+        "size": 1087752,
+        "pages": 88
+      }
+    },
+    {
+      "uuid": "d685f2dd-0977-4092-8ce8-5ab9d5601792",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2000-2009",
+      "title": "Rapport om samarbeidet mellom barnehage og barneverntjeneste",
+      "type": "Kartlegging",
+      "owner": "Kunnskapsdepartementet (KD)",
+      "year": 2009,
+      "file": {
+        "uuid": "88ac958e-3740-4f6c-ae37-ea674cdf9a9d",
+        "url": "https://kudos.dfo.no/dokument/d685f2dd-0977-4092-8ce8-5ab9d5601792/filer/88ac958e-3740-4f6c-ae37-ea674cdf9a9d.pdf",
+        "sha256": "f068999fbababfc6bec9ace9edbd8a42bc2716107da91c7dbb72246c28819dce",
+        "size": 514881,
+        "pages": 86
+      }
+    },
+    {
+      "uuid": "5d64d605-ca4c-4039-9be6-8108ea78be48",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2010-2019",
+      "title": "Online sexual exploitation of children and young people",
+      "type": "Kartlegging",
+      "owner": "Politiet",
+      "year": 2019,
+      "file": {
+        "uuid": "6df03a76-62b1-4a15-bb09-f89e0262395f",
+        "url": "https://kudos.dfo.no/dokument/5d64d605-ca4c-4039-9be6-8108ea78be48/filer/6df03a76-62b1-4a15-bb09-f89e0262395f.pdf",
+        "sha256": "bbd18fa7d624422ebcedf5a8e9eb625a44ce9ad38627b52b056130ad04c80726",
+        "size": 1577067,
+        "pages": 88
+      }
+    },
+    {
+      "uuid": "a2a2fc77-d9e3-4e84-b03b-8d896bc65882",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2010-2019",
+      "title": "Politiets innbyggerundersøkelse 2015",
+      "type": "Kartlegging",
+      "owner": "Politiet",
+      "year": 2015,
+      "file": {
+        "uuid": "a2a2fc79-c55b-4ff7-b7bb-da0f00848184",
+        "url": "https://kudos.dfo.no/dokument/a2a2fc77-d9e3-4e84-b03b-8d896bc65882/filer/a2a2fc79-c55b-4ff7-b7bb-da0f00848184.pdf",
+        "sha256": "2660bd0507586c768f11039752885e0d0bd43fa1e473ecafaa9b8ef8bd043e85",
+        "size": 3414206,
+        "pages": 32
+      }
+    },
+    {
+      "uuid": "b8cc64aa-edb4-491a-a211-1e8f85032e6f",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2010-2019",
+      "title": "Temanalyse av dødsulykker i gangfelt: Dødsulykker 2005 - 2015",
+      "type": "Kartlegging",
+      "owner": "Statens vegvesen (SVV)",
+      "year": 2017,
+      "file": {
+        "uuid": "4b8a3f1b-7fc6-438e-97ef-144f246d1a9d",
+        "url": "https://kudos.dfo.no/dokument/b8cc64aa-edb4-491a-a211-1e8f85032e6f/filer/4b8a3f1b-7fc6-438e-97ef-144f246d1a9d.pdf",
+        "sha256": "11e51d61dba5ff5f05f2aa176061bf6295ad3c6e1b4eb30bd99bbf20d6b1c740",
+        "size": 1653366,
+        "pages": 29
+      }
+    },
+    {
+      "uuid": "ba2656e7-2e87-4e7d-b8a6-c576baee2baf",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2010-2019",
+      "title": "Ta tempen på språket!",
+      "type": "Kartlegging",
+      "owner": "Norges forskningsråd (NFR)",
+      "year": 2015,
+      "file": {
+        "uuid": "3a88f2f1-2df2-41bc-8c48-9f21f40eeab9",
+        "url": "https://kudos.dfo.no/dokument/ba2656e7-2e87-4e7d-b8a6-c576baee2baf/filer/3a88f2f1-2df2-41bc-8c48-9f21f40eeab9.pdf",
+        "sha256": "5a80af9ae615df5ca46a816d65a9d576fa7010842df39571cf0d75988a6ef5ce",
+        "size": 3752731,
+        "pages": 20
+      }
+    },
+    {
+      "uuid": "d10a5402-0e52-4fee-84cd-5fcb2fd3cf0c",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2020 on",
+      "title": "Fullføring og frafall ved OsloMet – storbyuniversitetet",
+      "type": "Kartlegging",
+      "owner": "OsloMet - storbyuniversitetet",
+      "year": 2024,
+      "file": {
+        "uuid": "85047f4c-67c8-4ee9-b2d0-453096d7f299",
+        "url": "https://kudos.dfo.no/dokument/d10a5402-0e52-4fee-84cd-5fcb2fd3cf0c/filer/85047f4c-67c8-4ee9-b2d0-453096d7f299.pdf",
+        "sha256": "08b6122ce038a99b88779887b78de05a27b6d216e72c89126511e1465fdc7157",
+        "size": 1136317,
+        "pages": 89
+      }
+    },
+    {
+      "uuid": "98c7bb29-559c-43e6-8246-41e7dc72bec2",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2020 on",
+      "title": "Resultater fra nasjonale prøver for trinn 2025",
+      "type": "Kartlegging",
+      "owner": "Utdanningsdirektoratet (UDIR)",
+      "year": 2025,
+      "file": {
+        "uuid": "42bac0c3-9d02-439f-8dcd-fe2bf4e3a818",
+        "url": "https://kudos.dfo.no/dokument/98c7bb29-559c-43e6-8246-41e7dc72bec2/filer/42bac0c3-9d02-439f-8dcd-fe2bf4e3a818.pdf",
+        "sha256": "6cda200060984ebdd829ec554aa4d6c7870a25747f284f96a215c11c6918b646",
+        "size": 946368,
+        "pages": 12
+      }
+    },
+    {
+      "uuid": "6de63972-6c1d-4fb0-a200-c6a5c582c66f",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2020 on",
+      "title": "Indikatorer for integrering",
+      "type": "Kartlegging",
+      "owner": "Integrerings- og mangfoldsdirektoratet (IMDI)",
+      "year": 2021,
+      "file": {
+        "uuid": "af0dfd03-71c3-4764-af36-2a9812bfc322",
+        "url": "https://kudos.dfo.no/dokument/6de63972-6c1d-4fb0-a200-c6a5c582c66f/filer/af0dfd03-71c3-4764-af36-2a9812bfc322.pdf",
+        "sha256": "76cbf661e62f854fec339b3841de27a166e90c2830da6a2338ee55f860e8b1a6",
+        "size": 7882928,
+        "pages": 79
+      }
+    },
+    {
+      "uuid": "5decf2e5-fcd2-471c-b76a-0bfc1067a9d4",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2020 on",
+      "title": "Evaluering av lektorutdanningene:\nAnalyse av frafall og fullføring_x000D_",
+      "type": "Kartlegging",
+      "owner": "NOKUT",
+      "year": 2022,
+      "file": {
+        "uuid": "21dcd532-4ce4-4606-9138-37b9cbf471ee",
+        "url": "https://kudos.dfo.no/dokument/5decf2e5-fcd2-471c-b76a-0bfc1067a9d4/filer/21dcd532-4ce4-4606-9138-37b9cbf471ee.pdf",
+        "sha256": "69b80899989b8332f30d2b8258eeca3b4a6be898d312dce5cbd969f7143cd567",
+        "size": 1321598,
+        "pages": 81
+      }
+    },
+    {
+      "uuid": "06838cd9-082c-4f75-9b2d-6820a87aa988",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2020 on",
+      "title": "Kartlegging av tilgang og pris på boligfinansiering i distriktene",
+      "type": "Kartlegging",
+      "owner": "Samfunnsøkonomisk analyse AS",
+      "year": 2022,
+      "file": {
+        "uuid": "5a2994df-7a5f-4394-8d1d-55d1c8fd96bf",
+        "url": "https://kudos.dfo.no/dokument/06838cd9-082c-4f75-9b2d-6820a87aa988/filer/5a2994df-7a5f-4394-8d1d-55d1c8fd96bf.pdf",
+        "sha256": "546cc3495caf92e9b8facdefab33a0940b2da98feee4d45cfa85639e1558ca42",
+        "size": 1360770,
+        "pages": 42
+      }
+    },
+    {
+      "uuid": "062a6b5f-1767-4e18-91f6-f1ceb361c845",
+      "role": "question-source",
+      "stratum": "Kartlegging | 2020 on",
+      "title": "Likestillingskonsekvenser av tiltak mot koronapandemien",
+      "type": "Kartlegging",
+      "owner": "Barne-, ungdoms, og familiedirektoratet (BUFDIR)",
+      "year": 2020,
+      "file": {
+        "uuid": "987f9890-5329-4212-a090-aa567ee3894b",
+        "url": "https://kudos.dfo.no/dokument/062a6b5f-1767-4e18-91f6-f1ceb361c845/filer/987f9890-5329-4212-a090-aa567ee3894b.pdf",
+        "sha256": "141b7aa7973d2a8cd0898fdcbd33f1c288cef23d3fb8c6e82a5714e533e471b6",
+        "size": 373207,
+        "pages": 23
+      }
+    },
+    {
+      "uuid": "c19f0355-c45f-4eae-b384-c4aad7b48065",
+      "role": "question-source",
+      "stratum": "Kunnskapsoppsummering | 2010-2019",
+      "title": "Effekt av brukermedvirkning i institusjoner for barn og unge. Systematisk litteratursøk med sortering.",
+      "type": "Kunnskapsoppsummering",
+      "owner": "Barne-, ungdoms, og familiedirektoratet (BUFDIR)",
+      "year": 2016,
+      "file": {
+        "uuid": "e48da456-75a2-451e-9867-adc46c20c75f",
+        "url": "https://kudos.dfo.no/dokument/c19f0355-c45f-4eae-b384-c4aad7b48065/filer/e48da456-75a2-451e-9867-adc46c20c75f.pdf",
+        "sha256": "68d9a5d8d1d6a558ad732b67b7ff67910de545d2d48048d8de622a7e013fd3c3",
+        "size": 717864,
+        "pages": 42
+      }
+    },
+    {
+      "uuid": "311d691e-1e0c-4f3e-97f6-60a98e14ab07",
+      "role": "question-source",
+      "stratum": "Kunnskapsoppsummering | 2020 on",
+      "title": "Tabelekleucel (Ebvallo) til behandling av voksne og pediatriske pasienter fra 2 år og eldre med tilbakefall av eller refraktær Epstein-Barr-virus-positiv post-transplantasjonslymfoproliferativ sykdom (EBV + PTLD) som har fått minst én tidligere behandling",
+      "type": "Kunnskapsoppsummering",
+      "owner": "Helse- og omsorgsdepartementet (HOD)",
+      "year": 2024,
+      "file": {
+        "uuid": "279ae473-30b9-412a-9d6a-b28cac47f17d",
+        "url": "https://kudos.dfo.no/dokument/311d691e-1e0c-4f3e-97f6-60a98e14ab07/filer/279ae473-30b9-412a-9d6a-b28cac47f17d.pdf",
+        "sha256": "827a019753f3767694dba1f0f193c992fca25c1978ecc9b3b47f2144c28f3bf1",
+        "size": 5288401,
+        "pages": 59
+      }
+    },
+    {
+      "uuid": "a14753d4-4f93-43b4-9ecc-81fe523c2baf",
+      "role": "question-source",
+      "stratum": "Kunnskapsoppsummering | 2020 on",
+      "title": "Integration and Development",
+      "type": "Kunnskapsoppsummering",
+      "owner": "",
+      "year": 2020,
+      "file": {
+        "uuid": "a14753d7-6c3c-4d1a-8234-2515094f98ac",
+        "url": "https://kudos.dfo.no/dokument/a14753d4-4f93-43b4-9ecc-81fe523c2baf/filer/a14753d7-6c3c-4d1a-8234-2515094f98ac.pdf",
+        "sha256": "51041e517229221d5d26c93b5c5349dbbe14b114240dfadc4472aa3d4e8d718a",
+        "size": 2033319,
+        "pages": 58
+      }
+    },
+    {
+      "uuid": "695dbc0d-dc97-4ecb-88d8-62914b786356",
+      "role": "question-source",
+      "stratum": "KVU/KS1/KS2 | 2010-2019",
+      "title": "KS2 Tenk Tromsø (Transportsystemet i Tromsø)",
+      "type": "KVU/KS1/KS2",
+      "owner": "Samferdselsdepartementet (SD)",
+      "year": 2018,
+      "file": {
+        "uuid": "78f78355-b0be-4079-a911-85a2361b8f50",
+        "url": "https://kudos.dfo.no/dokument/695dbc0d-dc97-4ecb-88d8-62914b786356/filer/78f78355-b0be-4079-a911-85a2361b8f50.pdf",
+        "sha256": "5cf0da91ac30d5ee090dbfc63ce2971df28d2d186839c2bf361d22fca4d8a901",
+        "size": 2991568,
+        "pages": 89
+      }
+    },
+    {
+      "uuid": "a2a2f880-e7ff-46b3-8411-0c42d47c21cc",
+      "role": "question-source",
+      "stratum": "KVU/KS1/KS2 | 2020 on",
+      "title": "KS2 Helhetlig digitalisering av politiet",
+      "type": "KVU/KS1/KS2",
+      "owner": "Justis- og beredskapsdepartementet (JD)",
+      "year": 2026,
+      "file": {
+        "uuid": "a2a2f883-7e6c-4c85-b817-9c558c81baee",
+        "url": "https://kudos.dfo.no/dokument/a2a2f880-e7ff-46b3-8411-0c42d47c21cc/filer/a2a2f883-7e6c-4c85-b817-9c558c81baee.pdf",
+        "sha256": "94c84467e696a5c211c925550e281d035051660e62ebe597e965a8dd86a61d6a",
+        "size": 1810429,
+        "pages": 83
+      }
+    },
+    {
+      "uuid": "c611c5c5-cacd-48d9-aa6b-5ab8ead0d1ef",
+      "role": "question-source",
+      "stratum": "Melding til Stortinget | 2000-2009",
+      "title": "St.meld. nr. 42 (2002-2003)",
+      "type": "Melding til Stortinget",
+      "owner": "Arbeids- og inkluderingsdepartementet (AID)",
+      "year": 2003,
+      "file": {
+        "uuid": "a424afe6-11bb-4dca-95f3-488a6de44d8d",
+        "url": "https://kudos.dfo.no/dokument/c611c5c5-cacd-48d9-aa6b-5ab8ead0d1ef/filer/a424afe6-11bb-4dca-95f3-488a6de44d8d.pdf",
+        "sha256": "a122a9780691d438f2022e62704b8142648e5ac5d79aba047c6f0c778dac3a97",
+        "size": 439823,
+        "pages": 32
+      }
+    },
+    {
+      "uuid": "eed8ca95-b3b3-4f42-9461-38d0b6405eeb",
+      "role": "question-source",
+      "stratum": "Melding til Stortinget | 2000-2009",
+      "title": "St.meld. nr. 1 (2000-2001)",
+      "type": "Melding til Stortinget",
+      "owner": "Finansdepartementet (FIN)",
+      "year": 2001,
+      "file": {
+        "uuid": "587d7c92-0207-4698-8b80-cb9a62bd69be",
+        "url": "https://kudos.dfo.no/dokument/eed8ca95-b3b3-4f42-9461-38d0b6405eeb/filer/587d7c92-0207-4698-8b80-cb9a62bd69be.pdf",
+        "sha256": "912924c3ea1c9ee556f74a4f184cb3ba4d60fba13e0147b845a08570576c4407",
+        "size": 26025348,
+        "pages": 216
+      }
+    },
+    {
+      "uuid": "0eba9412-5519-476f-b54d-111c6edbd61b",
+      "role": "question-source",
+      "stratum": "Melding til Stortinget | 2010-2019",
+      "title": "Meld. St. 19 (2017–2018)",
+      "type": "Melding til Stortinget",
+      "owner": "Utenriksdepartementet (UD)",
+      "year": 2018,
+      "file": {
+        "uuid": "71bf6a33-7b34-4869-accd-779c01a518a2",
+        "url": "https://kudos.dfo.no/dokument/0eba9412-5519-476f-b54d-111c6edbd61b/filer/71bf6a33-7b34-4869-accd-779c01a518a2.pdf",
+        "sha256": "09c4ff13670327e1de9fc48650b62230bafba31ca0f75ab22703f5d6d81526ef",
+        "size": 1386977,
+        "pages": 97
+      }
+    },
+    {
+      "uuid": "508c9eb1-b7f6-44e2-a256-52a8df6ba6d3",
+      "role": "question-source",
+      "stratum": "Melding til Stortinget | 2020 on",
+      "title": "Meld. St. 12 (2024–2025)",
+      "type": "Melding til Stortinget",
+      "owner": "Nærings- og fiskeridepartementet (NFD)",
+      "year": 2025,
+      "file": {
+        "uuid": "185177a8-a529-46a4-b776-2b03c8b3f97d",
+        "url": "https://kudos.dfo.no/dokument/508c9eb1-b7f6-44e2-a256-52a8df6ba6d3/filer/185177a8-a529-46a4-b776-2b03c8b3f97d.pdf",
+        "sha256": "505e4ff0ab717ffb33ae238dd72ff0399f917111fc3f1468ce4736e08f3c6dbf",
+        "size": 52090182,
+        "pages": 124
+      }
+    },
+    {
+      "uuid": "e498a3cd-5e7f-4dd8-9985-77e4c29586bf",
+      "role": "question-source",
+      "stratum": "NOU | 2000-2009",
+      "title": "NOU 2009: 21",
+      "type": "NOU",
+      "owner": "Barne- og familiedepartementet (BFD)",
+      "year": 2009,
+      "file": {
+        "uuid": "de28e10f-894d-4615-91c2-ca538b3c6808",
+        "url": "https://kudos.dfo.no/dokument/e498a3cd-5e7f-4dd8-9985-77e4c29586bf/filer/de28e10f-894d-4615-91c2-ca538b3c6808.pdf",
+        "sha256": "1c10aac2fbd63cb5005b93aff55506941c6d739168277324c25dc32ff1bfc193",
+        "size": 6761035,
+        "pages": 300
+      }
+    },
+    {
+      "uuid": "223c20d9-83ac-46e1-ae6b-d9e975d49e85",
+      "role": "question-source",
+      "stratum": "NOU | 2010-2019",
+      "title": "NOU 2014: 10",
+      "type": "NOU",
+      "owner": "Justis- og beredskapsdepartementet (JD)",
+      "year": 2014,
+      "file": {
+        "uuid": "e2a40c88-bceb-4191-9b90-87dedcd76dfa",
+        "url": "https://kudos.dfo.no/dokument/223c20d9-83ac-46e1-ae6b-d9e975d49e85/filer/e2a40c88-bceb-4191-9b90-87dedcd76dfa.pdf",
+        "sha256": "c01363b47bdc93e8ea5eca50631c19ccab3cdd461a4930c3fa49d1b584b7f116",
+        "size": 3851217,
+        "pages": 441
+      }
+    },
+    {
+      "uuid": "a2192058-c6f1-455c-b053-785bd0b8655c",
+      "role": "question-source",
+      "stratum": "NOU | 2020 on",
+      "title": "NOU 2026: 9",
+      "type": "NOU",
+      "owner": "Finansdepartementet (FIN)",
+      "year": 2026,
+      "file": {
+        "uuid": "a2192170-c324-4321-85a7-09f0e940db1d",
+        "url": "https://kudos.dfo.no/dokument/a2192058-c6f1-455c-b053-785bd0b8655c/filer/a2192170-c324-4321-85a7-09f0e940db1d.pdf",
+        "sha256": "a4a7f18094dd1011b65cc4ccb48bb4f0a276959311d71eca6e5e1c2ae21e18b4",
+        "size": 2179110,
+        "pages": 158
+      }
+    },
+    {
+      "uuid": "8cc7e1b9-3d11-4e42-9dea-79cefd5e5a0e",
+      "role": "question-source",
+      "stratum": "NOU | before 2000",
+      "title": "NOU 1994: 15",
+      "type": "NOU",
+      "owner": "Finansdepartementet (FIN)",
+      "year": 1994,
+      "file": {
+        "uuid": "a4d5d8d2-1c39-4bf6-9d37-86e28ee93e02",
+        "url": "https://kudos.dfo.no/dokument/8cc7e1b9-3d11-4e42-9dea-79cefd5e5a0e/filer/a4d5d8d2-1c39-4bf6-9d37-86e28ee93e02.pdf",
+        "sha256": "f9468831fb0f763b741e405413fc1a5a2a4380235ea519cd64077b49356cd38a",
+        "size": 568302,
+        "pages": 69
+      }
+    },
+    {
+      "uuid": "aca5adc0-716d-4829-bf85-8c444661852c",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2000-2009",
+      "title": "Ot.prp. nr. 80 (2002-2003)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Kunnskapsdepartementet (KD)",
+      "year": 2003,
+      "file": {
+        "uuid": "e8d28a45-273b-496c-b7dd-cf6576aa0efe",
+        "url": "https://kudos.dfo.no/dokument/aca5adc0-716d-4829-bf85-8c444661852c/filer/e8d28a45-273b-496c-b7dd-cf6576aa0efe.pdf",
+        "sha256": "eb42246bf975911032f21b08d9adc6ed2fc837835f929776257cfa3b3aebf8f9",
+        "size": 347889,
+        "pages": 52
+      }
+    },
+    {
+      "uuid": "4863556d-f3fe-4aba-a5c9-8e0def9ca95a",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2000-2009",
+      "title": "Ot.prp. nr. 74 (2008-2009)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Barne- og familiedepartementet (BFD)",
+      "year": 2009,
+      "file": {
+        "uuid": "e60ab511-cf38-4995-9a20-ba2f88efee41",
+        "url": "https://kudos.dfo.no/dokument/4863556d-f3fe-4aba-a5c9-8e0def9ca95a/filer/e60ab511-cf38-4995-9a20-ba2f88efee41.pdf",
+        "sha256": "7a615796c9e4bfb1f9bc40660245b75aa39bc32e41d45f056af872fa5cb852ff",
+        "size": 176996,
+        "pages": 8
+      }
+    },
+    {
+      "uuid": "6cd545ed-3c4f-494b-99fc-4d8866fb72c2",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2000-2009",
+      "title": "St.prp. nr. 35 (2006-2007)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Samferdselsdepartementet (SD)",
+      "year": 2007,
+      "file": {
+        "uuid": "226b9f2b-2914-49cd-891d-a73b09f2acf0",
+        "url": "https://kudos.dfo.no/dokument/6cd545ed-3c4f-494b-99fc-4d8866fb72c2/filer/226b9f2b-2914-49cd-891d-a73b09f2acf0.pdf",
+        "sha256": "cd14aa530d61dc2d55e27a846e7e3a3c7e105d2decd7e7d0917d20aea8120d06",
+        "size": 181062,
+        "pages": 8
+      }
+    },
+    {
+      "uuid": "f68b9312-10a1-4823-a5a1-fe00ccd22e27",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2000-2009",
+      "title": "Ot.prp. nr. 103 (2000-2001)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Barne- og familiedepartementet (BFD)",
+      "year": 2001,
+      "file": {
+        "uuid": "9d5c447c-087a-403a-bde1-c48f60fc5563",
+        "url": "https://kudos.dfo.no/dokument/f68b9312-10a1-4823-a5a1-fe00ccd22e27/filer/9d5c447c-087a-403a-bde1-c48f60fc5563.pdf",
+        "sha256": "9e4a4fe492a3a8971446803d0419ecf1c8c8609e1172bf9069657e1ce0d7d2de",
+        "size": 194512,
+        "pages": 23
+      }
+    },
+    {
+      "uuid": "26b53769-0936-4cc2-882e-d35cc3da2df8",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2000-2009",
+      "title": "St.prp nr. 1 Tillegg nr. 2 (2004-2005)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Samferdselsdepartementet (SD)",
+      "year": 2005,
+      "file": {
+        "uuid": "b4862212-23e2-4c6d-a7b4-67183d80cfba",
+        "url": "https://kudos.dfo.no/dokument/26b53769-0936-4cc2-882e-d35cc3da2df8/filer/b4862212-23e2-4c6d-a7b4-67183d80cfba.pdf",
+        "sha256": "114daee084b3eb60526f368291e3d0ecc220db4018e778832c43f3adeccd2f07",
+        "size": 250175,
+        "pages": 24
+      }
+    },
+    {
+      "uuid": "79460d3c-ea61-4d5c-9ebd-fe63cf08d85f",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2000-2009",
+      "title": "St.prp. nr. 1 (2005-2006)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Justis- og beredskapsdepartementet (JD)",
+      "year": 2006,
+      "file": {
+        "uuid": "7d63d531-17c3-449b-863e-72be75314721",
+        "url": "https://kudos.dfo.no/dokument/79460d3c-ea61-4d5c-9ebd-fe63cf08d85f/filer/7d63d531-17c3-449b-863e-72be75314721.pdf",
+        "sha256": "19ad13238d7162e7c4ca4a23f0e0a05cf02daf3f76dfc2a0eb898fd76410ab9c",
+        "size": 844010,
+        "pages": 45
+      }
+    },
+    {
+      "uuid": "69eb12c5-b2ba-45f9-9f46-f10c39520a44",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2000-2009",
+      "title": "Ot.prp. nr. 38 (2006-2007)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Kommunal- og distriktsdepartementet (KDD)",
+      "year": 2007,
+      "file": {
+        "uuid": "d8e10ce1-9d64-4713-a223-161b65aa0b62",
+        "url": "https://kudos.dfo.no/dokument/69eb12c5-b2ba-45f9-9f46-f10c39520a44/filer/d8e10ce1-9d64-4713-a223-161b65aa0b62.pdf",
+        "sha256": "3af778dfd176587e0164924fc36e3dce373b34b96f96bd44ea53f1ed8aeb0e98",
+        "size": 593006,
+        "pages": 12
+      }
+    },
+    {
+      "uuid": "e85d8ec5-6a5e-49c1-b229-718e604323ec",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2010-2019",
+      "title": "Prop. 120 L (2017–2018)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Justis- og beredskapsdepartementet (JD)",
+      "year": 2018,
+      "file": {
+        "uuid": "39e31541-4189-4d2d-9d8d-da0e64496770",
+        "url": "https://kudos.dfo.no/dokument/e85d8ec5-6a5e-49c1-b229-718e604323ec/filer/39e31541-4189-4d2d-9d8d-da0e64496770.pdf",
+        "sha256": "3eb67b4369122efc74a7fab8571b4db0e77a72851392fb4712ee51c0bd1b44ac",
+        "size": 193441,
+        "pages": 8
+      }
+    },
+    {
+      "uuid": "17729fd3-9b72-44e7-bd01-db591f61fe71",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2010-2019",
+      "title": "Prop. 106 L (2018–2019)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Helse- og omsorgsdepartementet (HOD)",
+      "year": 2019,
+      "file": {
+        "uuid": "0c3bc786-46e8-441d-bb22-9f9379ccb7f0",
+        "url": "https://kudos.dfo.no/dokument/17729fd3-9b72-44e7-bd01-db591f61fe71/filer/0c3bc786-46e8-441d-bb22-9f9379ccb7f0.pdf",
+        "sha256": "65950459d34f3d3f811a5d0a60f4cbfde1da26174c77305c15067256a39a15a7",
+        "size": 317795,
+        "pages": 16
+      }
+    },
+    {
+      "uuid": "6811ccf5-185c-4511-9393-eff2b4037b9d",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2010-2019",
+      "title": "Prop. 1 S (2017–2018)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Energidepartementet (ED)",
+      "year": 2018,
+      "file": {
+        "uuid": "77e2159e-f66e-4113-a6df-0dde70c23377",
+        "url": "https://kudos.dfo.no/dokument/6811ccf5-185c-4511-9393-eff2b4037b9d/filer/77e2159e-f66e-4113-a6df-0dde70c23377.pdf",
+        "sha256": "0f40a3f61ca18c0cf9df63ac819cdb78190af35be16ab39bc4226680bbdaa144",
+        "size": 2435857,
+        "pages": 175
+      }
+    },
+    {
+      "uuid": "56f2ffbb-6e63-4ad2-b561-9d2fd6f999f1",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2010-2019",
+      "title": "Prop. 128 S (2016–2017)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Kommunal- og distriktsdepartementet (KDD)",
+      "year": 2017,
+      "file": {
+        "uuid": "d4e1af6f-82f2-4ecd-a683-b9e87c0437be",
+        "url": "https://kudos.dfo.no/dokument/56f2ffbb-6e63-4ad2-b561-9d2fd6f999f1/filer/d4e1af6f-82f2-4ecd-a683-b9e87c0437be.pdf",
+        "sha256": "a43ad95e6f7cd21ab0726f48e17227deeaeaf7f6c74d7190d46c918b887ba6b5",
+        "size": 3254862,
+        "pages": 181
+      }
+    },
+    {
+      "uuid": "84f08bf6-ffa4-4ffc-9183-bacd31cae2c3",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2010-2019",
+      "title": "Prop. 98 S (2014-2015)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Utenriksdepartementet (UD)",
+      "year": 2015,
+      "file": {
+        "uuid": "c14c0f03-7a6d-4e53-8941-854f027fd6ec",
+        "url": "https://kudos.dfo.no/dokument/84f08bf6-ffa4-4ffc-9183-bacd31cae2c3/filer/c14c0f03-7a6d-4e53-8941-854f027fd6ec.pdf",
+        "sha256": "06b39ebc3fd895363c2693e8adf35fad81bc310529d174592da93048faad63d8",
+        "size": 260641,
+        "pages": 8
+      }
+    },
+    {
+      "uuid": "90c85f79-b1f3-4dc2-b246-a2b5348e4775",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2010-2019",
+      "title": "Prop. 12 S (2017–2018)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Forsvarsdepartementet (FD)",
+      "year": 2018,
+      "file": {
+        "uuid": "6614d664-7c72-401b-80ee-568faebc4ed9",
+        "url": "https://kudos.dfo.no/dokument/90c85f79-b1f3-4dc2-b246-a2b5348e4775/filer/6614d664-7c72-401b-80ee-568faebc4ed9.pdf",
+        "sha256": "3eccdf43e941c87fcdb9820c24e35eb4740179dba78f6a110d7efb16f3759fd5",
+        "size": 666843,
+        "pages": 28
+      }
+    },
+    {
+      "uuid": "93941629-3d41-4388-bb4a-724b5a1afa2b",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2020 on",
+      "title": "Prop. 69 L (2019–2020)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Kommunal- og distriktsdepartementet (KDD)",
+      "year": 2020,
+      "file": {
+        "uuid": "ec3ca2e2-2a44-47a1-9ebc-9650ac75ad48",
+        "url": "https://kudos.dfo.no/dokument/93941629-3d41-4388-bb4a-724b5a1afa2b/filer/ec3ca2e2-2a44-47a1-9ebc-9650ac75ad48.pdf",
+        "sha256": "4c6774be4cf179d5eea43d324b35e1c97aaa144485ed852ac1278eaa62d59d65",
+        "size": 349214,
+        "pages": 20
+      }
+    },
+    {
+      "uuid": "a1e4fdb1-8510-4011-9348-3483e2c126f5",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2020 on",
+      "title": "Prop. 99 S (2025–2026)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Samferdselsdepartementet (SD)",
+      "year": 2026,
+      "file": {
+        "uuid": "a1e4fdb7-4c14-46bc-bbcd-57f84ebefd80",
+        "url": "https://kudos.dfo.no/dokument/a1e4fdb1-8510-4011-9348-3483e2c126f5/filer/a1e4fdb7-4c14-46bc-bbcd-57f84ebefd80.pdf",
+        "sha256": "147fc663887a69262bcfc2fb80300bb2fc2b287f6a8bfa1c00dab0b297837538",
+        "size": 149824,
+        "pages": 2
+      }
+    },
+    {
+      "uuid": "c91c90cc-6c9b-449a-abcb-76ff34323a8c",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2020 on",
+      "title": "Prop. 66 LS (2020–2021)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Finansdepartementet (FIN)",
+      "year": 2021,
+      "file": {
+        "uuid": "3272b2dc-95c6-4a0d-90b4-416982f6a8d6",
+        "url": "https://kudos.dfo.no/dokument/c91c90cc-6c9b-449a-abcb-76ff34323a8c/filer/3272b2dc-95c6-4a0d-90b4-416982f6a8d6.pdf",
+        "sha256": "8221808007acacaa093c71f1e80e89a56db309ea92c7d48664bac83fc3ab7e91",
+        "size": 1336690,
+        "pages": 113
+      }
+    },
+    {
+      "uuid": "a8cd944b-3427-4555-81ab-b335fa667da7",
+      "role": "question-source",
+      "stratum": "Proposisjon til Stortinget | 2020 on",
+      "title": "Prop. 1 S Tillegg 2 (2023–2024)",
+      "type": "Proposisjon til Stortinget",
+      "owner": "Finansdepartementet (FIN)",
+      "year": 2024,
+      "file": {
+        "uuid": "cc08bafb-0d8a-40d0-9258-58c5a3379258",
+        "url": "https://kudos.dfo.no/dokument/a8cd944b-3427-4555-81ab-b335fa667da7/filer/cc08bafb-0d8a-40d0-9258-58c5a3379258.pdf",
+        "sha256": "3369e2e7bb66c953a2fd361a8310c828b998357b11acca339c2a671a43291b51",
+        "size": 911331,
+        "pages": 24
+      }
+    },
+    {
+      "uuid": "7390de37-b77a-439e-917f-4a46711b225b",
+      "role": "question-source",
+      "stratum": "Retningslinjer | 2010-2019",
+      "title": "Styring av utbyggings, drifts- og vedlikeholdsprosjekter : retningslinjer [Håndbok 151]",
+      "type": "Retningslinjer",
+      "owner": "Statens vegvesen (SVV)",
+      "year": 2014,
+      "file": {
+        "uuid": "c7d57abb-05d0-4265-9a2d-434baaa5dd4b",
+        "url": "https://kudos.dfo.no/dokument/7390de37-b77a-439e-917f-4a46711b225b/filer/c7d57abb-05d0-4265-9a2d-434baaa5dd4b.pdf",
+        "sha256": "ca3440cef0e5a0c6ff481784ebcf634542fa5de408f9a6e9ab880d5329bda187",
+        "size": 1843685,
+        "pages": 103
+      }
+    },
+    {
+      "uuid": "7a3185d8-59e0-4505-a980-8722988fe428",
+      "role": "question-source",
+      "stratum": "Retningslinjer | before 2000",
+      "title": "Retningslinjer for den praktiske delen av fagprøven : FORSKALINGSFAGET",
+      "type": "Retningslinjer",
+      "owner": "Kunnskapsdepartementet (KD)",
+      "year": 1997,
+      "file": {
+        "uuid": "38584523-4fb6-4148-85fe-1f6839e42c92",
+        "url": "https://kudos.dfo.no/dokument/7a3185d8-59e0-4505-a980-8722988fe428/filer/38584523-4fb6-4148-85fe-1f6839e42c92.pdf",
+        "sha256": "2d5e64af00f19590a2edbc5e5a5c5da63f1c54c97300ee3fde9c6a8ecc0c4da7",
+        "size": 146303,
+        "pages": 8
+      }
+    },
+    {
+      "uuid": "a1eb1e7b-9d74-4e71-9f06-e72879611368",
+      "role": "question-source",
+      "stratum": "Revisjonsberetning | 2010-2019",
+      "title": "Revisjonsberetning Høgskulen i Volda 2013 (KD)",
+      "type": "Revisjonsberetning",
+      "owner": "Høgskulen i Volda (HVO)",
+      "year": 2013,
+      "file": {
+        "uuid": "a1eb1e84-09a3-45b6-a7d9-e8adee3c67f7",
+        "url": "https://kudos.dfo.no/dokument/a1eb1e7b-9d74-4e71-9f06-e72879611368/filer/a1eb1e84-09a3-45b6-a7d9-e8adee3c67f7.pdf",
+        "sha256": "2ec14a9e326e0b89cd60718e0417650bf452b38663a19134cbc861f8e7438aab",
+        "size": 271857,
+        "pages": 4
+      }
+    },
+    {
+      "uuid": "a20b162f-c5fc-40ad-805d-f0ce001c7216",
+      "role": "question-source",
+      "stratum": "Revisjonsberetning | 2010-2019",
+      "title": "Revisjonsberetning Høgskolen i Molde, vitenskapelig høgskole i logistikk 2010 (KD)",
+      "type": "Revisjonsberetning",
+      "owner": "Høgskolen i Molde",
+      "year": 2010,
+      "file": {
+        "uuid": "a20b1635-2af4-4d25-91a3-6d3a4c5cfcd2",
+        "url": "https://kudos.dfo.no/dokument/a20b162f-c5fc-40ad-805d-f0ce001c7216/filer/a20b1635-2af4-4d25-91a3-6d3a4c5cfcd2.pdf",
+        "sha256": "04a1925dcd79c10fa02391fabc5bdf32f224da341e85bfa1a47ee8fb0fa47c41",
+        "size": 75352,
+        "pages": 3
+      }
+    },
+    {
+      "uuid": "a1eb1e67-6260-4dd6-a5f2-add85f0ff417",
+      "role": "question-source",
+      "stratum": "Revisjonsberetning | 2020 on",
+      "title": "Revisjonsberetning Høgskolen i Østfold 2024 (KD)",
+      "type": "Revisjonsberetning",
+      "owner": "Høgskolen i Østfold (HIØ)",
+      "year": 2024,
+      "file": {
+        "uuid": "a1eb1e68-16e9-41ef-bfa6-fe1ff5af5f38",
+        "url": "https://kudos.dfo.no/dokument/a1eb1e67-6260-4dd6-a5f2-add85f0ff417/filer/a1eb1e68-16e9-41ef-bfa6-fe1ff5af5f38.pdf",
+        "sha256": "b55bcab1d10e088d5b9cde0dc2bab69b7a3b53d5bf9dba89a1a1683b20032837",
+        "size": 200906,
+        "pages": 4
+      }
+    },
+    {
+      "uuid": "c6ce5be5-ea27-4d46-a85a-99345496e2de",
+      "role": "question-source",
+      "stratum": "Revisjonsberetning | 2020 on",
+      "title": "Revisjonsberetning Kommisjonen for gjenopptakelse av straffesaker 2024 (JD)",
+      "type": "Revisjonsberetning",
+      "owner": "Kommisjonen for gjenopptakelse av straffesaker",
+      "year": 2024,
+      "file": {
+        "uuid": "b60a4207-41be-4944-81d4-a21832868a0d",
+        "url": "https://kudos.dfo.no/dokument/c6ce5be5-ea27-4d46-a85a-99345496e2de/filer/b60a4207-41be-4944-81d4-a21832868a0d.pdf",
+        "sha256": "23d1cb7ba5aa2001b465d9682dc01ccfc086db03e4efcbeff403ccc033f7143e",
+        "size": 131369,
+        "pages": 4
+      }
+    },
+    {
+      "uuid": "c0d4d665-4e5b-49ee-a21d-6939a0b2818c",
+      "role": "question-source",
+      "stratum": "Riksrevisjonsrapport | 2010-2019",
+      "title": "Undersøkelse av styringssystem for informasjonssikkerhet i Arbeidstilsynet",
+      "type": "Riksrevisjonsrapport",
+      "owner": "Riksrevisjonen",
+      "year": 2018,
+      "file": {
+        "uuid": "101ee3db-90d2-40a5-8132-66233a36c67f",
+        "url": "https://kudos.dfo.no/dokument/c0d4d665-4e5b-49ee-a21d-6939a0b2818c/filer/101ee3db-90d2-40a5-8132-66233a36c67f.pdf",
+        "sha256": "645a911c5869cdc2566baec90836808ff49453f9b281681f0281d65cb01a15dd",
+        "size": 912508,
+        "pages": 22
+      }
+    },
+    {
+      "uuid": "e0f4f279-a5b7-4abb-83fd-3083ac280b5e",
+      "role": "question-source",
+      "stratum": "Riksrevisjonsrapport | 2020 on",
+      "title": "Oppfølging av forvaltningsrevisjoner 2025",
+      "type": "Riksrevisjonsrapport",
+      "owner": "Riksrevisjonen",
+      "year": 2025,
+      "file": {
+        "uuid": "9cd7a262-ca4b-4301-908f-40ab2a68cab3",
+        "url": "https://kudos.dfo.no/dokument/e0f4f279-a5b7-4abb-83fd-3083ac280b5e/filer/9cd7a262-ca4b-4301-908f-40ab2a68cab3.pdf",
+        "sha256": "adf92846c562ce1c82a5066718bf639ef055c5934dc6c004ff246bd3f5c3da6b",
+        "size": 1790676,
+        "pages": 153
+      }
+    },
+    {
+      "uuid": "e122a040-2b35-4f30-9c58-04b279aecda9",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2000-2009",
+      "title": "Sluttrapport - Resultater fra prosjekter i RISIT programmet",
+      "type": "Statusrapport",
+      "owner": "Norges forskningsråd (NFR)",
+      "year": 2009,
+      "file": {
+        "uuid": "a9c7484f-7e94-4f49-9342-a6564c627f42",
+        "url": "https://kudos.dfo.no/dokument/e122a040-2b35-4f30-9c58-04b279aecda9/filer/a9c7484f-7e94-4f49-9342-a6564c627f42.pdf",
+        "sha256": "b33ca2dae04ae51de4309c7ad48b40fc6a6e831e1ed2374f4b9251a7f1dbbb26",
+        "size": 1143304,
+        "pages": 36
+      }
+    },
+    {
+      "uuid": "7e408e76-6382-43f4-90f6-402cc425931c",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2010-2019",
+      "title": "Arbeid, pensjon og inntekt i den eldre befolkningen",
+      "type": "Statusrapport",
+      "owner": "Arbeids- og inkluderingsdepartementet (AID)",
+      "year": 2019,
+      "file": {
+        "uuid": "d7ad5efc-27ae-49a9-a66a-d8c45f4a8dac",
+        "url": "https://kudos.dfo.no/dokument/7e408e76-6382-43f4-90f6-402cc425931c/filer/d7ad5efc-27ae-49a9-a66a-d8c45f4a8dac.pdf",
+        "sha256": "b0b9ff62d6f6a9e76949c4c236ffbf4c31096ecf72d10ae7cf9d1b1f232d9859",
+        "size": 7606388,
+        "pages": 94
+      }
+    },
+    {
+      "uuid": "12d4f7ef-b301-4fe8-a4ff-21fbccd79edf",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2010-2019",
+      "title": "Nytt fra EU-delegasjonen om kommunal- og regionalpolitikk (01/2019)",
+      "type": "Statusrapport",
+      "owner": "Utenriksdepartementet (UD)",
+      "year": 2019,
+      "file": {
+        "uuid": "25b1fabd-7c18-473d-ba01-3a916a54f1f5",
+        "url": "https://kudos.dfo.no/dokument/12d4f7ef-b301-4fe8-a4ff-21fbccd79edf/filer/25b1fabd-7c18-473d-ba01-3a916a54f1f5.pdf",
+        "sha256": "1b111a93b0b6b83532ab67da239c0b394f9c4639d257a600ffdfa302aef1ad40",
+        "size": 2996653,
+        "pages": 34
+      }
+    },
+    {
+      "uuid": "451dcf72-1902-45ec-8be1-5b576ffa872e",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2010-2019",
+      "title": "Mid Term Review of Shonglap Education Project Bangladesh- Operation Day’s Work (ODW)",
+      "type": "Statusrapport",
+      "owner": "Norad (NORAD)",
+      "year": 2012,
+      "file": {
+        "uuid": "c32a52ee-7f01-4e94-a8d7-5f4c148b1026",
+        "url": "https://kudos.dfo.no/dokument/451dcf72-1902-45ec-8be1-5b576ffa872e/filer/c32a52ee-7f01-4e94-a8d7-5f4c148b1026.pdf",
+        "sha256": "f23252d48a1176541215322a1c5700f24da768282531ccd2e92d8301482b7f13",
+        "size": 2089225,
+        "pages": 64
+      }
+    },
+    {
+      "uuid": "aa96713e-b16c-4756-a17e-d7084d6fde88",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2010-2019",
+      "title": "MSCI-rapport om eiendomsforvaltningen i SPU i 2016",
+      "type": "Statusrapport",
+      "owner": "Finansdepartementet (FIN)",
+      "year": 2018,
+      "file": {
+        "uuid": "f5ca8109-fe31-46c6-a5d9-1f129bb7aba9",
+        "url": "https://kudos.dfo.no/dokument/aa96713e-b16c-4756-a17e-d7084d6fde88/filer/f5ca8109-fe31-46c6-a5d9-1f129bb7aba9.pdf",
+        "sha256": "35b77ea8272ce40af37c8eb2ce5805bba5773a61b40630576d5cc15471ebda9c",
+        "size": 496489,
+        "pages": 22
+      }
+    },
+    {
+      "uuid": "a2a2fcf8-0548-49c5-b323-c830d5f8646b",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2010-2019",
+      "title": "Uganda & Norway",
+      "type": "Statusrapport",
+      "owner": "Norad (NORAD)",
+      "year": 2015,
+      "file": {
+        "uuid": "a2a2fcf8-352b-4189-925f-281764403213",
+        "url": "https://kudos.dfo.no/dokument/a2a2fcf8-0548-49c5-b323-c830d5f8646b/filer/a2a2fcf8-352b-4189-925f-281764403213.pdf",
+        "sha256": "2391cd71536e8f645b2e425523ba1a65fc917225657c61b2c06ba38d8bdd856d",
+        "size": 4823089,
+        "pages": 48
+      }
+    },
+    {
+      "uuid": "c53aa7a1-7bb8-471a-867e-6e69e8854a57",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2020 on",
+      "title": "Arbeids- og sosialpolitikk i EU – status og utviklingstrekk. Halvårsrapport 1. halvår 2022",
+      "type": "Statusrapport",
+      "owner": "Utenriksdepartementet (UD)",
+      "year": 2022,
+      "file": {
+        "uuid": "dce5a868-619b-4af5-b525-feee9d03175f",
+        "url": "https://kudos.dfo.no/dokument/c53aa7a1-7bb8-471a-867e-6e69e8854a57/filer/dce5a868-619b-4af5-b525-feee9d03175f.pdf",
+        "sha256": "97402538442b993a579c6e788a6d3b4d162e4d9b916fbed7f97163b165ad32a9",
+        "size": 468260,
+        "pages": 10
+      }
+    },
+    {
+      "uuid": "c10748b5-aa49-447d-b1d0-fefcf4421fcf",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2020 on",
+      "title": "Spillemidler til idrettsanlegg. En gjennomgang av søknader og tildelinger (2019)",
+      "type": "Statusrapport",
+      "owner": "Kultur- og likestillingsdepartementet (KUD)",
+      "year": 2020,
+      "file": {
+        "uuid": "2066eba6-1bc6-4134-b08e-3432728fb2fa",
+        "url": "https://kudos.dfo.no/dokument/c10748b5-aa49-447d-b1d0-fefcf4421fcf/filer/2066eba6-1bc6-4134-b08e-3432728fb2fa.pdf",
+        "sha256": "b5fd50cd7ab5c2806ce5f41e6c78dd10e82034a5116170cd6c9cda3afeecccf8",
+        "size": 10261406,
+        "pages": 35
+      }
+    },
+    {
+      "uuid": "4e1a8656-4c42-45e5-8f5d-d5facc351161",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2020 on",
+      "title": "Likestillingsredegjørelse for Stavanger Universitetssjukehus 2024",
+      "type": "Statusrapport",
+      "owner": "Helse Stavanger HF",
+      "year": 2024,
+      "file": {
+        "uuid": "51c8a021-eabf-435c-9be3-a3c2625987fd",
+        "url": "https://kudos.dfo.no/dokument/4e1a8656-4c42-45e5-8f5d-d5facc351161/filer/51c8a021-eabf-435c-9be3-a3c2625987fd.pdf",
+        "sha256": "f1ddfb04a2e4b0daeafbdee584aff23debf7b99d770c3c90e1dcb5b5dd53c796",
+        "size": 418834,
+        "pages": 11
+      }
+    },
+    {
+      "uuid": "50f85368-e402-4c68-9914-fbb39bd2264a",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2020 on",
+      "title": "Årsrapport 2020-21 for Handlingsplan for forebygging av selvmord",
+      "type": "Statusrapport",
+      "owner": "Helse- og omsorgsdepartementet (HOD)",
+      "year": 2021,
+      "file": {
+        "uuid": "e1cf808e-f1f8-4888-a10c-2a897d8f11b6",
+        "url": "https://kudos.dfo.no/dokument/50f85368-e402-4c68-9914-fbb39bd2264a/filer/e1cf808e-f1f8-4888-a10c-2a897d8f11b6.pdf",
+        "sha256": "e64cfb17036f0c42357bbd544c1d7d9a30b23a207346b3bfa4ce58ef9b2d5429",
+        "size": 301768,
+        "pages": 19
+      }
+    },
+    {
+      "uuid": "f162b7ae-3f12-4f08-a1f3-fcd2fb323eb6",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2020 on",
+      "title": "Kildens oppdrag med SYNERGY-nettverket",
+      "type": "Statusrapport",
+      "owner": "Norges forskningsråd (NFR)",
+      "year": 2023,
+      "file": {
+        "uuid": "e90e5c49-7e80-4c3e-804f-ff867d88e9b2",
+        "url": "https://kudos.dfo.no/dokument/f162b7ae-3f12-4f08-a1f3-fcd2fb323eb6/filer/e90e5c49-7e80-4c3e-804f-ff867d88e9b2.pdf",
+        "sha256": "1ae65a7dd796c5d192de7f56d4ca9fe9f5708d7c4bf8a33c5645416135a244da",
+        "size": 3843444,
+        "pages": 9
+      }
+    },
+    {
+      "uuid": "a20b358d-fa36-4e23-b9a9-bdaf174c2f17",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2020 on",
+      "title": "OECD Economic Surveys: Norway 2026",
+      "type": "Statusrapport",
+      "owner": "OECD",
+      "year": 2026,
+      "file": {
+        "uuid": "a20b358e-0249-4be4-9cf5-b38fb0fd858a",
+        "url": "https://kudos.dfo.no/dokument/a20b358d-fa36-4e23-b9a9-bdaf174c2f17/filer/a20b358e-0249-4be4-9cf5-b38fb0fd858a.pdf",
+        "sha256": "0c456ebef4d937ad2260d04fd07cc946ce370e9bc0b6dd7e26cbcf2d20e3b158",
+        "size": 7919911,
+        "pages": 119
+      }
+    },
+    {
+      "uuid": "f3218bc7-b3db-47d7-85de-359e23391184",
+      "role": "question-source",
+      "stratum": "Statusrapport | 2020 on",
+      "title": "Informative Inventory Report (IIR) 2025: Norway – Air Pollutant Emissions 1990-2023 : M-2950",
+      "type": "Statusrapport",
+      "owner": "Miljødirektoratet",
+      "year": 2025,
+      "file": {
+        "uuid": "1a87e1f9-c91c-444a-89a7-cecf7731a45b",
+        "url": "https://kudos.dfo.no/dokument/f3218bc7-b3db-47d7-85de-359e23391184/filer/1a87e1f9-c91c-444a-89a7-cecf7731a45b.pdf",
+        "sha256": "1ac5f3925b2b145154f311f9e21fade7c81e6791b19634c0ed0b4e5f80733f53",
+        "size": 5804845,
+        "pages": 343
+      }
+    },
+    {
+      "uuid": "1f711a6b-f44e-4039-99c0-b10af0f64d38",
+      "role": "question-source",
+      "stratum": "Strategi/plan | 2000-2009",
+      "title": "Kvalitetskontroll av serologiske analyser : Virologisk-serologisk strategimøte 2001",
+      "type": "Strategi/plan",
+      "owner": "Folkehelseinstituttet (FHI)",
+      "year": 2001,
+      "file": {
+        "uuid": "3912306e-8d99-4660-a623-4fafb937ff57",
+        "url": "https://kudos.dfo.no/dokument/1f711a6b-f44e-4039-99c0-b10af0f64d38/filer/3912306e-8d99-4660-a623-4fafb937ff57.pdf",
+        "sha256": "aad8a870ed404d1174213a0e78d0cdd1e9b2280c136d429e9db990521a9f30b3",
+        "size": 308555,
+        "pages": 38
+      }
+    },
+    {
+      "uuid": "742e4d5c-6139-4255-bbca-d99eabbf9824",
+      "role": "question-source",
+      "stratum": "Strategi/plan | 2010-2019",
+      "title": "Forskningsrådets nordområdestrategi 2019",
+      "type": "Strategi/plan",
+      "owner": "Norges forskningsråd (NFR)",
+      "year": 2019,
+      "file": {
+        "uuid": "4556f540-62fd-43e3-a796-c562dfea5dae",
+        "url": "https://kudos.dfo.no/dokument/742e4d5c-6139-4255-bbca-d99eabbf9824/filer/4556f540-62fd-43e3-a796-c562dfea5dae.pdf",
+        "sha256": "acf10ffa5b010b8e628daa02263e73b7796df8b922a3d336c81d7c232024e1db",
+        "size": 3982001,
+        "pages": 52
+      }
+    },
+    {
+      "uuid": "f58b01c2-fd18-43f0-9b09-4142ec107e8e",
+      "role": "question-source",
+      "stratum": "Strategi/plan | 2010-2019",
+      "title": "Beredskapsplan for driftskontraktene : Forslag til plan for uvær og naturfarer",
+      "type": "Strategi/plan",
+      "owner": "Statens vegvesen (SVV)",
+      "year": 2019,
+      "file": {
+        "uuid": "b07135c0-f7fd-4f07-a46d-f52c3eddb4a4",
+        "url": "https://kudos.dfo.no/dokument/f58b01c2-fd18-43f0-9b09-4142ec107e8e/filer/b07135c0-f7fd-4f07-a46d-f52c3eddb4a4.pdf",
+        "sha256": "b8be1129d1cbe13218c75e7a58fbbe31df7fca04124e08a862946dc341b3baf1",
+        "size": 3310467,
+        "pages": 52
+      }
+    },
+    {
+      "uuid": "7bb8349f-b2ec-464a-aa8a-48523d39f47c",
+      "role": "question-source",
+      "stratum": "Strategi/plan | 2020 on",
+      "title": "The Norwegian National Strategy for Rare Diagnoses",
+      "type": "Strategi/plan",
+      "owner": "Helse- og omsorgsdepartementet (HOD)",
+      "year": 2024,
+      "file": {
+        "uuid": "fad7d0ad-e085-436b-ac8a-bd3d844fc05b",
+        "url": "https://kudos.dfo.no/dokument/7bb8349f-b2ec-464a-aa8a-48523d39f47c/filer/fad7d0ad-e085-436b-ac8a-bd3d844fc05b.pdf",
+        "sha256": "cf37b527dd335226829e243069d9b0314c0627651c1e7216d9b28fa2ea1e9c0b",
+        "size": 1982935,
+        "pages": 18
+      }
+    },
+    {
+      "uuid": "d4c4c397-cb65-4608-9328-23458fc8387f",
+      "role": "question-source",
+      "stratum": "Strategi/plan | 2020 on",
+      "title": "Budsjettforslag 2026",
+      "type": "Strategi/plan",
+      "owner": "Norges forskningsråd (NFR)",
+      "year": 2026,
+      "file": {
+        "uuid": "58cf1da9-d8ac-45fa-b0b8-7d652020c21e",
+        "url": "https://kudos.dfo.no/dokument/d4c4c397-cb65-4608-9328-23458fc8387f/filer/58cf1da9-d8ac-45fa-b0b8-7d652020c21e.pdf",
+        "sha256": "e9745aa5a707c6928cc3fbae58ab76858edf44fb01f3ee0b8ece4216a1900605",
+        "size": 1647906,
+        "pages": 155
+      }
+    },
+    {
+      "uuid": "3f8ec098-5a66-442f-a4d7-fdb6ee0ca698",
+      "role": "question-source",
+      "stratum": "Studie | 2000-2009",
+      "title": "Penetration modelling with uncertainty quantification using the Walker-Anderson model",
+      "type": "Studie",
+      "owner": "Forsvarets forskningsinstitutt (FFI)",
+      "year": 2001,
+      "file": {
+        "uuid": "76b70cec-101f-4439-9fbf-44b69db374ad",
+        "url": "https://kudos.dfo.no/dokument/3f8ec098-5a66-442f-a4d7-fdb6ee0ca698/filer/76b70cec-101f-4439-9fbf-44b69db374ad.pdf",
+        "sha256": "7dc1f4644d7dd8c5ce89cbbe11c6916e8ad707189c174edb64a2830c3f4af17c",
+        "size": 1059615,
+        "pages": 21
+      }
+    },
+    {
+      "uuid": "5c18527c-5784-4cc3-b3fb-828cdafd3685",
+      "role": "question-source",
+      "stratum": "Studie | 2000-2009",
+      "title": "Ung og utsatt. Trafikksikkerhetsarbeid for aldersgruppa 12-16 år",
+      "type": "Studie",
+      "owner": "Statens vegvesen (SVV)",
+      "year": 2008,
+      "file": {
+        "uuid": "9cd6e523-4022-4856-9e1e-32aa78402ee4",
+        "url": "https://kudos.dfo.no/dokument/5c18527c-5784-4cc3-b3fb-828cdafd3685/filer/9cd6e523-4022-4856-9e1e-32aa78402ee4.pdf",
+        "sha256": "2b062646f7407f9b0be9d877287ebc9f6a0166f241f429e6a0d73ee07c82181f",
+        "size": 3358268,
+        "pages": 28
+      }
+    },
+    {
+      "uuid": "93eb3bfd-5045-447e-bcd0-1a5fbe4b42d1",
+      "role": "question-source",
+      "stratum": "Studie | 2000-2009",
+      "title": "R2001 03 Fylkesmannen som rettssikkerhetsinnstans",
+      "type": "Studie",
+      "owner": "Direktoratet for forvaltning og økonomistyring (DFØ)",
+      "year": 2001,
+      "file": {
+        "uuid": "34268e41-a790-4746-8ca3-9d7b0a4dea9c",
+        "url": "https://kudos.dfo.no/dokument/93eb3bfd-5045-447e-bcd0-1a5fbe4b42d1/filer/34268e41-a790-4746-8ca3-9d7b0a4dea9c.pdf",
+        "sha256": "c76850d6e2141be16e97e7017d6604ac8f194f413d418772a0e1b56b233455f9",
+        "size": 233872,
+        "pages": 70
+      }
+    },
+    {
+      "uuid": "8a3db2ad-451d-406a-84ed-3b80fa89943b",
+      "role": "question-source",
+      "stratum": "Studie | 2010-2019",
+      "title": "Defence against foreign influence : a value-based approach to define and assess harm, and to direct defence measures",
+      "type": "Studie",
+      "owner": "Forsvarets forskningsinstitutt (FFI)",
+      "year": 2019,
+      "file": {
+        "uuid": "774cc103-388f-4940-b20b-eb6cececd050",
+        "url": "https://kudos.dfo.no/dokument/8a3db2ad-451d-406a-84ed-3b80fa89943b/filer/774cc103-388f-4940-b20b-eb6cececd050.pdf",
+        "sha256": "495e5e7e3975d2bc09c373521a1adc57114716502c793393d827285a004a9940",
+        "size": 1948519,
+        "pages": 46
+      }
+    },
+    {
+      "uuid": "c3be9d76-01f5-4715-8cec-b0975b54bf51",
+      "role": "question-source",
+      "stratum": "Studie | 2010-2019",
+      "title": "Maximum limit values for selected hazardous organic contaminants (HOCs) in secondary raw materials used in fertilisers and soil products",
+      "type": "Studie",
+      "owner": "Miljødirektoratet",
+      "year": 2019,
+      "file": {
+        "uuid": "511433f9-06b6-438d-a825-4a753535705b",
+        "url": "https://kudos.dfo.no/dokument/c3be9d76-01f5-4715-8cec-b0975b54bf51/filer/511433f9-06b6-438d-a825-4a753535705b.pdf",
+        "sha256": "a64fbcec61a38687617944ce57f9a7e6179340a7a316e87cbcbedb35d95c37c9",
+        "size": 4295346,
+        "pages": 166
+      }
+    },
+    {
+      "uuid": "afaed5be-b90b-41e5-b05d-0c8e86fddb6a",
+      "role": "question-source",
+      "stratum": "Studie | 2010-2019",
+      "title": "Realfag i barnehagen",
+      "type": "Studie",
+      "owner": "Utdanningsdirektoratet (UDIR)",
+      "year": 2015,
+      "file": {
+        "uuid": "7f584f2c-0364-40b8-aa1f-c2698bbb7083",
+        "url": "https://kudos.dfo.no/dokument/afaed5be-b90b-41e5-b05d-0c8e86fddb6a/filer/7f584f2c-0364-40b8-aa1f-c2698bbb7083.pdf",
+        "sha256": "8c2b5139c1d63898b06e2950ccc276bb2bd84f5f6687819addafbc5128b97759",
+        "size": 385974,
+        "pages": 41
+      }
+    },
+    {
+      "uuid": "da23fba4-1856-49c6-b7d3-f505d3232629",
+      "role": "question-source",
+      "stratum": "Studie | 2010-2019",
+      "title": "Comparison of 294 nm and 355 nm excitation wavelengths in UVLIF standoff detection of biological aerosols released in a semi-closed chamber",
+      "type": "Studie",
+      "owner": "Forsvarets forskningsinstitutt (FFI)",
+      "year": 2012,
+      "file": {
+        "uuid": "0be7f3e7-90da-41f9-a19f-43e5aa79cb19",
+        "url": "https://kudos.dfo.no/dokument/da23fba4-1856-49c6-b7d3-f505d3232629/filer/0be7f3e7-90da-41f9-a19f-43e5aa79cb19.pdf",
+        "sha256": "96527c58cc543adb3b54ae5ce80f47ceb8b61bfbc6379b9ac7e174b383f2ee5a",
+        "size": 2010569,
+        "pages": 89
+      }
+    },
+    {
+      "uuid": "d1ba3634-93ce-42bc-bb77-16f6ee86c16b",
+      "role": "question-source",
+      "stratum": "Studie | 2010-2019",
+      "title": "Temaanalyse av trafikkulykker i tilknytning til vilt og andre dyr i perioden 2005-2011",
+      "type": "Studie",
+      "owner": "Statens vegvesen (SVV)",
+      "year": 2013,
+      "file": {
+        "uuid": "52c0b522-22af-4c29-8a48-490acc06c45a",
+        "url": "https://kudos.dfo.no/dokument/d1ba3634-93ce-42bc-bb77-16f6ee86c16b/filer/52c0b522-22af-4c29-8a48-490acc06c45a.pdf",
+        "sha256": "650f8b2af86b0b22b9f1e1c7cc5fb2b06d1c84325e9c71c540a569cb1675cd22",
+        "size": 2849918,
+        "pages": 52
+      }
+    },
+    {
+      "uuid": "a14550d8-7547-4cd4-82bd-d5e447b4dd19",
+      "role": "question-source",
+      "stratum": "Studie | 2010-2019",
+      "title": "NiN natursystemnivået – oversettelse fra NiN versjon 1.0 og Norsk rødliste for naturtyper 2011 til NiN versjon 2.0",
+      "type": "Studie",
+      "owner": "Artsdatabanken",
+      "year": 2015,
+      "file": {
+        "uuid": "a14550d9-adce-46a2-b6e4-2234bcafa3f2",
+        "url": "https://kudos.dfo.no/dokument/a14550d8-7547-4cd4-82bd-d5e447b4dd19/filer/a14550d9-adce-46a2-b6e4-2234bcafa3f2.pdf",
+        "sha256": "b00453e23effc24cbc6eae4b5a04ab072181ebf88fe89234422657ee36396eef",
+        "size": 2133578,
+        "pages": 107
+      }
+    },
+    {
+      "uuid": "6e939f97-5dad-4b38-9565-11b8caeb48f6",
+      "role": "question-source",
+      "stratum": "Studie | 2010-2019",
+      "title": "Matematikk og lesing i Norden",
+      "type": "Studie",
+      "owner": "Utdanningsdirektoratet (UDIR)",
+      "year": 2014,
+      "file": {
+        "uuid": "6336661e-0019-48ef-8b96-591ad4a731a8",
+        "url": "https://kudos.dfo.no/dokument/6e939f97-5dad-4b38-9565-11b8caeb48f6/filer/6336661e-0019-48ef-8b96-591ad4a731a8.pdf",
+        "sha256": "80670145ad8548ca53dab154f6a55212dc1038f78818cf56305b5d95b8a769f5",
+        "size": 2459267,
+        "pages": 173
+      }
+    },
+    {
+      "uuid": "8ebda978-171b-4eba-a1fd-fe611144fa75",
+      "role": "question-source",
+      "stratum": "Studie | 2020 on",
+      "title": "Innenlandske flyttinger : En kohortanalyse av flytting til og fra storbyene, distriktskommunene  og Tiltakssonen for Nord-Troms og Finnmark",
+      "type": "Studie",
+      "owner": "Statistisk sentralbyrå (SSB)",
+      "year": 2024,
+      "file": {
+        "uuid": "6c095cdc-bce5-4d96-a0b1-c3110538e4df",
+        "url": "https://kudos.dfo.no/dokument/8ebda978-171b-4eba-a1fd-fe611144fa75/filer/6c095cdc-bce5-4d96-a0b1-c3110538e4df.pdf",
+        "sha256": "8f6547842b92f46b0330741639871f32e2d54c7c9936052ee684d51aae69aef0",
+        "size": 668911,
+        "pages": 40
+      }
+    },
+    {
+      "uuid": "099bfcaa-1b5b-449c-a755-50cf75febedf",
+      "role": "question-source",
+      "stratum": "Studie | 2020 on",
+      "title": "Expolring human rights awareness, attitudes and perceptions in Scandinavia",
+      "type": "Studie",
+      "owner": "Norges institusjon for menneskerettigheter (NIM)",
+      "year": 2024,
+      "file": {
+        "uuid": "eb3a13b5-6c8c-4a92-9a73-656d3ecbc28e",
+        "url": "https://kudos.dfo.no/dokument/099bfcaa-1b5b-449c-a755-50cf75febedf/filer/eb3a13b5-6c8c-4a92-9a73-656d3ecbc28e.pdf",
+        "sha256": "6d264cbc89df039c8cd97acd74331a8477c99ccd0b9f5a92c53566f6a4e1a0ca",
+        "size": 1583245,
+        "pages": 56
+      }
+    },
+    {
+      "uuid": "b385dcc1-e15f-4b64-9eca-65aafc63d5b3",
+      "role": "question-source",
+      "stratum": "Studie | 2020 on",
+      "title": "Norsk deltakelse i Erasmus+ i grunnopplæringen 2021",
+      "type": "Studie",
+      "owner": "Direktoratet for høyere utdanning og kompetanse (HK-DIR)",
+      "year": 2021,
+      "file": {
+        "uuid": "691ffa46-842b-4f05-9a6e-6df3596e50d6",
+        "url": "https://kudos.dfo.no/dokument/b385dcc1-e15f-4b64-9eca-65aafc63d5b3/filer/691ffa46-842b-4f05-9a6e-6df3596e50d6.pdf",
+        "sha256": "7e7321412705c9488784901203c0f4c53538a5fdb79b1edc9274983297eed431",
+        "size": 630122,
+        "pages": 25
+      }
+    },
+    {
+      "uuid": "206125d1-8fd2-480d-88e1-a5fe8b021d54",
+      "role": "question-source",
+      "stratum": "Studie | 2020 on",
+      "title": "Kjørekomfort, tidsverdi og rutevalg for bilreisende",
+      "type": "Studie",
+      "owner": "Statens vegvesen (SVV)",
+      "year": 2022,
+      "file": {
+        "uuid": "8b3dcc7a-46de-4806-b185-bec869ffd90f",
+        "url": "https://kudos.dfo.no/dokument/206125d1-8fd2-480d-88e1-a5fe8b021d54/filer/8b3dcc7a-46de-4806-b185-bec869ffd90f.pdf",
+        "sha256": "9dadaaa66659f3bf0779b8819f292a4819501eb50019795996fb0650882400e1",
+        "size": 1213693,
+        "pages": 56
+      }
+    },
+    {
+      "uuid": "9e3c250c-ae47-40c4-b478-7fe51483c521",
+      "role": "question-source",
+      "stratum": "Studie | 2020 on",
+      "title": "Lengst inne i fengselet – Kvinnelige innsatte med behov for helsehjelp",
+      "type": "Studie",
+      "owner": "Likestillings- og diskrimineringsombudet (LDO)",
+      "year": 2021,
+      "file": {
+        "uuid": "d59a1fd0-8668-4fe9-8689-ebe140d2af9e",
+        "url": "https://kudos.dfo.no/dokument/9e3c250c-ae47-40c4-b478-7fe51483c521/filer/d59a1fd0-8668-4fe9-8689-ebe140d2af9e.pdf",
+        "sha256": "4babb6a7d5cae780cb337e9cf4d1827e8e1e6e1155b66777d5c41991ae034b6b",
+        "size": 2308067,
+        "pages": 182
+      }
+    },
+    {
+      "uuid": "a215b434-39a5-43b3-8e4d-705a34277e5d",
+      "role": "question-source",
+      "stratum": "Studie | 2020 on",
+      "title": "Vunne leveår og helsetapsjusterte leveår (DALYs) ved fysisk aktivitet",
+      "type": "Studie",
+      "owner": "Helsedirektoratet",
+      "year": 2024,
+      "file": {
+        "uuid": "f7ed98c2-57ed-431f-bfd3-21fe7f0b4196",
+        "url": "https://kudos.dfo.no/dokument/a215b434-39a5-43b3-8e4d-705a34277e5d/filer/f7ed98c2-57ed-431f-bfd3-21fe7f0b4196.pdf",
+        "sha256": "02bc74e759233a71a711df41bbc074e598a5982f8fdc282de98a93da2edccd9f",
+        "size": 584522,
+        "pages": 64
+      }
+    },
+    {
+      "uuid": "c5da55f6-331f-4c80-b2f5-6a4eb1d13bd6",
+      "role": "question-source",
+      "stratum": "Studie | 2020 on",
+      "title": "Ekominfrastruktur i Trøndelag\r\nRegional risiko- og sårbarhetsvurdering for Trøndelag",
+      "type": "Studie",
+      "owner": "Nasjonal kommunikasjonsmyndighet (NKOM)",
+      "year": 2024,
+      "file": {
+        "uuid": "372f248d-3b5f-4f02-b78b-548b34b975fe",
+        "url": "https://kudos.dfo.no/dokument/c5da55f6-331f-4c80-b2f5-6a4eb1d13bd6/filer/372f248d-3b5f-4f02-b78b-548b34b975fe.pdf",
+        "sha256": "7914a2bdb086e35a4695954015e196ff0ca1691faec25f1bb014167a154c5a8b",
+        "size": 2915067,
+        "pages": 59
+      }
+    },
+    {
+      "uuid": "0318c2e2-6820-4816-8134-bd7707a4e453",
+      "role": "question-source",
+      "stratum": "Studie | 2020 on",
+      "title": "Monetary Policy and the Exchange Rate in Norway",
+      "type": "Studie",
+      "owner": "Norges Bank",
+      "year": 2025,
+      "file": {
+        "uuid": "7a150378-6e3b-495b-9ebc-637548db4bc0",
+        "url": "https://kudos.dfo.no/dokument/0318c2e2-6820-4816-8134-bd7707a4e453/filer/7a150378-6e3b-495b-9ebc-637548db4bc0.pdf",
+        "sha256": "8ed46d94200c0f0799b34ca758513fb4281c57680961fc294ce9fe260393f9d5",
+        "size": 1353960,
+        "pages": 29
+      }
+    },
+    {
+      "uuid": "ce89b000-0990-4dbc-9c70-2cd1179f2e55",
+      "role": "question-source",
+      "stratum": "Studie | before 2000",
+      "title": "Rapport 1999:11 IT-personell - behov og tilgang",
+      "type": "Studie",
+      "owner": "Direktoratet for forvaltning og økonomistyring (DFØ)",
+      "year": 1999,
+      "file": {
+        "uuid": "ea53c419-3d70-4751-af21-95aa86b94d65",
+        "url": "https://kudos.dfo.no/dokument/ce89b000-0990-4dbc-9c70-2cd1179f2e55/filer/ea53c419-3d70-4751-af21-95aa86b94d65.pdf",
+        "sha256": "c0e6bf90d50133272bcb07301bce89116195adc54bbcf0518153d15cee6e7433",
+        "size": 248208,
+        "pages": 63
+      }
+    },
+    {
+      "uuid": "6ce6c977-5b87-4abf-9e66-0800ea46da6c",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2010-2019",
+      "title": "Tildelingsbrev Barneombudet 2017 (BFD)",
+      "type": "Tildelingsbrev",
+      "owner": "Barne- og familiedepartementet (BFD)",
+      "year": 2017,
+      "file": {
+        "uuid": "a55f9d1b-0018-4d56-8a67-fc8fc074a17b",
+        "url": "https://kudos.dfo.no/dokument/6ce6c977-5b87-4abf-9e66-0800ea46da6c/filer/a55f9d1b-0018-4d56-8a67-fc8fc074a17b.pdf",
+        "sha256": "50dc98577e8c2a6ac5c4a3d0acc50854bf6b8987defbe120fb58f7c9e3d5086c",
+        "size": 1120152,
+        "pages": 8
+      }
+    },
+    {
+      "uuid": "12763992-aa59-4c3c-a2f6-75a0c823f979",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2010-2019",
+      "title": "Tildelingsbrev Internasjonalt reindriftssenter 2017 (KDD)",
+      "type": "Tildelingsbrev",
+      "owner": "Kommunal- og distriktsdepartementet (KDD)",
+      "year": 2017,
+      "file": {
+        "uuid": "5323eefc-cc1b-4f7c-84a0-e079ceb2f973",
+        "url": "https://kudos.dfo.no/dokument/12763992-aa59-4c3c-a2f6-75a0c823f979/filer/5323eefc-cc1b-4f7c-84a0-e079ceb2f973.pdf",
+        "sha256": "ef701bbf62f64321bd9fdb1362c98406eb74fc93aa8d2fb1af94da29ed436c16",
+        "size": 369670,
+        "pages": 7
+      }
+    },
+    {
+      "uuid": "9af9cc30-5b4c-4e92-a7cb-0510f1dae637",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2010-2019",
+      "title": "Tildelingsbrev Norsk Polarinstitutt 2019 (KLD)",
+      "type": "Tildelingsbrev",
+      "owner": "Klima- og miljødepartementet (KLD)",
+      "year": 2019,
+      "file": {
+        "uuid": "243cbdd1-6e1c-4e4f-99d9-e6b3171c5c3d",
+        "url": "https://kudos.dfo.no/dokument/9af9cc30-5b4c-4e92-a7cb-0510f1dae637/filer/243cbdd1-6e1c-4e4f-99d9-e6b3171c5c3d.pdf",
+        "sha256": "3615be92c35201493a8095c01ae2de276cc04d53a6a094e18c40ae39947782c4",
+        "size": 180223,
+        "pages": 12
+      }
+    },
+    {
+      "uuid": "a20a76f0-eb94-419d-9382-d9e8f41870c4",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2010-2019",
+      "title": "Tildelingsbrev Fylkesmannen i Nord-Trøndelag 2016 (DFD)",
+      "type": "Tildelingsbrev",
+      "owner": "Digitaliserings- og forvaltningsdepartementet (DFD)",
+      "year": 2016,
+      "file": {
+        "uuid": "a1e3e06b-6b8c-4d77-a02b-8dcc4428efcc",
+        "url": "https://kudos.dfo.no/dokument/a20a76f0-eb94-419d-9382-d9e8f41870c4/filer/a1e3e06b-6b8c-4d77-a02b-8dcc4428efcc.pdf",
+        "sha256": "9744f417e23954622966bba3ef3104d0993504d46edaaddb93cba411eab4ef9d",
+        "size": 1253733,
+        "pages": 44
+      }
+    },
+    {
+      "uuid": "fa494b94-cd3f-497f-99e1-cca9f309c69c",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2010-2019",
+      "title": "Tildelingsbrev Direktoratet for medisinske produkter 2018 (HOD)",
+      "type": "Tildelingsbrev",
+      "owner": "Helse- og omsorgsdepartementet (HOD)",
+      "year": 2018,
+      "file": {
+        "uuid": "180f994e-ff64-4bea-8eff-91b88d2cd93f",
+        "url": "https://kudos.dfo.no/dokument/fa494b94-cd3f-497f-99e1-cca9f309c69c/filer/180f994e-ff64-4bea-8eff-91b88d2cd93f.pdf",
+        "sha256": "77a2c6d223ba7456de0d853faa1de8efdf2a86ca5d8b219c6917a6d1fb1111aa",
+        "size": 495454,
+        "pages": 9
+      }
+    },
+    {
+      "uuid": "a20a77a7-a15b-44eb-a53a-132bf959b5f1",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2010-2019",
+      "title": "Tildelingsbrev Norges veterinærhøgskole 2011 (KD)",
+      "type": "Tildelingsbrev",
+      "owner": "Kunnskapsdepartementet (KD)",
+      "year": 2011,
+      "file": {
+        "uuid": "a1e3e101-5262-4b8d-81f2-74792b80d774",
+        "url": "https://kudos.dfo.no/dokument/a20a77a7-a15b-44eb-a53a-132bf959b5f1/filer/a1e3e101-5262-4b8d-81f2-74792b80d774.pdf",
+        "sha256": "7ae766c7c0b9975261f3d504b6dc2ee70e9eacdeab47d0482675a70754d8f5f9",
+        "size": 1919462,
+        "pages": 26
+      }
+    },
+    {
+      "uuid": "b68d61de-8599-4252-aa0d-cd7454093b4d",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Supplerende 2 Direktoratet for e-helse 2023 (HOD)",
+      "type": "Tildelingsbrev",
+      "owner": "Helse- og omsorgsdepartementet (HOD)",
+      "year": 2023,
+      "file": {
+        "uuid": "8cb25b71-2c15-4433-a40a-d76bbf0a8d2f",
+        "url": "https://kudos.dfo.no/dokument/b68d61de-8599-4252-aa0d-cd7454093b4d/filer/8cb25b71-2c15-4433-a40a-d76bbf0a8d2f.pdf",
+        "sha256": "8781c4a0e9327b0dbaec69b3098daabbdf016c35f290efa7dc155bdcf1f3b4ef",
+        "size": 520888,
+        "pages": 2
+      }
+    },
+    {
+      "uuid": "881e04b0-12a3-49c1-967d-2bfa97189004",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Tildelingsbrev Statsforvalterens fellestjenester 2025 (DFD)",
+      "type": "Tildelingsbrev",
+      "owner": "Digitaliserings- og forvaltningsdepartementet (DFD)",
+      "year": 2025,
+      "file": {
+        "uuid": "be374f5b-3dc9-4647-9c06-6434829123d6",
+        "url": "https://kudos.dfo.no/dokument/881e04b0-12a3-49c1-967d-2bfa97189004/filer/be374f5b-3dc9-4647-9c06-6434829123d6.pdf",
+        "sha256": "7dbe5f33724ab49a85f7eba3e1299d99fe7e357759e5844ac9adae3e4f494ae7",
+        "size": 230057,
+        "pages": 10
+      }
+    },
+    {
+      "uuid": "d86f0d24-76ac-4072-acfb-d61f0f301359",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Supplerende 61 Helsedirektoratet 2020 (HOD)",
+      "type": "Tildelingsbrev",
+      "owner": "Helse- og omsorgsdepartementet (HOD)",
+      "year": 2020,
+      "file": {
+        "uuid": "6b0f7e9f-4ab5-4e6e-8c6f-7b3e74378140",
+        "url": "https://kudos.dfo.no/dokument/d86f0d24-76ac-4072-acfb-d61f0f301359/filer/6b0f7e9f-4ab5-4e6e-8c6f-7b3e74378140.pdf",
+        "sha256": "f31b6267429dc00b4e9b4cb23a0c8d5b7feb29d982c36e0614515596c7b6ae70",
+        "size": 516474,
+        "pages": 2
+      }
+    },
+    {
+      "uuid": "03791296-0209-4b3a-8414-0e9604f4a2aa",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Supplerende tildelingsbrev nr. 6 Norad 2024 (UD)",
+      "type": "Tildelingsbrev",
+      "owner": "Utenriksdepartementet (UD)",
+      "year": 2024,
+      "file": {
+        "uuid": "2ce41824-abd5-4953-a6f1-09aec812fa6c",
+        "url": "https://kudos.dfo.no/dokument/03791296-0209-4b3a-8414-0e9604f4a2aa/filer/2ce41824-abd5-4953-a6f1-09aec812fa6c.pdf",
+        "sha256": "f7433d379658e6c8da728dfcf25690deffbb2d79c7adf67feac522852766e414",
+        "size": 561223,
+        "pages": 8
+      }
+    },
+    {
+      "uuid": "a20a7794-6758-4347-b3ac-b16b30b6d350",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Supplerende tildelingsbrev OsloMet - storbyuniversitetet 2021 (KD)",
+      "type": "Tildelingsbrev",
+      "owner": "Kunnskapsdepartementet (KD)",
+      "year": 2021,
+      "file": {
+        "uuid": "a1e3e0e8-56cf-495b-9e8d-90797fae3c7b",
+        "url": "https://kudos.dfo.no/dokument/a20a7794-6758-4347-b3ac-b16b30b6d350/filer/a1e3e0e8-56cf-495b-9e8d-90797fae3c7b.pdf",
+        "sha256": "629cf814f6958b44d9e5dfc49e4c4fe758f4496c2755b5a0aedfae2fc5b87671",
+        "size": 107181,
+        "pages": 2
+      }
+    },
+    {
+      "uuid": "a20a7790-a2e0-4df6-a255-a90335ffd245",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Tildelingsbrev Nord universitet 2025 (KD)",
+      "type": "Tildelingsbrev",
+      "owner": "Kunnskapsdepartementet (KD)",
+      "year": 2025,
+      "file": {
+        "uuid": "a1e3e060-17c7-4f59-acd1-f1251165c062",
+        "url": "https://kudos.dfo.no/dokument/a20a7790-a2e0-4df6-a255-a90335ffd245/filer/a1e3e060-17c7-4f59-acd1-f1251165c062.pdf",
+        "sha256": "cc8c444a0bf03a46a92f38e580e0379d490851feee63e4bd32deed70739bb08a",
+        "size": 282838,
+        "pages": 14
+      }
+    },
+    {
+      "uuid": "88a19b3c-0391-40a7-bcd2-78b8252ff431",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Supplerende tildelingsbrev nr. 7 Jernbanedirektoratet 2025 (SD)",
+      "type": "Tildelingsbrev",
+      "owner": "Samferdselsdepartementet (SD)",
+      "year": 2025,
+      "file": {
+        "uuid": "8e0bbfc5-783d-47c9-8e59-f5bd525a129c",
+        "url": "https://kudos.dfo.no/dokument/88a19b3c-0391-40a7-bcd2-78b8252ff431/filer/8e0bbfc5-783d-47c9-8e59-f5bd525a129c.pdf",
+        "sha256": "b17e856fbf56fda09637bab5ab89fc615606a4378f495c9d4768bd2b484c1e94",
+        "size": 160917,
+        "pages": 3
+      }
+    },
+    {
+      "uuid": "1301dce7-8110-4835-a83b-e51eb1af47ff",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Tildelingsbrev Statens Pensjonskasse 2026 (DFD)",
+      "type": "Tildelingsbrev",
+      "owner": "Digitaliserings- og forvaltningsdepartementet (DFD)",
+      "year": 2026,
+      "file": {
+        "uuid": "53abbaf2-43ae-4b5b-8b0e-661a7ec58518",
+        "url": "https://kudos.dfo.no/dokument/1301dce7-8110-4835-a83b-e51eb1af47ff/filer/53abbaf2-43ae-4b5b-8b0e-661a7ec58518.pdf",
+        "sha256": "167cc8304c84412ef0ff8cfcbb25e98a185d2687a4979cf972bbe5dd1a42937e",
+        "size": 110815,
+        "pages": 2
+      }
+    },
+    {
+      "uuid": "19c58732-ec57-49be-97b0-48a41e7f7b72",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Supplerende tildelingsbrev nr. 19 Politiet 2021 (JD)",
+      "type": "Tildelingsbrev",
+      "owner": "Justis- og beredskapsdepartementet (JD)",
+      "year": 2021,
+      "file": {
+        "uuid": "70822c27-9054-48fa-8a68-752b0d601016",
+        "url": "https://kudos.dfo.no/dokument/19c58732-ec57-49be-97b0-48a41e7f7b72/filer/70822c27-9054-48fa-8a68-752b0d601016.pdf",
+        "sha256": "a763c6e6885c45fde6d3b33d43ce722f0d8781d1a5e69d5edf77b3d56b4fae6a",
+        "size": 743171,
+        "pages": 7
+      }
+    },
+    {
+      "uuid": "b1f0b4ce-13dd-47df-afad-ec4d4e4f327f",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Supplerende 5 Direktoratet for e-helse 2023 (HOD)",
+      "type": "Tildelingsbrev",
+      "owner": "Helse- og omsorgsdepartementet (HOD)",
+      "year": 2023,
+      "file": {
+        "uuid": "6f291073-e970-44f5-828a-3f67a281681a",
+        "url": "https://kudos.dfo.no/dokument/b1f0b4ce-13dd-47df-afad-ec4d4e4f327f/filer/6f291073-e970-44f5-828a-3f67a281681a.pdf",
+        "sha256": "4a40d3aa8f051d2a40d91786e7d904bd9fb2e6ff75d209d430599f5b51412e6f",
+        "size": 149007,
+        "pages": 2
+      }
+    },
+    {
+      "uuid": "85cb7a0b-e81d-4c67-a410-6ad81739a5b8",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Tildelingsbrev Meteorologisk institutt 2022 (KLD)",
+      "type": "Tildelingsbrev",
+      "owner": "Klima- og miljødepartementet (KLD)",
+      "year": 2022,
+      "file": {
+        "uuid": "a9f60ebd-d433-4cba-9bc7-b3e8ea6f3c9b",
+        "url": "https://kudos.dfo.no/dokument/85cb7a0b-e81d-4c67-a410-6ad81739a5b8/filer/a9f60ebd-d433-4cba-9bc7-b3e8ea6f3c9b.pdf",
+        "sha256": "31e57228c9001d7e93a97245e92e08aca1e25c985e03e402b461c8eaf08505cd",
+        "size": 263273,
+        "pages": 14
+      }
+    },
+    {
+      "uuid": "a1c9aa7d-7f7f-4288-903a-fe3c031a8ed7",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Tildelingsbrev Kulturtanken - Den kulturelle skolesekken 2026 (KUD)",
+      "type": "Tildelingsbrev",
+      "owner": "Kultur- og likestillingsdepartementet (KUD)",
+      "year": 2026,
+      "file": {
+        "uuid": "a1c9aa7f-1172-4287-8036-22206f694336",
+        "url": "https://kudos.dfo.no/dokument/a1c9aa7d-7f7f-4288-903a-fe3c031a8ed7/filer/a1c9aa7f-1172-4287-8036-22206f694336.pdf",
+        "sha256": "f0a5ecaca6eb3a8d93380d268e1ba6d578b3e01bf98ab60cb327273c2c9d1da4",
+        "size": 823626,
+        "pages": 38
+      }
+    },
+    {
+      "uuid": "a1653c75-0cab-4084-aa7c-e7ff03990d50",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Tildelingsbrev Brønnøysundregistrene 2024 (NFD)",
+      "type": "Tildelingsbrev",
+      "owner": "Nærings- og fiskeridepartementet (NFD)",
+      "year": 2024,
+      "file": {
+        "uuid": "979c04a9-59fe-4a68-96ff-6163cd9bd1dd",
+        "url": "https://kudos.dfo.no/dokument/a1653c75-0cab-4084-aa7c-e7ff03990d50/filer/979c04a9-59fe-4a68-96ff-6163cd9bd1dd.pdf",
+        "sha256": "a81a7b7dfc2b418e5dd17bc977083e51a3d3824b6a741f1679404b303f46e9ea",
+        "size": 447267,
+        "pages": 16
+      }
+    },
+    {
+      "uuid": "2d8b7509-6109-4934-a931-6b45ae654a1c",
+      "role": "question-source",
+      "stratum": "Tildelingsbrev | 2020 on",
+      "title": "Supplerende tildelingsbrev nr. 3 Utlendingsdirektoratet 2025 (JD)",
+      "type": "Tildelingsbrev",
+      "owner": "Justis- og beredskapsdepartementet (JD)",
+      "year": 2025,
+      "file": {
+        "uuid": "52362918-c769-49bc-a3f7-b1c13f722d09",
+        "url": "https://kudos.dfo.no/dokument/2d8b7509-6109-4934-a931-6b45ae654a1c/filer/52362918-c769-49bc-a3f7-b1c13f722d09.pdf",
+        "sha256": "9fc7e8b2d3016c1ef6fa78f40c51911b935b0ea6c9597b52cd6a49473e76c2a6",
+        "size": 158657,
+        "pages": 2
+      }
+    },
+    {
+      "uuid": "02adf5d1-9752-44e5-9728-5b4a10a84380",
+      "role": "question-source",
+      "stratum": "Veileder | 2010-2019",
+      "title": "Hvilken informasjon bør fosterhjemmet få når et barn skal flytte i fosterhjem? ",
+      "type": "Veileder",
+      "owner": "Barne-, ungdoms, og familiedirektoratet (BUFDIR)",
+      "year": 2017,
+      "file": {
+        "uuid": "0f1f9186-19de-4c1f-90a3-f223e34620b8",
+        "url": "https://kudos.dfo.no/dokument/02adf5d1-9752-44e5-9728-5b4a10a84380/filer/0f1f9186-19de-4c1f-90a3-f223e34620b8.pdf",
+        "sha256": "120f00a50860ec2feca346929023767062f1a3cdb68b1874199356530d1f0119",
+        "size": 246883,
+        "pages": 10
+      }
+    },
+    {
+      "uuid": "a0d7e88e-42b4-476c-9be2-bbd524339256",
+      "role": "question-source",
+      "stratum": "Veileder | 2020 on",
+      "title": "Oppskrift for mer lokalmat og lokal drikke",
+      "type": "Veileder",
+      "owner": "Landbruks- og matdepartementet (LMD)",
+      "year": 2025,
+      "file": {
+        "uuid": "81ca086c-afb0-400e-813d-edd47820759c",
+        "url": "https://kudos.dfo.no/dokument/a0d7e88e-42b4-476c-9be2-bbd524339256/filer/81ca086c-afb0-400e-813d-edd47820759c.pdf",
+        "sha256": "9410510dee5abc0204b8e9f24e953db354af222ccb4b427ec1a08307af14725a",
+        "size": 5533569,
+        "pages": 52
+      }
+    }
+  ]
+}
