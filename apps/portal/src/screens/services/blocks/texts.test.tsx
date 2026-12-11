@@ -4,6 +4,7 @@ import { fromTemplate, type AssistantLayout, type ProfileData } from '@genai/ui-
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useBlocksState } from './BlocksStep';
 import { definition, fakeClient, answered } from './draft.test-utils';
+import { drawPreviewFrames } from './frame.test-utils';
 import { draftStart, layoutJson, readLayout } from './layoutStore';
 import { ServicePreview } from './ServicePreview';
 import { TemplatesPanel } from './TemplatesPanel';
@@ -100,6 +101,8 @@ describe('a layout in the draft that pins a block by ref', () => {
 });
 
 describe('the try view', () => {
+  drawPreviewFrames();
+
   const preview = (layout: AssistantLayout, client: ReturnType<typeof fakeClient>) => (
     <ServicePreview
       layout={layout}

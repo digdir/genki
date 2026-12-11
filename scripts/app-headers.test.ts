@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const root = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -115,5 +115,67 @@ describe.skipIf(process.platform === 'win32')('the app headers', () => {
     expect(conf).toMatch(
       /map \$uri \$genki_moved_to \{\s*\/healthz "";\s*default \$genki_moved_host;/,
     );
+  });
+});
+
+describe('the service’s app at /preview/', () => {
+  // The config script is a shell script, which Windows does not run.
+  beforeEach((context) => {
+    if (process.platform === 'win32') context.skip();
+  });
+
+  const configFor = (app: string) => {
+    headersFor({ APP: app });
+    const dir = dirs.at(-1) ?? '';
+    const file = (path: string) => readFileSync(join(dir, path), 'utf8');
+    return {
+      server: file('etc-nginx/conf.d/default.conf'),
+      preview: file('tmp/preview.conf'),
+      headers: file('tmp/headers.conf'),
+      sameOrigin: file('tmp/headers-same-origin.conf'),
+    };
+  };
+  const block = (conf: string, location: string) =>
+    new RegExp(`location ${location} \\{([^}]*)\\}`).exec(conf)?.[1] ?? '';
+  // The test writes the files under a folder of its own in place of /tmp/genki.
+  const includes = (name: string) => new RegExp(`include \\S+/${name.replace('.', '\\.')};`);
+
+  it("serves the preview with frame-ancestors 'self' and the portal's own files with 'none'", () => {
+    const { server, preview, headers, sameOrigin } = configFor('portal');
+    expect(server).toMatch(includes('preview.conf'));
+    expect(block(preview, '/preview/')).toMatch(includes('headers-same-origin.conf'));
+    expect(sameOrigin).toContain("frame-ancestors 'self'");
+    expect(sameOrigin).toContain('X-Frame-Options "SAMEORIGIN"');
+    expect(headers).toContain("frame-ancestors 'none'");
+    expect(headers).toContain('X-Frame-Options "DENY"');
+    for (const location of ['/', '/assets/', '= /config.js']) {
+      expect(block(server, location)).toMatch(/include \S+headers\.conf;/);
+      expect(block(server, location)).not.toContain('same-origin');
+    }
+    // Its scripts and styles are framed by no one, so they keep the headers of every other file.
+    expect(block(preview, '/preview/assets/')).toMatch(includes('headers.conf'));
+  });
+
+  it('opens the preview app at any of its addresses, and caches its hashed files for a year', () => {
+    const { preview } = configFor('portal');
+    expect(block(preview, '/preview/')).toContain('try_files $uri $uri/ /preview/index.html;');
+    expect(block(preview, '/preview/')).toContain('add_header Cache-Control "no-cache" always;');
+    expect(block(preview, '/preview/assets/')).toContain(
+      'add_header Cache-Control "public, max-age=31536000, immutable" always;',
+    );
+    expect(block(preview, '/preview/assets/')).toContain('try_files $uri =404;');
+  });
+
+  it.each(['console', 'assistant'])('is no part of the %s, which has no /preview/', (app) => {
+    expect(configFor(app).preview).toBe('');
+  });
+
+  it("builds the hosted app once more for the portal's /preview/, after the portal itself", () => {
+    const dockerfile = read('Dockerfile');
+    const preview = dockerfile.indexOf(
+      'cd apps/assistant && npx vite build --base /preview/ --outDir /web/portal/preview',
+    );
+    expect(preview).toBeGreaterThan(dockerfile.indexOf('for app in portal console assistant'));
+    expect(preview).toBeLessThan(dockerfile.indexOf('-exec gzip -9 -k -n {} +'));
   });
 });

@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { defaultLayout, fromTemplate, type AssistantLayout } from '@genai/ui-blocks/builder';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api/error';
 import type { PlaygroundStreamEvent } from '../../../api/playground';
 import { answered, definition, fakeClient, gate, result } from './draft.test-utils';
+import { bridgeOf, drawPreviewFrames, previewFrame } from './frame.test-utils';
 import { ServicePreview } from './ServicePreview';
+import { appPreviewPath } from './TryView';
 import { ResidencyFixProvider, type ResidencyFix } from '../../service-v3/residency';
 
 // A wide window, so the assistant's panels stand beside its main column.
@@ -26,6 +29,7 @@ beforeEach(() => {
   } as unknown as typeof ResizeObserver;
 });
 afterEach(cleanup);
+drawPreviewFrames();
 
 const noop = () => undefined;
 
@@ -77,30 +81,6 @@ describe('the try view', () => {
     expect(await screen.findByText(answer)).toBeTruthy();
     expect(requests[0]?.setup.service).toMatchObject({ id: 'byggesak', version: 'draft' });
     expect(requests[0]?.input).toEqual({ text: 'Trenger jeg søknad for en garasje?' });
-  });
-
-  it('lets the feedback under an answer be tried in a draft, says what it would have sent, and sends nothing', async () => {
-    const feedbackOn = (placed: AssistantLayout['zones']['main']) =>
-      placed.map((p) =>
-        p.block === 'chat' ? { ...p, settings: { ...p.settings, feedback: true } } : p,
-      );
-    const { primary, main, secondary } = defaultLayout.zones;
-    const withFeedback: AssistantLayout = {
-      ...defaultLayout,
-      zones: {
-        primary: feedbackOn(primary),
-        main: feedbackOn(main),
-        secondary: feedbackOn(secondary),
-      },
-    };
-    const { requests } = tryOut(withFeedback);
-    await ask('Trenger jeg søknad for en garasje?');
-    await screen.findByText(answer);
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Svaret var nyttig' }));
-    });
-    expect(await screen.findByText(/Ikke sendt i forhåndsvisningen/)).toBeTruthy();
-    expect(requests).toHaveLength(1);
   });
 
   it('shows the answer’s sources in the right panel, from the run', async () => {
@@ -478,7 +458,8 @@ describe('answers in more than one thread', () => {
     await screen.findByText(failure);
     // A new service's id follows its name, so a rename makes it another draft, with new threads.
     const renamed = { ...definition, metadata: { ...definition.metadata, id: 'byggesak-to' } };
-    view.rerender(preview(client, threadsAndChat, renamed));
+    // The new service's frame loads before anything is asked in it.
+    await act(async () => view.rerender(preview(client, threadsAndChat, renamed)));
     await ask('Andre spørsmål');
     await waitFor(() => expect(answerText()).toBe('Andre svar.'));
     expect(screen.queryByText(failure)).toBeNull();
@@ -600,5 +581,118 @@ describe('a run of the draft that fails', () => {
       held.open();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+  });
+});
+
+describe('the service’s app in the preview frame', () => {
+  it('draws the draft in the preview frame with the host’s own app, served from this origin', () => {
+    const client = fakeClient(answered('Ja.'));
+    render(preview(client, defaultLayout));
+    const frame = previewFrame();
+    // The app's own build at the portal's /preview/, not the builder's full-screen route.
+    expect(appPreviewPath).toBe('/preview/');
+    expect(frame?.getAttribute('src')).toBe('/preview/');
+    expect(frame?.title).toBe('Tjenesten slik den ser ut for brukerne, med utkastet');
+    const offered = bridgeOf(frame).current();
+    expect(offered).toMatchObject({ tenant: 'eksempel', service: 'byggesak', language: 'nb' });
+    expect(offered.layout.zones).toEqual(defaultLayout.zones);
+    expect(offered.api.ask).toBeTypeOf('function');
+  });
+
+  it('names the frame for the edition in use when it shows the edition in use', async () => {
+    const client = fakeClient(answered('Ja.'));
+    render(
+      <ServicePreview
+        layout={defaultLayout}
+        mode="try"
+        address="byggesak.genki.no"
+        run={{ api: client.api, tenant: 'eksempel', source: { definition }, inUse: true }}
+        onMode={noop}
+        onRemove={noop}
+      />,
+    );
+    await waitFor(() =>
+      expect(previewFrame()?.title).toBe(
+        'Tjenesten slik den ser ut for brukerne, utgaven som er i bruk',
+      ),
+    );
+  });
+
+  it('gives the focus to «Vis mindre» once «Vis større» is pressed, and back', async () => {
+    const client = fakeClient(answered('Ja.'));
+    const run = { api: client.api, tenant: 'eksempel', source: { definition } };
+    const Sized = () => {
+      const [larger, setLarger] = useState(false);
+      // Each size is its own page, as the builder's routes draw it.
+      return (
+        <ServicePreview
+          key={larger ? 'larger' : 'builder'}
+          layout={defaultLayout}
+          mode="try"
+          address="byggesak.genki.no"
+          run={run}
+          onMode={noop}
+          onRemove={noop}
+          {...(larger
+            ? { onExitFullscreen: () => setLarger(false) }
+            : { onFullscreen: () => setLarger(true) })}
+        />
+      );
+    };
+    render(<Sized />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Vis større' }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vis mindre' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Vis mindre' }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vis større' }));
+  });
+
+  it('leaves the focus where the reader put it when the other size is drawn later', async () => {
+    const client = fakeClient(answered('Ja.'));
+    const run = { api: client.api, tenant: 'eksempel', source: { definition } };
+    const draw = (props: { onFullscreen?: () => void; onExitFullscreen?: () => void }) => (
+      <ServicePreview
+        layout={defaultLayout}
+        mode="try"
+        address="byggesak.genki.no"
+        run={run}
+        onMode={noop}
+        onRemove={noop}
+        {...props}
+      />
+    );
+    // «Vis mindre» on a narrow screen goes back to the design elements, not to the preview.
+    const first = render(draw({ onExitFullscreen: noop }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Vis mindre' }));
+    });
+    first.unmount();
+    const tab = document.body.appendChild(document.createElement('button'));
+    tab.textContent = 'Forhåndsvisning';
+    tab.focus();
+    render(draw({ onFullscreen: noop }));
+    expect(document.activeElement).toBe(tab);
+    tab.remove();
+  });
+
+  it('draws each change of the layout in the same frame, without loading it again', async () => {
+    const client = fakeClient(answered('Ja.'));
+    const base = fromTemplate('chat-only').layout;
+    const view = render(preview(client, base));
+    const frame = previewFrame();
+    const bridge = bridgeOf(frame);
+    let changes = 0;
+    bridge.subscribe(() => (changes += 1));
+    await act(async () =>
+      view.rerender(
+        preview(client, { ...base, profile: { ...base.profile, assistantName: 'Byggehjelpen' } }),
+      ),
+    );
+    expect(previewFrame()).toBe(frame);
+    expect(changes).toBeGreaterThan(0);
+    expect(bridge.current().layout.profile?.assistantName).toBe('Byggehjelpen');
   });
 });

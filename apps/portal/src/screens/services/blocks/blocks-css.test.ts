@@ -48,20 +48,9 @@ describe('the Grensesnitt tab’s stylesheet', () => {
     expect(rule('.service-preview-slot,\n.service-preview-try')).toBe('height: 100%;');
   });
 
-  it('undoes the zoom on a thread title shown over its row, as on a menu, so it lands on the row at its text size', () => {
-    expect(
-      rule('.service-preview-frame .ds-dropdown,\n.service-preview-frame .uib-threads-overlay'),
-    ).toBe('zoom: calc(1 / var(--preview-scale, 1));');
-    expect(rule('.service-preview-frame .uib-threads-overlay > *')).toBe(
-      'zoom: var(--preview-scale, 1);',
-    );
-  });
-
-  it('keeps the box beside a row in the design’s list to as many characters a line as at full size, whatever the zoom', () => {
-    expect(
-      rule(".service-preview-frame .uib-threads[data-variant='nav'] .uib-threads-overlay"),
-    ).toBe(
-      'max-inline-size: calc( var(--genai-threads-overlay-max-inline-size, 45ch) * var(--preview-scale, 1) );',
+  it('draws the service’s app frame borderless across the whole slot, zoomed with the frame around it', () => {
+    expect(rule('.service-preview-app')).toBe(
+      'display: block; width: 100%; height: 100%; border: 0;',
     );
   });
 

@@ -13,9 +13,16 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: bffProxy(
-      `http://localhost:${process.env.GENAI_API_PORT ?? 8080}`,
-      process.env.GENAI_PROXY_KEY,
-    ),
+    proxy: {
+      ...bffProxy(
+        `http://localhost:${process.env.GENAI_API_PORT ?? 8080}`,
+        process.env.GENAI_PROXY_KEY,
+      ),
+      // The service's app for the preview, from its own dev server, on this origin as nginx serves it.
+      '/preview/': {
+        target: `http://localhost:${process.env.GENAI_PREVIEW_PORT ?? 5178}`,
+        ws: true,
+      },
+    },
   },
 });

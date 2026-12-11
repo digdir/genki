@@ -43,14 +43,15 @@ The pre-push hook runs `npm run verify` through `mise exec` when mise is install
 
 `npm run dev:all` runs everything with prefixed, coloured output and refuses to start if a port is taken:
 
-| Process | Address                       | For                                                                                              |
-| ------- | ----------------------------- | ------------------------------------------------------------------------------------------------ |
-| API     | http://localhost:8080         | The platform, with database migrations and seeded definitions                                    |
-| Worker  | http://localhost:8081         | Durable jobs, such as runs on the knowledge database; health checks                              |
-| Portal  | http://portal.localhost:5173  | Agencies: build, test and publish services, datasets and API keys                                |
-| Console | http://console.localhost:5174 | Operators: tenants, shared services, models, platform health                                     |
-| Model   | http://127.0.0.1:8095         | Local test model, only when `LOCAL_MODEL_URL` points there                                       |
-| Blocks  | http://localhost:8090         | The block origin code blocks are framed from (ADR 0069), served by the API on `GENAI_BLOCK_PORT` |
+| Process | Address                        | For                                                                                              |
+| ------- | ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| API     | http://localhost:8080          | The platform, with database migrations and seeded definitions                                    |
+| Worker  | http://localhost:8081          | Durable jobs, such as runs on the knowledge database; health checks                              |
+| Portal  | http://portal.localhost:5173   | Agencies: build, test and publish services, datasets and API keys                                |
+| Console | http://console.localhost:5174  | Operators: tenants, shared services, models, platform health                                     |
+| Preview | http://localhost:5178/preview/ | The hosted assistant's own build for the portal's «Prøv», which the portal serves at `/preview/` |
+| Model   | http://127.0.0.1:8095          | Local test model, only when `LOCAL_MODEL_URL` points there                                       |
+| Blocks  | http://localhost:8090          | The block origin code blocks are framed from (ADR 0069), served by the API on `GENAI_BLOCK_PORT` |
 
 **Code blocks locally.** In dev mode `npm start` sets `GENAI_BLOCK_ORIGIN=http://localhost:8090` and `GENAI_BLOCK_PORT=8090`, so a code block can be saved and its frame and bundle are served on port 8090 from any `localhost` page. Code blocks are behind the `blockStudio` flag too: turn it on for the whole organisation under Profil, Nye funksjoner, or with `GENAI_FLAGS=blockStudio` in `.env.local`. Turned on only for yourself, you can save code blocks, but services draw them only while it is on for the organisation. Without `GENAI_BLOCK_ORIGIN`, or with the flag off, the API refuses code blocks. Outside dev mode the origin must be `https`, on a registrable domain of its own.
 
@@ -58,12 +59,12 @@ The pre-push hook runs `npm run verify` through `mise exec` when mise is install
 
 ```sh
 COMPOSE_PROJECT_NAME=genai-second GENAI_POSTGRES_PORT=8110 GENAI_KNOWLEDGE_PORT=8111 GENAI_MODEL_PORT=8104 npm run setup
-GENAI_API_PORT=8100 GENAI_WORKER_PORT=8105 GENAI_PORTAL_PORT=8101 GENAI_CONSOLE_PORT=8102 GENAI_BLOCK_PORT=8106 npm run dev:all
+GENAI_API_PORT=8100 GENAI_WORKER_PORT=8105 GENAI_PORTAL_PORT=8101 GENAI_CONSOLE_PORT=8102 GENAI_PREVIEW_PORT=8107 GENAI_BLOCK_PORT=8106 npm run dev:all
 ```
 
 Setup writes the ports into the new `.env.local`, and `dev:all` points the Vite proxies and the platform login at the moved API and ports. Real Ansattporten needs the login host's callback registered for the portal's port (below). Stop the copy's database with `COMPOSE_PROJECT_NAME=genai-second docker compose down -v`.
 
-The apps talk to the live API through a Vite proxy on `/api` and `/auth/`, which adds the proxy key and the hostname as nginx does in the apps image (`scripts/vite-bff.ts`). To run one against in-browser mock data instead: `VITE_API=mock npm run dev -w apps/portal`. Add `VITE_FLAGS=techniques,blockStudio` to the portal to turn those flags on for every mock organisation. `npm run dev` starts only the API.
+The apps talk to the live API through a Vite proxy on `/api` and `/auth/`, which adds the proxy key and the hostname as nginx does in the apps image (`scripts/vite-bff.ts`). To run one against in-browser mock data instead: `VITE_API=mock npm run dev -w apps/portal`. «Prøv» in the portal frames the hosted assistant at `/preview/`, which the portal's Vite proxies to the assistant's dev server with that base, so run `npm run dev -w apps/assistant -- --port 5178 --base /preview/` beside it (ADR 0092). Add `VITE_FLAGS=techniques,blockStudio` to the portal to turn those flags on for every mock organisation. `npm run dev` starts only the API.
 
 **Dev mode.** The API refuses to start without `DATABASE_URL`, without `ANSATTPORTEN_ISSUER` (or `MASKINPORTEN_ISSUER` plus `MASKINPORTEN_JWKS_URI`) and without `ALTINN_PDP_URL` or an operator or member Entra group, and names the missing settings, unless `GENAI_DEV_MODE=true`; the worker refuses to start without `DATABASE_URL` under the same rule. Dev mode allows in-memory storage, the mock Altinn rights and the mock login below, which can issue operator tokens, so it is for local development only; the API logs a warning at startup when it is on, and refuses it under `GENAI_ENV=production` or `NODE_ENV=production`. `npm run setup` writes `GENAI_DEV_MODE=true` into a new `.env.local`, and `npm run dev:all` sets it for the API unless you set it yourself. In dev mode `npm start` and `npm run dev:all` also set `GENAI_ENV=test` for the API, as genki runs, and `GENAI_MOCK_RIGHTS=true` when `ANSATTPORTEN_ISSUER` is empty, so the test persons get their rights from `identity.yaml` even when `.env.local` sets `ALTINN_PDP_URL` (the real PDP does not know them and gives them none). Set either yourself, such as `GENAI_MOCK_RIGHTS=false`, to keep your own value. Outside dev mode the API refuses to start with `GENAI_MOCK_RIGHTS=true`. An `.env.local` made before dev mode existed works with `npm start` and `npm run dev:all`; add `GENAI_DEV_MODE=true` to it to run the API alone with `npm run dev`.
 

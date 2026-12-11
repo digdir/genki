@@ -108,6 +108,19 @@ else
   failed=1
 fi
 
+portal_headers() { curl -sS -o /dev/null -D - "$base$1" | tr -d '\r'; }
+if portal_headers /preview/ | grep -qi "^x-frame-options: SAMEORIGIN" &&
+  portal_headers /preview/ | grep -qi "frame-ancestors 'self'" &&
+  portal_headers /preview/innstillinger | grep -qi "frame-ancestors 'self'" &&
+  curl -fsS "$base/preview/" | grep -q '/preview/assets/' &&
+  portal_headers / | grep -qi "frame-ancestors 'none'" &&
+  headers /preview/ | grep -qi "frame-ancestors 'none'"; then
+  echo "ok: the portal frames the service's app at /preview/ from its own origin only, and nothing else"
+else
+  echo "FAILED: the service's app at /preview/ in the portal" >&2
+  failed=1
+fi
+
 moved() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $1" "$console$2"; }
 if [ "$(moved old.example.test '/auth/login?return=/x')" = '301 https://new.example.test/auth/login?return=/x' ] &&
   [ "$(moved other.example.test /)" = '200 ' ]; then

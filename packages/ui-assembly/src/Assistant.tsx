@@ -181,6 +181,8 @@ const modifier = () =>
 export interface AssistantProps extends AssistantOptions {
   /** The `id` of `<main>`, the target of «Hopp til hovedinnhold». */
   mainId?: string | undefined;
+  /** Names `<main>`, for a page that holds another `<main>` around the frame it is drawn in. */
+  mainLabel?: string | undefined;
   /** Drawn in a host's preview this wide, on the host's page: no `h1` of its own (`Shell`). */
   frameWidth?: number | undefined;
   /** The pinned edition of each `block: ref`, from the interface's `blocks`. */
@@ -192,6 +194,7 @@ export interface AssistantProps extends AssistantOptions {
 /** The assistant a layout describes, live against the service through `api`. */
 export const Assistant = ({
   mainId,
+  mainLabel,
   frameWidth,
   refBlocks,
   shellSizes,
@@ -201,6 +204,7 @@ export const Assistant = ({
   <AssistantBody
     assistant={useAssistant(options)}
     mainId={mainId}
+    mainLabel={mainLabel}
     frameWidth={frameWidth}
     refBlocks={refBlocks}
     host={options.tenant}
@@ -458,6 +462,7 @@ const approachOf = (
 interface AssistantViewProps {
   assistant: AssistantState;
   mainId?: string | undefined;
+  mainLabel?: string | undefined;
   frameWidth?: number | undefined;
   refBlocks?: RefBlocks | undefined;
   host?: string | undefined;
@@ -483,6 +488,7 @@ const AssistantBody = (props: AssistantViewProps) => (
 const AssistantLayout = ({
   assistant: a,
   mainId = 'main-content',
+  mainLabel,
   frameWidth,
   refBlocks = {},
   host,
@@ -1830,6 +1836,7 @@ const AssistantLayout = ({
       // panels stay open there.
       {...(Object.keys(mainSize).length > 0 ? { mainSize } : {})}
       mainId={mainId}
+      mainLabel={mainLabel}
       frameWidth={frameWidth}
       initialLayout={a.shellLayout}
       onLayoutChange={a.onShellLayout}

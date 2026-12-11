@@ -75,6 +75,7 @@ server {
   }
 
   include /tmp/genki/bff.conf;
+  include /tmp/genki/preview.conf;
 
   location / {
     include /etc/nginx/genki-headers.conf;
