@@ -40,6 +40,7 @@ export const threadsLook = {
     '--genai-threads-menu-size': { type: 'size', default: 'size.8' },
     '--genai-threads-meta-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-threads-meta-font-size': { type: 'fontSize', default: 'font-size.1' },
+    '--genai-threads-done-gap': { type: 'size', default: 'size.2' },
     '--genai-threads-meta-gap': { type: 'size', default: 'size.2' },
     '--genai-threads-new-band-background': {
       type: 'surfaceColor',

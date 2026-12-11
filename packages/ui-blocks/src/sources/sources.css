@@ -530,8 +530,8 @@
     color: var(--genai-sources-ex-preview-color, var(--ds-color-text-subtle));
   }
 
-  /* Stays under the panel's pinned switcher while a long excerpt scrolls, on the panel's own ground
-     (the shell's region), so it reads as part of the panel and not as a band under «Kilder». */
+  /* Stays under the panel's pinned switcher while a long excerpt scrolls. Pinned to neutral, on the
+     panel cards' own ground, so it reads as part of the panel and not as a band under «Kilder». */
   .uib-sources-ex-nav {
     position: sticky;
     inset-block-start: var(--uib-shell-pinned-block-size, 0);
@@ -543,10 +543,7 @@
     padding-block-end: var(--genai-sources-ex-nav-padding, var(--ds-size-3));
     border-block-end: var(--genai-sources-ex-nav-border-width, var(--ds-border-width-default)) solid
       var(--genai-sources-ex-nav-border-color, var(--ds-color-border-subtle));
-    background: var(
-      --genai-sources-ex-nav-background,
-      var(--_shell-region, var(--ds-color-background-default))
-    );
+    background: var(--genai-sources-ex-nav-background, var(--ds-color-neutral-surface-default));
   }
   .uib-sources-ex-all {
     margin-inline-start: calc(-1 * var(--genai-sources-ex-all-pull, var(--ds-size-2)));
