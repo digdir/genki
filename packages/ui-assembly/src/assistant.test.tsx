@@ -4964,9 +4964,6 @@ describe('feedback on an answer', () => {
     expect(given).toEqual([
       { answerId: expect.any(String), runId: 'task-1', rating: 'up', reasons: [], comment: '' },
     ]);
-    // No thanks yet: the form is still open for a comment.
-    expect(within(group).getByRole('status').textContent).toBe('');
-
     fireEvent.change(within(group).getByRole('textbox', { name: 'Kommentar (valgfritt)' }), {
       target: { value: 'Godt svar' },
     });
@@ -4981,8 +4978,25 @@ describe('feedback on an answer', () => {
       reasons: [],
       comment: 'Godt svar',
     });
-    // The thanks names the service the host draws.
-    await within(group).findByText(/^Takk! Tilbakemeldingen din gjør (?!tjenesten).+ bedre\.$/);
+  });
+
+  it('thanks no one while the form under the row is still open for a comment', async () => {
+    drawWith(withRun('task-1'), () => {});
+    await ask();
+    const group = await rate();
+    expect(within(group).getByRole('textbox', { name: 'Kommentar (valgfritt)' })).toBeTruthy();
+    expect(within(group).getByRole('status').textContent).toBe('');
+  });
+
+  it('names the service the host draws in the thanks after «Send»', async () => {
+    drawWith(withRun('task-1'), () => {});
+    await ask();
+    const group = await rate();
+    await act(async () => {
+      fireEvent.click(within(group).getByRole('button', { name: 'Send' }));
+    });
+    const thanks = await within(group).findByText('Takk! Tilbakemeldingen din gjør KA bedre.');
+    expect(thanks.closest('.ds-validation-message')?.getAttribute('data-color')).toBe('success');
   });
 
   it('hands the host the run id of a stored answer in a thread opened again', async () => {
