@@ -350,4 +350,17 @@
     color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
     font-size: var(--genai-projects-note-size, var(--ds-font-size-2));
   }
+
+  /* Designsystemet's buttons, fields and dialog take «Ny tråd»'s corner here; the composer keeps its own. */
+  :is(.uib-project-list, .uib-project-page, .uib-project-form, .uib-move-thread)
+    .ds-button:not(.uib-composer *) {
+    --dsc-button-border-radius: var(--genai-projects-button-radius, var(--ds-border-radius-xl));
+  }
+  .uib-project-form .ds-input {
+    --dsc-input-border-radius: var(--genai-projects-field-radius, var(--ds-border-radius-xl));
+  }
+  /* The dialog draws its corner from lg, square where it fills the screen: lg is ours here. */
+  .uib-project-page .ds-dialog {
+    --ds-border-radius-lg: var(--genai-projects-dialog-radius, var(--ds-border-radius-xl));
+  }
 }

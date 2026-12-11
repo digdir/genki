@@ -316,6 +316,9 @@
               <code>@layer genai.components</code> and reads every token through its own variable,
               with the token as the fallback. «Prosjekter» in the side panel is pinned to neutral,
               as the threads' rows are, and tinted in the brand's colour where the reader is.
+              Designsystemet's buttons, the form's fields and «Slette prosjektet?» take the corner
+              «Ny tråd» has, <code>--ds-border-radius-xl</code> (kunnskapsassistenten#266); the
+              composer on a project's page keeps its own.
             </p>
             <table>
               <thead>
@@ -337,6 +340,14 @@
                   <td>
                     background of «Start en tråd i prosjektet», which stays at the foot of a
                     project's page
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-button-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    corners of the buttons on the projects page, a project's page and its form, in
+                    the delete dialog and in «Legg i prosjekt», as «Ny tråd»; not the composer's
                   </td>
                 </tr>
                 <tr>
@@ -383,6 +394,19 @@
                   <td><code>--genai-projects-current-color</code></td>
                   <td><code>--ds-color-text-default</code></td>
                   <td>its word and folder there</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-dialog-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>
+                    corners of «Slette prosjektet?», through Designsystemet's lg, square where the
+                    dialog fills the screen
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-field-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corners of the fields in the project's form</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-focus-offset</code></td>

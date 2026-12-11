@@ -7,6 +7,7 @@ export const projectsLook = {
       type: 'surfaceColor',
       default: 'color.neutral.background-default',
     },
+    '--genai-projects-button-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-projects-card-hover-background': {
       type: 'surfaceColor',
       default: 'color.surface-hover',
@@ -25,6 +26,8 @@ export const projectsLook = {
       default: 'color.background-tinted',
     },
     '--genai-projects-current-color': { type: 'textColor', default: 'color.text-default' },
+    '--genai-projects-dialog-radius': { type: 'radius', default: 'radius.xl' },
+    '--genai-projects-field-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-projects-focus-offset': { type: 'borderWidth', default: 'border-width.focus' },
     '--genai-projects-head-gap': { type: 'size', default: 'size.4' },
     '--genai-projects-heading-size': { type: 'fontSize', default: 'font-size.1' },
