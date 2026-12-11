@@ -155,8 +155,7 @@ const oneColumnTicks = {
 const nextSideWidth = 252;
 const nextToolsWidth = 482;
 const toolsFloor = 336;
-// The filter: the 280 of kunnskapsassistenten#263 and a size-8 more, so its fields and the list of
-// documents it lets in have room for a title (the filter board draws it wider still).
+// kunnskapsassistenten#263's 280 and a size-8 more, so the filter's fields have room.
 const filterWidth = 312;
 
 export interface ShellSizes {

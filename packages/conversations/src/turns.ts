@@ -93,8 +93,7 @@ const turnOwner = (
     : { owner: { tenant, user }, userId: caller.principal.subject };
 };
 
-// Long enough for a whole question of a few lines: the thread's title row cuts it to the room it has,
-// so a cut here only guards against a pasted page, not against a narrow screen.
+// A whole question fits; the title row cuts it to its room, this only stops a pasted page.
 const maxTitle = 120;
 
 export const titleOf = (text: string) => {
