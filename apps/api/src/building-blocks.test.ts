@@ -9,7 +9,7 @@ import {
 } from '@genai/definitions';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
 import type { ToolPort } from '@genai/port-tools';
-import { InMemoryEvalRunStore, type EvalRun } from '@genai/eval';
+import { candidateData, InMemoryEvalRunStore, type EvalRun } from '@genai/eval';
 import type { ModelDescription } from '@genai/port-model';
 import { A2aToolSource } from '@genai/providers-a2a-client';
 import { OpenApiToolSource } from '@genai/providers-openapi-tools';
@@ -435,7 +435,7 @@ describe('building blocks API', () => {
     ]);
   });
 
-  it('never scores a block by a run limited to marked cases', async () => {
+  it('never scores a block by a run limited to marked cases, or one that read a candidate generation', async () => {
     const { send, runs } = await setup();
     const evalRun = (id: string, endedAt: string, extra: Partial<EvalRun>): EvalRun => ({
       id,
@@ -472,6 +472,21 @@ describe('building blocks API', () => {
       }),
       tenant: digdir,
       task: 't2',
+      service: 'klarsprak',
+    });
+    await runs.save({
+      run: evalRun('kandidat', '2026-10-03T10:00:00Z', {
+        metrics: { 'exact-text': { mean: 0.3, ci: [0.3, 0.3], n: 10 } },
+        provenance: {
+          commit: 'abc',
+          data: candidateData('digdir/kudos', 'g-20261210-a1b2c3'),
+          servedModels: ['foundry/gpt-4o'],
+          judges: [],
+          services: [],
+        },
+      }),
+      tenant: digdir,
+      task: 't3',
       service: 'klarsprak',
     });
 

@@ -657,6 +657,8 @@ export class IngestionService {
     by: string;
     reason: string;
     ifVersion?: number;
+    /** An engine switch's rebuild or roll back: the chunking follows the generation (issue 1237). */
+    rechunk?: true;
   }): Promise<PipelineResult> {
     return this.#serial(async () => {
       if (!slug.safeParse(input.id).success)
@@ -681,7 +683,7 @@ export class IngestionService {
           : undefined) ??
         (await this.#narrowing(input, parsed.data)) ??
         (this.options.jobs?.runsAsJobs(input.dataset)
-          ? await this.#knowledgeRefusal(input, parsed.data)
+          ? await this.#knowledgeRefusal(input, parsed.data, input.rechunk === true)
           : undefined);
       if (refused) return { ok: false, errors: [refused] };
       try {
@@ -767,6 +769,7 @@ export class IngestionService {
   async #knowledgeRefusal(
     input: { scope: string; dataset: string; id: string },
     spec: PipelineSpec,
+    rechunk = false,
   ): Promise<{ path: string; message: string } | undefined> {
     const source = knowledgeSourceRefusal(spec.source.kind);
     if (source) return { path: 'spec.source.kind', message: source };
@@ -794,7 +797,11 @@ export class IngestionService {
       await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
     ).at(-1);
     const before = previous ? pipelineSpec.safeParse(previous.spec) : undefined;
-    if (before?.success && JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking))
+    if (
+      !rechunk &&
+      before?.success &&
+      JSON.stringify(before.data.chunking) !== JSON.stringify(spec.chunking)
+    )
       return {
         path: 'spec.chunking',
         message: chunkingLockMessage,

@@ -1,6 +1,6 @@
 import { EvalError, evaluatorOfJudge } from './evaluators.js';
 import { compareRuns, perCaseMeans, unscoredIn, type ComparableField } from './runner.js';
-import { runState, type EvalRun, type Gate } from './schema.js';
+import { readsCandidate, runState, type EvalRun, type Gate } from './schema.js';
 import type { EvalRunStore } from './store.js';
 import { mean, type BootstrapOptions } from './stats.js';
 
@@ -259,6 +259,8 @@ const latestBySet = async (
         !s.run.tested?.selected &&
         !s.run.tested?.split &&
         !s.run.tested?.variant &&
+        // A run that read a candidate generation shows that candidate, not the data in use.
+        !readsCandidate(s.run) &&
         counts(s.run),
     );
     if (latest) found.set(testSet, latest.run);

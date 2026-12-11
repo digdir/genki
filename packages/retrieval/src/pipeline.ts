@@ -182,13 +182,24 @@ const inBatches = async (
 
 const timedOut = /statement timeout|timed out|took longer than/i;
 
+const headingPathOf = (value: unknown) =>
+  Array.isArray(value) && value.length > 0 && value.every((h) => typeof h === 'string')
+    ? (value as string[])
+    : undefined;
+
 const rerankText = (
   chunk: Chunk,
   content: string | undefined,
   query: string,
   config: RetrievalConfig['rerank'],
 ) => {
-  const headers = chunk.metadata === undefined ? undefined : formatMetadataHeaders(chunk.metadata);
+  // A parts chunk names its headings in headingPath, an older one in metadata (issue 1237).
+  const path = headingPathOf(chunk.fields.headingPath);
+  const headers = path
+    ? `${path.join(' > ')}\n\n`
+    : chunk.metadata === undefined
+      ? undefined
+      : formatMetadataHeaders(chunk.metadata);
   const prefix = `${chunk.title === undefined ? '' : `Title: ${chunk.title}\n\n`}${headers ?? ''}`;
   return config.windowing
     ? prefix +

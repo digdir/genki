@@ -12,6 +12,7 @@ import {
 } from '@genai/kernel';
 import {
   agreementMap,
+  candidateData,
   anonymousFeedback,
   nameRedactor,
   basicPiiRedactor,
@@ -433,6 +434,30 @@ describe('publish gate', () => {
 
     expect(decision.allow).toBe(true);
     expect(decision.results[0]?.reason).toBe('answer-pattern 0.900 >= 0.8');
+  });
+
+  it('a run that read a candidate generation feeds no publishing gate', async () => {
+    // The newer run, so a gate would read it if it counted.
+    const onCandidate = (run: EvalRun): EvalRun => ({
+      ...run,
+      startedAt: '2026-10-06T11:00:00Z',
+      endedAt: '2026-10-06T11:05:00Z',
+      provenance: { ...run.provenance, data: candidateData('digdir/kudos', 'g-20261210-a1b2c3') },
+    });
+    const decision = await publishGate({
+      tenant,
+      service: 'kunnskapsassistenten',
+      candidate: 'v2',
+      evaluation: { testSets: ['mini'], gates: ['pattern-floor'] },
+      runs: await stored(
+        [fakeRun('r1', 'v2', 0.9), 'v2'],
+        [onCandidate(fakeRun('r2', 'v2', 0.1)), 'v2'],
+      ),
+      registry,
+    });
+
+    expect(decision.runs).toEqual([{ testSet: 'mini', run: 'r1' }]);
+    expect(decision.allow).toBe(true);
   });
 
   it('refuses a publish below a threshold or without a run, naming why', async () => {

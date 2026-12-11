@@ -280,6 +280,25 @@ describe('Dokumentsamlinger: søkemotor', () => {
     expect(await screen.findByText(/søker nå i/, {}, { timeout: 4000 })).toBeTruthy();
   });
 
+  it('the engine switch panel shows a rebuild with its chunking, Activate and Roll back', async () => {
+    await renderAt(kudos, fetchWith({ scenario: 'rebuild', refresh: true }));
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: 'Bygg Veiledere og rundskriv på nytt',
+    });
+    const flow = heading.closest('section') as HTMLElement;
+    expect(within(flow).getByText('Bygges på nytt: kapittel for kapittel')).toBeTruthy();
+    fireEvent.click(within(flow).getByRole('button', { name: 'Neste' }));
+    fireEvent.change(within(flow).getByRole('textbox', { name: /Begrunnelse/ }), {
+      target: { value: 'Kapittel for kapittel vant på holdout' },
+    });
+    fireEvent.click(within(flow).getByRole('button', { name: 'Ta i bruk' }));
+    expect(
+      await screen.findByRole('button', { name: /^Gå tilbake til/ }, { timeout: 4000 }),
+    ).toBeTruthy();
+    expectAccessible();
+  });
+
   it("the portal's engine switch screen shows when admission runs out, and admits the switch again", async () => {
     vi.useFakeTimers({ now: new Date('2026-11-15T05:00:00Z'), shouldAdvanceTime: true });
     await openOwn({
