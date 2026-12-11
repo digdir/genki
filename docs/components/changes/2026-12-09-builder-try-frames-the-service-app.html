@@ -5,4 +5,8 @@ and the app's stylesheet as the service's address does. A change redraws the sam
 thread on screen stays when the preview is shown larger or the reader goes to «Plasser» and back
 (ADR 0092). The <a href="ui-assembly.html">UI assembly</a> exports the bridge,
 <code>createAppPreviewBridge</code>, <code>appPreviewOf</code> and <code>inOwnRealm</code>, and
-takes <code>openThread</code>, the thread a frame that loads again opens.
+takes <code>openThread</code>, the thread a frame that loads again opens. The framed app names its
+<code>&lt;main&gt;</code> («Tjenesten i forhåndsvisningen», through the shell's new
+<code>mainLabel</code>), so it stands apart from the portal's. The frame says when it shows the
+edition in use rather than the draft, and «Vis større» and «Vis mindre» hand the focus to each
+other.

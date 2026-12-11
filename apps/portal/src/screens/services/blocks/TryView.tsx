@@ -31,6 +31,8 @@ export interface TryRun {
   refBlocks?: RefBlocks | undefined;
   looks?: ElementLooks | undefined;
   theme?: PreviewTheme | undefined;
+  /** The edition in use rather than the draft, which the frame's name says. */
+  inUse?: boolean | undefined;
 }
 
 /** Why the thread's answer failed, or without a thread why the draft was refused; or nothing. */
@@ -150,7 +152,7 @@ export const TryView = ({
       ref={offer}
       className="service-preview-app"
       src={appPreviewPath}
-      title={t('builderBlocks.tryFrameTitle')}
+      title={t(run.inUse ? 'builderBlocks.tryFrameTitleInUse' : 'builderBlocks.tryFrameTitle')}
     />
   );
 };

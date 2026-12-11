@@ -123,6 +123,12 @@ describe('the service’s app in the portal’s preview', () => {
     );
   });
 
+  it('names its main landmark, so the portal’s page around the frame tells the two apart', async () => {
+    const { bridge } = createAppPreviewBridge(draft());
+    render(<PreviewApp bridge={bridge} />);
+    expect(await screen.findByRole('main', { name: 'Tjenesten i forhåndsvisningen' })).toBeTruthy();
+  });
+
   it('draws each change of the draft in the same app, without loading it again', async () => {
     const first = draft({ looks: { threads: { texts: { nb: { 'threads.heading': 'Før' } } } } });
     const handle = createAppPreviewBridge(first);

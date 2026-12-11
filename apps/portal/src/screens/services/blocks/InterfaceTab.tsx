@@ -58,6 +58,7 @@ export const InterfaceTab = ({
   published = false,
   previewAddress,
   readOnly = false,
+  inUse = false,
 }: {
   api: ApiClient;
   tenant: string;
@@ -86,6 +87,8 @@ export const InterfaceTab = ({
   published?: boolean;
   previewAddress?: ((host: string | undefined) => string) | undefined;
   readOnly?: boolean;
+  /** Shows the edition in use rather than the draft. */
+  inUse?: boolean;
 }) => {
   const t = useT();
   const studio = useFlag('blockStudio');
@@ -112,8 +115,8 @@ export const InterfaceTab = ({
   // Unscoped: the frame the service is drawn in has a `:root` of its own.
   const theme = usePreviewTheme(api, tenant, service, studio, false);
   const run = useMemo(
-    () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks, theme }),
-    [api, tenant, definition, files, pinned, refBlocks, looks, theme],
+    () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks, theme, inUse }),
+    [api, tenant, definition, files, pinned, refBlocks, looks, theme, inUse],
   );
   const { address: serviceUrl } = useServiceAddress(
     api,

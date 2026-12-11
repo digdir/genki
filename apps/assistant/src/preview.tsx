@@ -107,6 +107,7 @@ const PreviewPane = ({ bridge, preview }: { bridge: AppPreviewBridge; preview: A
           projects={projects}
           projectGoalInAnswers={false}
           mainId="main"
+          mainLabel={t('host.previewMain')}
           onThreadChange={bridge.threadChanged}
           openThread={openThread}
         />

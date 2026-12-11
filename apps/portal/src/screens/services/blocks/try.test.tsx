@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { defaultLayout, fromTemplate, type AssistantLayout } from '@genai/ui-blocks/builder';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api/error';
 import type { PlaygroundStreamEvent } from '../../../api/playground';
@@ -596,6 +597,85 @@ describe('the service’s app in the preview frame', () => {
     expect(offered).toMatchObject({ tenant: 'eksempel', service: 'byggesak', language: 'nb' });
     expect(offered.layout.zones).toEqual(defaultLayout.zones);
     expect(offered.api.ask).toBeTypeOf('function');
+  });
+
+  it('names the frame for the edition in use when it shows the edition in use', async () => {
+    const client = fakeClient(answered('Ja.'));
+    render(
+      <ServicePreview
+        layout={defaultLayout}
+        mode="try"
+        address="byggesak.genki.no"
+        run={{ api: client.api, tenant: 'eksempel', source: { definition }, inUse: true }}
+        onMode={noop}
+        onRemove={noop}
+      />,
+    );
+    await waitFor(() =>
+      expect(previewFrame()?.title).toBe(
+        'Tjenesten slik den ser ut for brukerne, utgaven som er i bruk',
+      ),
+    );
+  });
+
+  it('gives the focus to «Vis mindre» once «Vis større» is pressed, and back', async () => {
+    const client = fakeClient(answered('Ja.'));
+    const run = { api: client.api, tenant: 'eksempel', source: { definition } };
+    const Sized = () => {
+      const [larger, setLarger] = useState(false);
+      // Each size is its own page, as the builder's routes draw it.
+      return (
+        <ServicePreview
+          key={larger ? 'larger' : 'builder'}
+          layout={defaultLayout}
+          mode="try"
+          address="byggesak.genki.no"
+          run={run}
+          onMode={noop}
+          onRemove={noop}
+          {...(larger
+            ? { onExitFullscreen: () => setLarger(false) }
+            : { onFullscreen: () => setLarger(true) })}
+        />
+      );
+    };
+    render(<Sized />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Vis større' }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vis mindre' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Vis mindre' }));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vis større' }));
+  });
+
+  it('leaves the focus where the reader put it when the other size is drawn later', async () => {
+    const client = fakeClient(answered('Ja.'));
+    const run = { api: client.api, tenant: 'eksempel', source: { definition } };
+    const draw = (props: { onFullscreen?: () => void; onExitFullscreen?: () => void }) => (
+      <ServicePreview
+        layout={defaultLayout}
+        mode="try"
+        address="byggesak.genki.no"
+        run={run}
+        onMode={noop}
+        onRemove={noop}
+        {...props}
+      />
+    );
+    // «Vis mindre» on a narrow screen goes back to the design elements, not to the preview.
+    const first = render(draw({ onExitFullscreen: noop }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Vis mindre' }));
+    });
+    first.unmount();
+    const tab = document.body.appendChild(document.createElement('button'));
+    tab.textContent = 'Forhåndsvisning';
+    tab.focus();
+    render(draw({ onFullscreen: noop }));
+    expect(document.activeElement).toBe(tab);
+    tab.remove();
   });
 
   it('draws each change of the layout in the same frame, without loading it again', async () => {

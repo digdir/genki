@@ -81,6 +81,10 @@ export const ServicePreview = (props: ServicePreviewProps) => (
   </KeepTryView>
 );
 
+// When a size button was pressed: its counterpart, drawn right after, takes the lost focus.
+let sizeToggledAt: number | undefined;
+const sizeToggleWaitMs = 1000;
+
 const Preview = ({
   layout,
   mode,
@@ -114,6 +118,18 @@ const Preview = ({
   const remove = (id: BlockId, zone: Zone, button: HTMLElement) => {
     setRefocus([...(frame.current?.querySelectorAll(removeButtons) ?? [])].indexOf(button));
     onRemove(id, zone);
+  };
+  const sizeButton = useRef<HTMLButtonElement>(null);
+  const larger = onExitFullscreen !== undefined;
+  useLayoutEffect(() => {
+    const at = sizeToggledAt;
+    sizeToggledAt = undefined;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (at !== undefined && lost && performance.now() - at < sizeToggleWaitMs)
+      sizeButton.current?.focus();
+  }, [larger]);
+  const markSizeToggled = () => {
+    sizeToggledAt = performance.now();
   };
   const used = zones.filter((zone) => blocksIn(layout, zone).length);
   const [viewport, available] = useAvailableWidth();
@@ -157,6 +173,8 @@ const Preview = ({
             data-size="sm"
             icon
             aria-label={t('builderBlocks.fullscreen')}
+            ref={sizeButton}
+            onClickCapture={markSizeToggled}
             onClick={onFullscreen}
           >
             <Icon icon={controlIcons.expand} />
@@ -168,6 +186,8 @@ const Preview = ({
             data-size="sm"
             icon
             aria-label={t('builderBlocks.exitFullscreen')}
+            ref={sizeButton}
+            onClickCapture={markSizeToggled}
             onClick={onExitFullscreen}
           >
             <Icon icon={controlIcons.collapse} />

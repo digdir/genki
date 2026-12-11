@@ -204,6 +204,12 @@
                 Where a page has no <code>matchMedia</code>, no media query matches.
               </li>
               <li>
+                <code>mainLabel</code>: names the shell's <code>&lt;main&gt;</code>, for a page
+                drawn in a frame of a page that has a <code>&lt;main&gt;</code> of its own, as the
+                builder's «Prøv» frames the service's app. A host's preview of a fixed width draws
+                no <code>&lt;main&gt;</code>, so it names none.
+              </li>
+              <li>
                 <code>gap</code> and <code>rail</code>: 32 and 67 by default, 12 and 76 for cards.
                 The sums use them, so they must match <code>--genai-shell-gap</code> and the rail's
                 button and padding. In the cards frame the breakpoints count the margins and each
