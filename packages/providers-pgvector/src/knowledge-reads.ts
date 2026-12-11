@@ -20,7 +20,7 @@ import {
   type UnitKind,
 } from '@genai/port-knowledge';
 import type { Pool, PoolClient } from 'pg';
-import { filterRows, notReadyCode } from './read-functions.js';
+import { filterRows, notReadyCode, queryRow } from './read-functions.js';
 
 /** How long counting a dataset's conversion state may take: Kudos has about 45,000 documents (issue 921). */
 export const conversionStateTimeoutMs = 10_000;
@@ -449,7 +449,10 @@ export const knowledgeReads = <D>(
           dataset.id,
           g,
           request.ids ?? null,
-          JSON.stringify(filterRows(dataset, request.filters)),
+          JSON.stringify([
+            ...filterRows(dataset, request.filters),
+            ...(request.query ? [queryRow(dataset, request.query)] : []),
+          ]),
           request.limit ?? 100,
           request.offset ?? 0,
         ],

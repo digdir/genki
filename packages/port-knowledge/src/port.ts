@@ -98,13 +98,14 @@ export interface DocumentListing {
   sort: DocumentSortKey[];
 }
 
-export const maxDocumentQueryLength = 200;
+export { maxDocumentQueryLength } from '@genai/contracts';
 
 export interface DocumentsRequest {
   ids?: string[];
   filters?: Record<string, FilterValue>;
   limit?: number;
   offset?: number;
+  /** Keeps the documents whose title, or a value of a declared filter field but `doc_num`, holds it, ignoring case. */
   query?: string;
   sort?: DocumentSort;
 }

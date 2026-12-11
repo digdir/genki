@@ -233,6 +233,14 @@ export const apirefArea = {
     'ds-facets.p.tenant': 'The owner of the document collection',
     'ds-facets.p.dataset-config-key': 'The name of the document collection',
     'ds-facets.p.fields': 'Fields, separated by commas',
+    'ds-documents.summary': 'List the documents a filter keeps',
+    'ds-documents.desc':
+      'One page of the documents in the document collection that the filter keeps, with title, filter fields and the total.',
+    'ds-documents.p.filter': 'The filter, as JSON in the same shape as filters when you ask',
+    'ds-documents.p.q':
+      'Text the title or a filter field other than the document id, such as the organisation, must contain',
+    'ds-documents.p.limit': 'How many documents on the page, from 1 to 100',
+    'ds-documents.p.offset': 'Where the page starts, a multiple of limit, at most 100000',
     'inn-catalog.summary': 'List the settings',
     'inn-catalog.desc':
       'All the settings the platform has, with type, limits and which layers can change them.',

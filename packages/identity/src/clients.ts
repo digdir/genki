@@ -348,7 +348,12 @@ export const channelOf = (pathname: string): ClientChannel | undefined => {
   )
     return 'conversations';
   if (path === '/api/feedback' || /^\/tasks\/[^/]+\/feedback$/.test(path)) return 'feedback';
-  if (path === '/api/facets' || path === '/api/datasets' || path.startsWith('/api/datasets/'))
+  if (
+    path === '/api/facets' ||
+    path === '/api/documents' ||
+    path === '/api/datasets' ||
+    path.startsWith('/api/datasets/')
+  )
     return 'facets';
   return undefined;
 };

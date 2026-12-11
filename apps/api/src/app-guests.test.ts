@@ -1842,7 +1842,7 @@ describe('where a guest is let in', () => {
       expect(await admitConfined(store, confinedRequest(path), guest)).toBe(false);
   });
 
-  it('refuses a guest the datasets, their facets and their original files, even when its app has the facets channel', async () => {
+  it('refuses a guest the datasets, their facets, their document lists and their original files, even when its app has the facets channel', async () => {
     const store = new InMemoryClients();
     await store.save({
       definition: {
@@ -1856,6 +1856,7 @@ describe('where a guest is let in', () => {
 
     for (const path of [
       '/api/facets',
+      '/api/documents',
       '/api/datasets',
       '/api/datasets/regelverk',
       '/api/datasets/regelverk/documents/abc/file',

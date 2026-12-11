@@ -461,7 +461,12 @@ const channelPaths = {
     'POST /api/kept-documents',
   ],
   feedback: ['POST /api/feedback'],
-  facets: ['GET /api/facets', 'GET /api/datasets', 'GET /api/datasets/{id}/documents/{doc}/file'],
+  facets: [
+    'GET /api/facets',
+    'GET /api/documents',
+    'GET /api/datasets',
+    'GET /api/datasets/{id}/documents/{doc}/file',
+  ],
 };
 
 export const registerFrontendRoutes = <E extends Env, S extends Schema, B extends string>(

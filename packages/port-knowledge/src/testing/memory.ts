@@ -45,6 +45,8 @@ export interface MemoryEngineOptions {
   embed?: (text: string, dimensions: number) => number[];
   maxQueryLength?: number;
   vectors?: boolean;
+  /** Lists documents by a query in their title and field values, as the knowledge server does. */
+  documentQuery?: boolean;
 }
 
 interface Index {
@@ -53,6 +55,19 @@ interface Index {
 }
 
 const tokens = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** A document's title and its declared filter fields' values other than `doc_num`, which a listing's query searches. */
+const documentTexts = (declared: Record<string, unknown>, doc: IndexDocument) => [
+  doc.title ?? '',
+  ...Object.keys(declared)
+    .filter((f) => f !== 'doc_num')
+    .map((f) =>
+      [doc.fields[f]]
+        .flat()
+        .filter((v) => typeof v === 'string' || typeof v === 'number')
+        .join(' '),
+    ),
+];
 
 const cosine = (a: number[], b: number[]) => {
   let dot = 0;
@@ -312,8 +327,15 @@ export const memoryEngine = (options: MemoryEngineOptions = {}) => {
     documents: async (dataset, request, signal) => {
       failIfAborted(signal);
       const ids = request.ids ? new Set(request.ids) : undefined;
+      const needle = request.query?.toLowerCase();
       const docs = activeDocs(dataset)
-        .filter((d) => (!ids || ids.has(d.id)) && matches(dataset, d, request.filters ?? {}))
+        .filter(
+          (d) =>
+            (!ids || ids.has(d.id)) &&
+            matches(dataset, d, request.filters ?? {}) &&
+            (!needle ||
+              documentTexts(dataset.filters, d).some((t) => t.toLowerCase().includes(needle))),
+        )
         .sort((a, b) => a.id.localeCompare(b.id));
       const offset = request.offset ?? 0;
       return {
@@ -326,6 +348,7 @@ export const memoryEngine = (options: MemoryEngineOptions = {}) => {
         found: docs.length,
       };
     },
+    ...(options.documentQuery ? { documentListing: () => ({ query: true, sort: [] }) } : {}),
   };
 
   const adapter: KnowledgeAdapter<

@@ -1,3 +1,4 @@
+import { maxDocumentsPage } from '@genai/contracts';
 import type { FilterClause, FilterValue } from '@genai/port-knowledge';
 
 export interface FieldSpec {
@@ -146,28 +147,71 @@ export const facetRequest = (
         .filter((f) => f.length > 0),
     ),
   ];
-  let parsed: unknown;
-  let invalidJson = false;
-  if (filterParam !== undefined) {
-    try {
-      parsed = JSON.parse(filterParam) as unknown;
-    } catch {
-      invalidJson = true;
-    }
-  }
   if (fields.length === 0) return { ok: false, error: 'fields must name at least one field.' };
   if (fields.length > maxFacetFields)
     return { ok: false, error: `fields takes at most ${maxFacetFields} fields.` };
   if (!fields.every(isFieldName)) return { ok: false, error: 'fields must be plain field names.' };
-  if (invalidJson) return { ok: false, error: 'filter must be JSON.' };
+  const filter = filterSpecs(filterParam);
+  if (!filter.ok) return filter;
+
+  const byField = new Map(filter.specs.map((s) => [s.field, s]));
+  const requested = fields.map((f) => byField.get(f) ?? { field: f, selected: [] });
+  const constraints = filter.specs.filter((s) => !fields.includes(s.field));
+  return { ok: true, fields, specs: [...requested, ...constraints] };
+};
+
+export type FilterSpecs = { ok: true; specs: FieldSpec[] } | { ok: false; error: string };
+
+/** Parses the `filter` query parameter that `/api/facets` and `/api/documents` take. */
+export const filterSpecs = (filterParam: string | undefined): FilterSpecs => {
+  let parsed: unknown;
+  if (filterParam !== undefined) {
+    try {
+      parsed = JSON.parse(filterParam) as unknown;
+    } catch {
+      return { ok: false, error: 'filter must be JSON.' };
+    }
+  }
   if (parsed !== undefined && parsed !== null && !isRecord(parsed))
     return { ok: false, error: 'filter must be an object with a fields list.' };
   const errors = isRecord(parsed) ? filterMapErrors(parsed) : [];
   if (errors.length > 0) return { ok: false, error: `Invalid filter: ${errors.join(' ')}` };
+  return {
+    ok: true,
+    specs: isRecord(parsed) ? (parsed.fields as Record<string, unknown>[]).map(toSpec) : [],
+  };
+};
 
-  const selected = isRecord(parsed) ? (parsed.fields as Record<string, unknown>[]).map(toSpec) : [];
-  const byField = new Map(selected.map((s) => [s.field, s]));
-  const requested = fields.map((f) => byField.get(f) ?? { field: f, selected: [] });
-  const constraints = selected.filter((s) => !fields.includes(s.field));
-  return { ok: true, fields, specs: [...requested, ...constraints] };
+export type DocumentsRequestParams =
+  | { ok: true; specs: FieldSpec[]; query?: string; limit: number; offset: number }
+  | { ok: false; error: string };
+
+export const maxDocumentsLimit = maxDocumentsPage;
+/** The deepest page, as on the dataset document list for people. */
+export const maxDocumentsOffset = 100_000;
+const defaultDocumentsLimit = 50;
+const digits = /^\d+$/;
+
+/** Parses `/api/documents`: the filter, `q`, and a page of `limit` at an `offset` that is a multiple of it. */
+export const documentsRequest = (params: {
+  filter?: string | undefined;
+  q?: string | undefined;
+  limit?: string | undefined;
+  offset?: string | undefined;
+}): DocumentsRequestParams => {
+  const limit = params.limit === undefined ? defaultDocumentsLimit : Number(params.limit);
+  if (
+    params.limit !== undefined &&
+    (!digits.test(params.limit) || limit < 1 || limit > maxDocumentsLimit)
+  )
+    return { ok: false, error: `limit must be an integer from 1 to ${maxDocumentsLimit}.` };
+  const offset = params.offset === undefined ? 0 : Number(params.offset);
+  if (params.offset !== undefined && (!digits.test(params.offset) || offset > maxDocumentsOffset))
+    return { ok: false, error: `offset must be an integer from 0 to ${maxDocumentsOffset}.` };
+  // As on the dataset document list: an engine that pages by number would round another offset down.
+  if (offset % limit !== 0) return { ok: false, error: 'offset must be a multiple of limit.' };
+  const query = params.q?.trim();
+  const filter = filterSpecs(params.filter);
+  if (!filter.ok) return filter;
+  return { ok: true, specs: filter.specs, ...(query ? { query } : {}), limit, offset };
 };
