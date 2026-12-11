@@ -12,6 +12,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { drawPreview, PreviewApp, PreviewRefused, previewBase, previewStart } from './preview';
 
+// jsdom has no modal dialogs; the next look's «Tilbakemelding» opens one.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.setAttribute('open', '');
+};
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+  this.removeAttribute('open');
+};
+
 // The real assistant, with what the preview hands it noted.
 const handed = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock('@genai/ui-assembly', async (original) => {
