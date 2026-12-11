@@ -110,7 +110,7 @@ describe('the deploy and infra workflows', () => {
     const images = workflow('images.yml');
     const steps = images.jobs.build?.steps ?? [];
     const build = steps.find((s) => s.id === 'docling');
-    expect(build?.uses).toMatch(/^docker\/build-push-action@[0-9a-f]{40}$/);
+    expect(build?.uses).toMatch(/^useblacksmith\/build-push-action@[0-9a-f]{40}$/);
     expect(build?.with?.context).toBe('docker/docling');
     expect(build?.with?.outputs).toContain('push=true');
     expect(build?.if).toBe("steps.have.outputs.docling == ''");
