@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,9 @@ import {
   nodeProblem,
   npmCommand,
   repoRoot,
+  setVerify,
+  verifyMessage,
+  verifySetting,
 } from './setup.ts';
 
 const dirs: string[] = [];
@@ -191,5 +195,41 @@ describe('setup npm command', () => {
       command: process.execPath,
       args: [cli, 'run', 'knowledge:setup', '--', '--local'],
     });
+  });
+});
+
+describe('setup verify setting', () => {
+  const gitRepo = () => {
+    const dir = tempRoot();
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    return dir;
+  };
+  const setting = (dir: string) =>
+    spawnSync('git', ['config', '--get', 'genki.verify'], {
+      cwd: dir,
+      encoding: 'utf8',
+    }).stdout.trim();
+
+  it('setup --no-verify turns verify off for this clone', () => {
+    const dir = gitRepo();
+    expect(verifySetting(['--no-verify'])).toBe('off');
+    expect(setVerify(dir, 'off')).toBe(true);
+    expect(setting(dir)).toBe('off');
+  });
+
+  it('setup --verify turns verify back on for this clone', () => {
+    const dir = gitRepo();
+    setVerify(dir, 'off');
+    expect(verifySetting(['--verify'])).toBe('on');
+    expect(setVerify(dir, 'on')).toBe(true);
+    expect(setting(dir)).toBe('on');
+  });
+
+  it('setup leaves the verify setting alone without either flag', () => {
+    expect(verifySetting(['--skip-docker'])).toBeUndefined();
+  });
+
+  it('setup says CI still checks every pull request when verify is off', () => {
+    expect(verifyMessage('off')).toMatch(/CI still checks every pull request/);
   });
 });

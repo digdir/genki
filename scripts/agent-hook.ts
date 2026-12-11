@@ -50,6 +50,14 @@ const staleMessage = 'run npm run verify: the verify stamp does not match the wo
 
 export const agentHooksOff = (env: NodeJS.ProcessEnv) => env.GITHUB_ACTIONS === 'true';
 
+export const verifyOff = (root: string) => {
+  try {
+    return git(root, ['config', '--get', 'genki.verify']) === 'off';
+  } catch {
+    return false;
+  }
+};
+
 const backgroundTasksOf = (input: HookInput): BackgroundTask[] =>
   Array.isArray(input.background_tasks)
     ? input.background_tasks.filter((task) => typeof task === 'object' && task !== null)
@@ -143,6 +151,9 @@ export const pushedState = (root: string, refs: PushedRef[]): PushedTree[] => {
   });
 };
 
+export const pushHook = (root: string, refs: PushedRef[]): PrePush =>
+  verifyOff(root) ? 'allow' : prePushDecision(pushedState(root, refs), workingTree(root));
+
 export const treeState = (root: string): TreeState => {
   const base = mergeBase(root);
   if (!base) return { ownChanges: false, codeChanges: false, fresh: true };
@@ -163,6 +174,12 @@ const repoOf = (dir: string): string | undefined => {
     return undefined;
   }
 };
+
+export const stopHook = (root: string, input: HookInput): Decision =>
+  verifyOff(root) ? allow : stopFromInput(treeState(root), input);
+
+export const bashHook = (root: string, command: string): Decision =>
+  !isPushCommand(command) || verifyOff(root) ? allow : bashDecision(command, treeState(root));
 
 const formatFile = async (root: string, file: string) => {
   const path = isAbsolute(file) ? file : resolve(root, file);
@@ -202,7 +219,7 @@ export const verifyRun = (root: string, env: NodeJS.ProcessEnv) => {
 
 const prePush = (root: string, stdin: string): number => {
   const refs = parsePushedRefs(stdin);
-  const decision = prePushDecision(pushedState(root, refs), workingTree(root));
+  const decision = pushHook(root, refs);
   if (decision === 'dirty') {
     console.error(
       'pre-push: what you push is not the working tree, so npm run verify cannot check it. Commit or set aside the other changes and push again. git push --no-verify skips this, for emergencies only.',
@@ -251,11 +268,8 @@ const main = async () => {
       await formatFile(root, input.tool_input.file_path).catch(() => {});
     return emit(allow);
   }
-  if (mode === 'stop') return emit(stopFromInput(treeState(root), input));
-  if (mode === 'bash') {
-    const command = input.tool_input?.command ?? '';
-    return emit(isPushCommand(command) ? bashDecision(command, treeState(root)) : allow);
-  }
+  if (mode === 'stop') return emit(stopHook(root, input));
+  if (mode === 'bash') return emit(bashHook(root, input.tool_input?.command ?? ''));
   emit(allow);
 };
 
