@@ -56,6 +56,11 @@ const nbAssembly = defineNamespace({
   aboutDocument: 'Om «{title}»: {question}',
   planStarted: 'Start planen',
   filterTooLarge: '{field}: for mange er valgt. Velg høyst {max}, eller alle unntatt høyst {max}.',
+  documentsNoSearch: 'Denne samlingen kan ikke søkes i. Tøm søket for å se dokumentene.',
+  documentsForbidden:
+    'Du har ikke tilgang til å se dokumentene. Filteret gjelder likevel når du spør.',
+  documentsTooLarge:
+    'Filteret er for stort til å vise dokumentene. Velg færre verdier for å se dem.',
   // What a host that only tries the assistant says in place of sending (`useLogOnly`).
   logOnlyFeedback: 'Ville sendt tilbakemelding: {rating}. Ikke sendt i forhåndsvisningen.',
   logOnlyFeedbackReasons:
@@ -130,6 +135,10 @@ const enAssembly = {
   aboutDocument: 'About “{title}”: {question}',
   planStarted: 'Start the plan',
   filterTooLarge: '{field}: too many are selected. Select at most {max}, or all but at most {max}.',
+  documentsNoSearch: 'This collection cannot be searched. Clear the search to see the documents.',
+  documentsForbidden: 'You may not see the documents. The filter still applies when you ask.',
+  documentsTooLarge:
+    'The filter is too large to list the documents. Select fewer values to see them.',
   logOnlyFeedback: 'Would have sent feedback: {rating}. Not sent in the preview.',
   logOnlyFeedbackReasons:
     'Would have sent feedback: {rating} ({reasons}). Not sent in the preview.',

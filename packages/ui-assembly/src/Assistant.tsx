@@ -91,6 +91,7 @@ import {
 } from 'react';
 import { aboutYouProps, privacyMemoryProps } from './about-you.js';
 import type { AnswerData } from './api.js';
+import { ListedDocumentsInScope } from './documents-in-scope.js';
 import { AfterAnswer } from './after-answer.js';
 import { phrase, useT, type AssemblyTranslator } from './i18n.js';
 import { PlanTurn } from './plan-turn.js';
@@ -983,14 +984,23 @@ const AssistantLayout = ({
       {ownInFilter ? ownDocuments((headingLevel + 1) as 3 | 4) : null}
       {a.option('filter', 'documents') ? (
         filterPanel ? (
-          // «Dokumentene som blir med»: the count from the facets. genki lists no documents for a
-          // filter and cannot leave one out, so the box draws no list and no ticks.
-          <DocumentsInScope
-            count={a.readFrom}
-            total={a.collectionSize}
-            corpus={a.corpus}
-            headingLevel={(headingLevel + 1) as 3 | 4}
-          />
+          // «Dokumentene som blir med»: the count from the facets, and genki's list where it has one.
+          a.documentsInScope ? (
+            <ListedDocumentsInScope
+              scope={a.documentsInScope}
+              count={a.readFrom}
+              total={a.collectionSize}
+              corpus={a.corpus}
+              headingLevel={(headingLevel + 1) as 3 | 4}
+            />
+          ) : (
+            <DocumentsInScope
+              count={a.readFrom}
+              total={a.collectionSize}
+              corpus={a.corpus}
+              headingLevel={(headingLevel + 1) as 3 | 4}
+            />
+          )
         ) : (
           <Documents
             documents={a.documents}

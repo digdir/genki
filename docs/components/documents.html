@@ -183,11 +183,22 @@
               <li>
                 <code>DocumentsInScope</code>: <code>count</code>, the documents the next question
                 reads from; <code>total</code>, the collection's size; <code>corpus</code>, which
-                names it; <code>documents</code>, most relevant first, each with <code>id</code>,
+                names it; <code>documents</code>, in the host's order, each with <code>id</code>,
                 <code>title</code>, <code>type</code>, <code>organisation</code>, <code>year</code>,
                 <code>pages</code> and <code>included</code>; <code>onIncludedChange</code> with an
                 id and whether it is ticked; <code>defaultOpen</code>, open unless false;
                 <code>headingLevel</code>, 3 by default; and <code>className</code>.
+              </li>
+              <li>
+                A host that lists the documents a page at a time and searches them itself also gives
+                <code>query</code> and <code>onQueryChange</code>, so the box narrows none of them
+                itself; <code>matching</code>, how many the filter and the search keep;
+                <code>onShowMore</code> and <code>step</code>, 25 by default, for «Vis 25 til»;
+                <code>listing</code>, <code>loading</code> or <code>failed</code>, with
+                <code>failure</code>, the host's reason in place of «Fikk ikke hentet dokumentene.»,
+                and <code>onRetry</code>, left out where asking again cannot help; and
+                <code>leftOut</code> and <code>maxLeftOut</code>, how many the reader has taken out
+                and the most they may.
               </li>
             </ul>
             <h2>Where it goes</h2>
@@ -196,8 +207,9 @@
                 In the UI assembly, under the filter's fields when the layout's filter has
                 <code>documents</code> on: <code>Documents</code> with the answer's documents, or
                 <code>DocumentsInScope</code> with the count and the total in the filter's panel.
-                genki lists no documents for a filter and cannot leave one out, so that box draws no
-                list and no ticks there.
+                Where the assembly's api lists documents (<code>GET /api/documents</code>), the box
+                lists what the filter keeps and sends the ones the reader unticks with the question
+                as left out (issue 1593).
               </li>
               <li>
                 In the UI assembly, <code>OwnDocuments</code> is «Dine dokumenter» where the host
@@ -483,13 +495,32 @@
                 <strong><code>DocumentsInScope</code>:</strong> «Dokumentene som blir med», a
                 heading whose whole row folds the box with «Skjul» and «Vis». The count reads
                 «Assistenten leser fra 8 781 av 45 778 dokumenter i Kudos», or without a total «… 8
-                781 dokumenter i Kudos». With neither a count nor documents, nothing is drawn.
+                781 dokumenter i Kudos», in a polite live region drawn with it, so a tick's new
+                count is said and the first is not. With neither a count nor documents, nothing is
+                drawn, unless the host lists the documents itself (<code>onQueryChange</code>): then
+                the box draws its search before any page is listed.
               </li>
               <li>
-                With the host's documents: «Mest relevante først», a search by title or
-                organisation, and a tick per document with its type as a tag, its organisation, year
-                and pages. Without <code>onIncludedChange</code> the ticks are switched off, so none
-                seems to work that does not.
+                With the host's documents: «Fjern haken for å ta ut et dokument.», a search by title
+                or organisation, and a tick per document with its type as a tag, its organisation,
+                year and pages. Without <code>onIncludedChange</code> the ticks are switched off, so
+                none seems to work that does not.
+              </li>
+              <li>
+                With a host that lists a page at a time: «Fjern haken for å ta ut et dokument. Søk
+                på tittel eller en verdi i filteret.», whose second sentence describes the search
+                (<code>aria-describedby</code>) the host answers, with «Søk i lista» as its
+                placeholder; the documents in the host's order (genki lists them by id, not by
+                relevance), all ticked until the reader unticks, «Vis 25 til» while more match, and
+                at the foot «Viser 25 av 8 781.», a polite live region, with «Snevre inn for å se
+                alt.» only while «Vis … til» cannot list the rest at once. When the last «Vis … til»
+                goes, the focus moves to the first document it listed. «Henter dokumentene …» while
+                the first page comes, and «Fikk ikke hentet dokumentene.», or the host's own reason
+                in <code>failure</code>, with «Prøv igjen» only when the host gives
+                <code>onRetry</code>; a later page that fails keeps the pages listed, and «Prøv
+                igjen» asks for that page alone. «Ingen dokumenter er med i utvalget.» for an empty
+                one. Once the reader has taken out the most that may go, each ticked box is
+                <code>aria-disabled</code> and described by the note at the foot that says why.
               </li>
               <li>The words are the block's own catalogue, in bokmål and English.</li>
               <li>

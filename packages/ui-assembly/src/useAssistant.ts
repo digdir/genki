@@ -61,7 +61,7 @@ import {
   type VariantOption,
   type Zone,
 } from '@genai/ui-blocks';
-import type { AnswerPlan, RefineRequest } from '@genai/client';
+import type { AnswerPlan, FilterSet, RefineRequest } from '@genai/client';
 import type { Locale } from '@genai/i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -96,6 +96,7 @@ import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage
 import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
 import { droppedOf, filtersFound, useAddedBack } from './screened.js';
+import { lessLeftOut, useLeftOut, type ListedScope } from './documents-in-scope.js';
 
 export const withStepFrame = (frames: readonly StepFrame[], frame: StepFrame): StepFrame[] => {
   if (typeof frame.items !== 'number' || typeof frame.stage !== 'string') return [...frames, frame];
@@ -1003,11 +1004,14 @@ export const useAssistant = ({
     },
     [urlThreads, threadInUrl, hrefOf, home],
   );
+  // Each time another thread, or «Ny tråd», takes the screen: what was taken out of the filter goes with it.
+  const [visit, setVisit] = useState(0);
   // The answer on screen goes on out of sight, and a question waiting to go is dropped.
   const turnAway = () => {
     shown.current = undefined;
     setWorking(false);
     setWaiting(undefined);
+    setVisit((n) => n + 1);
   };
   /** Opening a thread or «Ny tråd» shuts an open drawer, which would cover it. */
   const leave = useCallback(
@@ -1308,6 +1312,36 @@ export const useAssistant = ({
     // `selection` is new on every render without Filter; `baseFacets` is set here, not a cause.
   }, [api, filterOn, chosenSelection, facetsKey, dataset, fields]);
 
+  // The filter a question would be asked with now, for the list in «Dokumentene som blir med».
+  const scopeFilter = useMemo((): {
+    ready: boolean;
+    filters?: FilterSet | undefined;
+    failed?: string | undefined;
+  } => {
+    const lists = facets ?? baseFacets;
+    if (!filterOn || !fields || (!lists && !isEmptySelection(chosenSelection)))
+      return { ready: false };
+    try {
+      return { ready: true, filters: filterSet(narrowing(chosenSelection, lists), fields, lists) };
+    } catch (error) {
+      // Too large to ask with: the box says so, as the question would, not the list of another filter.
+      return {
+        ready: false,
+        failed: error instanceof FilterTooLarge ? tooLarge(error) : undefined,
+      };
+    }
+    // `tooLarge` reads only `fields`.
+  }, [filterOn, fields, facets, baseFacets, chosenSelection]);
+  // The documents the reader took out of it, sent with the question as left out (issue 1593).
+  const { leftOut, keptOut, setIncluded, forget, listed, scope, collection } = useLeftOut({
+    api,
+    dataset,
+    thread: String(visit),
+    filters: scopeFilter.filters,
+    ready: scopeFilter.ready,
+    idField: documentField,
+  });
+
   const chooseCorpus = (key: string) => {
     // A new collection starts a new thread with an empty filter (kunnskapsassistenten's useCorpus).
     setChosenCorpus(key);
@@ -1538,9 +1572,11 @@ export const useAssistant = ({
           : undefined;
     // What the filter was, and how many documents it read from, for the answer's «Fremgangsmåte».
     const askedWith = toDocument ? undefined : narrowed;
-    const readFrom = askedWith
+    const leaving = askedWith ? leftOut : [];
+    const counted = askedWith
       ? documentCount(facets, askedWith, corpusProfile?.typeField)
       : undefined;
+    const readFrom = lessLeftOut(counted, askedWith ? keptOut : []);
     if (askedWith && startedIn) keepFilter(startedIn, askedWith);
     if (startedIn) cutHere.current.delete(startedIn);
     let frames = 0;
@@ -1634,6 +1670,7 @@ export const useAssistant = ({
         ...(option('chat', 'followUps') ? { followUps: true } : {}),
         ...(asMode ? { mode: asMode } : {}),
         ...(keep.length ? { keep } : {}),
+        ...(leaving.length ? { leftOut: leaving } : {}),
         signal: controller.signal,
       })) {
         if (!alive.current) break;
@@ -2199,9 +2236,30 @@ export const useAssistant = ({
     // How many documents the next question reads from, and the collection in all, exactly from the
     // facets; undefined while a count is missing.
     readFrom: filterOn
-      ? documentCount(facets, narrowing(selection, facets), corpusProfile?.typeField)
+      ? lessLeftOut(
+          documentCount(facets, narrowing(selection, facets), corpusProfile?.typeField),
+          keptOut,
+        )
       : undefined,
     collectionSize: filterOn ? documentCount(baseFacets, {}, corpusProfile?.typeField) : undefined,
+    // genki's list of the filter's documents, where the api lists them (issue 1593).
+    documentsInScope: ((): ListedScope | undefined => {
+      const load = api.loadDocuments?.bind(api);
+      if (!filterOn || !dataset || !load) return undefined;
+      return {
+        key: scope,
+        collection,
+        ready: scopeFilter.ready,
+        failed: scopeFilter.failed,
+        load: (page) => load(dataset, scopeFilter.filters, page),
+        leftOut,
+        setIncluded,
+        forget,
+        listed,
+        fields,
+        profile: corpusProfile,
+      };
+    })(),
     documents,
     // threads
     threads,

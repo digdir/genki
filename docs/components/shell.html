@@ -150,7 +150,9 @@
                 <code>width</code>, and the panel's own column takes every resize, so the panel's
                 <code>size.minWidth</code> is the own column's floor plus the companion's width. The
                 panel's button stands on the companion's row, at the card's edge, and folds both.
-                Where the panel fills the shell, the companion stands under the panel's own column.
+                Where the panel fills the shell, the companion stands under the panel's own column,
+                which keeps its height up to half the panel however long the companion grows, while
+                the companion scrolls.
               </li>
               <li>
                 <code>children</code> and <code>mainPinned</code>: the main column, and what stays
@@ -676,6 +678,14 @@
                     <td><code>--genai-shell-drawer-close-margin</code></td>
                     <td><code>--ds-size-3</code></td>
                     <td>above the head row and «Lukk …» of a panel that fills the shell</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-shell-drawer-content-max-height</code></td>
+                    <td><code>50%</code></td>
+                    <td>
+                      the most of a panel that fills the shell its own column keeps over a long
+                      companion
+                    </td>
                   </tr>
                   <tr>
                     <td><code>--genai-shell-tools-gap</code></td>
