@@ -5,6 +5,7 @@ import {
   documentLimits,
   invalidInputProblem,
   markersOf,
+  openable,
   type AnswerMarker,
   type RuntimeDocument,
   type SourceRecord,
@@ -959,9 +960,15 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return {
         ...(fields ? { fields } : table ? table : { text: run.answer }),
         ...(run.noAnswer && !clarification ? { noAnswer: true as const } : {}),
-        sources: run.sources.map(withPlainHeadings).map((source) => {
+        sources: run.sources.map(withPlainHeadings).map(({ url, ...source }) => {
           const score = mapper.hits.get(source.chunkId)?.score;
-          return score === undefined ? source : { ...source, score };
+          // Only an address a browser opens as a page, as /v1 gives it.
+          const link = openable(url);
+          return {
+            ...source,
+            ...(link === undefined ? {} : { url: link }),
+            ...(score === undefined ? {} : { score }),
+          };
         }),
         ...(citations.length ? { citations } : {}),
         ...(markers.length ? { markers } : {}),

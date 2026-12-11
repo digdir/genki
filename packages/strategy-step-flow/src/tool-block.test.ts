@@ -109,6 +109,48 @@ describe('the tool block', () => {
     expect(JSON.stringify(shown)).not.toContain('tilskudd');
   });
 
+  it('gives a data tool’s lookup to answer@1 as the same lookup source the agent loop lists, with its link', async () => {
+    const tools = registry(
+      source(() => ({
+        parts: [{ mime: 'application/json', body: { kind: 'json', json: { id: 100032 } } }],
+        sources: [
+          {
+            id: 'stortinget:abc',
+            url: 'https://www.stortinget.no/no/Saker-og-publikasjoner/Saker/Sak/?p=100032',
+            lookup: {
+              source: 'Stortinget (data.stortinget.no)',
+              title: { nb: 'Stortinget, sak 100032', en: 'Stortinget, case 100032' },
+              text: { nb: '- **Komité:** Kontroll', en: '- **Committee:** Kontroll' },
+              cite: { nb: 'Kilde: Stortinget.', en: 'Source: Stortinget.' },
+              credit: { text: { nb: 'NLOD', en: 'NLOD' }, url: 'https://data.stortinget.no/' },
+            },
+          },
+          { id: 'saker:7', title: 'Sak 7', url: 'https://saker.example/7', text: 'Sak sju.' },
+        ],
+      })),
+    );
+    const flow = steps('flyt', [
+      { id: 'sok', block: 'tool@1', params: { source: 'saker', tool: 'search' } },
+      { id: 'svar', block: 'answer@1', input: { text: 'Svar.', chunks: '{{sok.chunks}}' } },
+    ]);
+
+    const { result } = await run({ flows: [flow], entry: 'flyt@1', tools, config }, { data: {} });
+
+    const listed = (result as Part[]).find((p) => p.mime === 'application/vnd.genai.sources+json');
+    expect((listed?.body as { json: { sources: unknown[] } }).json.sources).toEqual([
+      {
+        chunkId: 'stortinget:abc',
+        document: 'stortinget:abc',
+        title: 'Stortinget, sak 100032',
+        url: 'https://www.stortinget.no/no/Saker-og-publikasjoner/Saker/Sak/?p=100032',
+        kind: 'lookup',
+        credit: { text: 'NLOD', url: 'https://data.stortinget.no/' },
+        text: '- **Komité:** Kontroll\n\nKilde: Stortinget.\nNLOD',
+      },
+      { chunkId: 'saker:7', title: 'Sak 7', url: 'https://saker.example/7', text: 'Sak sju.' },
+    ]);
+  });
+
   it('refuses a tool the service has not been granted', async () => {
     const calls: Call[] = [];
     const tools = registry(source(() => text('hei'), calls));

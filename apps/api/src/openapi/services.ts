@@ -1439,7 +1439,10 @@ const PlaygroundResult = z
       z.object({
         chunkId: z.string(),
         title: z.string().optional(),
-        url: z.string().optional(),
+        url: z
+          .string()
+          .optional()
+          .describe('Present only for an http or https link people can open.'),
         text: z.string().optional(),
         headers: z.array(z.string()).optional(),
         page: z.number().int().optional(),

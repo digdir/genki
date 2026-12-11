@@ -483,7 +483,11 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
   const publisher = typeof raw.publisher === 'string' ? raw.publisher.trim() : undefined;
   const type = raw.documentType ?? raw.document_type;
   const documentType = typeof type === 'string' ? type.trim() : undefined;
-  const url = raw.url ?? (documentId ? documentLink(corpus, documentId) : undefined);
+  const ownUrl = typeof raw.url === 'string' && /^https?:\/\//i.test(raw.url) ? raw.url : undefined;
+  // A tool's source is in no collection: only a link of its own leads anywhere.
+  const url =
+    ownUrl ??
+    (documentId && !documentId.startsWith('tool:') ? documentLink(corpus, documentId) : undefined);
   const minted = (excerpt: number) => `minted:${documentId ?? `source-${at}`}:${excerpt}`;
   return {
     ...(raw.index !== undefined ? { index: raw.index } : {}),
@@ -531,7 +535,10 @@ const fromChunks = (chunks: readonly ApiChunk[], corpus?: CorpusProfile): Source
     const documentId = chunk.docNum ?? chunk.chunkId;
     let document = documents.get(documentId);
     if (!document) {
-      const url = chunk.docNum ? documentLink(corpus, chunk.docNum) : undefined;
+      const url =
+        chunk.docNum && !chunk.docNum.startsWith('tool:')
+          ? documentLink(corpus, chunk.docNum)
+          : undefined;
       document = {
         index: documents.size + 1,
         title: chunk.docTitle?.trim() ?? '',
