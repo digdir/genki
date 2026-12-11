@@ -119,10 +119,13 @@ export const useFeedback = ({
     if (!inDialog) form.current?.scrollIntoView?.({ block: 'nearest' });
   }, [rating]);
 
-  // The dialog's field takes focus once it is shown, and the chosen thumb once it is closed.
+  // Shown, the dialog's first control takes focus: a no's first reason, else the field; closed, the chosen thumb.
   useEffect(() => {
     if (!inDialog) return;
-    if (open) field.current?.focus();
+    const firstReason = form.current?.querySelector<HTMLInputElement>(
+      '.uib-answer-actions-reasons input',
+    );
+    if (open) (rating === 'down' && firstReason ? firstReason : field.current)?.focus();
     else if (wasOpen.current && rating) thumbs.current[rating]?.focus();
     wasOpen.current = open;
   }, [open]);
@@ -161,10 +164,11 @@ export const useFeedback = ({
             color: 'success',
           }
         : undefined;
-  const failed =
-    result === 'failed' ? (
-      <ValidationMessage data-size="sm" data-color="danger">
-        {t('answerActions.notSent')}
+  // Designsystemet's ValidationMessage in its success or danger colour; `inline` draws it as a span in a line.
+  const said = (shown: typeof message, inline = false) =>
+    shown ? (
+      <ValidationMessage data-size="sm" data-color={shown.color} asChild={inline}>
+        {inline ? <span>{shown.text}</span> : shown.text}
       </ValidationMessage>
     ) : null;
 
@@ -235,10 +239,10 @@ export const useFeedback = ({
 
   if (inDialog)
     return {
-      // Always drawn, and quiet while the dialog is open, which says it there.
+      // Always drawn, and quiet while the dialog is open, which says it there; a failure keeps its danger colour.
       thumbs: group(
         <span role="status" className="uib-answer-actions-thanks">
-          {open ? '' : message?.text}
+          {open ? null : message?.color === 'danger' ? said(message, true) : message?.text}
         </span>,
       ),
       panel: (
@@ -298,7 +302,7 @@ export const useFeedback = ({
                 <XMarkIcon aria-hidden />
                 {t('answerActions.cancel')}
               </Button>
-              <div role="status">{failed}</div>
+              <div role="status">{result === 'failed' ? said(message) : null}</div>
             </div>
           </Dialog.Block>
         </Dialog>
@@ -344,11 +348,7 @@ export const useFeedback = ({
         ) : null}
         {/* Always drawn, so what it says is announced when it changes. */}
         <div role="status" className="uib-answer-actions-status">
-          {message ? (
-            <ValidationMessage data-size="sm" data-color={message.color}>
-              {message.text}
-            </ValidationMessage>
-          ) : null}
+          {said(message)}
         </div>
       </>
     ),

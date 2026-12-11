@@ -53,6 +53,10 @@
     color: var(--genai-answer-actions-status-color, var(--ds-color-neutral-text-subtle));
     font-size: var(--genai-answer-actions-thanks-font-size, var(--ds-font-size-1));
   }
+  /* ds-ok: a failure there is a ValidationMessage, at the thanks' size and in its own danger colour. */
+  .uib-answer-actions-thanks .ds-validation-message {
+    font-size: var(--genai-answer-actions-thanks-font-size, var(--ds-font-size-1));
+  }
   .uib-answer-actions-thanks:empty {
     margin-inline-start: calc(-1 * var(--genai-answer-actions-thumbs-gap, var(--ds-size-0)));
   }
@@ -114,8 +118,6 @@
   /* Designsystemet's ValidationMessage draws the words in its success or danger colour, with its icon. */
   .uib-answer-actions-status {
     margin: 0;
-    /* Read for one release so stored looks still validate; the message keeps its own colour. */
-    color: var(--genai-answer-actions-status-color, var(--ds-color-neutral-text-subtle));
   }
   /* ds-ok: keeps the look's existing status font-size knob; data-size="sm" is its default. */
   .uib-answer-actions-status .ds-validation-message {

@@ -152,10 +152,11 @@
                 comment, and again in full when they are sent or the rating changes; the platform
                 keeps the latest feedback on a run, so the app sends each one as it comes.
                 <code>feedbackStatus</code> is <code>'sending'</code>, <code>'sent'</code> or
-                <code>'failed'</code>. The form scrolls into sight once when the person opens it.
-                <code>feedbackForm</code> is <code>'inline'</code>, under the row, or
-                <code>'dialog'</code>. <code>serviceName</code> is the service the thanks under the
-                row names, «tjenesten» without it.
+                <code>'failed'</code>. The form under the row scrolls into sight once when the
+                person opens it; the dialog does not scroll. <code>feedbackForm</code> is
+                <code>'inline'</code>, under the row, or <code>'dialog'</code>.
+                <code>serviceName</code> is the service the thanks under the row names, «tjenesten»
+                without it.
               </li>
               <li>
                 <code>saveProjects</code>, <code>onSaveToProject(projectId)</code> and
@@ -217,12 +218,18 @@
                 <tr>
                   <td><code>--genai-answer-actions-comment-background</code></td>
                   <td><code>--ds-color-neutral-background-default</code></td>
-                  <td>the comment field's ground under the row</td>
+                  <td>
+                    the comment field's ground under the row; the dialog's field keeps
+                    Designsystemet's
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-comment-radius</code></td>
                   <td><code>--ds-border-radius-xl</code></td>
-                  <td>the corners of the comment field</td>
+                  <td>
+                    the corners of the comment field under the row; the dialog's field keeps
+                    Designsystemet's
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-counter-color</code></td>
@@ -257,22 +264,25 @@
                 <tr>
                   <td><code>--genai-answer-actions-form-background</code></td>
                   <td><code>--ds-color-neutral-background-tinted</code></td>
-                  <td>the form's ground</td>
+                  <td>the ground of the form under the row; the dialog keeps its own</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-form-border-radius</code></td>
                   <td><code>--ds-border-radius-xl</code></td>
-                  <td>the form's corners</td>
+                  <td>the corners of the form under the row; the dialog keeps its own</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-form-gap</code></td>
                   <td><code>--ds-size-2</code></td>
-                  <td>space between the form's parts</td>
+                  <td>
+                    space between the parts of the form under the row; the dialog has
+                    <code>--genai-answer-actions-dialog-gap</code>
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-form-padding</code></td>
                   <td><code>--ds-size-3</code></td>
-                  <td>space inside the form</td>
+                  <td>space inside the form under the row; the dialog keeps its own</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-button-radius</code></td>
@@ -358,8 +368,8 @@
                   <td><code>--genai-answer-actions-status-color</code></td>
                   <td><code>--ds-color-neutral-text-subtle</code></td>
                   <td>
-                    «Takk for tilbakemeldingen!» or the failure beside the thumbs, with the dialog;
-                    the status under the row keeps its <code>ValidationMessage</code> colour
+                    «Takk for tilbakemeldingen!» beside the thumbs, with the dialog; a failure there
+                    and the status under the row keep their <code>ValidationMessage</code> colour
                   </td>
                 </tr>
                 <tr>
@@ -398,8 +408,9 @@
               </li>
               <li>
                 When the form closes, after «Send» or «Hopp over», focus goes to the chosen thumb,
-                so it is not lost with the button that had it. The dialog gives focus to its field
-                when it opens, and back to the chosen thumb when it closes.
+                so it is not lost with the button that had it. The dialog gives focus to its first
+                reason, «Feil», when it opens for a no, to «Fortell oss mer» for a yes, and back to
+                the chosen thumb when it closes.
               </li>
               <li>
                 The reasons are sent in bokmål whatever language the person reads, as genki stores
@@ -450,9 +461,9 @@
                 row, and closes the dialog once they are saved; «Avbryt» and the close button close
                 it and send nothing more. A failed send keeps it open and says so in it as a danger
                 <code>ValidationMessage</code>, and «Send» shows that it is busy while the rating is
-                still being sent. The thanks beside the thumbs stay empty while it is open. The
-                block's row then has the board's spacing: the thumbs together and a size-1 to
-                «Kopier».
+                still being sent. The thanks beside the thumbs stay empty while it is open; closed
+                after a failure, they keep the danger <code>ValidationMessage</code>. The block's
+                row then has the board's spacing: the thumbs together and a size-1 to «Kopier».
               </li>
               <li>
                 The refine chips are Designsystemet's <code>Chip.Button</code> in a labelled group.

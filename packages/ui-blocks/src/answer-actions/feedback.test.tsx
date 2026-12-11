@@ -293,21 +293,30 @@ describe('the feedback in a dialog', () => {
     const { sent } = drawDialog();
     expect(dialog()).toBeNull();
     try {
-      fireEvent.click(thumb('Svaret var ikke nyttig'));
+      fireEvent.click(thumb('Svaret var nyttig'));
     } finally {
       Element.prototype.scrollIntoView = original;
     }
     expect(scrolled).toEqual([]);
-    expect(sent).toEqual([{ rating: 'down', reasons: [], comment: '' }]);
+    expect(sent).toEqual([{ rating: 'up', reasons: [], comment: '' }]);
     const field = open().getByRole('textbox', { name: /^Fortell oss mer/ });
     expect(document.querySelector(`label[for="${field.id}"]`)?.textContent).toMatch(/Valgfritt$/);
-    expect(field.getAttribute('placeholder')).toBe('Svaret var ikke nyttig');
+    expect(field.getAttribute('placeholder')).toBe('Svaret var nyttig');
     expect(field.getAttribute('maxlength')).toBe(String(FEEDBACK_MAX_LENGTH));
     expect(document.activeElement).toBe(field);
     expect(open().getByRole('button', { name: 'Send' })).toBeTruthy();
     expect(open().getByRole('button', { name: 'Avbryt' })).toBeTruthy();
     expect(open().getByRole('button', { name: 'Lukk dialogvindu' })).toBeTruthy();
     expect(document.querySelector('.uib-answer-actions-form')).toBeNull();
+  });
+
+  it('gives focus to the first reason, «Feil», when «Tilbakemelding» opens for a thumbs down', () => {
+    const { sent } = drawDialog();
+    fireEvent.click(thumb('Svaret var ikke nyttig'));
+    expect(sent).toEqual([{ rating: 'down', reasons: [], comment: '' }]);
+    const reasons = open().getByRole('group', { name: /^Hva var galt\?/ });
+    expect(document.activeElement).toBe(within(reasons).getByRole('checkbox', { name: 'Feil' }));
+    expect(open().getByRole('textbox').getAttribute('placeholder')).toBe('Svaret var ikke nyttig');
   });
 
   it('sends the comment with the rating, closes, thanks the person beside the thumbs and gives focus back to the thumb', () => {
@@ -348,15 +357,48 @@ describe('the feedback in a dialog', () => {
   });
 
   it('closes on its close button or Escape without sending more', () => {
-    const { sent, redraw } = drawDialog();
+    // jsdom has neither the dialog's Escape nor invoker commands, so this does what the browser does.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') (event.target as Element).closest('dialog')?.close();
+    };
+    const command = (event: MouseEvent) => {
+      const invoker = (event.target as Element).closest('[command="close"]');
+      const target = document.getElementById(invoker?.getAttribute('commandfor') ?? '');
+      if (target instanceof HTMLDialogElement) target.close();
+    };
+    document.addEventListener('keydown', escape);
+    document.addEventListener('click', command);
+    try {
+      for (const close of [
+        () => fireEvent.keyDown(open().getByRole('textbox'), { key: 'Escape' }),
+        () => fireEvent.click(open().getByRole('button', { name: 'Lukk dialogvindu' })),
+      ]) {
+        cleanup();
+        const { sent, redraw } = drawDialog();
+        fireEvent.click(thumb('Svaret var nyttig'));
+        redraw('sent');
+        close();
+        expect(dialog()).toBeNull();
+        expect(sent).toHaveLength(1);
+        expect(document.activeElement).toBe(thumb('Svaret var nyttig'));
+        expect(within(thumbs()).getByRole('status').textContent).toBe('Takk for tilbakemeldingen!');
+      }
+    } finally {
+      document.removeEventListener('keydown', escape);
+      document.removeEventListener('click', command);
+    }
+  });
+
+  it('keeps a failed send beside the thumbs as a danger message once the dialog is closed', () => {
+    const { redraw } = drawDialog();
     fireEvent.click(thumb('Svaret var nyttig'));
-    redraw('sent');
-    const shown = dialog() as HTMLDialogElement;
-    shown.removeAttribute('open');
-    fireEvent(shown, new Event('close'));
+    redraw('sending');
+    redraw('failed');
+    fireEvent.click(open().getByRole('button', { name: 'Avbryt' }));
     expect(dialog()).toBeNull();
-    expect(sent).toHaveLength(1);
-    expect(document.activeElement).toBe(thumb('Svaret var nyttig'));
+    const said = within(thumbs()).getByRole('status');
+    expect(said.textContent).toBe('Tilbakemeldingen ble ikke sendt. Prøv å sende den på nytt.');
+    expect(said.querySelector('.ds-validation-message')?.getAttribute('data-color')).toBe('danger');
   });
 
   it('shows «Send» busy while the rating is still being sent, and sends nothing then', () => {
