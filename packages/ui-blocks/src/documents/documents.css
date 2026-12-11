@@ -251,6 +251,25 @@
     display: none;
   }
 
+  /* «Fikk ikke hentet dokumentene.» with «Prøv igjen» beside it, or under it when narrow. */
+  .uib-documents-scope-failed {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-documents-scope-gap, var(--ds-size-2));
+    align-items: center;
+  }
+
+  /* «Vis 25 til» under the list, at its start, as wide as its words. */
+  .uib-documents-scope-more {
+    align-self: start;
+  }
+
+  .uib-documents-scope-status {
+    margin: 0;
+    color: var(--genai-documents-scope-quiet-color, var(--ds-color-neutral-text-subtle));
+    font-size: var(--genai-documents-scope-tiny-font-size, var(--ds-font-size-1));
+  }
+
   /* The type as a tag on the accent's light ground. */
   .uib-documents-scope-type {
     padding-inline: var(--genai-documents-scope-type-padding-inline, var(--ds-size-2));

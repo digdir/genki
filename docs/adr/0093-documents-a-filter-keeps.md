@@ -1,6 +1,6 @@
 # 0093 The documents a filter keeps, and leaving some out
 
-Status: proposed, 2026-12-11 (partly built: `GET /api/documents` and `genai_left_out`; the list in the hosted assistant is not built yet)
+Status: proposed, 2026-12-11 (built: `GET /api/documents`, `genai_left_out`, and the list in the UI assembly's filter)
 
 ## Context
 
@@ -13,8 +13,9 @@ A filter narrows a question to a set of documents, but a person cannot see which
 - **The question carries the filter and the ids taken out.** `/v1/chat/completions` takes `genai_left_out` beside `filters`, not inside it. It names documents of the dataset `tenant` and `dataset_config_key` name, or of every dataset of the service when the question names none. A list of kept ids is not sent.
 - **One limit everywhere.** A left-out list is at most 500 different ids (`maxLeftOut`), each 1 to 200 characters once trimmed (`maxLeftOutId`) and not blank; ids are trimmed, and an id given twice counts once. One function, `leftOutList` in `@genai/contracts`, reads it for `/v1` (`400 invalid_left_out`), the playground run and the batch estimate (`400` with the path `leftOut`), and inside the run itself, so a list that comes through MCP, REST tools or A2A fails the run before it searches.
 - **How a run leaves them out.** `withLeftOutDocuments` wraps every service strategy and keeps the list in the task's state (`left-out-documents`), so a resumed run leaves the same documents out. Every knowledge port it opens for a dataset drops the documents' hits, fetched chunks, ranges and listed documents. Where the dataset declares `doc_num` as a `multiselect` filter and its engine filters by one, searches and facet counts also get a `not` clause on `doc_num` beside the caller's own filter; elsewhere facet counts stay the engine's, and so does a listing's total. The ids only narrow. The wrapper passes the options a strategy opens a port with (guards, residency, media) on unchanged.
-- **The list always shows** (not built yet). A frontend shows the documents the filter keeps, 25 at a time with a search, also when nothing is chosen.
-- **What was taken out follows the filter** (not built yet). When the filter changes, a document taken out stays out while the new filter keeps it and is forgotten when it no longer does. Another collection or another thread forgets them all.
+- **The list always shows.** The UI assembly's «Dokumentene som blir med» lists the documents the filter keeps, 25 at a time with «Vis 25 til» and a search, also when nothing is chosen; a dataset whose engine answers 501 to the plain list, on any page, keeps the count alone and forgets what was taken out, a 501 to a search keeps the list and its ticks and says the collection cannot be searched, a `403` says the reader may not see the list and, on the first page, forgets what was taken out, and a filter too large to ask with, or too long an address (431), says so in the box. None of these offers «Prøv igjen».
+- **What was taken out follows the filter and the thread.** When the filter changes, a document taken out stays out while the new filter keeps it, asked of genki by the profile's id field 100 ids at a time, and is forgotten when it no longer does. Another collection, another thread or «Ny tråd» forgets them all; they are not stored.
+- **The count never says too few.** The count beside the list leaves out only the documents taken out that the current filter is known to keep, because genki said so or a page of it listed them, so it never says fewer documents than the question reads.
 
 ## Why
 
@@ -25,7 +26,8 @@ The ids taken out are few and bounded, while the documents a filter keeps can be
 - A frontend registered for the organisation gets the list for every person who signs in through it, if it has the `facets` channel; its guests, and every login through one without that channel, get `401`. Any other client a person uses gets it only for a dataset or service manager; anyone else gets `403 forbidden` and keeps the filter without the list.
 - A refine turn rewrites the previous answer from the excerpts the frontend sends and searches nothing, so a document taken out after that answer can still be in the refined one.
 - Facet counts narrow only where `doc_num` is a declared `multiselect` filter, so on another dataset the counts beside the list include the documents taken out.
-- Not built yet: the list and the ticks in the hosted assistant and the builder's preview.
+- Until genki confirms that the new filter keeps a document taken out, the count beside the list includes it, so it can be too high by every document taken out that is not yet confirmed, never too low; where the profile names no id field to ask by, it stays so until a listed page shows them.
+- What was taken out is gone after a reload or on coming back to a thread, unlike the filter, which is stored.
 
 ## Verified by
 
@@ -45,3 +47,17 @@ The ids taken out are few and bounded, while the documents a filter keeps can be
 - The ids narrow a caller's own filter on the id field: `packages/port-knowledge/src/leave-out.test.ts` "keeps the caller's own filter on the id field and narrows it"
 - A step flow leaves them out too: `apps/api/src/playground.test.ts` "leaves the documents the reader took out of the filter's selection out of every search of a step flow too"
 - An ask leaves them out of searches and sources: `apps/api/src/composition.test.ts` "leaves the documents a person took out of the filter's selection out of every search of an ask and out of its sources"
+- The list sends what was unticked with the question: `packages/ui-assembly/src/documents-in-scope.test.tsx` "sends the documents the reader unticked with the question as left out, and counts them out"
+- The count never says too few: `packages/ui-assembly/src/documents-in-scope.test.tsx` "counts out only the documents left out that the filter is known to keep, so it never says fewer than the question reads"
+- What was taken out follows the filter: `packages/ui-assembly/src/documents-in-scope.test.tsx` "keeps a document out while the new filter keeps it, and forgets one the filter no longer keeps"
+- More than 100 are checked 100 at a time: `packages/ui-assembly/src/documents-in-scope.test.tsx` "asks genki which of more than 100 left-out documents a new filter keeps, 100 at a time, and keeps those"
+- The thread owns them: `packages/ui-assembly/src/documents-in-scope.test.tsx` "forgets the documents left out when «Ny tråd» starts afresh or another thread opens, as the filter belongs to the thread"
+- A 501 keeps the count alone: `packages/ui-assembly/src/documents-in-scope.test.tsx` "keeps the count alone, with no list, no ticks and no error, where the dataset’s engine cannot list documents"
+- A 501 forgets what was taken out: `packages/ui-assembly/src/documents-in-scope.test.tsx` "forgets the documents left out when the collection’s list can no longer be had (501), so none goes unseen with a question"
+- A search the engine cannot do keeps the list: `packages/ui-assembly/src/documents-in-scope.test.tsx` "keeps the list and the ticks when only the search cannot be had (501), and says why with no «Prøv igjen»"
+- A 403 to the first page is said, not retried, and forgets what was taken out: `packages/ui-assembly/src/documents-in-scope.test.tsx` "says the reader may not see the list on a 403 to the first page, with no «Prøv igjen», and forgets what was taken out"
+- A 403 to a later page keeps the pages and what was taken out: `packages/ui-assembly/src/documents-in-scope.test.tsx` "keeps the pages listed and what was taken out when a later page answers 403, and says why with no «Prøv igjen»"
+- A 501 to a later page keeps the count alone: `packages/ui-assembly/src/documents-in-scope.test.tsx` "keeps the count alone and forgets what was taken out when a later page with no search answers 501, never asking to clear the search"
+- Also after the filter changed while it loaded: `packages/ui-assembly/src/documents-in-scope.test.tsx` "forgets what was taken out when a later page answers 501 after the filter changed while it loaded"
+- But never in a collection switched to: `packages/ui-assembly/src/documents-in-scope.test.tsx` "keeps what was taken out in a collection switched to when the one before answers a later page with 501"
+- An address too long is said, not retried: `packages/ui-assembly/src/documents-in-scope.test.tsx` "says a filter too long to send lists nothing, with no «Prøv igjen» (431)"

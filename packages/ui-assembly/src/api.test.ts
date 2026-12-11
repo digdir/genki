@@ -144,6 +144,72 @@ describe('stopping a run', () => {
   });
 });
 
+// «Dokumentene som blir med» (issue 1593): genki's list of what a filter keeps, and what is left out.
+describe('the documents a filter keeps', () => {
+  const filters = {
+    fields: [{ field: 'type', type: 'multiselect' as const, 'selected-options': ['Årsrapport'] }],
+  };
+
+  it('asks /api/documents for a page under the collection’s owner, with the filter and search', async () => {
+    const own = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      json({ documents: [{ id: '1', title: 'Årsrapport 2024', fields: {} }], total: 1 }),
+    );
+    const listed = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const page = await listed.loadDocuments?.({ key: 'kudos', tenant: 'dfo' }, filters, {
+      query: ' digdir ',
+      limit: 25,
+      offset: 50,
+    });
+    expect(page?.documents.map((document) => document.id)).toEqual(['1']);
+    const [url] = own.mock.calls[0] ?? [];
+    const asked = new URL(String(url), 'http://host');
+    expect(asked.pathname).toBe('/genki/api/documents');
+    expect(Object.fromEntries(asked.searchParams)).toEqual({
+      tenant: 'dfo',
+      'dataset-config-key': 'kudos',
+      filter: JSON.stringify(filters),
+      q: 'digdir',
+      limit: '25',
+      offset: '50',
+    });
+  });
+
+  it('asks nothing for an address too long for genki', async () => {
+    const own = vi.fn(async () => json({ documents: [] }));
+    const listed = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const wide = {
+      fields: [{ field: 'type', 'selected-options': Array.from({ length: 2000 }, (_, n) => n) }],
+    };
+    await expect(
+      listed.loadDocuments?.({ key: 'kudos' }, wide, { limit: 25, offset: 0 }),
+    ).rejects.toMatchObject({ status: 431 });
+    expect(own).not.toHaveBeenCalled();
+  });
+
+  it('sends the documents the reader left out with the question as genai_left_out, and none for none', async () => {
+    const own = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]'),
+    );
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    for (const leftOut of [['7', '9'], []])
+      for await (const _ of sent.ask({
+        question: 'Hva sier rapportene?',
+        model: 'ka__default',
+        conversationId: 't1',
+        filters,
+        leftOut,
+        steps: false,
+        signal: new AbortController().signal,
+      }))
+        void _;
+    const bodies = own.mock.calls
+      .filter(([url]) => String(url).endsWith('/chat/completions'))
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies.map((body) => body.genai_left_out)).toEqual([['7', '9'], undefined]);
+    expect(bodies[0]).toMatchObject({ filters });
+  });
+});
+
 describe('files sent with a question (#1170)', () => {
   it('sends the question’s files to genki as genai_documents, in base64', async () => {
     const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>

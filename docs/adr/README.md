@@ -112,5 +112,5 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0089](0089-plan-turns-and-refine.md) | Plan turns and refine: the user steers a long run before and after it | Proposed, built in the `sparring` technique, `plan@1`, `refine@1`, `plan-covered@1`, `scope@1` and the scope card, the first step of the `deep-research` technique, `/v1`, the stored conversation and the hosted assistant |
 | [0090](0090-suggested-follow-up-questions.md) | Suggested follow-up questions after an answer | Proposed, built in the platform's strategy wrapper `withFollowUps`, `/v1`, `@genai/client` and the hosted assistant |
 | [0091](0091-deep-research-per-question.md) | Chat modes per question, deep research first | Proposed, built in `/v1`, `@genai/client`, the hosted assistant and the API |
-| [0093](0093-documents-a-filter-keeps.md) | The documents a filter keeps, and leaving some out | Proposed, partly built |
+| [0093](0093-documents-a-filter-keeps.md) | The documents a filter keeps, and leaving some out | Proposed, built |
 <!-- prettier-ignore-end -->

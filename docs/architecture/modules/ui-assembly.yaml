@@ -19,7 +19,8 @@ responsibilities:
   - Pick a `block: ref` entry's edition and only the fields it reads from what the interface serves, and draw a declarative edition with its template and send its events to the assistant
   - Draw a code block in a sandboxed frame from the block origin and take only typed, rate-limited messages from it (ADR 0069)
   - Keep the state the blocks share and link their events
-  - Call genki for models, threads, facets and answers through one interface
+  - Call genki for models, threads, facets, the documents a filter keeps and answers through one interface
+  - Keep the documents a reader took out of the filter's selection, and send them with the question as left out
 files:
   - packages/ui-assembly/src/useAssistant.ts
   - packages/ui-assembly/src/Assistant.tsx
@@ -30,6 +31,7 @@ files:
   - packages/ui-assembly/src/code-block.tsx
   - packages/ui-assembly/src/bridge.ts
   - packages/ui-assembly/src/api.ts
+  - packages/ui-assembly/src/documents-in-scope.tsx
   - packages/ui-assembly/src/i18n.ts
 input: A layout and its profile, a service, the host's profile if any, and a way to reach genki
 output: A rendered assistant

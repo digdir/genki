@@ -172,6 +172,8 @@ export interface PlaygroundRunRequest {
   input: PlaygroundInput;
   history?: PlaygroundHistoryTurn[];
   answerLanguage?: 'nb' | 'nn' | 'en';
+  /** Documents of the reader's filter the person took out, left out of every search. */
+  leftOut?: string[];
 }
 
 export interface PlaygroundSource {
