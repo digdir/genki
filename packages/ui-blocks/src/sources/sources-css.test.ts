@@ -20,3 +20,11 @@ describe('the excerpt cards in Kilder', () => {
     expect(rule('.uib-sources-ex-numbers')).toContain('flex-wrap: wrap;');
   });
 });
+
+describe('the bar over one excerpt («Alle utdrag», «1 av 35»)', () => {
+  it('stands on the panel’s own ground, not a band of another colour under «Kilder»', () => {
+    expect(rule('.uib-sources-ex-nav')).toContain(
+      'background: var( --genai-sources-ex-nav-background, var(--_shell-region, var(--ds-color-background-default)) );',
+    );
+  });
+});

@@ -81,7 +81,7 @@ export const threadsLook = {
     '--genai-threads-signed-in-padding-block-start': { type: 'size', default: 'size.4' },
     '--genai-threads-thread-border-radius': { type: 'radius', default: 'radius.xl' },
     '--genai-threads-thread-color': { type: 'textColor', default: 'color.neutral.text-default' },
-    '--genai-threads-thread-font-size': { type: 'fontSize', default: 'font-size.3' },
+    '--genai-threads-thread-font-size': { type: 'fontSize', default: 'font-size.2' },
     '--genai-threads-thread-hover-background': {
       type: 'surfaceColor',
       default: 'color.neutral.surface-hover',

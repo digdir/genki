@@ -93,7 +93,9 @@ const turnOwner = (
     : { owner: { tenant, user }, userId: caller.principal.subject };
 };
 
-const maxTitle = 60;
+// Long enough for a whole question of a few lines: the thread's title row cuts it to the room it has,
+// so a cut here only guards against a pasted page, not against a narrow screen.
+const maxTitle = 120;
 
 export const titleOf = (text: string) => {
   const line = text.trim().split('\n')[0]?.trim() ?? '';

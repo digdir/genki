@@ -1,4 +1,4 @@
-import { Link, Tag } from '@digdir/designsystemet-react';
+import { Badge, Link } from '@digdir/designsystemet-react';
 import {
   useCallback,
   useEffect,
@@ -24,6 +24,7 @@ export interface ThreadRowProps {
   onOpen: (() => void) | undefined;
   /** The title wraps, up to the lines its style allows, at the panel's size (the `nav` variant). */
   wrap?: boolean | undefined;
+  /** A finished answer the person has not opened yet: a dot after the title, named by this text. */
   done?: string | undefined;
 }
 
@@ -141,13 +142,8 @@ export const ThreadRow = ({
   }, [open, wrap, leave]);
 
   const meta = (withTime: boolean) =>
-    time || dataset || done ? (
+    time || dataset ? (
       <span className="uib-threads-meta">
-        {done ? (
-          <Tag data-size="sm" data-color="success" id={withTime ? doneId : undefined}>
-            {done}
-          </Tag>
-        ) : null}
         {time ? (
           withTime ? (
             <time className="uib-threads-time" dateTime={time.dateTime} title={time.title}>
@@ -182,8 +178,19 @@ export const ThreadRow = ({
       onFocus={show}
       onBlur={hide}
     >
-      <span className="uib-threads-thread-title" id={titleId} ref={titleRef}>
-        {title}
+      {/* The dot on the title's line, so it takes no line of its own under the title. */}
+      <span className="uib-threads-thread-line">
+        <span className="uib-threads-thread-title" id={titleId} ref={titleRef}>
+          {title}
+        </span>
+        {done ? (
+          <span className="uib-threads-done">
+            <Badge data-color="accent" data-size="sm" aria-hidden />
+            <span className="ds-sr-only" id={doneId}>
+              {done}
+            </span>
+          </span>
+        ) : null}
       </span>
       {meta(true)}
       {/* Inside the link, so a click on the box is a click on the row, middle click included. */}
