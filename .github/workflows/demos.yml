@@ -22,7 +22,7 @@ concurrency:
 jobs:
   voice:
     if: github.ref == 'refs/heads/main' && inputs.narrate
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     environment: smoke-review
     permissions:
@@ -70,7 +70,7 @@ jobs:
   record:
     needs: voice
     if: always() && needs.voice.result != 'cancelled' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     environment: genki-test
     permissions:

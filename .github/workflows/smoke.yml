@@ -37,7 +37,7 @@ jobs:
     concurrency:
       group: smoke-genki-test
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     environment: genki-test
     permissions:
@@ -85,7 +85,7 @@ jobs:
   propose:
     needs: smoke
     if: needs.smoke.outputs.review == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     environment: smoke-review
     permissions:
@@ -132,7 +132,7 @@ jobs:
   extra:
     needs: [smoke, propose]
     if: needs.propose.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     environment: genki-test
     permissions:
@@ -174,7 +174,7 @@ jobs:
   judge:
     needs: [smoke, extra]
     if: always() && needs.smoke.outputs.review == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 20
     environment: smoke-review
     permissions:
@@ -227,7 +227,7 @@ jobs:
   report:
     needs: [smoke, extra, judge]
     if: always() && (needs.smoke.result == 'success' || needs.smoke.result == 'failure')
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     permissions:
       contents: read

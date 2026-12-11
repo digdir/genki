@@ -15,7 +15,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'renovate[bot]' &&
       (github.event.action != 'labeled' || github.event.label.name == 'review again')
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     permissions:
       actions: read
@@ -55,7 +55,7 @@ jobs:
     concurrency:
       group: review-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     permissions:
       actions: read
@@ -199,7 +199,7 @@ jobs:
     concurrency:
       group: review-cross-model-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 20
     permissions:
       contents: read
@@ -271,7 +271,7 @@ jobs:
     concurrency:
       group: review-follow-up-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     permissions:
       contents: read
@@ -331,7 +331,7 @@ jobs:
   resolve:
     needs: follow-up
     if: needs.follow-up.outputs.count != '0'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     permissions:
       contents: write

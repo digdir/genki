@@ -14,7 +14,7 @@ concurrency:
 jobs:
   queue:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     environment:
       name: genki-test
@@ -80,7 +80,7 @@ jobs:
   voice:
     needs: queue
     if: needs.queue.outputs.count != '0'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     environment:
       name: smoke-review
@@ -140,7 +140,7 @@ jobs:
   record:
     needs: [queue, voice]
     if: always() && needs.queue.result == 'success' && needs.queue.outputs.count != '0' && needs.voice.result != 'cancelled'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 60
     environment:
       name: genki-test

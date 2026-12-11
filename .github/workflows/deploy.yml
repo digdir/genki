@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   request:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     permissions:
       contents: read
@@ -47,7 +47,7 @@ jobs:
   ci:
     needs: request
     if: needs.request.outputs.proceed == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     permissions:
       contents: read
@@ -100,7 +100,7 @@ jobs:
     if: >-
       !cancelled() && needs.ci.result == 'success' && needs.build.result == 'success' &&
       (needs.ci.outputs.passed == 'true' || needs.check.result == 'success')
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     environment: test
     permissions:
@@ -276,7 +276,7 @@ jobs:
   gate:
     needs: candidate
     if: "!cancelled() && needs.candidate.result == 'success' && needs.candidate.outputs.url != ''"
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     environment: genki-test
     permissions:
@@ -334,7 +334,7 @@ jobs:
     if: >-
       always() && needs.candidate.outputs.revision != '' && needs.candidate.outputs.live != '' &&
       (needs.candidate.result == 'failure' || needs.gate.result == 'failure')
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     environment: test
     permissions:
@@ -366,7 +366,7 @@ jobs:
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.candidate.result == 'success' &&
       (needs.gate.result == 'success' || (needs.gate.result == 'skipped' && needs.candidate.outputs.url == ''))
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 30
     environment: test
     permissions:
@@ -500,7 +500,7 @@ jobs:
     needs: deploy-test
     if: "!cancelled() && needs.deploy-test.result == 'success' && github.ref == 'refs/heads/main'"
     continue-on-error: true
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     environment: smoke-review
     permissions:
@@ -539,7 +539,7 @@ jobs:
     needs: [deploy-test, changelog]
     if: always() && github.ref == 'refs/heads/main' && needs.deploy-test.result == 'success'
     continue-on-error: true
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     permissions:
       contents: write

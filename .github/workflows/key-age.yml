@@ -14,7 +14,7 @@ concurrency:
 jobs:
   age:
     if: github.repository == 'digdir/genki'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     permissions:
       contents: read
