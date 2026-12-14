@@ -41,7 +41,19 @@ const Kept = createContext<Keeper | undefined>(undefined);
 
 export const keptOutOfSightMs = 60_000;
 
-/** Keeps the try view's assistant, answers and threads while the preview is drawn again. */
+/** Moves the kept element without loading its frame again where the browser can, else appends it. */
+export const moveInto = (parent: Element, element: Element) => {
+  if (typeof parent.moveBefore === 'function' && parent.isConnected && element.isConnected)
+    try {
+      parent.moveBefore(element, null);
+      return;
+    } catch {
+      // Moved the old way below.
+    }
+  parent.append(element);
+};
+
+/** Keeps the try view's frame, its answers and threads while the preview is drawn again. */
 export const TryViewKeeper = ({ children }: { children: ReactNode }) => {
   const t = useT();
   const [shown, show] = useState<TryShown>();
@@ -57,7 +69,10 @@ export const TryViewKeeper = ({ children }: { children: ReactNode }) => {
   if (draft !== problemsOf.draft) {
     setProblemsOf({ draft, service });
     setRefusal(undefined);
-    if (service !== problemsOf.service) setFailures(new Map());
+    if (service !== problemsOf.service) {
+      setFailures(new Map());
+      setThread(undefined);
+    }
   }
   const report = useCallback<ReportProblem>((next, at) => {
     if (at === undefined) {
@@ -73,7 +88,7 @@ export const TryViewKeeper = ({ children }: { children: ReactNode }) => {
     });
   }, []);
   const problem = refusal ?? (thread === undefined ? undefined : failures.get(thread));
-  // The assistant's own element, moved into the preview on screen.
+  // The frame's own element, moved into the preview on screen: where it can, with its page as it is.
   const [drawn] = useState(() => {
     const element = document.createElement('div');
     element.className = 'service-preview-try';
@@ -88,35 +103,29 @@ export const TryViewKeeper = ({ children }: { children: ReactNode }) => {
     },
     [drawn],
   );
-  // Out of sight for a while, the assistant goes; this visit's threads come back with it.
+  // Out of sight for a while, the frame goes; this visit's threads, and the one on screen, come back with it.
   const [parked, setParked] = useState(false);
   const parking = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(parking.current), []);
-  // Where the reader had scrolled to, which an element taken out of the page loses.
-  const scrolled = useRef<(readonly [Element, number])[]>([]);
   const place = useCallback(
     (element: HTMLElement | null) => {
       if (!element) return undefined;
       clearTimeout(parking.current);
       setParked(false);
-      element.append(drawn);
-      for (const [scroller, top] of scrolled.current) scroller.scrollTop = top;
-      scrolled.current = [];
+      moveInto(element, drawn);
       return () => {
         if (drawn.parentNode !== element) return;
-        scrolled.current = [...drawn.querySelectorAll('*')].flatMap((scroller) =>
-          scroller.scrollTop > 0 ? [[scroller, scroller.scrollTop] as const] : [],
-        );
-        away.current?.append(drawn);
-        parking.current = setTimeout(() => {
-          scrolled.current = [];
-          setParked(true);
-        }, keptOutOfSightMs);
+        if (away.current) moveInto(away.current, drawn);
+        parking.current = setTimeout(() => setParked(true), keptOutOfSightMs);
       };
     },
     [drawn],
   );
-  const restart = useCallback(() => setConversation((n) => n + 1), []);
+  // A new frame on a new thread: the one it loads opens none.
+  const restart = useCallback(() => {
+    setConversation((n) => n + 1);
+    setThread(undefined);
+  }, []);
   const keeper = useMemo(() => ({ place, show, restart, problem }), [place, restart, problem]);
   return (
     <Kept.Provider value={keeper}>
@@ -136,6 +145,7 @@ export const TryViewKeeper = ({ children }: { children: ReactNode }) => {
                 layout={shown.layout}
                 run={shown.run}
                 onProblem={report}
+                thread={thread}
                 onThreadChange={setThread}
               />
             </Suspense>,

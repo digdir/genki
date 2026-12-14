@@ -128,9 +128,13 @@
                 cannot cover the list. The link's name is the title alone.
               </li>
               <li>
-                A thread with <code>done</code> set shows a small «Ferdig» tag beside its date, if
-                it has one, which describes the link: an answer came there while the reader was
-                away.
+                A thread with <code>done</code> set shows a small dot right after its title's text,
+                Designsystemet's <code>Badge</code> without a count, and «Ferdig» for a screen
+                reader, which describes the link: an answer came there while the reader was away.
+                The dot goes when the thread is opened. A tag under the title took a line of its own
+                in a narrow list. In the design's rows a long title's dot stops short of the «…»
+                that hover and focus show over the row's end, so it stays in sight, and the box that
+                shows a cut title repeats the dot after it.
               </li>
               <li>
                 «Søk i tråder» filters as the person types and counts what is left. Over an empty
@@ -376,6 +380,11 @@
                   <td>time and dataset under a title</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-threads-done-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>gap between a title and its dot for an answer not yet seen</td>
+                </tr>
+                <tr>
                   <td><code>--genai-threads-meta-gap</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>gap between the time and the dataset</td>
@@ -518,7 +527,7 @@
                 </tr>
                 <tr>
                   <td><code>--genai-threads-thread-font-size</code></td>
-                  <td><code>--ds-font-size-3</code></td>
+                  <td><code>--ds-font-size-2</code></td>
                   <td>a row's title (<em>nav</em>)</td>
                 </tr>
                 <tr>
@@ -582,9 +591,12 @@
                 filter belongs to one thread and shows the documents for it.
               </li>
               <li>
-                A title is the question's first line, at most 60 characters, as genki names a
-                thread. Whole questions as titles made the hover box tens of lines tall, over the
-                rows the reader was moving to (kunnskapsassistenten #289).
+                A title is the question's first line, at most 120 characters, as genki and the
+                hosted assistant name a thread. Whole questions as titles made the hover box tens of
+                lines tall, over the rows the reader was moving to (kunnskapsassistenten #289); the
+                box now ends a title after four lines. At 60 a question of 61 to 120 characters was
+                cut mid-word, in the rows and over the conversation. The rows' titles are a size
+                under the body's, on one line, so they show more before their «…».
               </li>
               <li>
                 A box opened down over the rows under it took their clicks: a click where the next

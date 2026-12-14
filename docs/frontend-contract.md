@@ -219,7 +219,7 @@ Older platforms without `_pickable` can fall back to `_chat || _default`.
 - An unknown or foreign id answers `404` with code `conversation_not_found`. A failed run stores no assistant turn.
 - A request that fails before the run starts (any `400`, `403`, `404`, `409` or `503` answer) creates no conversation and stores no question, so `genai_conversation: true` on a refused request leaves nothing behind. When the question cannot be stored, the run is cancelled, a conversation the request created is removed, and the call answers `500` with code `internal_error`. A run that fails without streaming (`500`) removes the conversation it just created. A streamed run has already announced its id; it keeps the user turn and no assistant turn, and the user turn's `runState` says so.
 - A run cancelled after its question is stored is the exception to the last two: streamed or not, it keeps the conversation and stores an assistant turn with `stopped: true` (see Stopping a run).
-- The conversation routes (`/api/conversations`) list, read, rename and delete the same conversations. Deleting a conversation also erases the content of the tasks its turns ran as. A new conversation is titled from the first line of its first question (60 characters); until then its `topic` is the default.
+- The conversation routes (`/api/conversations`) list, read, rename and delete the same conversations. Deleting a conversation also erases the content of the tasks its turns ran as. A new conversation is titled from the first line of its first question (at most 120 characters); until then its `topic` is the default.
 
 Shapes:
 

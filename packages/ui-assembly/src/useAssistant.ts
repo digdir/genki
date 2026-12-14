@@ -222,6 +222,8 @@ export interface AssistantOptions {
   projectGoalInAnswers?: boolean | undefined;
   /** The thread on screen changed: its id, or `undefined` for a new one. */
   onThreadChange?: ((id: string | undefined) => void) | undefined;
+  /** The thread to open first where the address names none, as a preview that loads again keeps it. */
+  openThread?: string | undefined;
   /** An answer asked with steps came back with them, or without any. */
   onStepsReported?: ((reported: boolean) => void) | undefined;
   /** The clock, for the year a year field's values run up to; tests give a fixed one. */
@@ -476,6 +478,7 @@ export const useAssistant = ({
   keptDocuments: keptApi,
   projectGoalInAnswers = true,
   onThreadChange,
+  openThread,
   onStepsReported,
   now = () => new Date(),
 }: AssistantOptions) => {
@@ -940,8 +943,8 @@ export const useAssistant = ({
     const timer = setTimeout(() => loadDocuments(documentsShown), documentsApi?.pollMs ?? 3000);
     return () => clearTimeout(timer);
   }, [documentsShown, shownKept, loadDocuments, documentsApi, listFailed]);
-  const [currentId, setCurrentId] = useState<string | undefined>(() =>
-    urlThreads ? threadInAddress() : undefined,
+  const [currentId, setCurrentId] = useState<string | undefined>(
+    () => (urlThreads ? threadInAddress() : undefined) ?? openThread,
   );
   // The thread on screen as the reader last chose it, ahead of the render that shows it.
   const showing = useRef(currentId);
@@ -1931,14 +1934,18 @@ export const useAssistant = ({
 
   const firstQuestion = turns.find((t) => t.question)?.question ?? '';
   const named = ((currentId && threads?.find((t) => t.id === currentId)?.title) || '').trim();
-  const repeatsQuestion = !named || named === firstQuestion.trim().replace(/\s+/g, ' ');
+  const asked = firstQuestion.trim().replace(/\s+/g, ' ');
+  // A name genki cut from the question with «…» is the question too, so it gets its first sentence.
+  const cutName = named.endsWith('…') ? named.slice(0, -1).replace(/\s+/g, ' ').trimEnd() : '';
+  const cutFromQuestion = cutName !== '' && asked.startsWith(cutName);
+  const repeatsQuestion = !named || named === asked || cutFromQuestion;
   // Each thread gives the tab its own title (WCAG 2.4.2), as kunnskapsassistenten's PageTitle.
   const heading =
     view === 'notfound'
       ? t('assembly.threadNotFoundTitle')
       : named || shortTitle(firstQuestion) || t('threads.newThread');
   // The thread's title as the page names it: the tab, and the next look's `h1`.
-  const threadTitle = repeatsQuestion ? shortTitle(heading) : heading;
+  const threadTitle = repeatsQuestion ? shortTitle(cutFromQuestion ? asked : heading) : heading;
   useLayoutEffect(() => {
     if (!threadInUrl) return;
     const name = page === 'settings' ? t('settings.title') : threadTitle;

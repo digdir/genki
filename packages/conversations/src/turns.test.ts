@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryConversationStore } from './store.js';
 import { activeBranch } from './branches.js';
-import { conversationTurns } from './turns.js';
+import { conversationTurns, titleOf } from './turns.js';
 import { userKey } from './routes.js';
 
 const key: Principal = {
@@ -82,6 +83,33 @@ describe('conversation turns for MCP', () => {
         { role: 'assistant', text: 'Svar' },
       ],
     });
+  });
+
+  it('titles a thread with a whole question of up to 120 characters, and cuts a longer one with «…»', () => {
+    const question = 'Hvordan har Digdirs lønnsutgifter utviklet seg fra 2020 til 2024?';
+    expect(titleOf(question)).toBe(question);
+    const long = 'ord '.repeat(40).trim();
+    const title = titleOf(long);
+    expect(title.length).toBeLessThanOrEqual(120);
+    expect(title.endsWith('…')).toBe(true);
+  });
+
+  it('titles a conversation at the length docs/frontend-contract.md promises', () => {
+    const contract = readFileSync(
+      new URL('../../../docs/frontend-contract.md', import.meta.url),
+      'utf8',
+    );
+    const promised = Number(
+      /titled from the first line of its first question \((?:at most )?(\d+) characters\)/.exec(
+        contract,
+      )?.[1],
+    );
+    expect(promised).toBeGreaterThan(0);
+    const whole = 'a'.repeat(promised);
+    expect(titleOf(whole)).toBe(whole);
+    const cut = titleOf(`${whole}b`);
+    expect(cut).toHaveLength(promised);
+    expect(cut.endsWith('…')).toBe(true);
   });
 
   it('stores the question when the conversation cannot be titled from it', async () => {

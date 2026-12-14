@@ -21,9 +21,11 @@ responsibilities:
   - Keep the state the blocks share and link their events
   - Call genki for models, threads, facets, the documents a filter keeps and answers through one interface
   - Keep the documents a reader took out of the filter's selection, and send them with the question as left out
+  - Hand a service's app the draft across a frame of the same origin, and make the framing page's errors its own (app-preview.ts, ADR 0092)
 files:
   - packages/ui-assembly/src/useAssistant.ts
   - packages/ui-assembly/src/Assistant.tsx
+  - packages/ui-assembly/src/app-preview.ts
   - packages/ui-assembly/src/registry.tsx
   - packages/ui-assembly/src/ref-block.tsx
   - packages/ui-assembly/src/block-data.ts

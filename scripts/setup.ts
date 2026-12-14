@@ -163,6 +163,19 @@ const startPostgres = async (root: string) => {
 export const hooksPathArgs = ['config', 'core.hooksPath', '.githooks'];
 export const hooksPathWanted = (current: string | undefined) => !current || current === '.githooks';
 
+export const verifySetting = (args: string[]) =>
+  args.includes('--no-verify') ? 'off' : args.includes('--verify') ? 'on' : undefined;
+
+export const setVerify = (root: string, setting: 'on' | 'off') => {
+  const result = spawnSync('git', ['config', 'genki.verify', setting], { cwd: root });
+  return result.status === 0;
+};
+
+export const verifyMessage = (setting: 'on' | 'off') =>
+  setting === 'off'
+    ? 'Verify is off in this clone: the hooks no longer run npm run verify. CI still checks every pull request.'
+    : 'Verify is on in this clone: the hooks ask for npm run verify before a push.';
+
 export const knowledgeSetupWanted = (root: string) =>
   Boolean(parseEnv(readFileSync(join(root, '.env.local'), 'utf8')).KNOWLEDGE_DATABASE_URL);
 
@@ -171,6 +184,13 @@ const main = async () => {
   const rootFlag = args.indexOf('--root');
   const root = (rootFlag >= 0 ? args[rootFlag + 1] : undefined) ?? repoRoot;
   const skipDocker = args.includes('--skip-docker');
+
+  const verify = verifySetting(args);
+  if (verify) {
+    if (!setVerify(root, verify)) process.exit(1);
+    console.log(verifyMessage(verify));
+    return;
+  }
 
   const problem = nodeProblem(process.versions.node, pinnedNode(root));
   if (problem) console.warn(problem);

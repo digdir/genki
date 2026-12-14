@@ -61,6 +61,9 @@ const dataset = z.strictObject({
   options: z.record(z.string(), z.unknown()).default({}),
 });
 
+/** The dataset fields this version knows; a stored dataset may carry others a later version added. */
+export const catalogDatasetFields: readonly string[] = Object.keys(dataset.shape);
+
 export const knowledgeCatalog = z.strictObject({
   endpoints: z.record(id, endpoint),
   datasets: z.array(dataset),

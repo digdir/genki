@@ -40,12 +40,9 @@ const languageNames: Record<string, string> = {
 
 export const cardSourcesOf = (facts: SourceFactsReport[]): CardSource[] =>
   facts.map((fact) => {
-    const years = (fact.yearField ? (fact.filterValues[fact.yearField] ?? []) : [])
-      .map((v) => v.value)
-      .filter((v) => /^\d{4}$/.test(v))
-      .sort();
-    const from = years[0];
-    const to = years.at(-1);
+    // The span of the whole year facet: filterValues holds only the highest years (#1603).
+    const from = fact.yearSpan?.from;
+    const to = fact.yearSpan?.to;
     const description = fact.description?.trim() ? firstSentence(fact.description) : undefined;
     return {
       id: fact.id,

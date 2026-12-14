@@ -8,7 +8,6 @@ import {
   Label,
   Tag,
   Textarea,
-  Tooltip,
   ValidationMessage,
 } from '@digdir/designsystemet-react';
 import {
@@ -20,6 +19,7 @@ import {
   XMarkIcon,
 } from '@navikt/aksel-icons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Tooltip } from '../tooltip/Tooltip.js';
 import { translator, useT } from './i18n.js';
 import type { AnswerFeedback, AnswerFeedbackStatus, AnswerRating } from './types.js';
 
