@@ -88,7 +88,7 @@ const yearFieldOf = (knowledge: KnowledgePort) => listable(knowledge).find((f) =
 const yearsDescending = (values: FacetValue[]) =>
   values.filter((v) => /^\d{4}$/.test(v.value)).sort((a, b) => Number(b.value) - Number(a.value));
 
-/** Next year in Norwegian time: the newest scan reads no year after it, since a document about 2100 is not new (#1603). */
+/** Next year in Norwegian time: the newest scan reads no later year, as one about 2100 is not new (#1603). */
 const lastScannedYear = (now: Date) =>
   Number(
     new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Oslo', year: 'numeric' }).format(now),
