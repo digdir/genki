@@ -78,7 +78,7 @@ location /preview/ {
 
 location /preview/assets/ {
   include /tmp/genki/headers.conf;
-  add_header Cache-Control "public, max-age=31536000, immutable" always;
+  add_header Cache-Control $genki_asset_cache always;
   try_files $uri =404;
 }
 CONF

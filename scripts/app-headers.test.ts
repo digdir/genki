@@ -156,14 +156,30 @@ describe('the service’s app at /preview/', () => {
     expect(block(preview, '/preview/assets/')).toMatch(includes('headers.conf'));
   });
 
-  it('opens the preview app at any of its addresses, and caches its hashed files for a year', () => {
+  it('opens the preview app at any of its addresses, and caches its hashed files by status', () => {
     const { preview } = configFor('portal');
     expect(block(preview, '/preview/')).toContain('try_files $uri $uri/ /preview/index.html;');
     expect(block(preview, '/preview/')).toContain('add_header Cache-Control "no-cache" always;');
     expect(block(preview, '/preview/assets/')).toContain(
-      'add_header Cache-Control "public, max-age=31536000, immutable" always;',
+      'add_header Cache-Control $genki_asset_cache always;',
     );
     expect(block(preview, '/preview/assets/')).toContain('try_files $uri =404;');
+  });
+
+  it('caches a hashed file for a year only when it is there, so a missing one’s 404 is not kept', () => {
+    const { server, preview } = configFor('portal');
+    const cache = /map \$status \$genki_asset_cache \{([^}]*)\}/.exec(server)?.[1] ?? '';
+    for (const status of ['200', '206', '304'])
+      expect(cache).toContain(`${status} "public, max-age=31536000, immutable";`);
+    expect(cache).toContain('default "no-store";');
+    expect(cache).not.toMatch(/\b404\b/);
+    for (const assets of [block(server, '/assets/'), block(preview, '/preview/assets/')])
+      expect(assets).toContain('add_header Cache-Control $genki_asset_cache always;');
+    expect(server + preview).not.toMatch(/add_header Cache-Control "[^"]*immutable"/);
+  });
+
+  it('redirects to a path on the address the browser used, never to nginx’s own port', () => {
+    expect(configFor('portal').server).toMatch(/server \{[^}]*absolute_redirect off;/);
   });
 
   it.each(['console', 'assistant'])('is no part of the %s, which has no /preview/', (app) => {
