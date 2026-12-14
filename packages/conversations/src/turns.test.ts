@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryConversationStore } from './store.js';
@@ -91,6 +92,24 @@ describe('conversation turns for MCP', () => {
     const title = titleOf(long);
     expect(title.length).toBeLessThanOrEqual(120);
     expect(title.endsWith('…')).toBe(true);
+  });
+
+  it('titles a conversation at the length docs/frontend-contract.md promises', () => {
+    const contract = readFileSync(
+      new URL('../../../docs/frontend-contract.md', import.meta.url),
+      'utf8',
+    );
+    const promised = Number(
+      /titled from the first line of its first question \((?:at most )?(\d+) characters\)/.exec(
+        contract,
+      )?.[1],
+    );
+    expect(promised).toBeGreaterThan(0);
+    const whole = 'a'.repeat(promised);
+    expect(titleOf(whole)).toBe(whole);
+    const cut = titleOf(`${whole}b`);
+    expect(cut).toHaveLength(promised);
+    expect(cut.endsWith('…')).toBe(true);
   });
 
   it('stores the question when the conversation cannot be titled from it', async () => {
