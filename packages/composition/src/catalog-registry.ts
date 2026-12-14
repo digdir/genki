@@ -9,6 +9,7 @@ import {
   residencies,
   type Residency,
 } from '@genai/port-model';
+import { catalogDatasetFields } from '@genai/port-knowledge';
 import { z } from 'zod';
 import {
   appendVersion,
@@ -179,6 +180,16 @@ const registryOnly: Partial<Record<CatalogKind, string[]>> = {
   dataset: ['facets', 'searchScope'],
   model: ['release'],
 };
+
+const knownDatasetFields = new Set([...catalogDatasetFields, ...(registryOnly.dataset ?? [])]);
+
+/**
+ * The fields of a stored dataset that this version does not know. A later version may have
+ * added them while this one still runs during a deploy: this version keeps them in the entry
+ * and through every save, and leaves them out of the catalog it checks and runs.
+ */
+export const unknownDatasetFields = (spec: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(spec).filter(([k]) => !knownDatasetFields.has(k)));
 
 export const datasetSearchScopes = ['tenant', 'all'] as const;
 export type DatasetSearchScope = (typeof datasetSearchScopes)[number];
@@ -494,7 +505,11 @@ export class CatalogRegistry {
       prices: {},
     };
     for (const slot of slots.values()) {
-      const spec = omit(slot.spec, registryOnly[slot.kind] ?? []);
+      const stored =
+        slot.kind === 'dataset' && slot.origin === 'api'
+          ? Object.keys(unknownDatasetFields(slot.spec))
+          : [];
+      const spec = omit(slot.spec, [...(registryOnly[slot.kind] ?? []), ...stored]);
       const group = groupOf[slot.kind];
       if (group === 'prices') {
         out.prices[slot.id] = spec as EffectiveCatalogs['prices'][string];
@@ -837,6 +852,18 @@ export class CatalogRegistry {
       );
       if (errors.length > 0) return { ok: false, errors };
       if (input.kind === 'dataset') {
+        // Only a field the entry already stores may be one this version does not know.
+        const added = Object.keys(unknownDatasetFields(spec)).filter(
+          (field) => !(existing && field in existing.spec),
+        );
+        if (added.length > 0)
+          return {
+            ok: false,
+            errors: added.map((field) => ({
+              path: `spec.${field}`,
+              message: `unknown dataset field ${field}`,
+            })),
+          };
         const problem = this.#nameGeneration(spec, existing?.spec, input.movedBySwitch === true);
         if (problem) return { ok: false, errors: [problem] };
       }
