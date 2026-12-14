@@ -17,6 +17,7 @@ const collection: SourceFactsReport = {
   inScope: true,
   documents: 4512,
   yearField: 'year',
+  yearSpan: { from: '2006', to: '2026' },
   newest: [],
   filterValues: {
     year: [
