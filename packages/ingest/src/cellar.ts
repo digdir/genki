@@ -750,12 +750,10 @@ const listWorks = async (
       await http.sleep(cellarBackoffMs * 2 ** again);
       counts.push(await ask());
     }
-    const nearest = counts
-      .filter(Number.isFinite)
-      .sort((a, b) => Math.abs(a - read) - Math.abs(b - read))[0];
+    const gap = Math.min(...counts.filter(Number.isFinite).map((c) => Math.abs(c - read)));
     const outcome = counts.includes(read)
       ? 'matched'
-      : nearest !== undefined && Math.abs(nearest - read) <= Math.ceil(nearest * cellarCountGap)
+      : counts.some((c) => Math.abs(c - read) === gap && gap <= Math.ceil(c * cellarCountGap))
         ? 'in_cap'
         : 'failed';
     progress?.counted?.({ query: nameOf(query), rows: read, counts, outcome });

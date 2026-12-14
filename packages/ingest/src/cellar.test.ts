@@ -575,15 +575,10 @@ describe('the cellar listing', () => {
   });
 
   it('a new consolidated version replaces its act in place and an unchanged act keeps its vectors', async () => {
-    // Two rows of each, so a page two short is a gap over the cap (issue 1630).
     const amended: FakeWork = {
       ...aiAct,
-      subjects: ['3030', '5181'],
-      consolidations: [{ celex: '02024R1689-20250802' }, { celex: '02024R1689-20250901' }],
-      amendments: [
-        { by: '32025R0001', eif: ['2025-08-02'] },
-        { by: '32025R0002', eif: ['2025-09-01'] },
-      ],
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
     };
     const first = await listAll({ works: [amended, beefDecision] });
     const records = first.listed.map((d) => owned(d));
@@ -723,15 +718,10 @@ describe('the cellar listing', () => {
   });
 
   it('every cellar record carries the reader version in its listing, never in its fields', async () => {
-    // Two rows of each, so a page two short is a gap over the cap (issue 1630).
     const amended: FakeWork = {
       ...aiAct,
-      subjects: ['3030', '5181'],
-      consolidations: [{ celex: '02024R1689-20250802' }, { celex: '02024R1689-20250901' }],
-      amendments: [
-        { by: '32025R0001', eif: ['2025-08-02'] },
-        { by: '32025R0002', eif: ['2025-09-01'] },
-      ],
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
     };
     const { listed, complete } = await listAll({ works: [amended, beefDecision] });
     expect(listed.length).toBe(3);
@@ -1223,6 +1213,31 @@ describe('a cellar listing whose counts move (issue 1630)', () => {
     expect(plan.counts).toMatchObject({ new: 0, changed: 0, deleted: 0 });
   });
 
+  it('passes a gap within the cap of either count tied for nearest', async () => {
+    // 1,002 rows, counts of 1,000 and 1,004 in turn: both 2 off, over 1,000's cap of 1, within 1,004's of 2.
+    const works: FakeWork[] = Array.from({ length: 1002 }, (_, i) => ({
+      celex: `32020R${String(i).padStart(4, '0')}`,
+      slice: 'REG',
+      title: `Regulation ${i}`,
+      date: '2020-01-01',
+    }));
+    const run = await counting(
+      {
+        works,
+        counts: (name, asked) =>
+          name === 'works:REG:rows' ? (asked % 2 === 0 ? 1000 : 1004) : undefined,
+      },
+      5000,
+    );
+    expect(run.error).toBeUndefined();
+    expect(checkOf(run, 'cellar:works:REG')).toEqual({
+      query: 'cellar:works:REG',
+      rows: 1002,
+      counts: [1000, 1004, 1000, 1004],
+      outcome: 'in_cap',
+    });
+  });
+
   it('a gap counts in either direction', async () => {
     // Two rows and a count of 1: more rows than counted, within the cap of 1.
     const more = await counting({
@@ -1388,8 +1403,9 @@ describe('a resumed cellar listing (issue 1416)', () => {
     const progress = memoryListingProgress();
     await attempt(progress, {}, stoppedMidSubjects);
     const second = await attempt(progress, {
-      short: (q, offset) => (q === 'subjects:REG' && offset === 2 ? 2 : 0),
+      counts: (name) => (name === 'subjects:REG:rows' ? 7 : undefined),
     });
+    expect(second.sent.some((s) => subjectsPage(s.query, 0))).toBe(false);
     expect(second.error?.name).toBe('CellarListingIncomplete');
     expect(keptPart(progress, 'cellar:subjects:REG')).toBeUndefined();
     // Parts that passed their checks keep their pages for the next attempt.
