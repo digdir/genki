@@ -190,6 +190,19 @@ describe('the button that folds a panel', () => {
     expect(row(primary())).toEqual(['Tråder', 'Skjul']);
     expect(row(secondary())[0]).toBe('');
   });
+
+  it("closes the panel toggle's tooltip when the window loses focus", () => {
+    draw();
+    act(() => button('Skjul tråder og filter').focus());
+    const tooltip = document.querySelector<HTMLElement>('.ds-tooltip');
+    expect(tooltip?.textContent).toBe('Skjul tråder og filter');
+    expect(tooltip?.matches(':popover-open')).toBe(true);
+    // The page around a frame takes the focus: the frame's window, not its button, hears it.
+    act(() => {
+      window.dispatchEvent(new FocusEvent('blur'));
+    });
+    expect(tooltip?.matches(':popover-open')).toBe(false);
+  });
 });
 
 describe('the edge between a panel and the main column', () => {

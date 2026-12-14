@@ -14,6 +14,7 @@ import {
   fromTemplate,
   placeIn,
   turnOff,
+  Tooltip,
   turnOn,
   withSetting,
   type AssistantLayout,
@@ -41,6 +42,12 @@ import { useUserMemory, type MemoryApi, type MemoryView } from './memory.js';
 import type { AssistantProfile, FieldSpec } from './profile.js';
 import { browserStorage, type AssistantStorage } from './storage.js';
 import { useAssistant, type AssistantFeedback } from './useAssistant.js';
+
+// The blocks' tooltip as it is, watched to see which of the assistant's own tooltips use it.
+vi.mock('@genai/ui-blocks', async (importOriginal) => {
+  const blocks = await importOriginal<typeof import('@genai/ui-blocks')>();
+  return { ...blocks, Tooltip: vi.fn(blocks.Tooltip) };
+});
 
 // A fake genki: two variants of nothing, one service with a collection that has filter fields,
 // one stored thread, and an answer that cites one excerpt and reports two steps.
@@ -1395,6 +1402,27 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Vis tråder og filter']);
+  });
+
+  it("closes the folded panel's «Ny tråd» tooltip when the window loses focus", async () => {
+    drawNext();
+    await opened();
+    fireEvent.click(screen.getByRole('button', { name: 'Skjul tråder og filter' }));
+    const rail = document.querySelector<HTMLElement>('.uib-shell-rail');
+    act(() =>
+      within(rail as HTMLElement)
+        .getByRole('link', { name: 'Ny tråd' })
+        .focus(),
+    );
+    const tooltip = document.querySelector<HTMLElement>('.ds-tooltip');
+    expect(tooltip?.textContent).toBe('Ny tråd');
+    expect(tooltip?.matches(':popover-open')).toBe(true);
+    act(() => {
+      window.dispatchEvent(new FocusEvent('blur'));
+    });
+    expect(tooltip?.matches(':popover-open')).toBe(false);
+    // The shell's toggle holds the window too, so only this tells Designsystemet's own apart.
+    expect(vi.mocked(Tooltip).mock.calls.some(([props]) => props.content === 'Ny tråd')).toBe(true);
   });
 
   it('starts a new thread from «Ny tråd» on the folded threads’ panel', async () => {

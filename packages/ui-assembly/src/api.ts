@@ -678,7 +678,7 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
 
 const maxThreadTitle = 120;
 
-/** A new thread's name, as genki makes it: the first line, its spaces as one, at most 120 characters. */
+/** A new thread's name: the first line, its spaces as one (genki's titleOf keeps them), at most 120 characters. */
 const threadTitle = (question: string) => {
   const line = [...(question.trim().split('\n')[0] ?? '').replace(/\s+/g, ' ').trim()];
   if (line.length <= maxThreadTitle) return line.join('');

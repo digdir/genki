@@ -137,7 +137,7 @@ const sourcesTool = {
   inlineSize: '100%',
 } as CSSProperties;
 
-// The next look's filter beside the threads: 280 wide, a field's ticks in one column.
+// The next look's filter beside the threads: 312 wide, down to 280, a field's ticks in one column.
 const oneColumnTicks = {
   '--genai-filter-checkboxes-columns': '1',
   inlineSize: '100%',
