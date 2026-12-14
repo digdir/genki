@@ -16,14 +16,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   agentHooksOff,
   bashDecision,
+  bashHook,
   type HookInput,
   isPushCommand,
   parsePushedRefs,
   prePushDecision,
   pushedState,
+  pushHook,
   stopDecision,
   stopFromInput,
+  stopHook,
   treeState,
+  verifyOff,
   verifyRun,
 } from './agent-hook.ts';
 import { hooksPathArgs, hooksPathWanted, repoRoot } from './setup.ts';
@@ -441,6 +445,50 @@ describe('the pre-push hook', () => {
     it('falls back to the node on PATH when mise is missing', () => {
       expect(runHook(false, '')).toContain('plain node: scripts/agent-hook.ts pre-push origin url');
     });
+  });
+});
+
+describe('the genki.verify setting', () => {
+  const staleLane = (setting?: string) => {
+    const dir = laneRepo();
+    put(dir, 'apps/api/src/a.ts', 'export const a = 2;\n');
+    commit(dir, 'code');
+    put(dir, 'apps/api/src/a.ts', 'export const a = 3;\n');
+    if (setting) sh(dir, 'config', 'genki.verify', setting);
+    return dir;
+  };
+  const lanePush = (dir: string) => [
+    { localRef: 'refs/heads/lane', localSha: sh(dir, 'rev-parse', 'HEAD') },
+  ];
+
+  it('verify is on when genki.verify is unset', () => {
+    const dir = staleLane();
+    expect(verifyOff(dir)).toBe(false);
+    expect(stopHook(dir, {}).code).toBe(2);
+    expect(bashHook(dir, 'git push').code).toBe(2);
+  });
+
+  it('verify stays on for any value other than off', () => {
+    expect(verifyOff(staleLane('on'))).toBe(false);
+    expect(verifyOff(staleLane('false'))).toBe(false);
+  });
+
+  it('with genki.verify off the stop hook lets a stale tree end the turn', () => {
+    expect(stopHook(staleLane('off'), { stop_hook_active: true })).toEqual({ code: 0 });
+    expect(stopHook(staleLane('off'), {})).toEqual({ code: 0 });
+  });
+
+  it('with genki.verify off a git push command is allowed', () => {
+    const dir = staleLane('off');
+    expect(bashHook(dir, 'git push')).toEqual({ code: 0 });
+    expect(bashHook(dir, 'gh pr create --fill')).toEqual({ code: 0 });
+  });
+
+  it('with genki.verify off the pre-push hook pushes without a stamp', () => {
+    const dir = staleLane('off');
+    expect(pushHook(dir, lanePush(dir))).toBe('allow');
+    sh(dir, 'config', '--unset', 'genki.verify');
+    expect(pushHook(dir, lanePush(dir))).toBe('dirty');
   });
 });
 

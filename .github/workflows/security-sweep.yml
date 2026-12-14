@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       - id: start
         name: Refuse to spend anything without a key to seal the findings to and a private store
         shell: bash
@@ -62,7 +62,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_REVIEW_SUBSCRIPTION_ID }}
       - id: pass_tenancy
         continue-on-error: true
-        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -91,7 +91,7 @@ jobs:
       - id: pass_tenancy_retry
         if: steps.pass_tenancy.outcome == 'failure'
         continue-on-error: true
-        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -108,7 +108,7 @@ jobs:
         run: mv "$EXECUTION" "$RUNNER_TEMP/sweep-tenancy-retry.json" 2>/dev/null || true
       - id: pass_rights
         continue-on-error: true
-        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -137,7 +137,7 @@ jobs:
       - id: pass_rights_retry
         if: steps.pass_rights.outcome == 'failure'
         continue-on-error: true
-        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -154,7 +154,7 @@ jobs:
         run: mv "$EXECUTION" "$RUNNER_TEMP/sweep-rights-retry.json" 2>/dev/null || true
       - id: pass_secrets
         continue-on-error: true
-        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -177,7 +177,7 @@ jobs:
       - id: pass_secrets_retry
         if: steps.pass_secrets.outcome == 'failure'
         continue-on-error: true
-        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -200,7 +200,7 @@ jobs:
       - id: coordinate
         if: ${{ !cancelled() && steps.merge.outputs.count != '' && steps.merge.outputs.count != '0' }}
         continue-on-error: true
-        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:

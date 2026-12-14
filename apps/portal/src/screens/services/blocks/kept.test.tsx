@@ -6,7 +6,8 @@ import { sseOf } from '../../../data/playground';
 import { mockFetch } from '../../../mock';
 import { go, renderAt } from '../../../test-utils';
 import { gate, result } from './draft.test-utils';
-import { keptOutOfSightMs } from './TryViewKeeper';
+import { drawPreviewFrames } from './frame.test-utils';
+import { keptOutOfSightMs, moveInto } from './TryViewKeeper';
 
 const wide = 1440;
 beforeEach(() => {
@@ -141,36 +142,6 @@ const resizeTo = (width: number) =>
     window.dispatchEvent(new Event('resize'));
   });
 
-/** As in a browser, an element put into the page again has lost where it was scrolled to. */
-const forgetScrollOnMove = () => {
-  const append = Element.prototype.append;
-  const appendChild = Node.prototype.appendChild;
-  const insertBefore = Node.prototype.insertBefore;
-  const forget = (node: unknown) => {
-    if (node instanceof Element)
-      for (const element of [node, ...node.querySelectorAll('*')]) element.scrollTop = 0;
-  };
-  Element.prototype.append = function (this: Element, ...nodes: (Node | string)[]) {
-    append.apply(this, nodes);
-    nodes.forEach(forget);
-  };
-  Node.prototype.appendChild = function <T extends Node>(this: Node, node: T) {
-    appendChild.call(this, node);
-    forget(node);
-    return node;
-  };
-  Node.prototype.insertBefore = function <T extends Node>(this: Node, node: T, child: Node | null) {
-    insertBefore.call(this, node, child);
-    forget(node);
-    return node;
-  };
-  return () => {
-    Element.prototype.append = append;
-    Node.prototype.appendChild = appendChild;
-    Node.prototype.insertBefore = insertBefore;
-  };
-};
-
 /** The answer on its way, and its thread, are on screen, and come in full once the run goes on. */
 const stillComing = async ({ release, stopped }: Awaited<ReturnType<typeof askHeld>>) => {
   await waitFor(() => expect(questionOnScreen()).toBeTruthy());
@@ -180,7 +151,9 @@ const stillComing = async ({ release, stopped }: Awaited<ReturnType<typeof askHe
   expect(stopped).toEqual([]);
 };
 
-describe('the try view drawn again', () => {
+describe('the try view drawn again, in a browser that moves a frame with its page', () => {
+  drawPreviewFrames('kept');
+
   it('keeps the answer coming, and its thread on screen, while the preview is shown larger and smaller', async () => {
     const run = await askHeld();
     await click(screen.getByRole('button', { name: 'Vis større' }));
@@ -264,24 +237,6 @@ describe('the try view drawn again', () => {
     expect(questionOnScreen()).toBeTruthy();
   });
 
-  it('keeps where the reader had scrolled the thread to when the preview is shown larger', async () => {
-    await openTry(streamed({ [question]: [delta('Ja.'), result('Ja.'), finished] }).fetch);
-    await ask(question);
-    await waitFor(() => expect(answerText()).toBe('Ja.'));
-    // The shell's main column is what scrolls in the assistant.
-    const scroller = () => frame()?.querySelector('.uib-shell-main');
-    expect(scroller()).toBeTruthy();
-    if (scroller()) (scroller() as Element).scrollTop = 300;
-    const remember = forgetScrollOnMove();
-    try {
-      await click(screen.getByRole('button', { name: 'Vis større' }));
-      await screen.findByRole('button', { name: 'Vis mindre' });
-      expect(scroller()?.scrollTop).toBe(300);
-    } finally {
-      remember();
-    }
-  });
-
   it('starts the conversation again on «Start samtalen på nytt», on a new thread, and stops the answer on its way', async () => {
     const { stopped } = await askHeld();
     await click(screen.getByRole('button', { name: 'Start samtalen på nytt' }));
@@ -289,5 +244,66 @@ describe('the try view drawn again', () => {
     await screen.findByRole('textbox', { name: questionField });
     expect(questionOnScreen()).toBeNull();
     expect(answerText()).toBe('');
+  });
+});
+
+describe('the try view drawn again, in a browser that loads a moved frame again', () => {
+  drawPreviewFrames('loaded again');
+
+  it('keeps the thread on screen when the preview is shown larger, with the question of the answer it stopped', async () => {
+    const { stopped } = await askHeld();
+    await click(screen.getByRole('button', { name: 'Vis større' }));
+    await screen.findByRole('button', { name: 'Vis mindre' });
+    await waitFor(() => expect(questionOnScreen()).toBeTruthy());
+    expect(stopped).toEqual([question]);
+    await click(screen.getByRole('button', { name: 'Vis mindre' }));
+    await waitFor(() => expect(questionOnScreen()).toBeTruthy());
+  });
+
+  it('opens a new thread in the frame after «Start samtalen på nytt», not the one it had', async () => {
+    await openTry(streamed({ [question]: [delta('Ja.'), result('Ja.'), finished] }).fetch);
+    await ask(question);
+    await waitFor(() => expect(answerText()).toBe('Ja.'));
+    await click(screen.getByRole('button', { name: 'Start samtalen på nytt' }));
+    await screen.findByRole('textbox', { name: questionField });
+    await click(screen.getByRole('button', { name: 'Vis større' }));
+    await screen.findByRole('button', { name: 'Vis mindre' });
+    await screen.findByRole('textbox', { name: questionField });
+    expect(questionOnScreen()).toBeNull();
+  });
+});
+
+describe('moving the kept frame', () => {
+  it('moves it with its page where the browser can, and puts it in the old way where it cannot', () => {
+    const from = document.createElement('div');
+    const to = document.createElement('div');
+    document.body.append(from, to);
+    const frame = document.createElement('iframe');
+    from.append(frame);
+    const kept = vi.fn(function (this: Element, node: Node) {
+      this.insertBefore(node, null);
+    });
+    const own = Element.prototype.moveBefore;
+    Element.prototype.moveBefore = kept;
+    try {
+      moveInto(to, frame);
+      expect(kept).toHaveBeenCalledWith(frame, null);
+      expect(frame.parentNode).toBe(to);
+      // A frame not yet in the page cannot be moved with its page, only put in.
+      const fresh = document.createElement('iframe');
+      moveInto(from, fresh);
+      expect(kept).toHaveBeenCalledTimes(1);
+      expect(fresh.parentNode).toBe(from);
+      Element.prototype.moveBefore = () => {
+        throw new DOMException('Not in the same document', 'HierarchyRequestError');
+      };
+      moveInto(from, frame);
+      expect(frame.parentNode).toBe(from);
+    } finally {
+      if (own) Element.prototype.moveBefore = own;
+      else Reflect.deleteProperty(Element.prototype, 'moveBefore');
+      from.remove();
+      to.remove();
+    }
   });
 });

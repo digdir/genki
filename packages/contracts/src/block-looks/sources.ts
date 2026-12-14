@@ -56,7 +56,7 @@ export const sourcesLook = {
     '--genai-sources-ex-meta-line-height': { type: 'lineHeight', default: 'line-height.body-xs' },
     '--genai-sources-ex-nav-background': {
       type: 'surfaceColor',
-      default: 'color.background-default',
+      default: 'color.neutral.surface-default',
     },
     '--genai-sources-ex-nav-border-color': { type: 'borderColor', default: 'color.border-subtle' },
     '--genai-sources-ex-nav-border-width': { type: 'borderWidth', default: 'border-width.default' },
