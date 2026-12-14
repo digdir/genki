@@ -5,9 +5,11 @@ import {
   KnowledgeError,
   KnowledgeRouter,
   type DatasetConfig,
+  type DocumentsRequest,
   type FilterValue,
   type IndexDocument,
   type KnowledgeAdapter,
+  type KnowledgeConnection,
 } from '@genai/port-knowledge';
 import { memoryEngine } from '@genai/port-knowledge/testing';
 import { createRestAdapter, remoteFileOriginsFrom, type RestAdapterOptions } from './index.js';
@@ -33,8 +35,11 @@ const facetCorpus: Corpus = [
   report('e2', 'Evaluering', 2024),
 ];
 
-const engineWith = async (corpus: Corpus) => {
-  const { adapter, writer } = memoryEngine();
+/** How the index lists documents: with a query, without one, or not at all. */
+type Listing = 'query' | 'pages' | 'none';
+
+const engineWith = async (corpus: Corpus, listing: Listing = 'query') => {
+  const { adapter, writer } = memoryEngine({ documentQuery: listing === 'query' });
   const store = writer.connect({ engine: 'memory' } as never, {
     signal: new AbortController().signal,
   });
@@ -42,7 +47,8 @@ const engineWith = async (corpus: Corpus) => {
   await store.prepare(dataset, 'g1');
   for (const doc of corpus === 'unavailable' ? [] : corpus) await store.store(dataset, 'g1', doc);
   await store.promote(dataset, 'g1');
-  const reads: { op: string; filters?: Record<string, FilterValue> }[] = [];
+  const reads: { op: string; filters?: Record<string, FilterValue>; request?: DocumentsRequest }[] =
+    [];
   const recorded: KnowledgeAdapter = {
     ...(adapter as KnowledgeAdapter),
     connect: (endpoint) => {
@@ -51,8 +57,18 @@ const engineWith = async (corpus: Corpus) => {
         if (corpus === 'unavailable')
           throw new KnowledgeError('unavailable', 'Not Ready or Lagging');
       };
+      const listed: Pick<KnowledgeConnection, 'documents'> = {
+        documents: async (d, request, signal) => {
+          reads.push({ op: 'documents', filters: request.filters ?? {}, request });
+          down();
+          if (!inner.documents) throw new Error('the memory engine lists documents');
+          return inner.documents(d, request, signal);
+        },
+      };
+      const unlisted = { ...inner };
+      delete unlisted.documents;
       return {
-        ...inner,
+        ...(listing === 'none' ? unlisted : { ...inner, ...listed }),
         search: async (d, requests, signal) => {
           reads.push(...requests.map((r) => ({ op: 'search', filters: r.filters ?? {} })));
           down();
@@ -63,20 +79,18 @@ const engineWith = async (corpus: Corpus) => {
           down();
           return inner.facets(d, fields, filters, signal);
         },
-        documents: async (d, request, signal) => {
-          reads.push({ op: 'documents', filters: request.filters ?? {} });
-          down();
-          if (!inner.documents) throw new Error('the memory engine lists documents');
-          return inner.documents(d, request, signal);
-        },
       };
     },
   };
   return { adapter: recorded, reads };
 };
 
-const setup = async (corpus: Corpus = facetCorpus, extra: Partial<RestAdapterOptions> = {}) => {
-  const engine = await engineWith(corpus);
+const setup = async (
+  corpus: Corpus = facetCorpus,
+  extra: Partial<RestAdapterOptions> = {},
+  listing: Listing = 'query',
+) => {
+  const engine = await engineWith(corpus, listing);
   const knowledge = new KnowledgeRouter({
     catalog: {
       endpoints: { lokal: { engine: 'memory' } },
@@ -124,6 +138,55 @@ const get = (app: Awaited<ReturnType<typeof setup>>['app'], path: string, who = 
 
 const facets = (query: Record<string, string>) =>
   `/api/facets?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': 'kudos', ...query }).toString()}`;
+
+const documents = (query: Record<string, string> = {}) =>
+  `/api/documents?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': 'kudos', ...query }).toString()}`;
+
+const listedDocument = (
+  id: string,
+  title: string,
+  fields: Record<string, unknown>,
+  url?: string,
+): IndexDocument => ({
+  id,
+  title,
+  ...(url ? { url } : {}),
+  fields,
+  chunks: [{ id: `${id}-0`, position: 0, text: title }],
+  phrases: [],
+});
+
+const documentCorpus: Corpus = [
+  listedDocument(
+    'd1',
+    'Tildelingsbrev 2025',
+    {
+      type: 'Tildelingsbrev',
+      concerned_years: 2025,
+      orgs_short: ['DIGDIR'],
+      internal_rank: 7,
+      internal_note: 'Unntatt offentlighet',
+    },
+    'https://kudos.example/d1',
+  ),
+  listedDocument('d2', 'Evaluering av tilskudd', {
+    type: 'Evaluering',
+    concerned_years: 2024,
+    orgs_short: ['NAV'],
+  }),
+  listedDocument('d3', 'Årsrapport', {
+    type: 'Årsrapport',
+    concerned_years: 2024,
+    orgs_short: ['Skatteetaten'],
+  }),
+];
+
+type DocumentsPage = {
+  documents: { id: string; title?: string; url?: string; fields: Record<string, unknown> }[];
+  total?: number;
+  limit: number;
+  offset: number;
+};
 
 describe('datasets', () => {
   it('lists only the datasets the caller can see, in headless-rag shape', async () => {
@@ -220,6 +283,7 @@ describe('datasets', () => {
       '/api/datasets',
       '/api/datasets/digdir/kudos',
       facets({ fields: 'type' }),
+      documents(),
     ]) {
       const res = await get(app, path, '');
       expect(res.status).toBe(401);
@@ -376,6 +440,260 @@ describe('facets', () => {
 
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ error: 'Facets are unavailable for this dataset.' });
+  });
+});
+
+describe('documents', () => {
+  it('lists a page of the documents of a dataset with id, title, url, their declared filter fields and the total', async () => {
+    const { app } = await setup(documentCorpus);
+
+    const res = await get(app, documents());
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      documents: [
+        {
+          id: 'd1',
+          title: 'Tildelingsbrev 2025',
+          url: 'https://kudos.example/d1',
+          fields: { type: 'Tildelingsbrev', concerned_years: 2025, orgs_short: ['DIGDIR'] },
+        },
+        {
+          id: 'd2',
+          title: 'Evaluering av tilskudd',
+          fields: { type: 'Evaluering', concerned_years: 2024, orgs_short: ['NAV'] },
+        },
+        {
+          id: 'd3',
+          title: 'Årsrapport',
+          fields: { type: 'Årsrapport', concerned_years: 2024, orgs_short: ['Skatteetaten'] },
+        },
+      ],
+      total: 3,
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it('never returns a stored field the dataset does not declare as a filter', async () => {
+    const { app } = await setup(documentCorpus);
+
+    const text = await (await get(app, documents())).text();
+
+    expect(text).not.toContain('internal_rank');
+    expect(text).not.toContain('total_chunks');
+  });
+
+  it('narrows the list by the filter, in the format /api/facets takes', async () => {
+    const { app, server } = await setup(documentCorpus);
+    const filter = JSON.stringify({
+      fields: [{ field: 'type', 'selected-options': ['Evaluering', 'Årsrapport'] }],
+    });
+
+    const body = (await (await get(app, documents({ filter }))).json()) as DocumentsPage;
+
+    expect(body.documents.map((d) => d.id)).toEqual(['d2', 'd3']);
+    expect(body.total).toBe(2);
+    expect(server.seen).toEqual([
+      expect.objectContaining({ op: 'documents', filters: { type: ['Evaluering', 'Årsrapport'] } }),
+    ]);
+  });
+
+  it('keeps the documents whose title or organisation holds q, ignoring case, within the filter', async () => {
+    const { app, server } = await setup(documentCorpus);
+    const filter = JSON.stringify({
+      fields: [{ field: 'concerned_years', 'value-type': 'integer', 'selected-options': [2024] }],
+    });
+
+    const byTitle = (await (
+      await get(app, documents({ q: '  årsRAPP ' }))
+    ).json()) as DocumentsPage;
+    const byOrganisation = (await (
+      await get(app, documents({ q: 'nav', filter }))
+    ).json()) as DocumentsPage;
+    const outsideFilter = (await (
+      await get(app, documents({ q: 'digdir', filter }))
+    ).json()) as DocumentsPage;
+
+    expect(byTitle.documents.map((d) => d.id)).toEqual(['d3']);
+    expect(byOrganisation.documents.map((d) => d.id)).toEqual(['d2']);
+    expect(outsideFilter).toMatchObject({ documents: [], total: 0 });
+    expect(server.seen.map((r) => r.request?.query)).toEqual(['årsRAPP', 'nav', 'digdir']);
+  });
+
+  it('searches q only in the title and the declared filter fields, never in a stored field the dataset does not declare', async () => {
+    const { app } = await setup(documentCorpus);
+
+    const hidden = (await (await get(app, documents({ q: 'unntatt' }))).json()) as DocumentsPage;
+    const declared = (await (
+      await get(app, documents({ q: 'tildelingsbrev' }))
+    ).json()) as DocumentsPage;
+
+    expect(hidden).toMatchObject({ documents: [], total: 0 });
+    expect(declared.documents.map((d) => d.id)).toEqual(['d1']);
+  });
+
+  it('pages with limit and an offset that is a multiple of it, and counts every match in the total', async () => {
+    const { app, server } = await setup(documentCorpus);
+
+    const body = (await (
+      await get(app, documents({ limit: '2', offset: '2' }))
+    ).json()) as DocumentsPage;
+
+    expect(body).toMatchObject({ documents: [{ id: 'd3' }], total: 3, limit: 2, offset: 2 });
+    expect(server.seen[0]?.request).toMatchObject({ limit: 2, offset: 2 });
+  });
+
+  it('takes a limit of 1 to 100', async () => {
+    const { app, server } = await setup(documentCorpus);
+
+    const low = await get(app, documents({ limit: '1' }));
+    const high = await get(app, documents({ limit: '100' }));
+
+    expect([low.status, high.status]).toEqual([200, 200]);
+    expect(server.seen.map((r) => r.request?.limit)).toEqual([1, 100]);
+  });
+
+  it('takes an offset of at most 100000, as the dataset document list for people does', async () => {
+    const { app, server } = await setup(documentCorpus);
+
+    const deepest = await get(app, documents({ offset: '100000' }));
+
+    expect(deepest.status).toBe(200);
+    expect(server.seen[0]?.request).toMatchObject({ offset: 100_000 });
+  });
+
+  it.each([
+    [{ limit: '0' }, 'limit must be an integer from 1 to 100.'],
+    [{ limit: '101' }, 'limit must be an integer from 1 to 100.'],
+    [{ limit: '-1' }, 'limit must be an integer from 1 to 100.'],
+    [{ limit: '1.5' }, 'limit must be an integer from 1 to 100.'],
+    [{ limit: 'ten' }, 'limit must be an integer from 1 to 100.'],
+    [{ offset: '-1' }, 'offset must be an integer from 0 to 100000.'],
+    [{ offset: '2.5' }, 'offset must be an integer from 0 to 100000.'],
+    [{ offset: '1e3' }, 'offset must be an integer from 0 to 100000.'],
+    [{ offset: '100050' }, 'offset must be an integer from 0 to 100000.'],
+    [{ offset: '30' }, 'offset must be a multiple of limit.'],
+    [{ limit: '20', offset: '50' }, 'offset must be a multiple of limit.'],
+    [{ q: 'x'.repeat(201) }, 'Request validation failed'],
+    [{ q: ` ${'x'.repeat(200)}` }, 'Request validation failed'],
+    [{ filter: '{' }, 'filter must be JSON.'],
+    [
+      { filter: JSON.stringify({ fields: [{ field: 'type', 'selected-options': ['a`b'] }] }) },
+      'Invalid filter: Filter options cannot contain a backtick, a backslash or a control character.',
+    ],
+  ])('refuses %j before searching', async (query, error) => {
+    const { app, server } = await setup(documentCorpus);
+
+    const res = await get(app, documents(query));
+
+    expect(res.status).toBe(400);
+    expect(res.headers.get('content-type')).toContain('application/problem+json');
+    expect(await res.json()).toMatchObject({ error, code: 'invalid_request' });
+    expect(server.seen).toHaveLength(0);
+  });
+
+  it('refuses missing tenant and dataset-config-key as a request validation failure', async () => {
+    const { app } = await setup(documentCorpus);
+
+    const res = await get(app, '/api/documents');
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      code: 'invalid_request',
+      details: {
+        humanized: {
+          tenant: ['missing required key'],
+          'dataset-config-key': ['missing required key'],
+        },
+      },
+    });
+  });
+
+  it('refuses a filter on a field the dataset does not declare, before searching', async () => {
+    const { app, server } = await setup(documentCorpus);
+    const filter = JSON.stringify({
+      fields: [{ field: 'internal_rank', 'selected-options': ['7'] }],
+    });
+
+    const res = await get(app, documents({ filter }));
+
+    expect(res.status).toBe(400);
+    expect(server.seen).toHaveLength(0);
+  });
+
+  it('refuses a dataset the caller cannot see, or one that does not exist, with the same answer as /api/facets', async () => {
+    const { app, server } = await setup(documentCorpus);
+
+    const hidden = await get(app, documents({ tenant: 'nav', 'dataset-config-key': 'internal' }));
+    const unknown = await get(app, documents({ 'dataset-config-key': 'nope' }));
+    const facetsHidden = await get(
+      app,
+      facets({ tenant: 'nav', 'dataset-config-key': 'internal', fields: 'type' }),
+    );
+
+    const expected = await facetsHidden.json();
+    for (const res of [hidden, unknown]) {
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual(expected);
+    }
+    expect(server.seen).toHaveLength(0);
+  });
+
+  it('lists the documents of a dataset shared only with the caller’s own organisation, and refuses it to another', async () => {
+    const { app, server } = await setup(documentCorpus);
+    const internal = documents({ tenant: 'nav', 'dataset-config-key': 'internal' });
+
+    const own = await get(app, internal, 'ola');
+    const other = await get(app, internal, 'kari');
+
+    expect(own.status).toBe(200);
+    expect(other.status).toBe(403);
+    expect(server.seen).toHaveLength(1);
+  });
+
+  it('refuses a dataset the caller may not read, though it is shared with its organisation', async () => {
+    const { app, server } = await setup(documentCorpus, { mayRead: () => false });
+
+    const res = await get(app, documents());
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'dataset_not_authorized' });
+    expect(server.seen).toHaveLength(0);
+  });
+
+  it('answers 501 when the dataset cannot list its documents', async () => {
+    const { app, server } = await setup(documentCorpus, {}, 'none');
+
+    const res = await get(app, documents());
+
+    expect(res.status).toBe(501);
+    expect(res.headers.get('content-type')).toContain('application/problem+json');
+    expect(await res.json()).toMatchObject({ code: 'documents_not_supported' });
+    expect(server.seen).toHaveLength(0);
+  });
+
+  it('answers 501 to q when the dataset cannot search its documents, and still lists them without it', async () => {
+    const { app } = await setup(documentCorpus, {}, 'pages');
+
+    const searched = await get(app, documents({ q: 'nav' }));
+    const listed = await get(app, documents());
+
+    expect(searched.status).toBe(501);
+    expect(await searched.json()).toMatchObject({ code: 'documents_not_supported' });
+    expect(listed.status).toBe(200);
+  });
+
+  it('answers 502 when the search index cannot answer', async () => {
+    const { app } = await setup('unavailable');
+
+    const res = await get(app, documents());
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({
+      error: 'Documents are unavailable for this dataset.',
+      code: 'documents_unavailable',
+    });
   });
 });
 

@@ -226,6 +226,14 @@ export const apirefArea = {
     'ds-facets.p.tenant': 'Eieren av dokumentsamlingen',
     'ds-facets.p.dataset-config-key': 'Navnet på dokumentsamlingen',
     'ds-facets.p.fields': 'Felter, skilt med komma',
+    'ds-documents.summary': 'List dokumentene et filter gir',
+    'ds-documents.desc':
+      'Én side av dokumentene i dokumentsamlingen som filteret tar med, med tittel, filterfelter og antallet i alt.',
+    'ds-documents.p.filter': 'Filteret, som JSON i samme form som filters når du spør',
+    'ds-documents.p.q':
+      'Tekst som tittelen eller et filterfelt utenom dokument-id-en, som virksomheten, skal inneholde',
+    'ds-documents.p.limit': 'Hvor mange dokumenter på siden, fra 1 til 100',
+    'ds-documents.p.offset': 'Hvor siden begynner, et multiplum av limit, høyst 100000',
     'inn-catalog.summary': 'List innstillingene',
     'inn-catalog.desc':
       'Alle innstillingene plattformen har, med type, grenser og hvilke lag som kan endre dem.',

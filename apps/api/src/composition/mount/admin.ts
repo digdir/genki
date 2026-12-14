@@ -139,6 +139,7 @@ export const mountAdminRoutes = <E extends Env, S extends Schema, B extends stri
     '/api/datasets',
     '/api/datasets/*',
     '/api/facets',
+    '/api/documents',
     '/api/conversations',
     '/api/conversations/*',
     '/api/projects',

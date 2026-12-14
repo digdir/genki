@@ -2363,11 +2363,11 @@
           },
           "tenant": {
             "type": "string",
-            "description": "The owner tenant: `tenant` for `/api/facets` and the ask body."
+            "description": "The owner tenant: `tenant` for `/api/facets`, `/api/documents` and the ask body."
           },
           "dataset-config-key": {
             "type": "string",
-            "description": "`dataset-config-key` for `/api/facets`, `dataset_config_key` in the ask body."
+            "description": "`dataset-config-key` for `/api/facets` and `/api/documents`, `dataset_config_key` in the ask body."
           },
           "filters": {
             "type": "array",

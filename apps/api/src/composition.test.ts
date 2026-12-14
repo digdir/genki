@@ -1618,6 +1618,99 @@ describe('the composed platform', () => {
     expect([401, 403, 404]).toContain((await open('guest')).status);
   });
 
+  it("lists a dataset's documents to a dataset or service manager and to a login through a frontend registered for the organisation with the list's channel, whatever its rights, and to no other member", async () => {
+    const people: Record<string, Principal> = {
+      mona: {
+        ...kari,
+        subject: 'mona',
+        authorizedFor: [{ org: '991825827', actions: ['manage-datasets'] }],
+      } as Principal,
+      lise: {
+        ...kari,
+        subject: 'lise',
+        authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+      } as Principal,
+      kari,
+      per: {
+        ...kari,
+        subject: 'per',
+        authorizedFor: [{ org: '991825827', actions: [] }],
+      } as Principal,
+      ola: {
+        ...kari,
+        subject: 'ola',
+        authorizedFor: [{ org: '991825827', actions: ['manage-services'] }],
+      } as Principal,
+      // Readers who sign in through the hosted assistant: one may use services, one has no right.
+      reader: {
+        ...kari,
+        subject: 'reader',
+        authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+        confinedTo: { tenant: '991825827', service: 'kunnskapsassistenten', client: 'ka-web' },
+      } as Principal,
+      visitor: {
+        ...kari,
+        subject: 'visitor',
+        authorizedFor: [{ org: '991825827', actions: [] }],
+        confinedTo: { tenant: '991825827', service: 'kunnskapsassistenten', client: 'ka-web' },
+      } as Principal,
+      // A login through a frontend whose channels leave the list out.
+      chatter: {
+        ...kari,
+        subject: 'chatter',
+        authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+        confinedTo: { tenant: '991825827', service: 'kunnskapsassistenten', client: 'ka-chat' },
+      } as Principal,
+    };
+    const clients = new InMemoryClients();
+    for (const [id, channels] of [
+      ['ka-web', ['openai', 'conversations', 'facets']],
+      ['ka-chat', ['openai', 'conversations']],
+    ] as const)
+      await clients.save({
+        definition: {
+          apiVersion: 'genai/v1',
+          kind: 'Client',
+          metadata: { tenant: '991825827', id, name: 'KA' },
+          spec: {
+            service: 'kunnskapsassistenten',
+            kind: 'browser',
+            channels,
+            allowedOrigins: [],
+            hosted: true,
+          },
+        } as unknown as ClientDefinition,
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'test',
+      });
+    const { app, platform } = await boot(
+      {
+        authenticate: async (request) => {
+          const person =
+            people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''];
+          return person && { principal: person };
+        },
+      },
+      { clients },
+    );
+    await platform.definitions.publish(yaml('services/kunnskapsassistenten.yaml'), 'test', 'test');
+    const list = (as: string) =>
+      app.request(
+        `/api/documents?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': 'kudos' })}`,
+        { headers: { authorization: `Bearer ${as}` } },
+      );
+
+    for (const allowed of ['mona', 'ola', 'kari', 'reader', 'visitor'])
+      expect((await list(allowed)).status, allowed).toBe(200);
+    expect((await list('chatter')).status).toBe(401);
+    for (const refused of ['lise', 'per']) {
+      const response = await list(refused);
+      expect(response.status, refused).toBe(403);
+      expect(await response.json()).toMatchObject({ code: 'forbidden' });
+    }
+  });
+
   it("serves KA's datasets and facets over REST from the knowledge catalog", async () => {
     const { app, search } = await boot();
 
@@ -1717,6 +1810,10 @@ describe('the composed platform', () => {
       call(
         `/api/facets?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': key, fields: 'orgs_short' })}`,
       );
+    const documents = (key: string) =>
+      call(
+        `/api/documents?${new URLSearchParams({ tenant: 'digdir', 'dataset-config-key': key })}`,
+      );
 
     const listed = JSON.stringify(await (await call('/api/datasets')).json());
     const own = await call('/api/datasets/kudos');
@@ -1728,6 +1825,8 @@ describe('the composed platform', () => {
     expect((await facets('kudos')).status).toBe(200);
     expect(other.status).toBe(404);
     expect((await facets('public-docs')).status).toBe(403);
+    expect((await documents('kudos')).status).toBe(200);
+    expect((await documents('public-docs')).status).toBe(403);
   });
 
   it('names the datasets a service searches on /v1/models and in its schema, with owner tenant, dataset-config-key and filter value types', async () => {

@@ -1,9 +1,14 @@
 import type { Principal } from '@genai/contracts';
 import type { PortContext } from '@genai/kernel';
-import { KnowledgeError, kindsOf, type KnowledgeRouter } from '@genai/port-knowledge';
+import {
+  KnowledgeError,
+  kindsOf,
+  maxDocumentQueryLength,
+  type KnowledgeRouter,
+} from '@genai/port-knowledge';
 import { Hono, type Context } from 'hono';
 import { disjunctiveFacets } from './facets.js';
-import { facetRequest } from './filters.js';
+import { documentsRequest, facetRequest, toPortFilters } from './filters.js';
 import {
   fileNameOf,
   listedPdf,
@@ -13,7 +18,15 @@ import {
 } from './remote-file.js';
 
 export { disjunctiveFacets, type FacetField, type FacetOption } from './facets.js';
-export { facetRequest, filterMapErrors, toPortFilters, type FieldSpec } from './filters.js';
+export {
+  documentsRequest,
+  facetRequest,
+  filterMapErrors,
+  filterSpecs,
+  maxDocumentsLimit,
+  toPortFilters,
+  type FieldSpec,
+} from './filters.js';
 export { remoteFileOriginsFrom, type RemoteFileOptions } from './remote-file.js';
 
 export interface Authenticator {
@@ -37,7 +50,7 @@ export interface RestAdapterOptions {
   resolveDataset?: (tenant: string, datasetConfigKey: string) => string | undefined;
   describe?: (datasetId: string) => DatasetDescription | undefined;
   mayRead?: (principal: Principal, datasetId: string) => boolean | Promise<boolean>;
-  /** Whether the caller may open a document of a dataset it may read; true when left out. */
+  /** Whether the caller may open or list the documents of a dataset it may read; true when left out. */
   mayOpenDocuments?: (principal: Principal, datasetId: string) => boolean | Promise<boolean>;
   status?: (datasetId: string) => string | Promise<string>;
   /** A document's uploaded original, for a caller its owner lets read it. */
@@ -54,7 +67,7 @@ type Env = { Variables: { principal: Principal } };
 
 const failure = (
   c: Context,
-  status: 400 | 401 | 403 | 404 | 500 | 502,
+  status: 400 | 401 | 403 | 404 | 500 | 501 | 502,
   message: string,
   code: string,
   extra: Record<string, unknown> = {},
@@ -84,16 +97,26 @@ const unauthenticated = (c: Context) =>
     { 'WWW-Authenticate': 'Bearer' },
   );
 
-const queryLimits: Record<string, { min: number; max?: number; optional?: boolean }> = {
+type QueryLimits = Record<string, { min: number; max?: number; optional?: boolean }>;
+
+const datasetQuery: QueryLimits = {
   tenant: { min: 1 },
   'dataset-config-key': { min: 1 },
-  fields: { min: 1, max: 512 },
   filter: { min: 1, max: 16384, optional: true },
 };
 
-const queryErrors = (c: Context) => {
+const facetsQuery: QueryLimits = { ...datasetQuery, fields: { min: 1, max: 512 } };
+
+const documentsQuery: QueryLimits = {
+  ...datasetQuery,
+  q: { min: 0, max: maxDocumentQueryLength, optional: true },
+  limit: { min: 1, max: 16, optional: true },
+  offset: { min: 1, max: 16, optional: true },
+};
+
+const queryErrors = (c: Context, limits: QueryLimits) => {
   const humanized: Record<string, string[]> = {};
-  for (const [name, rule] of Object.entries(queryLimits)) {
+  for (const [name, rule] of Object.entries(limits)) {
     const value = c.req.query(name);
     if (value === undefined) {
       if (!rule.optional) humanized[name] = ['missing required key'];
@@ -178,9 +201,37 @@ export const createRestAdapter = (options: RestAdapterOptions) => {
     };
   };
 
+  const notAuthorized = (c: Context) =>
+    failure(
+      c,
+      403,
+      'API key is not allowed to access the selected dataset',
+      'dataset_not_authorized',
+    );
+
+  /** Resolves `tenant` and `dataset-config-key` to a dataset the caller may read, as `/api/facets` does. */
+  const openDataset = async (
+    c: Context<Env>,
+  ): Promise<{ id: string; ctx: PortContext } | { response: Response }> => {
+    const principal = c.get('principal');
+    const id = resolveDataset(c.req.query('tenant') ?? '', c.req.query('dataset-config-key') ?? '');
+    if (!id || !(await visible(principal)).includes(id)) return { response: notAuthorized(c) };
+    return {
+      id,
+      ctx: {
+        tenant: principal.tenant ?? '',
+        principal,
+        task: newTaskId(),
+        signal: c.req.raw.signal,
+        meter: async () => undefined,
+      },
+    };
+  };
+
   app.use('/api/datasets', authenticate);
   app.use('/api/datasets/*', authenticate);
   app.use('/api/facets', authenticate);
+  app.use('/api/documents', authenticate);
 
   async function authenticate(c: Context<Env>, next: () => Promise<void>) {
     const principal = await options.auth.authenticate(c.req.raw);
@@ -340,7 +391,7 @@ export const createRestAdapter = (options: RestAdapterOptions) => {
   });
 
   app.get('/api/facets', async (c) => {
-    const humanized = queryErrors(c);
+    const humanized = queryErrors(c, facetsQuery);
     if (humanized)
       return failure(c, 400, 'Request validation failed', 'invalid_request', {
         details: { in: ['request', 'query-params'], humanized },
@@ -348,40 +399,82 @@ export const createRestAdapter = (options: RestAdapterOptions) => {
     const request = facetRequest(c.req.query('fields'), c.req.query('filter'));
     if (!request.ok) return failure(c, 400, request.error, 'invalid_request');
 
-    const principal = c.get('principal');
-    const id = resolveDataset(c.req.query('tenant') ?? '', c.req.query('dataset-config-key') ?? '');
-    if (!id || !(await visible(principal)).includes(id))
-      return failure(
-        c,
-        403,
-        'API key is not allowed to access the selected dataset',
-        'dataset_not_authorized',
-      );
-
-    const ctx: PortContext = {
-      tenant: principal.tenant ?? '',
-      principal,
-      task: newTaskId(),
-      signal: c.req.raw.signal,
-      meter: async () => undefined,
-    };
+    const opened = await openDataset(c);
+    if ('response' in opened) return opened.response;
     try {
-      const port = options.knowledge.open({ kind: 'dataset', id }, ctx);
+      const port = options.knowledge.open({ kind: 'dataset', id: opened.id }, opened.ctx);
       const fields = await disjunctiveFacets(port, request.fields, request.specs);
       return c.json({ fields }, 200);
     } catch (error) {
       if (error instanceof KnowledgeError) {
         if (error.code === 'bad_request') return failure(c, 400, error.message, 'invalid_request');
-        if (error.code === 'forbidden' || error.code === 'residency')
-          return failure(
-            c,
-            403,
-            'API key is not allowed to access the selected dataset',
-            'dataset_not_authorized',
-          );
+        if (error.code === 'forbidden' || error.code === 'residency') return notAuthorized(c);
         return failure(c, 502, 'Facets are unavailable for this dataset.', 'facets_unavailable');
       }
       return failure(c, 500, 'Failed to fetch facets', 'internal_error');
+    }
+  });
+
+  app.get('/api/documents', async (c) => {
+    const humanized = queryErrors(c, documentsQuery);
+    if (humanized)
+      return failure(c, 400, 'Request validation failed', 'invalid_request', {
+        details: { in: ['request', 'query-params'], humanized },
+      });
+    const request = documentsRequest({
+      filter: c.req.query('filter'),
+      q: c.req.query('q'),
+      limit: c.req.query('limit'),
+      offset: c.req.query('offset'),
+    });
+    if (!request.ok) return failure(c, 400, request.error, 'invalid_request');
+
+    const opened = await openDataset(c);
+    if ('response' in opened) return opened.response;
+    const principal = c.get('principal');
+    if (options.mayOpenDocuments && !(await options.mayOpenDocuments(principal, opened.id)))
+      return failure(c, 403, 'Listing documents needs a right to the dataset', 'forbidden');
+    const unsupported = (message: string) => failure(c, 501, message, 'documents_not_supported');
+    try {
+      const port = options.knowledge.open({ kind: 'dataset', id: opened.id }, opened.ctx);
+      if (!port.documents) return unsupported('This dataset cannot list its documents.');
+      const filters = toPortFilters(request.specs);
+      const page = await port.documents({
+        ...(Object.keys(filters).length > 0 ? { filters } : {}),
+        ...(request.query ? { query: request.query } : {}),
+        limit: request.limit,
+        offset: request.offset,
+      });
+      const declared = Object.keys(port.info().filters);
+      return c.json(
+        {
+          documents: page.documents.slice(0, request.limit).map((d) => ({
+            id: d.id,
+            ...(d.title === undefined ? {} : { title: d.title }),
+            ...(d.url === undefined ? {} : { url: d.url }),
+            fields: Object.fromEntries(
+              declared.filter((f) => Object.hasOwn(d.fields, f)).map((f) => [f, d.fields[f]]),
+            ),
+          })),
+          ...(page.found === undefined ? {} : { total: page.found }),
+          limit: request.limit,
+          offset: request.offset,
+        },
+        200,
+      );
+    } catch (error) {
+      if (error instanceof KnowledgeError) {
+        if (error.code === 'bad_request') return failure(c, 400, error.message, 'invalid_request');
+        if (error.code === 'forbidden' || error.code === 'residency') return notAuthorized(c);
+        if (error.code === 'unsupported') return unsupported(error.message);
+        return failure(
+          c,
+          502,
+          'Documents are unavailable for this dataset.',
+          'documents_unavailable',
+        );
+      }
+      return failure(c, 500, 'Failed to list documents', 'internal_error');
     }
   });
 

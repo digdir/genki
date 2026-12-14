@@ -9,6 +9,7 @@ import {
   residencies,
   type Residency,
 } from '@genai/port-model';
+import { catalogDatasetFields } from '@genai/port-knowledge';
 import { z } from 'zod';
 import {
   appendVersion,
@@ -179,6 +180,12 @@ const registryOnly: Partial<Record<CatalogKind, string[]>> = {
   dataset: ['facets', 'searchScope'],
   model: ['release'],
 };
+
+const knownDatasetFields = new Set([...catalogDatasetFields, ...(registryOnly.dataset ?? [])]);
+
+/** Stored dataset fields a later version added: kept in the entry, left out of the run catalog. */
+export const unknownDatasetFields = (spec: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(spec).filter(([k]) => !knownDatasetFields.has(k)));
 
 export const datasetSearchScopes = ['tenant', 'all'] as const;
 export type DatasetSearchScope = (typeof datasetSearchScopes)[number];
@@ -437,7 +444,7 @@ export class CatalogRegistry {
   #followingGit(kind: CatalogKind, scope: string, id: string, spec: Record<string, unknown>) {
     const git = this.#gitSpec(kind, scope, id);
     const fields = this.#edits.get(keyOf(kind, id));
-    return git && fields ? overlay(git, spec, fields) : spec;
+    return git && fields ? { ...overlay(git, spec, fields), ...unknownDatasetFields(spec) } : spec;
   }
 
   #editedAfter(
@@ -494,7 +501,11 @@ export class CatalogRegistry {
       prices: {},
     };
     for (const slot of slots.values()) {
-      const spec = omit(slot.spec, registryOnly[slot.kind] ?? []);
+      const stored =
+        slot.kind === 'dataset' && slot.origin === 'api'
+          ? Object.keys(unknownDatasetFields(slot.spec))
+          : [];
+      const spec = omit(slot.spec, [...(registryOnly[slot.kind] ?? []), ...stored]);
       const group = groupOf[slot.kind];
       if (group === 'prices') {
         out.prices[slot.id] = spec as EffectiveCatalogs['prices'][string];
@@ -828,15 +839,31 @@ export class CatalogRegistry {
             },
           ],
         };
+      const stored =
+        input.kind === 'dataset' && existing ? unknownDatasetFields(existing.spec) : {};
       const { spec, errors } = this.#normalize(
         input.kind,
         input.scope,
-        record(input.spec),
+        { ...stored, ...record(input.spec) },
         this.#slots,
         id,
       );
       if (errors.length > 0) return { ok: false, errors };
       if (input.kind === 'dataset') {
+        // Only a field the entry already stores, with the value it stores, may be one this version does not know.
+        const refused = Object.entries(unknownDatasetFields(spec)).flatMap(([field, value]) =>
+          !Object.hasOwn(stored, field)
+            ? [{ path: `spec.${field}`, message: `unknown dataset field ${field}` }]
+            : same(value, stored[field])
+              ? []
+              : [
+                  {
+                    path: `spec.${field}`,
+                    message: `${field} is not a field this version can change`,
+                  },
+                ],
+        );
+        if (refused.length > 0) return { ok: false, errors: refused };
         const problem = this.#nameGeneration(spec, existing?.spec, input.movedBySwitch === true);
         if (problem) return { ok: false, errors: [problem] };
       }

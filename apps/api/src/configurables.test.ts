@@ -713,6 +713,99 @@ describe('who may search an organisation dataset', () => {
   });
 });
 
+describe('a dataset field a later version stored', () => {
+  const licence = { status: 'unknown', note: 'Spurt 10. des.' };
+  // A later version wrote the field; this one appends it as that version would.
+  const storedByLaterVersion = async (
+    store: InMemoryConfigEntryStore,
+    scope: string,
+    id: string,
+  ) => {
+    const last = (await store.history('dataset', scope, id)).at(-1);
+    if (!last) throw new Error(`no entry for ${id}`);
+    await store.append({
+      ...last,
+      version: last.version + 1,
+      spec: { ...(last.spec as Record<string, unknown>), licence },
+      at: '2026-12-14T09:00:00Z',
+    });
+  };
+
+  it("a dataset save that does not name a field keeps a stored field this version doesn't know, on the tenant route", async () => {
+    const store = new InMemoryConfigEntryStore();
+    const first = await boot({ store });
+    await first.call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
+      method: 'PUT',
+      body: tenantEndpoint,
+    });
+    await first.call(`/tenants/${digdir}/datasets`, 'kari', {
+      body: {
+        id: 'interne-sider',
+        name: 'Interne sider',
+        residency: 'norway',
+        collection: { endpoint: 'sok', options: { index: 'intranett' } },
+      },
+    });
+    await storedByLaterVersion(store, digdir, `${digdir}/interne-sider`);
+    const { call, platform } = await boot({ store });
+
+    const renamed = await call(`/tenants/${digdir}/datasets/interne-sider`, 'kari', {
+      method: 'PUT',
+      body: { name: 'Intranettet' },
+    });
+
+    expect(renamed.status).toBe(200);
+    expect(platform.catalog.get('dataset', `${digdir}/interne-sider`)?.spec).toMatchObject({
+      name: 'Intranettet',
+      licence,
+    });
+    expect(platform.knowledge.datasets().get(`${digdir}/interne-sider`)?.name).toBe('Intranettet');
+  });
+
+  it("a dataset save that does not name a field keeps a stored field this version doesn't know, on the operator route", async () => {
+    const store = new InMemoryConfigEntryStore();
+    const first = await boot({ store });
+    await first.call('/operator/catalog/dataset/smal', 'drift', {
+      method: 'PUT',
+      body: { name: 'Smal', residency: 'norway', endpoint: 'search', filters: {}, options: {} },
+    });
+    await storedByLaterVersion(store, 'platform', 'smal');
+    const { call, platform } = await boot({ store });
+
+    const renamed = await call('/operator/datasets/smal', 'drift', {
+      method: 'PUT',
+      body: { name: 'Smalere' },
+    });
+
+    expect(renamed.status).toBe(200);
+    expect(platform.catalog.get('dataset', 'smal')?.spec).toMatchObject({
+      name: 'Smalere',
+      licence,
+    });
+  });
+});
+
+describe('a dataset field this version does not know, sent as new', () => {
+  it("a catalog save that adds a dataset field this version doesn't know is refused with its path", async () => {
+    const { call } = await boot();
+
+    const saved = await call('/operator/catalog/dataset/smal', 'drift', {
+      method: 'PUT',
+      body: {
+        name: 'Smal',
+        residency: 'norway',
+        endpoint: 'search',
+        filters: {},
+        options: {},
+        licnce: { status: 'unknown' },
+      },
+    });
+
+    expect(saved.status).toBe(400);
+    expect(JSON.stringify(await json(saved))).toContain('spec.licnce');
+  });
+});
+
 describe('tenant catalog entries', () => {
   it('lets a tenant bring its own search endpoint with its own secret and keeps the dataset private', async () => {
     const { call, platform } = await boot();
