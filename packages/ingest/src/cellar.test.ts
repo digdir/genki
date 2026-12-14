@@ -17,7 +17,11 @@ import { ConversionPending } from './converter.js';
 import { keptPageConverter } from './kept-page.test-utils.js';
 import { metadataHash, planRun, type ListedDocument } from './document-records.js';
 import { knowledgeListingOf, pipelineSpec, sourceOf } from './pipeline-sources.js';
-import { memoryListingProgress, type ListingProgress } from './listing-progress.js';
+import {
+  memoryListingProgress,
+  type ListingCount,
+  type ListingProgress,
+} from './listing-progress.js';
 
 const today = '2026-12-05';
 const signal = new AbortController().signal;
@@ -150,6 +154,8 @@ interface FakeCellar {
   short?: (query: string, offset: number) => number;
   /** Added to a slice's COUNT answer. */
   countOff?: Record<string, number>;
+  /** A count's answer by its `what:slice` (`count:REG`, or `works:REG:rows` for a query's row count) and how often it was asked before. */
+  counts?: (name: string, asked: number) => number | undefined;
   /** An error a request throws instead of an answer, by its URL and how often it was sent before. */
   throws?: (url: string, sentBefore: number) => Error | undefined;
   /** The Retry-After a failed query answers with. */
@@ -204,15 +210,24 @@ const fakeCellar = (fake: FakeCellar) => {
         offset + limit > fake.sortCap
       )
         return plain(500, sr353(offset + limit));
+      const asked = (sentBefore: number) => fake.counts?.(`${name}${rowCount ?? ''}`, sentBefore);
       let rows = answer(fake.works, what, slice);
       if (what === 'count')
-        rows = [{ n: String(Number(rows[0]?.n) + (fake.countOff?.[slice] ?? 0)) }];
+        rows = [
+          {
+            n: String(asked(sentBefore) ?? Number(rows[0]?.n) + (fake.countOff?.[slice] ?? 0)),
+          },
+        ];
       const bindings =
         fake.terms?.[name] ??
         rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v }])));
       // A query's row count, which no short page changes.
       if (rowCount)
-        return json(200, { results: { bindings: [{ n: { value: String(bindings.length) } }] } });
+        return json(200, {
+          results: {
+            bindings: [{ n: { value: String(asked(sentBefore) ?? bindings.length) } }],
+          },
+        });
       const from = Math.max(0, offset - (fake.shift?.(name, offset) ?? 0));
       const page = bindings.slice(from, from + limit);
       const kept = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
@@ -307,15 +322,16 @@ ${Object.entries(articles)
 
 describe('the cellar listing', () => {
   it("a listing that ends early or whose count differs from CELLAR's count changes and deletes nothing", async () => {
-    // Two regulations with one row each fill a page of two, so a page one short ends the listing early.
+    // Two regulations with one row each fill a page of two, so a page two short ends the listing early,
+    // a gap over the cap of 0.1% rounded up (issue 1630).
     const gdpr: FakeWork = { celex: '32016R0679', slice: 'REG', title: 'GDPR', date: '2016-04-27' };
     const works = [{ ...aiAct, eif: ['2024-08-01'] }, gdpr, beefDecision];
     const complete = await listAll({ works });
     expect(complete.complete).toBe(true);
     const before = complete.listed.map((d) => owned(d));
 
-    const short = await listOrFail({ works, short: (q) => (q === 'works:REG' ? 1 : 0) });
-    const counted = await listOrFail({ works, countOff: { DEC: 1 } });
+    const short = await listOrFail({ works, short: (q) => (q === 'works:REG' ? 2 : 0) });
+    const counted = await listOrFail({ works, countOff: { DEC: 2 } });
 
     for (const run of [short, counted]) {
       expect(run.error?.name).toBe('CellarListingIncomplete');
@@ -362,10 +378,15 @@ describe('the cellar listing', () => {
   });
 
   it('a short amendments or subjects page makes the listing incomplete', async () => {
+    // Two rows of each, so a page two short is a gap over the cap of 0.1% rounded up (issue 1630).
     const amended: FakeWork = {
       ...aiAct,
-      consolidations: [{ celex: '02024R1689-20250802' }],
-      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
+      subjects: ['3030', '5181'],
+      consolidations: [{ celex: '02024R1689-20250802' }, { celex: '02024R1689-20250901' }],
+      amendments: [
+        { by: '32025R0001', eif: ['2025-08-02'] },
+        { by: '32025R0002', eif: ['2025-09-01'] },
+      ],
     };
     for (const query of [
       'amendments:REG',
@@ -373,7 +394,7 @@ describe('the cellar listing', () => {
       'consolidations:REG',
       'vocabulary:eurovoc',
     ]) {
-      const run = await listOrFail({ works: [amended], short: (q) => (q === query ? 1 : 0) });
+      const run = await listOrFail({ works: [amended], short: (q) => (q === query ? 2 : 0) });
       expect(run.error?.name, query).toBe('CellarListingIncomplete');
       expect(run.complete, query).toBe(false);
       expect(run.listed, query).toEqual([]);
@@ -555,10 +576,15 @@ describe('the cellar listing', () => {
   });
 
   it('a new consolidated version replaces its act in place and an unchanged act keeps its vectors', async () => {
+    // Two rows of each, so a page two short is a gap over the cap of 0.1% rounded up (issue 1630).
     const amended: FakeWork = {
       ...aiAct,
-      consolidations: [{ celex: '02024R1689-20250802' }],
-      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
+      subjects: ['3030', '5181'],
+      consolidations: [{ celex: '02024R1689-20250802' }, { celex: '02024R1689-20250901' }],
+      amendments: [
+        { by: '32025R0001', eif: ['2025-08-02'] },
+        { by: '32025R0002', eif: ['2025-09-01'] },
+      ],
     };
     const first = await listAll({ works: [amended, beefDecision] });
     const records = first.listed.map((d) => owned(d));
@@ -698,10 +724,15 @@ describe('the cellar listing', () => {
   });
 
   it('every cellar record carries the reader version in its listing, never in its fields', async () => {
+    // Two rows of each, so a page two short is a gap over the cap of 0.1% rounded up (issue 1630).
     const amended: FakeWork = {
       ...aiAct,
-      consolidations: [{ celex: '02024R1689-20250802' }],
-      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
+      subjects: ['3030', '5181'],
+      consolidations: [{ celex: '02024R1689-20250802' }, { celex: '02024R1689-20250901' }],
+      amendments: [
+        { by: '32025R0001', eif: ['2025-08-02'] },
+        { by: '32025R0002', eif: ['2025-09-01'] },
+      ],
     };
     const { listed, complete } = await listAll({ works: [amended, beefDecision] });
     expect(listed.length).toBe(3);
@@ -1053,6 +1084,216 @@ describe('the cellar listing', () => {
   });
 });
 
+describe('a cellar listing whose counts move (issue 1630)', () => {
+  /** A run with its count checks and the waits between asks recorded. */
+  const counting = async (fake: FakeCellar, pageSize?: number) => {
+    const { access, sent } = fakeCellar(fake);
+    const sleeps: number[] = [];
+    const progress = memoryListingProgress();
+    const listing = cellarListing(spec(), {
+      access: {
+        ...access,
+        ...(pageSize ? { pageSize } : {}),
+        sleep: async (ms: number) => {
+          sleeps.push(ms);
+          await access.sleep(ms);
+        },
+      },
+      signal,
+      progress,
+    });
+    const listed: ListedDocument[] = [];
+    let error: Error | undefined;
+    try {
+      for await (const doc of listing.documents()) listed.push(doc);
+    } catch (thrown) {
+      error = thrown as Error;
+    }
+    return { listed, complete: listing.complete(), error, sent, sleeps, checks: progress.counts };
+  };
+  const checkOf = (run: { checks: ListingCount[] }, query: string) =>
+    run.checks.find((c) => c.query === query);
+
+  it("accepts a listing when one of CELLAR's repeated counts matches its pages", async () => {
+    // As on 12 to 14 Dec 2026: the pages give 7,727 rows while CELLAR counts 7,719 and 7,727 in turn.
+    const works: FakeWork[] = Array.from({ length: 7727 }, (_, i) => ({
+      celex: `32020R${String(i).padStart(4, '0')}`,
+      slice: 'REG',
+      title: `Regulation ${i}`,
+      date: '2020-01-01',
+    }));
+    const flipping = (asked: number) => (asked % 2 === 0 ? 7719 : 7727);
+    const run = await counting(
+      {
+        works,
+        counts: (name, asked) =>
+          name === 'works:REG:rows' || name === 'count:REG' ? flipping(asked) : undefined,
+      },
+      5000,
+    );
+    expect(run.error).toBeUndefined();
+    expect(run.complete).toBe(true);
+    expect(new Set(run.listed.map((d) => d.record.celex)).size).toBe(7727);
+    expect(checkOf(run, 'cellar:works:REG')).toEqual({
+      query: 'cellar:works:REG',
+      rows: 7727,
+      counts: [7719, 7727],
+      outcome: 'matched',
+    });
+    expect(checkOf(run, 'cellar:count:REG')).toMatchObject({
+      counts: [7719, 7727],
+      outcome: 'matched',
+    });
+  });
+
+  it('asks a count again at most three times, waiting 5, 10 and 20 seconds', async () => {
+    // aiAct gives two rows; a count of 7 is off by 5, over the cap at every ask.
+    const run = await counting({
+      works: [aiAct],
+      counts: (name) => (name === 'works:REG:rows' ? 7 : undefined),
+    });
+    expect(run.error?.name).toBe('CellarListingIncomplete');
+    expect(run.sleeps).toEqual([5000, 10000, 20000]);
+    expect(run.sent.filter((s) => s.query?.startsWith('# cellar:works:REG:rows\n'))).toHaveLength(
+      4,
+    );
+    expect(checkOf(run, 'cellar:works:REG')?.counts).toEqual([7, 7, 7, 7]);
+  });
+
+  it('accepts a gap within 0.1% of the nearest count, rounded up, as written but not complete', async () => {
+    // Two rows and a count of 3: a gap of 1, and 0.1% of 3 rounded up is 1.
+    const run = await counting({
+      works: [aiAct],
+      counts: (name) => (name === 'works:REG:rows' ? 3 : undefined),
+    });
+    expect(run.error).toBeUndefined();
+    expect(run.listed.map((d) => d.record.celex)).toContain(aiAct.celex);
+    expect(run.complete).toBe(false);
+    expect(checkOf(run, 'cellar:works:REG')).toEqual({
+      query: 'cellar:works:REG',
+      rows: 2,
+      counts: [3, 3, 3, 3],
+      outcome: 'in_cap',
+    });
+    // Measured to the nearest count: 3 is within 1 of the rows, so the far answer of 9 does not fail it.
+    const nearest = await counting({
+      works: [aiAct],
+      counts: (name, asked) => (name === 'works:REG:rows' ? (asked === 0 ? 9 : 3) : undefined),
+    });
+    expect(nearest.error).toBeUndefined();
+    expect(checkOf(nearest, 'cellar:works:REG')?.outcome).toBe('in_cap');
+  });
+
+  it('a listing accepted on the gap rule deletes nothing and counts no misses', async () => {
+    const first = await listAll({ works: [aiAct, beefDecision] });
+    const beef = recordOf(first.listed, beefDecision.celex);
+    const records = first.listed.map((d) => owned(d));
+    // The decision left CELLAR's listing, but CELLAR still counts one decision: a gap of 1, within the cap.
+    const renamed = { ...aiAct, title: 'Artificial Intelligence Act' };
+    for (let night = 0; night < 2; night++) {
+      const run = await counting({
+        works: [renamed],
+        counts: (name) => (name === 'count:DEC' ? 1 : undefined),
+      });
+      expect(run.error).toBeUndefined();
+      expect(checkOf(run, 'cellar:count:DEC')?.outcome).toBe('in_cap');
+      expect(run.complete).toBe(false);
+      const plan = planRun(run.listed, records, { complete: run.complete, deletes: 'listed' });
+      // New and changed acts are written.
+      expect(plan.counts.changed).toBeGreaterThan(0);
+      // No miss is counted towards a delete, so the next night starts where this one did.
+      expect(plan.writes.filter((w) => 'id' in w && w.id === beef.id)).toEqual([]);
+      expect(plan.writes.filter((w) => w.kind === 'missing' || w.kind === 'delete')).toEqual([]);
+      expect(plan.counts.deleted).toBe(0);
+    }
+  });
+
+  it('fails a listing whose gap to every count is over 0.1%', async () => {
+    const before = (await listAll({ works: [aiAct, beefDecision] })).listed.map((d) => owned(d));
+    // Two rows, and counts of 4 and 0 in turn: every one is 2 off, over the cap of 1.
+    const run = await counting({
+      works: [aiAct, beefDecision],
+      counts: (name, asked) => (name === 'works:REG:rows' ? (asked % 2 === 0 ? 4 : 0) : undefined),
+    });
+    expect(run.error?.name).toBe('CellarListingIncomplete');
+    expect(run.complete).toBe(false);
+    expect(run.listed).toEqual([]);
+    expect(checkOf(run, 'cellar:works:REG')?.outcome).toBe('failed');
+    const plan = planRun(run.listed, before, { complete: run.complete, deletes: 'listed' });
+    expect(plan.writes.filter((w) => w.kind !== 'seen')).toEqual([]);
+    expect(plan.counts).toMatchObject({ new: 0, changed: 0, deleted: 0 });
+  });
+
+  it('a gap counts in either direction', async () => {
+    // Two rows and a count of 1: more rows than counted, within the cap of 1.
+    const more = await counting({
+      works: [aiAct],
+      counts: (name) => (name === 'works:REG:rows' ? 1 : undefined),
+    });
+    expect(more.error).toBeUndefined();
+    expect(checkOf(more, 'cellar:works:REG')?.outcome).toBe('in_cap');
+    // Two rows and a count of 0: the cap of 0.1% of 0 is 0, so the gap of 2 fails.
+    const over = await counting({
+      works: [aiAct],
+      counts: (name) => (name === 'works:REG:rows' ? 0 : undefined),
+    });
+    expect(over.error?.name).toBe('CellarListingIncomplete');
+    expect(checkOf(over, 'cellar:works:REG')?.outcome).toBe('failed');
+  });
+
+  it("the works count of a slice gets the same re-ask and cap as a query's rows", async () => {
+    // One regulation: CELLAR counts 3, then 1.
+    const matched = await counting({
+      works: [aiAct],
+      counts: (name, asked) => (name === 'count:REG' ? (asked === 0 ? 3 : 1) : undefined),
+    });
+    expect(matched.error).toBeUndefined();
+    expect(matched.complete).toBe(true);
+    expect(checkOf(matched, 'cellar:count:REG')).toEqual({
+      query: 'cellar:count:REG',
+      rows: 1,
+      counts: [3, 1],
+      outcome: 'matched',
+    });
+    const inCap = await counting({
+      works: [aiAct],
+      counts: (name) => (name === 'count:REG' ? 2 : undefined),
+    });
+    expect(inCap.error).toBeUndefined();
+    expect(inCap.complete).toBe(false);
+    expect(checkOf(inCap, 'cellar:count:REG')?.counts).toEqual([2, 2, 2, 2]);
+    const failed = await counting({
+      works: [aiAct],
+      counts: (name) => (name === 'count:REG' ? 3 : undefined),
+    });
+    expect(failed.error?.name).toBe('CellarListingIncomplete');
+    expect(checkOf(failed, 'cellar:count:REG')?.outcome).toBe('failed');
+  });
+
+  it('logs each count CELLAR gave next to the rows read, for every checked query', async () => {
+    const run = await counting({ works: [aiAct, beefDecision] });
+    expect(run.complete).toBe(true);
+    const queries = run.checks.map((c) => c.query);
+    for (const query of [
+      'cellar:vocabulary:eurovoc',
+      'cellar:vocabulary:directory',
+      'cellar:count:REG',
+      'cellar:works:REG',
+      'cellar:subjects:REG',
+      'cellar:amendments:REG',
+      'cellar:count:DEC',
+      'cellar:works:DEC',
+    ])
+      expect(queries).toContain(query);
+    for (const check of run.checks) {
+      expect(Object.keys(check).sort()).toEqual(['counts', 'outcome', 'query', 'rows']);
+      expect(check.query).toMatch(/^cellar:\w+:\w+$/);
+      expect(check.outcome).toBe('matched');
+      expect(check.counts).toEqual([check.rows]);
+    }
+  });
+});
+
 describe('a resumed cellar listing (issue 1416)', () => {
   // Five subjects at two rows a page: the subjects query of REG is three pages.
   const works = [{ ...aiAct, subjects: ['3030', '4486', '5181', '5595', '1190'] }, beefDecision];
@@ -1148,7 +1389,7 @@ describe('a resumed cellar listing (issue 1416)', () => {
     const progress = memoryListingProgress();
     await attempt(progress, {}, stoppedMidSubjects);
     const second = await attempt(progress, {
-      short: (q, offset) => (q === 'subjects:REG' && offset === 4 ? 1 : 0),
+      short: (q, offset) => (q === 'subjects:REG' && offset === 2 ? 2 : 0),
     });
     expect(second.error?.name).toBe('CellarListingIncomplete');
     expect(keptPart(progress, 'cellar:subjects:REG')).toBeUndefined();
@@ -1156,7 +1397,7 @@ describe('a resumed cellar listing (issue 1416)', () => {
     expect(keptPart(progress, 'cellar:works:REG')).toBeDefined();
 
     // The works CELLAR counts for the slice differ from those its kept pages list.
-    const third = await attempt(progress, { countOff: { REG: 1 } });
+    const third = await attempt(progress, { countOff: { REG: 2 } });
     expect(third.error?.name).toBe('CellarListingIncomplete');
     expect(keptPart(progress, 'cellar:works:REG')).toBeUndefined();
   });
@@ -1259,7 +1500,7 @@ describe('a resumed cellar listing (issue 1416)', () => {
       drop: () => Promise.reject(new Error('the platform database is gone')),
       failed: (part) => void failed.push(part.slice(0, part.lastIndexOf(':'))),
     };
-    const run = await attempt(progress, { countOff: { REG: 1 } });
+    const run = await attempt(progress, { countOff: { REG: 2 } });
     expect(run.error?.name).toBe('CellarListingIncomplete');
     expect(failed).toContain('cellar:works:REG');
   });
