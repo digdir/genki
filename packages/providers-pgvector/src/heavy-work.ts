@@ -280,10 +280,7 @@ export const generationChunks = async (db: Pool, generation: string) => {
   return Number(rows[0]?.chunks ?? 0);
 };
 
-/**
- * The name of the generation's chunks table when it does not exist, so the nightly check can skip
- * a catalog generation the server has never filled or has lost (issue 986).
- */
+/** The generation's chunks table's name when that table does not exist (issue 986). */
 export const missingChunksTable = async (db: Pool, generation: string) => {
   const table = partitionOf('kn_chunks', generation);
   const { rows } = await db.query<{ found: boolean }>(

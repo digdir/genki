@@ -508,8 +508,7 @@ export const checkWork = (deps: HeavyDeps) =>
     for (const dataset of deps.datasets()) {
       const generation = dataset.generation;
       if (!generation) continue;
-      // A catalog generation without a table is skipped, so it does not stop the others: one the
-      // server has no record of was never filled, one it records lost its table (issue 986).
+      // A generation without a table is skipped, not fatal to the rest (issue 986).
       const table = await deps.server.missingTable(generation);
       if (table) {
         const reason =
