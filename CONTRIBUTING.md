@@ -95,6 +95,7 @@ Each of these has come back in more than one fix pull request. Check for them be
 - Write commit subjects as a plain sentence that says what changes and why, for example "Refuse to start without a database unless dev mode is on".
 - Fill in the pull request template: what changes, why, how you tested it, and which ADRs, docs or i18n catalogues you touched.
 - `npm run verify` must pass before you push.
+- A change to `.tsx` or `.css` in `apps/*/src` or `packages/ui-*` is run through `/design-system-check` before you push, so it uses Designsystemet's components and tokens and not hand-rolled HTML.
 
 ### Risk and undo
 
