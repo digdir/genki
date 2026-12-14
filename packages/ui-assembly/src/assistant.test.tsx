@@ -1408,6 +1408,37 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     expect(location.search).toBe('');
   });
 
+  it('titles a thread named by its whole question with its first sentence, cut on a word at 80', async () => {
+    const question =
+      'Hvordan har lønnsutgiftene i Digitaliseringsdirektoratet utviklet seg fra 2020 til 2024, fordelt på kvinner og menn?';
+    const { api } = fakeApi();
+    api.loadThreads = vi.fn(async () => [
+      { id: 't-long', title: question, updatedAt: Date.now(), service: 'ka' },
+    ]);
+    const stored = await api.loadThread('t-old');
+    api.loadThread = vi.fn(async () => ({
+      ...stored,
+      title: question,
+      turns: stored.turns.map((turn) => ({ ...turn, question })),
+    }));
+    render(
+      <Assistant
+        api={api}
+        layout={nextLayout}
+        service="ka"
+        tenant="digdir"
+        profile={reader}
+        threadInUrl
+      />,
+    );
+    fireEvent.click(await screen.findByRole('link', { name: question }));
+    const heading = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Hvordan har lønnsutgiftene i Digitaliseringsdirektoratet utviklet seg fra 2020 …',
+    });
+    expect(heading).toBeTruthy();
+  });
+
   it('leaves a click for a new tab on the rail’s «Ny tråd» to the browser', async () => {
     drawNext();
     fireEvent.click(await screen.findByRole('link', { name: 'En gammel tråd' }));

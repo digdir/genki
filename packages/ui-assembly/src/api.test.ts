@@ -1945,7 +1945,7 @@ describe("a new thread's title (kunnskapsassistenten #289)", () => {
     return (JSON.parse(init.body as string) as { title: string }).title;
   };
 
-  it('names a thread by its question’s first line, cut at 120 characters with «…», as genki’s titleOf does', async () => {
+  it('names a thread by its question’s first line, cut at 120 characters with «…», as genki does', async () => {
     const question = `  Lag en prompt til deg selv ut fra dette:   Vi har fått en bestilling fra departementet om å kartlegge KI-bruken i statlige virksomheter og kommuner
 Delprompt 1: finn eksempler fra staten.
 Delprompt 2: finn eksempler fra kommunene.`;
