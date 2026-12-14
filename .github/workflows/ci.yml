@@ -28,11 +28,19 @@ jobs:
       size: ${{ steps.scope.outputs.size }}
       image: ${{ steps.scope.outputs.image }}
       tested_in_queue: ${{ steps.queue.outputs.tested_in_queue }}
+      runner: ${{ steps.route.outputs.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
+      - id: route
+        env:
+          CI_AZURE_RUNNERS: ${{ vars.CI_AZURE_RUNNERS }}
+          TRUSTED: ${{ github.repository == 'digdir/genki' && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && (github.event.action == 'opened' || github.event.action == 'synchronize') && github.event.pull_request.head.repo.full_name == 'digdir/genki' && github.event.sender.type == 'User') || (github.event_name == 'workflow_dispatch' && github.event.sender.type == 'User')) }}
+        run: node scripts/ci-runner-route.ts
       - id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || '' }}
@@ -56,25 +64,32 @@ jobs:
 
   static:
     needs: scope
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci --no-audit --no-fund
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.cache/prettier
           key: prettier-${{ runner.os }}-${{ hashFiles('package-lock.json', '.prettierrc.json', '.prettierignore', '.editorconfig') }}-${{ github.sha }}
           restore-keys: prettier-${{ runner.os }}-${{ hashFiles('package-lock.json', '.prettierrc.json', '.prettierignore', '.editorconfig') }}-
       - run: npm run format:check -- --cache --cache-strategy content
-      - run: >-
+      - if: runner.environment == 'github-hosted'
+        run: >-
           docker run --rm -v "$PWD:/repo" --workdir /repo
           rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+      - if: runner.environment != 'github-hosted'
+        run: actionlint
       - run: npm run quarantine:check
       - run: npm run api:changes:check
       - run: npm run components:changes:check
@@ -112,19 +127,23 @@ jobs:
   typecheck:
     needs: scope
     if: needs.scope.outputs.static == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci --no-audit --no-fund
       - id: sources
         run: echo "hash=$(git ls-files -- 'packages/*/src/*' 'apps/*/src/*' | grep -Ev '\.test\.tsx?$' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             *.tsbuildinfo
@@ -139,7 +158,7 @@ jobs:
   test:
     needs: scope
     if: needs.scope.outputs.tests != 'none' && needs.scope.outputs.tested_in_queue != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
@@ -148,7 +167,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -161,12 +183,15 @@ jobs:
   size:
     needs: scope
     if: needs.scope.outputs.size == 'true' && needs.scope.outputs.tested_in_queue != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -178,7 +203,7 @@ jobs:
   docling:
     needs: scope
     if: needs.scope.outputs.tested_in_queue != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -190,8 +215,9 @@ jobs:
         run: '"$RUNNER_TEMP/venv/bin/python" -m unittest test_busy'
 
   reviewed:
+    needs: scope
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       actions: read
@@ -201,6 +227,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
       - name: The model review has run or is running
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -216,7 +244,7 @@ jobs:
   check:
     needs: [scope, static, typecheck, test, size, docling, reviewed]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - env:
@@ -237,7 +265,8 @@ jobs:
           test "$SCOPE" = success && test "$STATIC" = success && passed "$TYPECHECK" "$TYPECHECK_IN_SCOPE" && passed "$TEST" "$TESTS_IN_SCOPE" && passed "$SIZE" "$SIZE_IN_SCOPE" && passed "$DOCLING" "$DOCLING_IN_SCOPE" && passed "$REVIEWED" "$REVIEWED_IN_SCOPE"
 
   secrets:
-    runs-on: ubuntu-latest
+    needs: scope
+    runs-on: ${{ needs.scope.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -245,11 +274,17 @@ jobs:
           fetch-depth: 0
       # Only HEAD's history: the full fetch brings every branch, and one false positive there failed every pull request.
       - name: gitleaks
+        if: runner.environment == 'github-hosted'
         env:
           RANGE: ${{ github.event_name == 'pull_request' && format('{0}..HEAD', github.event.pull_request.base.sha) || 'HEAD' }}
         run: >-
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0
           git /repo --log-opts="$RANGE" --redact --verbose --no-banner --exit-code 1
+      - name: gitleaks (installed)
+        if: runner.environment != 'github-hosted'
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..HEAD', github.event.pull_request.base.sha) || 'HEAD' }}
+        run: gitleaks git . --log-opts="$RANGE" --redact --verbose --no-banner --exit-code 1
 
   image:
     needs: scope
