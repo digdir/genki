@@ -102,20 +102,25 @@
     border-radius: var(--genai-threads-thread-border-radius, var(--ds-border-radius-xl));
     text-decoration: none;
   }
-  /* The title and, for an answer not yet seen, its dot at the line's end. */
+  /* The title and, for an answer not yet seen, its dot right after the title's text. */
   .uib-threads-thread-line {
     display: flex;
     align-items: center;
     gap: var(--genai-threads-done-gap, var(--ds-size-2));
     min-inline-size: 0;
   }
+  /* It does not grow, so a short title's dot is beside its last word, not at the row's end. */
   .uib-threads-thread-line > .uib-threads-thread-title {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-inline-size: 0;
   }
   .uib-threads-done {
     display: inline-flex;
     flex-shrink: 0;
+  }
+  .uib-threads-overlay-done {
+    margin-inline-start: var(--genai-threads-done-gap, var(--ds-size-2));
+    vertical-align: middle;
   }
   /* One line: titles are the person's own questions; the box shows the rest. */
   .uib-threads-thread-title {
@@ -399,6 +404,11 @@
       .uib-threads-row:not(:hover, :focus-within)
       > .uib-threads-menu-trigger:not([aria-expanded='true']) {
       opacity: 0;
+    }
+
+    /* A long title's dot stops short of the «…» over the row's end; always, so nothing moves. */
+    .uib-threads[data-variant='nav'] .uib-threads-thread-line:has(> .uib-threads-done) {
+      padding-inline-end: var(--genai-threads-menu-size, var(--ds-size-8));
     }
   }
 }

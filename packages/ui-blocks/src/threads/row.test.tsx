@@ -163,6 +163,18 @@ describe('a row whose answer is done', () => {
     expect(link().getAttribute('aria-describedby')).toBe(label.id);
   });
 
+  it('puts the dot right after the title, and repeats it in the box that shows a cut title', () => {
+    withWidths(420, 300);
+    render(
+      <Threads threads={[{ ...thread, done: true }]} threadHref={(t) => `/threads/${t.id}`} />,
+    );
+    const title = link().querySelector('.uib-threads-thread-title');
+    expect(title?.nextElementSibling?.querySelector('.ds-badge')).toBeTruthy();
+    fireEvent.pointerEnter(link());
+    const boxTitle = overlay()?.querySelector('.uib-threads-overlay-title');
+    expect(boxTitle?.lastElementChild?.classList.contains('ds-badge')).toBe(true);
+  });
+
   it('shows nothing extra for a row that is not done', () => {
     render(view());
     expect(link().textContent).not.toContain('Ferdig');

@@ -178,7 +178,7 @@ export const ThreadRow = ({
       onFocus={show}
       onBlur={hide}
     >
-      {/* The dot on the title's line, so it takes no line of its own under the title. */}
+      {/* The dot right after the title's text, so it takes no line of its own under the title. */}
       <span className="uib-threads-thread-line">
         <span className="uib-threads-thread-title" id={titleId} ref={titleRef}>
           {title}
@@ -202,7 +202,13 @@ export const ThreadRow = ({
           onDismiss={hide}
           onPointerLeave={leave}
         >
-          <span className="uib-threads-overlay-title">{title}</span>
+          <span className="uib-threads-overlay-title">
+            {title}
+            {/* The box covers the row's dot where it stands over the row, so it repeats it. */}
+            {done ? (
+              <Badge className="uib-threads-overlay-done" data-color="accent" data-size="sm" />
+            ) : null}
+          </span>
           {meta(false)}
         </RowOverlay>
       ) : null}
