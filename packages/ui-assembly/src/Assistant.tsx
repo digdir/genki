@@ -157,6 +157,8 @@ const nextToolsWidth = 482;
 const toolsFloor = 336;
 // kunnskapsassistenten#263's 280 and a size-8 more, so the filter's fields have room.
 const filterWidth = 312;
+// Under its design width the card takes back from the filter first, so it docks where 280 did.
+const filterFloor = 280;
 
 export interface ShellSizes {
   primaryWidth?: number | undefined;
@@ -1221,7 +1223,7 @@ const AssistantLayout = ({
         ? {
             size: {
               width: threadsWidth.width + filterWidth,
-              minWidth: threadsWidth.minWidth + filterWidth,
+              minWidth: threadsWidth.minWidth + filterFloor,
               maxWidth: threadsWidth.maxWidth + filterWidth,
             },
             companion: {
@@ -1229,6 +1231,7 @@ const AssistantLayout = ({
               title: t('builder.filter'),
               subtitle: t('filter.appliesNext'),
               width: filterWidth,
+              minWidth: filterFloor,
               keepWidth: true,
               children: <div style={oneColumnTicks}>{filter(undefined, 2)}</div>,
             },

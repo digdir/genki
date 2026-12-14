@@ -2434,32 +2434,60 @@ describe('the filter in the next look (dev-filter-panel)', () => {
         .querySelector<HTMLElement>('[style*="--genai-filter-checkboxes-columns"]')
         ?.style.getPropertyValue('--genai-filter-checkboxes-columns');
     const shown = () => within(filterPanel()).findByRole('checkbox', { name: /^Årsrapport/ });
+    // The filter 312 beside the rest; under the card's 564 it gives way first, down to 280.
+    const threadsBesideFilter = 'calc(100% - clamp(280px, calc(100% - 252px), 312px))';
 
     it('draws the filter 312 wide with its ticks in one column, and the threads 252 beside it', async () => {
       drawWidths();
       await shown();
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 312px)');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
       expect(columns()).toBe('1');
       expect(edge().getAttribute('aria-valuenow')).toBe('564');
     });
 
-    it('lets the reader widen the threads from 252 to 400, the filter staying 312', async () => {
+    it('lets the reader widen the threads from 252 to 400, and narrow the card to 532 by the filter', async () => {
       drawWidths();
       await shown();
-      expect(edge().getAttribute('aria-valuemin')).toBe('564');
+      expect(edge().getAttribute('aria-valuemin')).toBe('532');
       fireEvent.keyDown(edge(), { key: 'End' });
       expect(edge().getAttribute('aria-valuenow')).toBe('712');
       fireEvent.keyDown(edge(), { key: 'ArrowRight', shiftKey: true });
       expect(edge().getAttribute('aria-valuenow')).toBe('712');
       fireEvent.keyDown(edge(), { key: 'Home' });
-      expect(edge().getAttribute('aria-valuenow')).toBe('564');
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 312px)');
+      expect(edge().getAttribute('aria-valuenow')).toBe('532');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
+    });
+
+    it('docks the threads and filter at a 1280 px window, as before the wider filter', async () => {
+      const window1280 = 1280;
+      window.matchMedia = ((media: string) => {
+        const below = /\(width < (\d+(?:\.\d+)?)px\)/.exec(media);
+        return {
+          media,
+          matches: below ? window1280 < Number(below[1]) : false,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        };
+      }) as unknown as typeof window.matchMedia;
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        configurable: true,
+        get: () => window1280,
+      });
+      drawWidths();
+      await shown();
+      const nav = screen.getByRole('navigation', { name: 'Tråder og filter' });
+      expect(nav.hasAttribute('data-drawer')).toBe(false);
+      expect(nav.hasAttribute('data-collapsed')).toBe(false);
+      // 1280 less the frame's 2 × 16, a 12 gap, the conversation's 600 and the tools' rail and gap.
+      expect(edge().getAttribute('aria-valuenow')).toBe('548');
+      // So the filter is 296, the threads keeping their 252.
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
     });
 
     it('draws the same for a reader who had turned on the old trial «compact-filter»', async () => {
       drawWidths(['compact-filter']);
       await shown();
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 312px)');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
       expect(edge().getAttribute('aria-valuenow')).toBe('564');
     });
 
