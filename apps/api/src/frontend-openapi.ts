@@ -1,4 +1,5 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
+import { maxLeftOut, maxLeftOutId } from '@genai/contracts';
 import { maxDocumentQueryLength } from '@genai/port-knowledge';
 import type { PlatformModuleFactory } from './platform-modules.js';
 import { keptDocumentRoutes } from './openapi/kept-documents.js';
@@ -446,6 +447,12 @@ const ChatRequest = z
       .optional()
       .describe(
         'Ids of documents a `screen` step frame listed as dropped that the user added back, at most 60; `screen@1` keeps them without asking its model, and an id that is not among its candidates changes nothing. Else 400 `invalid_keep` (ADR 0089).',
+      ),
+    genai_left_out: z
+      .array(z.string().regex(/\S/))
+      .optional()
+      .describe(
+        `Ids of documents of the filter's selection the person took out: at most ${maxLeftOut} different ids, each 1 to ${maxLeftOutId} characters once trimmed and not blank; an id given twice counts once. Retrieval leaves them out of every search, as a \`not-in-set\` filter on the document id would, in the dataset named by \`tenant\` and \`dataset_config_key\`, or in every dataset of the service when the question names none. Sent beside \`filters\`, not inside it. Else 400 \`invalid_left_out\`.`,
       ),
     genai_documents: z
       .array(z.object({ name: z.string(), media_type: z.string(), data: z.string() }))

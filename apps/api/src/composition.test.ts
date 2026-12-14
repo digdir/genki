@@ -1785,6 +1785,35 @@ describe('the composed platform', () => {
     expect(body.sources[0]?.excerpts.length).toBeGreaterThan(0);
   });
 
+  it("leaves the documents a person took out of the filter's selection out of every search of an ask and out of its sources", async () => {
+    const { app, platform, search } = await boot();
+    await platform.definitions.publish(yaml('services/kunnskapsassistenten.yaml'), 'test', 'test');
+    const ask = (body: Record<string, unknown>) =>
+      app.request('/v1/chat/completions', {
+        method: 'POST',
+        headers: { authorization: 'Bearer kari', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'kunnskapsassistenten__default',
+          messages: [{ role: 'user', content: 'Hva står i tildelingsbrevet til Digdir for 2025?' }],
+          filters: { fields: [{ field: 'orgs_short', 'selected-options': ['DIGDIR'] }] },
+          tenant: 'digdir',
+          dataset_config_key: 'kudos',
+          ...body,
+        }),
+      });
+
+    const answered = await ask({ genai_left_out: ['d1'] });
+    const body = (await answered.json()) as { sources?: { document_id: string }[] };
+    const chunkSearches = search
+      .searches()
+      .filter((s) => s.dataset === 'digdir/kudos' && s.profile !== 'phrase');
+
+    expect(answered.status).toBe(200);
+    expect(chunkSearches.length).toBeGreaterThan(0);
+    for (const s of chunkSearches) expect(s.filters).toMatchObject({ doc_num: { not: ['d1'] } });
+    expect((body.sources ?? []).map((s) => s.document_id)).not.toContain('d1');
+  });
+
   it('limits a service key to the datasets of its service', async () => {
     const keys = new InMemoryApiKeys();
     keys.add({

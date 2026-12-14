@@ -428,6 +428,7 @@ export const createClient = (options: ClientOptions) => {
     ...(request.conversationId ? { conversation_id: request.conversationId } : {}),
     ...(request.newConversation ? { genai_conversation: true } : {}),
     ...(request.filters ? { filters: request.filters } : {}),
+    ...(request.leftOut?.length ? { genai_left_out: request.leftOut } : {}),
     ...(request.dataset
       ? { tenant: request.dataset.tenant, dataset_config_key: request.dataset.key }
       : {}),

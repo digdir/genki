@@ -13,7 +13,7 @@ description: Wraps the OpenAI-compatible /v1 API with its documented extensions 
   feedback. No runtime dependencies. A reusable contract suite runs the same checks against any
   platform instance (docs/frontend-contract.md).
 responsibilities:
-  - Ask, stream and retract, with the citation rule applied
+  - Ask, stream and retract, with the citation rule applied and the documents a person left out
   - Conversations, facets, document lists, datasets and feedback calls
   - Reusable frontend contract suite
 files:

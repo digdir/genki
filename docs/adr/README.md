@@ -113,4 +113,5 @@ Accepted records from before the rule are listed in [verified-by-baseline.txt](v
 | [0090](0090-suggested-follow-up-questions.md) | Suggested follow-up questions after an answer | Proposed, built in the platform's strategy wrapper `withFollowUps`, `/v1`, `@genai/client` and the hosted assistant |
 | [0091](0091-deep-research-per-question.md) | Chat modes per question, deep research first | Proposed, built in `/v1`, `@genai/client`, the hosted assistant and the API |
 | [0092](0092-the-portal-previews-a-service-with-its-own-app.md) | The portal previews a service with its own app | Accepted, partly built |
+| [0093](0093-documents-a-filter-keeps.md) | The documents a filter keeps, and leaving some out | Proposed, partly built |
 <!-- prettier-ignore-end -->
