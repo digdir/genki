@@ -23,6 +23,7 @@ export interface SourceFactsReport {
   newest: { id: string; title?: string; url?: string; date?: string; year?: string }[];
   newestOrder?: string;
   yearField?: string;
+  yearSpan?: { from: string; to: string };
   filterValues: Record<string, { value: string; count: number }[]>;
 }
 
@@ -59,7 +60,7 @@ const sourceFactsArgs = z.looseObject({
 
 const orderNotes: Record<string, string> = {
   'date-within-latest-years':
-    'newest first by publication date among the first documents listed for the latest values of the year field',
+    'newest first by publication date among the first documents listed for the latest values of the year field, up to next year',
   date: 'newest first by publication date among the first documents listed',
   'listing-order': 'the documents carry no date, so they are in the order the index lists them',
 };
@@ -71,6 +72,7 @@ const reportOf = (fact: SourceFactsReport) => ({
   documents: fact.documents ?? 'unknown',
   last_import: fact.lastImport ?? 'not recorded by the platform',
   ...(fact.yearField ? { year_field: fact.yearField } : {}),
+  ...(fact.yearSpan ? { year_span: fact.yearSpan } : {}),
   newest_documents: fact.newest,
   ...(fact.newestOrder ? { newest_order: orderNotes[fact.newestOrder] ?? fact.newestOrder } : {}),
   filter_values: fact.filterValues,
