@@ -784,6 +784,111 @@ describe('read functions on the knowledge server', () => {
     expect(page).toEqual({ documents: [], found: 2 });
   });
 
+  it('a document listing comes in the order of the ids, however the documents were stored', async () => {
+    const shuffled = dataset('digdir/stokket', 8);
+    await fill(
+      shuffled,
+      'g-20261211-stokket',
+      ['m', 'c', 'x', 'a'].map((id) => doc(id, 8)),
+    );
+
+    const page = await connectionOf().documents?.(
+      routed(shuffled, 'g-20261211-stokket'),
+      { limit: 10 },
+      signal,
+    );
+
+    expect(page?.documents.map((d) => d.id)).toEqual(['a', 'c', 'm', 'x']);
+  });
+
+  it('a dataset on the knowledge server says its document list can be searched, and searches it, as the dataset document routes ask', async () => {
+    const router = new KnowledgeRouter({
+      catalog: {
+        endpoints: { knowledge: { engine: 'pgvector', options: { connection: 'knowledge' } } },
+        datasets: [
+          {
+            id: kudos.id,
+            endpoint: 'knowledge',
+            residency: 'norway',
+            filters: kudos.filters,
+            valueTypes: kudos.valueTypes,
+            options: {},
+            generation: kudosGeneration,
+          },
+        ],
+      },
+      adapters: [readEngine().adapter],
+      secrets: envSecrets({}),
+    });
+    const port = router.open(
+      { kind: 'dataset', id: kudos.id },
+      {
+        tenant: '991825827',
+        principal: { kind: 'employee', issuer: 'test', subject: 'kari', tenant: '991825827' },
+        task: 't1',
+        signal,
+        meter: async () => undefined,
+      },
+    );
+
+    expect(port.info().documentListing).toEqual({ query: true, sort: [] });
+    expect(await port.documents?.({ query: 'rapport b', limit: 10 })).toMatchObject({
+      documents: [{ id: 'b' }],
+      found: 1,
+    });
+  });
+
+  it("a document listing's query searches only the title and the dataset's declared filter fields", async () => {
+    const typeOnly: Dataset = {
+      ...routed(kudos, kudosGeneration),
+      filters: { type: 'multiselect' },
+    };
+    const list = (query: string) =>
+      connectionOf().documents?.(typeOnly, { query, limit: 10 }, signal);
+
+    expect(await list('2024')).toEqual({ documents: [], found: 0 });
+    expect((await list('RAPPORT'))?.found).toBe(2);
+  });
+
+  it("a document listing's query never matches the document id (doc_num), even where the dataset declares it as a filter and stores it", async () => {
+    const numbered = dataset('digdir/nummerert', 8, {
+      filters: { type: 'multiselect', doc_num: 'multiselect' },
+    });
+    await fill(numbered, 'g-20261211-nummerert', [
+      { ...doc('4711', 8, { type: ['melding'], doc_num: '4711' }), title: 'Årsmelding' },
+    ]);
+    const list = (query: string) =>
+      connectionOf().documents?.(
+        routed(numbered, 'g-20261211-nummerert'),
+        { query, limit: 10 },
+        signal,
+      );
+
+    expect(await list('4711')).toEqual({ documents: [], found: 0 });
+    expect((await list('melding'))?.documents.map((d) => d.id)).toEqual(['4711']);
+  });
+
+  it('a document listing with a query keeps the documents whose title or a field value holds it, ignoring case', async () => {
+    const list = (query: string) =>
+      connectionOf().documents?.(routed(kudos, kudosGeneration), { query, limit: 10 }, signal);
+
+    const byTitle = await list('RAPPORT A');
+    const byField = await list('2024');
+    const byBoth = await list('rapport');
+
+    expect(byTitle?.documents.map((d) => d.id)).toEqual(['a']);
+    expect(byField?.documents.map((d) => d.id)).toEqual(['a']);
+    expect([byTitle?.found, byField?.found, byBoth?.found]).toEqual([1, 1, 2]);
+  });
+
+  it("a document listing's query is plain text: a quote, % or _ matches only itself", async () => {
+    const list = (query: string) =>
+      connectionOf().documents?.(routed(kudos, kudosGeneration), { query, limit: 10 }, signal);
+
+    for (const query of ["a' or 'x", '%', '_', 'rapport%'])
+      expect(await list(query)).toEqual({ documents: [], found: 0 });
+  });
+
   it('a generation the catalog names but no partition holds yet reads as empty on the primary', async () => {
     const prepared = 'g-20261102-ikke-klar';
     await writer().prepare(kudos, prepared);

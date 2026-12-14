@@ -422,7 +422,7 @@ export const datasets = defineNamespace({
   docStatusFailed: 'Feilet',
   docStatusPending: 'Venter',
   docStatusLabel: 'Status',
-  docSearchLabel: 'Søk i titler',
+  docSearchLabel: 'Søk i dokumentene',
   docSearchPlaceholder: 'For eksempel tildelingsbrev 2025',
   docFilterAll: 'Alle',
   docOptionCount: '{label} ({amount})',

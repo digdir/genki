@@ -172,7 +172,14 @@ const createFunctions = (filtered: FilteredSearch) => [
          -- A document's id and title are columns of their own, never in its fields.
          json := case f when 'doc_num' then 'to_jsonb(d.id)' when 'title' then 'to_jsonb(d.title)'
                         else format('d.fields -> %L', f) end;
-         if c->>'op' in ('in', 'not') and f in ('doc_num', 'title') then
+         if c->>'op' = 'query' then
+           -- A document listing's query: a substring of its title or a value of a field the row names, ignoring case.
+           select string_agg(format('strpos(lower(%s), %L) > 0', kn_text_sql(format('d.fields -> %L', e #>> '{}')),
+                     lower(c->>'text')), ' or ')
+             into q from jsonb_array_elements(coalesce(c->'fields', '[]')) e;
+           part := format('(strpos(lower(coalesce(d.title, '''')), %L) > 0', lower(c->>'text'))
+             || coalesce(' or ' || q, '') || ')';
+         elsif c->>'op' in ('in', 'not') and f in ('doc_num', 'title') then
            -- d.id is never null, so its condition stays bare: the documents' key finds the document,
            -- and the chunks' doc_id index its chunks, for the text and the vector half.
            select format(case f when 'doc_num' then 'd.id = any(%L::text[])' else 'coalesce(d.title = any(%L::text[]), false)' end,
@@ -654,6 +661,13 @@ export type FilterClauseRow =
   | { field: string; op: 'int'; gte?: number; lte?: number }
   | { field: string; op: 'str'; gte?: string; lte?: string }
   | { field: string; op: 'range'; gte?: number | string; lte?: number | string };
+
+/** The clause row of a document listing's query over the title and the dataset's declared filter fields. */
+export const queryRow = (dataset: DatasetConfig, query: string) => ({
+  op: 'query' as const,
+  text: query,
+  fields: Object.keys(dataset.filters).filter((f) => f !== 'doc_num' && f !== 'title'),
+});
 
 /** Turns checked port filters into the clause rows `kn_filter_sql` builds SQL from, choosing each clause's kind as the router does. */
 export const filterRows = (

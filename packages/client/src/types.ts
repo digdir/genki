@@ -322,6 +322,34 @@ export interface FacetRequest {
   filter?: FilterSet;
 }
 
+export interface DocumentListRequest {
+  tenant: string;
+  datasetConfigKey: string;
+  filter?: FilterSet;
+  /** Keeps the documents whose title, or a value of a declared filter field other than `doc_num`, holds it. */
+  query?: string;
+  /** 1 to 100. */
+  limit?: number;
+  /** A multiple of `limit`, at most 100000. */
+  offset?: number;
+}
+
+export interface ListedDocument {
+  id: string;
+  title?: string;
+  url?: string;
+  /** The dataset's declared filter fields, such as the organisation and the year. */
+  fields: Record<string, unknown>;
+}
+
+export interface DocumentList {
+  documents: ListedDocument[];
+  /** How many documents the filter and query keep, when the index counts them. */
+  total?: number;
+  limit: number;
+  offset: number;
+}
+
 export interface FeedbackRequest {
   taskId: string;
   rating: 'up' | 'down';
