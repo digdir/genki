@@ -223,49 +223,57 @@ export const LicenceFacts = ({
   const owner = sourceOwner
     ? [sourceOwner.name, sourceOwner.orgNumber].filter(Boolean).join(' · ')
     : undefined;
-  return (
-    <section aria-labelledby="lisens-fakta-h" className={catalogue ? 'c4-card2' : 'source-card'}>
-      <div className={catalogue ? 'c4-card2-head' : undefined}>
-        <h2 id="lisens-fakta-h" className={catalogue ? undefined : 'card-title'}>
-          {t('datasets.licenceHeading')}
-        </h2>
+  const facts = (
+    <dl className={catalogue ? 'c4-facts' : 'source-dl'}>
+      <div>
+        <dt>{t('datasets.licenceFactStatus')}</dt>
+        <dd>
+          {licence
+            ? [t(statusText[licence.status]), licence.label].filter(Boolean).join(': ')
+            : t('datasets.licenceNotGiven')}
+        </dd>
       </div>
-      <dl className="source-dl">
+      {licence?.url ? (
         <div>
-          <dt>{t('datasets.licenceFactStatus')}</dt>
-          <dd>
-            {licence
-              ? [t(statusText[licence.status]), licence.label].filter(Boolean).join(': ')
-              : t('datasets.licenceNotGiven')}
+          <dt>{t('datasets.licenceFactAddress')}</dt>
+          <dd className="fact-text">
+            <Link href={licence.url}>{licence.url}</Link>
           </dd>
         </div>
-        {licence?.url ? (
-          <div>
-            <dt>{t('datasets.licenceFactAddress')}</dt>
-            <dd className="fact-text">
-              <Link href={licence.url}>{licence.url}</Link>
-            </dd>
-          </div>
-        ) : null}
-        {licence?.note ? (
-          <div>
-            <dt>{t('datasets.licenceFactNote')}</dt>
-            <dd>{licence.note}</dd>
-          </div>
-        ) : null}
-        {licence?.credit ? (
-          <div>
-            <dt>{t('datasets.licenceFactCredit')}</dt>
-            <dd>{licence.credit.text.nb}</dd>
-          </div>
-        ) : null}
-        {owner ? (
-          <div>
-            <dt>{t('datasets.licenceFactOwner')}</dt>
-            <dd>{owner}</dd>
-          </div>
-        ) : null}
-      </dl>
+      ) : null}
+      {licence?.note ? (
+        <div>
+          <dt>{t('datasets.licenceFactNote')}</dt>
+          <dd>{licence.note}</dd>
+        </div>
+      ) : null}
+      {licence?.credit ? (
+        <div>
+          <dt>{t('datasets.licenceFactCredit')}</dt>
+          <dd>{licence.credit.text.nb}</dd>
+        </div>
+      ) : null}
+      {owner ? (
+        <div>
+          <dt>{t('datasets.licenceFactOwner')}</dt>
+          <dd>{owner}</dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+  return catalogue ? (
+    <section aria-labelledby="lisens-fakta-h" className="c4-card2">
+      <div className="c4-card2-head">
+        <h2 id="lisens-fakta-h">{t('datasets.licenceHeading')}</h2>
+      </div>
+      <div className="c4-card2-body">{facts}</div>
+    </section>
+  ) : (
+    <section aria-labelledby="lisens-fakta-h" className="source-card">
+      <h2 id="lisens-fakta-h" className="card-title">
+        {t('datasets.licenceHeading')}
+      </h2>
+      {facts}
     </section>
   );
 };
