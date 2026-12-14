@@ -11,6 +11,8 @@ export const holdTooltipsClosing = (view: Window): (() => void) => {
   let hold = held.get(view);
   if (!hold) {
     const close = () => {
+      // A move off every anchor is Designsystemet's own close: it also drops a tooltip about to show.
+      view.document.documentElement.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
       for (const tip of view.document.querySelectorAll<HTMLElement>(drawnTooltips))
         if (tip.matches(':popover-open')) tip.hidePopover();
     };

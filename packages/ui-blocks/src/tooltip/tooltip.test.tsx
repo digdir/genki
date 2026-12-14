@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AnswerActions } from '../answer-actions/AnswerActions.js';
 import { holdTooltipsClosing } from './Tooltip.js';
 
@@ -33,6 +33,39 @@ describe('a tooltip', () => {
       fireEvent.mouseOut(document.body, { relatedTarget: null });
     });
     expect(shown(tooltip())).toBe(false);
+  });
+
+  it('does not show a tooltip the pointer was about to open once the pointer has left the page', () => {
+    vi.useFakeTimers();
+    try {
+      render(<AnswerActions feedback onFeedback={() => {}} />);
+      const thumb = screen.getByRole('button', { name: 'Svaret var ikke nyttig' });
+      // Long after any tooltip closed, so the pointer's tooltip waits before it shows.
+      vi.advanceTimersByTime(1000);
+      fireEvent.mouseMove(thumb);
+      expect(shown(tooltip())).toBe(false);
+      fireEvent.mouseOut(thumb, { relatedTarget: null });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(shown(tooltip())).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the tooltip again when focus comes back to the same button', () => {
+    focusThumb();
+    act(() => {
+      window.dispatchEvent(new FocusEvent('blur'));
+    });
+    // A window that has the focus again gives it back to the same button.
+    act(() => {
+      screen
+        .getByRole('button', { name: 'Svaret var nyttig' })
+        .dispatchEvent(new FocusEvent('focus'));
+    });
+    expect(shown(tooltip())).toBe(true);
   });
 
   it('stays open while the pointer moves within the page', () => {
