@@ -1408,6 +1408,77 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     expect(location.search).toBe('');
   });
 
+  it('titles a thread named by its whole question with its first sentence, cut on a word at 80', async () => {
+    const question =
+      'Hvordan har lønnsutgiftene i Digitaliseringsdirektoratet utviklet seg fra 2020 til 2024, fordelt på kvinner og menn?';
+    const { api } = fakeApi();
+    api.loadThreads = vi.fn(async () => [
+      { id: 't-long', title: question, updatedAt: Date.now(), service: 'ka' },
+    ]);
+    const stored = await api.loadThread('t-old');
+    api.loadThread = vi.fn(async () => ({
+      ...stored,
+      title: question,
+      turns: stored.turns.map((turn) => ({ ...turn, question })),
+    }));
+    render(
+      <Assistant
+        api={api}
+        layout={nextLayout}
+        service="ka"
+        tenant="digdir"
+        profile={reader}
+        threadInUrl
+      />,
+    );
+    fireEvent.click(await screen.findByRole('link', { name: question }));
+    const heading = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Hvordan har lønnsutgiftene i Digitaliseringsdirektoratet utviklet seg fra 2020 …',
+    });
+    expect(heading).toBeTruthy();
+  });
+
+  it.each([
+    [
+      120,
+      'Hvilke erfaringer har statlige virksomheter gjort med å innføre digitale selvbetjeningsløsninger for innbyggere, og hvo…',
+    ],
+    [60, 'Hvilke erfaringer har statlige virksomheter gjort med å inn…'],
+  ])(
+    'titles a thread named by its question cut at %i with «…» with the question’s first sentence, cut on a word at 80',
+    async (_, title) => {
+      const question =
+        'Hvilke erfaringer har statlige virksomheter gjort med å innføre digitale selvbetjeningsløsninger for innbyggere, og hvordan måler de nytten når de bruker kunstig intelligens i saksbehandlingen?';
+      const { api } = fakeApi();
+      api.loadThreads = vi.fn(async () => [
+        { id: 't-long', title, updatedAt: Date.now(), service: 'ka' },
+      ]);
+      const stored = await api.loadThread('t-old');
+      api.loadThread = vi.fn(async () => ({
+        ...stored,
+        title,
+        turns: stored.turns.map((turn) => ({ ...turn, question })),
+      }));
+      render(
+        <Assistant
+          api={api}
+          layout={nextLayout}
+          service="ka"
+          tenant="digdir"
+          profile={reader}
+          threadInUrl
+        />,
+      );
+      fireEvent.click(await screen.findByRole('link', { name: title }));
+      const heading = await screen.findByRole('heading', {
+        level: 1,
+        name: 'Hvilke erfaringer har statlige virksomheter gjort med å innføre digitale …',
+      });
+      expect(heading).toBeTruthy();
+    },
+  );
+
   it('leaves a click for a new tab on the rail’s «Ny tråd» to the browser', async () => {
     drawNext();
     fireEvent.click(await screen.findByRole('link', { name: 'En gammel tråd' }));
@@ -1673,8 +1744,8 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
         document
           .querySelector<HTMLElement>('.uib-shell')
           ?.style.getPropertyValue('--uib-shell-primary-width');
-      // The threads with the filter's panel in their card, 252 + 280 (kunnskapsassistenten#263).
-      expect(width()).toBe('532px');
+      // The threads with the filter's panel in their card, 252 + 312 (kunnskapsassistenten#263).
+      expect(width()).toBe('564px');
       fireEvent.click(
         within(menu() as HTMLElement).getByRole('link', { name: 'Innstillinger', hidden: true }),
       );
@@ -2368,7 +2439,7 @@ describe('the filter in the next look (dev-filter-panel)', () => {
     ).toBeTruthy();
   });
 
-  // kunnskapsassistenten#263 and #264: the filter 280 wide by standard, the threads 252 to 400.
+  // kunnskapsassistenten#263 and #264: the filter 312 wide by standard, the threads 252 to 400.
   describe('the threads’ and the filter’s widths', () => {
     const drawWidths = (flags: string[] = [], layout = nextLayout) => {
       const kept = new Map<string, unknown>([['flags', flags]]);
@@ -2403,33 +2474,61 @@ describe('the filter in the next look (dev-filter-panel)', () => {
         .querySelector<HTMLElement>('[style*="--genai-filter-checkboxes-columns"]')
         ?.style.getPropertyValue('--genai-filter-checkboxes-columns');
     const shown = () => within(filterPanel()).findByRole('checkbox', { name: /^Årsrapport/ });
+    // The filter 312 beside the rest; under the card's 564 it gives way first, down to 280.
+    const threadsBesideFilter = 'calc(100% - clamp(280px, calc(100% - 252px), 312px))';
 
-    it('draws the filter 280 wide with its ticks in one column, and the threads 252 beside it', async () => {
+    it('draws the filter 312 wide with its ticks in one column, and the threads 252 beside it', async () => {
       drawWidths();
       await shown();
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
       expect(columns()).toBe('1');
-      expect(edge().getAttribute('aria-valuenow')).toBe('532');
+      expect(edge().getAttribute('aria-valuenow')).toBe('564');
     });
 
-    it('lets the reader widen the threads from 252 to 400, the filter staying 280', async () => {
+    it('lets the reader widen the threads from 252 to 400, and narrow the card to 532 by the filter', async () => {
       drawWidths();
       await shown();
       expect(edge().getAttribute('aria-valuemin')).toBe('532');
       fireEvent.keyDown(edge(), { key: 'End' });
-      expect(edge().getAttribute('aria-valuenow')).toBe('680');
+      expect(edge().getAttribute('aria-valuenow')).toBe('712');
       fireEvent.keyDown(edge(), { key: 'ArrowRight', shiftKey: true });
-      expect(edge().getAttribute('aria-valuenow')).toBe('680');
+      expect(edge().getAttribute('aria-valuenow')).toBe('712');
       fireEvent.keyDown(edge(), { key: 'Home' });
       expect(edge().getAttribute('aria-valuenow')).toBe('532');
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
+    });
+
+    it('docks the threads and filter at a 1280 px window, as before the wider filter', async () => {
+      const window1280 = 1280;
+      window.matchMedia = ((media: string) => {
+        const below = /\(width < (\d+(?:\.\d+)?)px\)/.exec(media);
+        return {
+          media,
+          matches: below ? window1280 < Number(below[1]) : false,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        };
+      }) as unknown as typeof window.matchMedia;
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        configurable: true,
+        get: () => window1280,
+      });
+      drawWidths();
+      await shown();
+      const nav = screen.getByRole('navigation', { name: 'Tråder og filter' });
+      expect(nav.hasAttribute('data-drawer')).toBe(false);
+      expect(nav.hasAttribute('data-collapsed')).toBe(false);
+      // 1280 less the frame's 2 × 16, a 12 gap, the conversation's 600 and the tools' rail and gap.
+      expect(edge().getAttribute('aria-valuenow')).toBe('548');
+      // So the filter is 296, the threads keeping their 252.
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
     });
 
     it('draws the same for a reader who had turned on the old trial «compact-filter»', async () => {
       drawWidths(['compact-filter']);
       await shown();
-      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
-      expect(edge().getAttribute('aria-valuenow')).toBe('532');
+      expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe(threadsBesideFilter);
+      expect(edge().getAttribute('aria-valuenow')).toBe('564');
     });
 
     it('keeps the threads alone between 252 and 400 where there is no filter beside them', async () => {
@@ -4850,7 +4949,7 @@ describe('Kilder in the next look', () => {
     });
     await showKilder();
     const shell = document.querySelector<HTMLElement>('.uib-shell');
-    expect(shell?.style.getPropertyValue('--uib-shell-primary-width')).toBe(`${300 + 280}px`);
+    expect(shell?.style.getPropertyValue('--uib-shell-primary-width')).toBe(`${300 + 312}px`);
     expect(shell?.style.getPropertyValue('--uib-shell-main-max-width')).toBe('960px');
     const edge = screen.getByRole('separator', { name: 'Endre bredde på verktøypanelet' });
     expect(edge.getAttribute('aria-valuenow')).toBe('320');

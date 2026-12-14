@@ -184,8 +184,12 @@
                 <strong>The next look's thread list</strong> is the Threads block's
                 <code>variant="nav"</code> with no search: «Ny tråd» first, under «Tråder», and no
                 «Filtrer dokumenter», whose filter has a panel of its own. «Ny tråd» keeps the panel
-                on «Tråder». A thread is named by its first question's first line, at most 60
-                characters, as genki names one.
+                on «Tråder». A thread is named by its first question's first line, at most 120
+                characters with «…», as genki names one, each run of spaces as one. The title over
+                the conversation shows a name that is the whole question, or the question cut with
+                «…» (at 120, or at 60 for a thread named before), as the question's first sentence,
+                cut on a word at 80 characters. Any other name, such as one the reader gave, is
+                shown as it is.
               </li>
               <li>
                 <strong>The next look's «Kilder»</strong>, when the answer cites excerpts
@@ -219,12 +223,15 @@
               </li>
               <li>
                 <strong>The threads' and the filter's widths</strong>: the next look's filter panel
-                beside the threads is 280 px wide, its ticks in one column, and the threads 252.
-                Resizing the card changes the threads' width only, from 252 to 400, so the card is
-                532 to 680 wide. Without the filter beside them the threads go from 252 to 400 too.
-                Where the panel fills the shell, the filter stands under the threads at the shell's
-                width, its ticks in one column. This was the trial <code>compact-filter</code>,
-                which no longer changes anything.
+                beside the threads is 312 px wide (280 and a <code>--ds-size-8</code> more, so its
+                fields have room), its ticks in one column, and the threads 252. Resizing the card
+                from 564 to 712 changes the threads' width only, from 252 to 400. Under 564, in a
+                narrower window or by a drag, the filter gives way first, down to 280, so the card
+                docks beside the conversation from the same window width as with a 280 filter, about
+                1264 px, a 1280 px window included. Without the filter beside them the threads go
+                from 252 to 400 too. Where the panel fills the shell, the filter stands under the
+                threads at the shell's width, its ticks in one column. This was the trial
+                <code>compact-filter</code>, which no longer changes anything.
               </li>
               <li>
                 <strong>Under the next look's answer</strong>: no follow-up questions over the

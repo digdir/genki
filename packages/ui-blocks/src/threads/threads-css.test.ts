@@ -188,3 +188,26 @@ describe('the Threads markup', () => {
     },
   );
 });
+
+describe('the rows in the design’s thread list', () => {
+  it('draw a title at a size under the body’s, so one line shows more of the question', () => {
+    expect(css).toMatch(
+      /\.uib-threads\[data-variant='nav'\] \.uib-threads-thread \{[^}]*font-size: var\(--genai-threads-thread-font-size, var\(--ds-font-size-2\)\)/,
+    );
+  });
+});
+
+describe('a finished thread’s dot', () => {
+  it('stands right after the title’s text, the title not growing to the row’s end', () => {
+    expect(ruleFor('.uib-threads-thread-line > .uib-threads-thread-title')).toMatch(
+      /flex: 0 1 auto/,
+    );
+  });
+
+  it('stops short of the «…» that hover and focus show over the row’s end', () => {
+    const hover = css.slice(css.indexOf('@media (hover: hover)'));
+    expect(hover).toMatch(
+      /\.uib-threads\[data-variant='nav'\] \.uib-threads-thread-line:has\(> \.uib-threads-done\) \{[^}]*padding-inline-end: var\(--genai-threads-menu-size, var\(--ds-size-8\)\)/,
+    );
+  });
+});

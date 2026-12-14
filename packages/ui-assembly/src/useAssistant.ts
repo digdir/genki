@@ -1897,14 +1897,18 @@ export const useAssistant = ({
 
   const firstQuestion = turns.find((t) => t.question)?.question ?? '';
   const named = ((currentId && threads?.find((t) => t.id === currentId)?.title) || '').trim();
-  const repeatsQuestion = !named || named === firstQuestion.trim().replace(/\s+/g, ' ');
+  const asked = firstQuestion.trim().replace(/\s+/g, ' ');
+  // A name genki cut from the question with «…» is the question too, so it gets its first sentence.
+  const cutName = named.endsWith('…') ? named.slice(0, -1).replace(/\s+/g, ' ').trimEnd() : '';
+  const cutFromQuestion = cutName !== '' && asked.startsWith(cutName);
+  const repeatsQuestion = !named || named === asked || cutFromQuestion;
   // Each thread gives the tab its own title (WCAG 2.4.2), as kunnskapsassistenten's PageTitle.
   const heading =
     view === 'notfound'
       ? t('assembly.threadNotFoundTitle')
       : named || shortTitle(firstQuestion) || t('threads.newThread');
   // The thread's title as the page names it: the tab, and the next look's `h1`.
-  const threadTitle = repeatsQuestion ? shortTitle(heading) : heading;
+  const threadTitle = repeatsQuestion ? shortTitle(cutFromQuestion ? asked : heading) : heading;
   useLayoutEffect(() => {
     if (!threadInUrl) return;
     const name = page === 'settings' ? t('settings.title') : threadTitle;

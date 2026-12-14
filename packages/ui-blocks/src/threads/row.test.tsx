@@ -151,14 +151,29 @@ describe('a row whose title is cut off', () => {
 });
 
 describe('a row whose answer is done', () => {
-  it('shows «Ferdig» and is described by it, still named by its title alone', () => {
+  it('marks it with a dot on the title line instead of a tag, described by «Ferdig» for a screen reader', () => {
     render(
       <Threads threads={[{ ...thread, done: true }]} threadHref={(t) => `/threads/${t.id}`} />,
     );
-    expect(link().textContent).toContain('Ferdig');
-    expect(link().getAttribute('aria-describedby')).toBe(
-      screen.getByText('Ferdig').closest('[id]')?.id,
+    const line = link().querySelector('.uib-threads-thread-line');
+    expect(line?.querySelector('.ds-badge')?.getAttribute('aria-hidden')).toBe('true');
+    expect(link().querySelector('.ds-tag')).toBeNull();
+    const label = screen.getByText('Ferdig');
+    expect(label.classList.contains('ds-sr-only')).toBe(true);
+    expect(link().getAttribute('aria-describedby')).toBe(label.id);
+  });
+
+  it('puts the dot right after the title, and repeats it in the box that shows a cut title', () => {
+    withWidths(420, 300);
+    render(
+      <Threads threads={[{ ...thread, done: true }]} threadHref={(t) => `/threads/${t.id}`} />,
     );
+    const title = link().querySelector('.uib-threads-thread-title');
+    expect(title?.nextElementSibling?.querySelector('.ds-badge')).toBeTruthy();
+    fireEvent.pointerEnter(link());
+    // After the title, outside its clamp of a few lines, so a long title cannot cut it off.
+    const boxTitle = overlay()?.querySelector('.uib-threads-overlay-title');
+    expect(boxTitle?.nextElementSibling?.classList.contains('ds-badge')).toBe(true);
   });
 
   it('shows nothing extra for a row that is not done', () => {

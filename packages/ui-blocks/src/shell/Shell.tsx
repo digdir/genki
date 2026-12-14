@@ -107,6 +107,8 @@ export interface ShellCompanion {
   width: number;
   /** Keeps `width` whatever the panel's width, so the panel's own column takes every change. */
   keepWidth?: boolean | undefined;
+  /** With `keepWidth`: under the panel's design width it gives way first, down to this. */
+  minWidth?: number | undefined;
 }
 
 /** Something the host asks of a panel, once per object: `open`, `offer` or `close-drawers`. */
@@ -720,10 +722,13 @@ const Side = ({
         <div className="uib-shell-content">{companion.children}</div>
       </section>
     ) : null;
+  const designLead = (geometry.panels[side]?.width ?? width) - (companion?.width ?? 0);
   const leadWidth = companion?.keepWidth
-    ? `calc(100% - ${companion.width}px)`
+    ? companion.minWidth !== undefined && companion.minWidth < companion.width
+      ? `calc(100% - clamp(${companion.minWidth}px, calc(100% - ${designLead}px), ${companion.width}px))`
+      : `calc(100% - ${companion.width}px)`
     : companion
-      ? `${Math.max((geometry.panels[side]?.width ?? width) - companion.width, 0)}px`
+      ? `${Math.max(designLead, 0)}px`
       : undefined;
   const withCompanion = companion !== undefined && !railed;
 

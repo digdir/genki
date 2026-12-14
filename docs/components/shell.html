@@ -148,9 +148,14 @@
                 columns, and the panel's own column keeps its width less the companion's. With
                 <code>keepWidth</code> it is the other way round: the companion keeps its
                 <code>width</code>, and the panel's own column takes every resize, so the panel's
-                <code>size.minWidth</code> is the own column's floor plus the companion's width. The
-                panel's button stands on the companion's row, at the card's edge, and folds both.
-                Where the panel fills the shell, the companion stands under the panel's own column.
+                <code>size.minWidth</code> is the own column's floor plus the companion's width.
+                With <code>keepWidth</code> and a <code>minWidth</code> of its own, the companion
+                gives way first where the panel is drawn under its design width, by a narrow window
+                or a drag, down to that floor, and the panel's own column keeps its design width
+                less the companion's; the panel's <code>size.minWidth</code> can then be that column
+                plus the companion's floor, so the panel docks in a narrower window. The panel's
+                button stands on the companion's row, at the card's edge, and folds both. Where the
+                panel fills the shell, the companion stands under the panel's own column.
               </li>
               <li>
                 <code>children</code> and <code>mainPinned</code>: the main column, and what stays
