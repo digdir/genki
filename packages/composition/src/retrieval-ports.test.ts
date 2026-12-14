@@ -89,3 +89,25 @@ describe('the sources a service reads facts from', () => {
     ]);
   });
 });
+
+describe('the dataset every untagged hit comes from', () => {
+  const ctx = {
+    use: async () => ({
+      info: () => ({ id: 'x', residency: 'norway', filters: {}, profiles: [] }),
+    }),
+  } as never;
+
+  it('names the dataset on the ports only when the service has exactly one', async () => {
+    const one = await openRetrievalPorts(ctx, {
+      model: { tenant: '991825827' },
+      knowledge: { datasets: [{ dataset: 'kudos' }] },
+    } as never);
+    const two = await openRetrievalPorts(ctx, {
+      model: { tenant: '991825827' },
+      knowledge: { datasets: [{ dataset: 'kudos' }, { dataset: 'nettsider' }] },
+    } as never);
+
+    expect(one.dataset).toBe('kudos');
+    expect(two.dataset).toBeUndefined();
+  });
+});

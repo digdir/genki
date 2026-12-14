@@ -70,6 +70,8 @@ const hitOf = (hit: PrivateHit): Hit => ({
     keptDocument: hit.document,
     // The person's own document, still cited as «Eget dokument» and never by its name (#1377 Q8).
     own: 'kept',
+    // Which scope holds it, so a run can log a project document apart from the person's own.
+    keptScope: hit.scope.startsWith('project:') ? 'project' : 'user',
     ...(hit.page === undefined ? {} : { page: hit.page }),
     ...(hit.headingPath ? { headingPath: hit.headingPath } : {}),
   },

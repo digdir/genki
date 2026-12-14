@@ -86,6 +86,8 @@ export const openRetrievalPorts = async (
   return {
     knowledge,
     sources,
+    // With one dataset, the combined port tags no hit, so the retrieval names it on each.
+    ...(datasets.length === 1 ? { dataset: datasets[0] } : {}),
     ...(rerank ? { rerank } : {}),
     ...(model ? { model } : {}),
     config: config.knowledge?.retrieval ?? {},
