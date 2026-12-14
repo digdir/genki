@@ -1,6 +1,6 @@
 # 0069 Code blocks run in a sandboxed frame from a block origin
 
-Status: accepted, 2026-12-06 (built: the block origin, the frame and its CSP, the bridge, the bundle by sha256, and the review before a code block is shared with everyone; the block origin in the Bicep template, its hostname, certificate, DNS zone and settings, and the API listener's routing by host, 2026-11-29; not deployed, since no environment has a block origin's domain yet). Proposed 2026-11-21
+Status: accepted, 2026-12-06 (built, not deployed: the block origin, the frame and its CSP, the bridge, the bundle by sha256, and the review before a code block is shared with everyone; the block origin in the Bicep template, its hostname, certificate, DNS zone and settings, and the API listener's routing by host, 2026-11-29; not deployed since no environment has a block origin's domain yet). Proposed 2026-11-21
 
 Left: registering the block origin's domain and turning it on in genki's one environment, which are manual steps (`infra/README.md`, "Block origin"); until then genki refuses code blocks. The host's `set-filter` and `open-page` handlers, which the bridge checks and passes on but the hosted assistant does not yet carry out. Unlisting a block shared with everyone (ADR 0067). Each needs its own change.
 

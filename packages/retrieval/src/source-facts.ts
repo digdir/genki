@@ -11,6 +11,8 @@ import type { FilterInput } from './filters.js';
 export interface FactSource {
   id: string;
   name?: string;
+  /** The dataset's description, as its owner wrote it (#1528). */
+  description?: string;
   knowledge: KnowledgePort;
   valueTypes?: Record<string, 'string' | 'integer'>;
   lastImport?: () => Promise<string | undefined>;
@@ -35,6 +37,7 @@ export type NewestOrder = 'date-within-latest-years' | 'date' | 'listing-order';
 export interface SourceFact {
   id: string;
   name?: string;
+  description?: string;
   inScope: boolean;
   documents?: number;
   lastImport?: string;
@@ -148,7 +151,11 @@ const factsOf = async (
   signal: AbortSignal,
 ): Promise<SourceFact> => {
   const { knowledge } = source;
-  const base = { id: source.id, ...optional('name', source.name) };
+  const base = {
+    id: source.id,
+    ...optional('name', source.name),
+    ...optional('description', source.description),
+  };
   if (outsideScope(knowledge, scope))
     return { ...base, inScope: false, newest: [], filterValues: {}, documents: 0 };
   signal.throwIfAborted();

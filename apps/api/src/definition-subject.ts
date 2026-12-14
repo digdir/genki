@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { chatModesOf, researchModeId, type ServiceDefinition } from '@genai/definitions';
 
 const stable = (value: unknown): string =>
@@ -12,7 +12,7 @@ const stable = (value: unknown): string =>
       : JSON.stringify(value);
 
 const digest = (value: unknown) =>
-  createHash('sha256').update(stable(value)).digest('hex').slice(0, 16);
+  hasher('content').update(stable(value)).digest('hex').slice(0, 16);
 
 const researchOf = (spec: object) => {
   const layout = (spec as { interface?: ServiceDefinition['spec']['interface'] }).interface?.layout;

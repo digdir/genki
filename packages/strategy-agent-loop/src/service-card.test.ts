@@ -63,7 +63,9 @@ describe('the service card in the agent prompt', () => {
     expect(prompt).toMatch(
       /^About this service:\nYou are the service "KA"\. Its purpose: Svarer på spørsmål om offentlig økonomi\.\n/,
     );
-    expect(prompt).toContain('- "Rapporter": 4512 documents, year from 2006 to 2026');
+    expect(prompt).toContain(
+      '- "digdir/reports": "Rapporter", 4512 documents, year from 2006 to 2026.',
+    );
     expect(prompt).toContain('Fields the collection can be filtered on: orgs_short.');
   });
 
@@ -99,7 +101,7 @@ describe('the service card in the agent prompt', () => {
 
     expect(facts.asked).toEqual([{ newest: 0, maxValues: 50 }]);
     expect(prompt).toContain('Its document collection, within the active filters:');
-    expect(prompt).toContain('- "Rapporter": outside the active filters');
+    expect(prompt).toContain('- "digdir/reports": "Rapporter", outside the active filters');
   });
 
   it('a card is still given when the collection facts cannot be read', async () => {

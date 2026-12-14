@@ -494,23 +494,43 @@
               <li>The words are the block's own catalogue, in bokmål and English.</li>
               <li>
                 Behind <code>OwnDocuments</code>, the platform keeps a reader's documents per
-                organisation: <code>/api/kept-documents</code> lists, uploads (PDF, Word, text and
-                Markdown, up to 10 MiB), opens at a cited page with <code>#page=N</code>, and
-                deletes them. A service with <code>uploads.kept</code> on searches them in the
-                reader's own chat turns, beside its datasets. A service owner turns it on with
-                «Brukernes egne dokumenter», under «Valg for Samtale» in Utforming or in Oppsett's
-                «Flere innstillinger» (genki#1374), only for a technique that searches: agent-loop,
-                rag-single-shot and step-flow.
+                organisation: <code>/api/kept-documents</code> lists, uploads (PDF, Word, HTML, text
+                and Markdown, up to 10 MiB), opens at a cited page with <code>#page=N</code>, and
+                deletes them. An HTML original is only downloaded, never drawn, so a stored page
+                runs no script in genki (<a href="https://github.com/digdir/genki/issues/1527"
+                  >genki#1527</a
+                >). A service with <code>uploads.kept</code> on searches them in the reader's own
+                chat turns, beside its datasets. A service owner turns it on with «Brukernes egne
+                dokumenter», under «Valg for Samtale» in Utforming (genki#1374), only for a
+                technique that searches: agent-loop, rag-single-shot and step-flow.
+              </li>
+              <li>
+                An agent-loop service tells the model which of the reader's documents it may search:
+                its service card lists them as the source <code>own</code> by file name, at most 30,
+                and <code>search</code> can be narrowed to them. The model reads an excerpt under
+                its file name and may name the file in the answer; the run's steps and the audit say
+                «Eget dokument», and a turn whose card names a file is hidden from operators (<a
+                  href="https://github.com/digdir/genki/issues/1528"
+                  >genki#1528</a
+                >).
               </li>
               <li>
                 A kept document is cut by section, as a conversation file too big for the prompt is
                 (<a href="https://github.com/digdir/genki/issues/1309">genki#1309</a>): a PDF
-                Docling read from its parts, a PDF read by its text layer a page at a time, Word and
-                text at their headings. A piece is up to 4,000 characters, where a kept document's
-                were about 1,500 before. A piece starts with its heading path, never the file's
-                name, and cites the page it starts on, so a section over a page break is one piece
-                cited at its first page. A document kept before keeps its paragraph pieces until it
-                is deleted or kept again.
+                Docling read from its parts, a PDF read by its text layer a page at a time, plain
+                text at its headings. A Word file and a Markdown file are cut by section from their
+                own parts, a Word file the same ones a dataset's Word file gets, made by the same
+                function as there (<a href="https://github.com/digdir/genki/issues/1524"
+                  >genki#1524</a
+                >). An HTML or XHTML page is cut by section from its <code>html-parts</code>, its
+                main text only, without scripts, menus or cookie banner (<a
+                  href="https://github.com/digdir/genki/issues/1527"
+                  >genki#1527</a
+                >); a file whose parts fail is cut at its headings as before. A piece is up to 4,000
+                characters, where a kept document's were about 1,500 before. A piece starts with its
+                heading path, never the file's name, and a PDF's piece cites the page it starts on,
+                so a section over a page break is one piece cited at its first page. A document kept
+                before keeps its paragraph pieces until it is deleted or kept again.
               </li>
               <li>
                 A project's «Egne dokumenter» (<a href="projects.html">Projects</a>, genki#1188) is

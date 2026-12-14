@@ -98,6 +98,7 @@ describe('step blocks for the step flow editor', () => {
       'columns',
       'labelsFrom',
       'context',
+      'yearField',
     ]);
     expect(body.blocks.map((b) => b.ref)).toEqual(builtinBlocks().refs());
     expect((await app.request(`/tenants/${tenant}/step-flows/blocks`)).status).toBe(401);

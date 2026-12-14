@@ -426,6 +426,7 @@ export const EditSection = ({
   onDirty,
   onSave,
   extra,
+  editor,
   startOpen = false,
 }: {
   spec: SectionSpec;
@@ -434,6 +435,7 @@ export const EditSection = ({
   onDirty: (id: string, dirty: boolean) => void;
   onSave?: SaveSection | undefined;
   extra?: ReactNode;
+  editor?: ((close: () => void) => ReactNode) | undefined;
   startOpen?: boolean;
 }) => {
   const { t, d } = x;
@@ -461,7 +463,9 @@ export const EditSection = ({
   };
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const canEdit = !!onSave && (!!spec.special || spec.fields.some((fl) => !fl.readOnly));
+  const [editing, setEditing] = useState(false);
+  const canEdit =
+    !!editor || (!!onSave && (!!spec.special || spec.fields.some((fl) => !fl.readOnly)));
   const save = async () => {
     if (!draft || !onSave) return;
     setSaving(true);
@@ -496,22 +500,29 @@ export const EditSection = ({
     <section
       className="c4-card2 c4-editable"
       aria-labelledby={`c4-s-${spec.id}`}
-      data-editing={!!draft || undefined}
+      data-editing={!!draft || editing || undefined}
     >
       <div className="c4-card2-head">
         <h2 id={`c4-s-${spec.id}`}>{d(spec.title)}</h2>
-        {canEdit && !draft ? (
+        {canEdit && !draft && !editing ? (
           <Button
             variant="tertiary"
             data-size="sm"
             aria-label={t('cat4.editSection', { section: d(spec.title) })}
-            onClick={() => setDraft(fresh())}
+            onClick={() => (editor ? setEditing(true) : setDraft(fresh()))}
           >
             {t('cat4.edit')}
           </Button>
         ) : null}
+        {editing ? (
+          <Button variant="tertiary" data-size="sm" onClick={() => setEditing(false)}>
+            {t('cat4.close')}
+          </Button>
+        ) : null}
       </div>
-      {draft ? (
+      {editor && editing ? (
+        <div className="c4-col c4-edit c4-card2-body">{editor(() => setEditing(false))}</div>
+      ) : draft ? (
         <div className="c4-col c4-edit c4-card2-body">
           <SpecialEdit spec={spec} draft={draft} set={setDraft} x={x} item={item} />
           <Facts fields={draft.fields.filter((fl) => !fl.advanced && fl.readOnly)} x={x} />

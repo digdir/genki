@@ -1776,7 +1776,7 @@ export const slotInterfacesCopy: SlotInterfaceView[] = [
       {
         ref: 'ledger@1',
         title: { nb: 'Tøm brukte svar', en: 'Clear used results' },
-        honoured: false,
+        honoured: true,
       },
     ],
   },

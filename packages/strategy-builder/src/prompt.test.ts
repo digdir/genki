@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { unescapeUntrusted } from '@genai/port-model';
 import { describe, expect, it } from 'vitest';
-import { untrusted } from './prompt.js';
+import { guideFor, untrusted } from './prompt.js';
 
 const closer = '</untrusted_data>';
 const hostile = fc.oneof(
@@ -22,5 +22,14 @@ describe('untrusted data in prompts', () => {
         expect(JSON.parse(unescapeUntrusted(body))).toEqual(JSON.parse(JSON.stringify(value)));
       }),
     );
+  });
+});
+
+describe('the service guide', () => {
+  it("leaves a service's purpose alone unless the owner asks for it", () => {
+    expect(guideFor('service', 'chat')).toContain(
+      'Endre aldri formålet (/spec/purpose) med mindre brukeren ber om det',
+    );
+    expect(guideFor('service', 'improve-instructions')).toContain('/spec/purpose');
   });
 });

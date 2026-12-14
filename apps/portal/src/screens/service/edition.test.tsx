@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ServiceHeader } from './ServiceHeader';
 import {
   editionOf,
   editionPath,
@@ -15,41 +14,7 @@ import {
 
 afterEach(cleanup);
 
-const header = (view: 'test' | 'inUse' | 'both' | 'shared') =>
-  render(
-    <ServiceHeader
-      name="Kunnskapsassistenten"
-      view={view}
-      switchHrefs={switchPaths('ka', 'setup')}
-      status="Status"
-      flash=""
-      actions={null}
-    />,
-  );
-
 describe('the test edition and in use in the service header', () => {
-  it('marks the edition on screen as the current page in the switch', () => {
-    header('inUse');
-    const nav = screen.getByRole('navigation', { name: 'Utgave' });
-    expect(within(nav).getByRole('link', { name: 'I bruk' }).getAttribute('aria-current')).toBe(
-      'page',
-    );
-    expect(
-      within(nav).getByRole('link', { name: 'Testutgave' }).getAttribute('aria-current'),
-    ).toBeNull();
-  });
-
-  it('hides the switch on a page whose rows belong to both', () => {
-    header('both');
-    expect(screen.queryByRole('navigation', { name: 'Utgave' })).toBeNull();
-    expect(screen.getByText('Status')).toBeTruthy();
-  });
-
-  it('hides the switch on a page that applies to both at once', () => {
-    header('shared');
-    expect(screen.queryByRole('navigation', { name: 'Utgave' })).toBeNull();
-  });
-
   it('opens the in use edition of the same tab, and the test edition without a query', () => {
     expect(switchPaths('ka', 'setup')).toEqual({
       test: '/services/ka/setup',

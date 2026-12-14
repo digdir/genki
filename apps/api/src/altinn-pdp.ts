@@ -5,6 +5,7 @@ import {
   createMockAltinnPdp,
   httpAltinnAuthorization,
   altinnTokens,
+  isPrivateSigningJwk,
   maskinportenTokens,
   withAltinnActions,
   type AltinnAuthorization,
@@ -44,7 +45,7 @@ const privateKeyOf = (raw: string): JWK => {
   } catch {
     key = undefined;
   }
-  if (!key?.kty || !key.d)
+  if (!key || !isPrivateSigningJwk(key as Record<string, unknown>))
     throw new Error('ALTINN_PDP_MASKINPORTEN_KEY must be a private JWK in JSON');
   return key;
 };

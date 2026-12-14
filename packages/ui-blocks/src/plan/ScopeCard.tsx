@@ -57,6 +57,8 @@ export const ScopeCard = ({
   const asked = questions.map((q) => q.trim()).filter(Boolean);
   const open = proposed.ambiguity && !chosen;
   const years = filters.years;
+  const changed =
+    format !== proposed.format || JSON.stringify(filters) !== JSON.stringify(proposed.filters);
 
   const drop = (key: FilterKey, value?: string) =>
     setFilters((now) => {
@@ -275,7 +277,7 @@ export const ScopeCard = ({
         </ToggleGroup>
       </div>
       <div className="uib-plan-foot">
-        {proposed.estimate.seconds || proposed.estimate.kr ? (
+        {!changed && (proposed.estimate.seconds || proposed.estimate.kr) ? (
           <Paragraph className="uib-plan-estimate" data-size="sm">
             {t('plan.cost', {
               minutes: Math.max(1, Math.round(proposed.estimate.seconds / 60)),

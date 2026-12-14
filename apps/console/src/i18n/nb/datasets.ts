@@ -30,6 +30,8 @@ export const datasets = defineNamespace({
   tabSettings: 'Innstillinger',
   tabEngine: 'Motorbytte',
   tabHistory: 'Historikk',
+  fieldName: 'Navn',
+  fieldDescription: 'Beskrivelse',
   facts: 'Fakta',
   factOwner: 'Eier',
   factEngine: 'Søkemotor',

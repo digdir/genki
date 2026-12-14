@@ -17,6 +17,8 @@
   },
   "include": ["src", "src/**/*.json"],
   "references": [
+    { "path": "../../packages/crypto-policy" },
+
     {
       "path": "../../packages/contracts"
     },

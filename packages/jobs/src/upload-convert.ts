@@ -59,7 +59,7 @@ export const uploadReadingName = 'reading/text.json';
 export const uploadTookName = 'reading/took.json';
 
 export const uploadTook = z.object({
-  by: z.enum(['docling', 'text-layer', 'mammoth']),
+  by: z.enum(['docling', 'text-layer', 'mammoth', 'html']),
   /**
    * From the upload's time until the worker had the file from storage, so the download is in it,
    * and a retried job counts its earlier tries.

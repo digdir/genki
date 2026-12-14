@@ -506,6 +506,12 @@ export const createAdmin = (options: AdminOptions) => {
     (input: ActionInput, principal: Principal) => Promise<Outcome>
   > = {
     'platform.service.publish': async (input, principal) => {
+      if (typeof input.reason !== 'string' || input.reason.trim() === '')
+        return {
+          ok: false,
+          errors: [{ path: 'reason', message: t('services.publishNeedsReason') }],
+          target: definitionTarget(input.definition),
+        };
       const files = (input.files ?? {}) as PromptFiles;
       const sharing = await sharingProblems(input.definition, principal);
       const refusedTarget = definitionTarget(input.definition);

@@ -23,7 +23,12 @@ export const linesOf = (steps: readonly ApproachStep[]): ApproachLine[] => {
     const ran = step.status !== 'waiting' && line?.step.status !== 'waiting';
     if (line && ran && line.step.title === step.title) {
       const active = line.step.status === 'active' || step.status === 'active';
-      line.step = active ? { ...step, status: 'active' } : step;
+      const warned = step.status === 'done' && line.step.status === 'warning';
+      line.step = active
+        ? { ...step, status: 'active' }
+        : warned
+          ? { ...step, status: 'warning' }
+          : step;
       line.count += 1;
       line.excerpts += excerpts;
       if (step.duration !== undefined) line.duration = (line.duration ?? 0) + step.duration;

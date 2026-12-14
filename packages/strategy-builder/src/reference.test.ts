@@ -18,3 +18,14 @@ describe('what the builder assistant is told about residency', () => {
     expect(text).not.toContain('strengere enn der modellen kjører');
   });
 });
+
+describe('how the reference is ordered', () => {
+  it('ends with the facts about the draft, so the rest stays the same from turn to turn', () => {
+    const withModel = (primary: string) => ({ spec: { model: { primary } } });
+    const first = referenceFor('service', withModel('a/one'), plugins, context);
+    const second = referenceFor('service', withModel('b/two'), plugins, context);
+    const facts = 'Fakta om utkastet fra registeret:';
+    expect(first.slice(0, first.indexOf(facts))).toBe(second.slice(0, second.indexOf(facts)));
+    expect(first.indexOf(facts)).toBeGreaterThan(first.indexOf('Katalog over det virksomheten'));
+  });
+});

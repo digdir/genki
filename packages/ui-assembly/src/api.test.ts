@@ -724,6 +724,88 @@ describe('the excerpt markers a service names', () => {
     expect((await reloadTurn({}))?.status).toBe('complete');
   });
 
+  it('keeps a stored decline a decline after reload, whichever spelling genki stores it under', async () => {
+    expect(
+      (await reloadTurn({ text: 'Kildene dekker ikke dette.', noAnswer: true }))?.noAnswer,
+    ).toBe(true);
+    expect(
+      (await reloadTurn({ text: 'Kildene dekker ikke dette.', no_answer: true }))?.noAnswer,
+    ).toBe(true);
+    expect(await reloadTurn({ text: 'Svar.' })).not.toHaveProperty('noAnswer');
+  });
+
+  it('reads a stored source’s concerned year, and a lookup’s credit', async () => {
+    const answer = await reloadTurn({
+      sources: [
+        { index: 1, title: 'Årsrapport', document_id: 'd1', concerned_year: 2023, excerpts: [] },
+        {
+          index: 2,
+          title: 'Statsregnskapet',
+          document_id: 'tool:1',
+          kind: 'lookup',
+          credit: { text: 'DFØ', licence: 'NLOD', url: 'javascript:alert(1)' },
+          excerpts: [],
+        },
+      ],
+    });
+    expect(answer?.sources?.[0]?.concernedYear).toBe(2023);
+    expect(answer?.sources?.[1]?.credit).toEqual({ text: 'DFØ', licence: 'NLOD' });
+  });
+
+  it('marks the last question running while genki says its run goes on', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Ventetid', tags: [], created: 1 },
+          messages: [
+            {
+              id: 'q',
+              role: 'user',
+              text: 'Ventetid?',
+              created: 1,
+              chunks: [],
+              runState: 'running',
+            },
+          ],
+        }),
+      ),
+    );
+    expect((await api().loadThread('t1')).turns[0]?.running).toBe(true);
+  });
+
+  it('shows the same question asked again later, with other turns between, as two exchanges', async () => {
+    const message = (id: string, role: 'user' | 'assistant', text: string) => ({
+      id,
+      role,
+      text,
+      created: Number(id.slice(1)),
+      chunks: [],
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Ventetid', tags: [], created: 1 },
+          messages: [
+            message('m1', 'user', 'Hva er fristen?'),
+            message('m2', 'assistant', 'Første svar.'),
+            message('m3', 'user', 'Hvem bestemmer?'),
+            message('m4', 'assistant', 'Direktoratet.'),
+            message('m5', 'user', 'Hva er fristen?'),
+            message('m6', 'assistant', 'Andre svar.'),
+          ],
+        }),
+      ),
+    );
+    const { turns } = await api().loadThread('t1');
+    expect(turns.map((t) => t.answer?.text)).toEqual([
+      'Første svar.',
+      'Direktoratet.',
+      'Andre svar.',
+    ]);
+  });
+
   it('shows a stored answer’s follow-up questions when the thread is opened again', async () => {
     expect(
       (await reloadTurn({ followUps: ['Hva med 2024?', 'Hvem har ansvaret?', 7] }))?.followUps,
@@ -1070,6 +1152,54 @@ describe('a source from the wire', () => {
       sourceFromWire({ document_id: '7', url: 'https://source.example/7', excerpts: [] }, corpus)
         .url,
     ).toBe('https://source.example/7');
+  });
+
+  it('drops a source’s own link unless it is an http or https address', () => {
+    expect(sourceFromWire({ url: 'javascript:alert(1)', excerpts: [] }).url).toBeUndefined();
+    expect(sourceFromWire({ url: 'https://data.example.no/', excerpts: [] }).url).toBe(
+      'https://data.example.no/',
+    );
+  });
+
+  it('never links a tool’s source from the collection’s templates, only by a link of its own', () => {
+    const corpus = { documentLinks: { any: 'https://example.org/d/{id}' } };
+    expect(sourceFromWire({ document_id: 'tool:run-1:1', excerpts: [] }, corpus).url).toBe(
+      undefined,
+    );
+    expect(
+      sourceFromWire(
+        { document_id: 'tool:run-1:1', url: 'https://data.example.no/', excerpts: [] },
+        corpus,
+      ).url,
+    ).toBe('https://data.example.no/');
+  });
+
+  it('builds no link from the collection’s templates for a tool’s chunk in a stored turn', async () => {
+    const tool = {
+      chunkId: 'tool:run-1:1',
+      docTitle: 'Stortinget',
+      docNum: 'tool:run-1:1',
+      contentMarkdown: 'Sak.',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Sak', tags: ['corpus:kudos'], created: 1 },
+          messages: [
+            { id: 'q', role: 'user', text: 'Sak?', created: 1, chunks: [] },
+            { id: 'a', role: 'assistant', text: 'Saken [1].', created: 2, chunks: [tool] },
+          ],
+        }),
+      ),
+    );
+    const linked = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      profile: { corpora: { kudos: { documentLinks: { any: 'https://example.org/d/{id}' } } } },
+    });
+    const sources = (await linked.loadThread('t1')).turns[0]?.answer?.sources;
+    expect(sources?.map((source) => source.url)).toEqual([undefined]);
   });
 
   it('links each document of a stored turn of chunks from the collection’s templates', async () => {

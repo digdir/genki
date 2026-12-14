@@ -126,6 +126,17 @@ describe('the plan card with a scope', () => {
     expect(screen.getByText('ca. 2 min, ca. 4 kr')).toBeTruthy();
   });
 
+  it('hides the estimate once the format or a filter changes, since it was made for the proposed plan', () => {
+    render(<PlanCard plan={scoped(clear())} />);
+    expect(screen.getByText('ca. 2 min, ca. 4 kr')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Kort svar' }));
+    expect(screen.queryByText('ca. 2 min, ca. 4 kr')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Tabell' }));
+    expect(screen.getByText('ca. 2 min, ca. 4 kr')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Fjern Evaluering' }));
+    expect(screen.queryByText('ca. 2 min, ca. 4 kr')).toBeNull();
+  });
+
   it('a term with two meanings must be picked before Start, and the pick is sent as the term', () => {
     const onStart = vi.fn();
     render(<PlanCard plan={scoped()} onStart={onStart} />);

@@ -126,10 +126,13 @@ describe.skipIf(!hasAz && !process.env.CI)('the assistant host in the template',
     expect(module('assistant-host-infra').properties.template?.variables?.acrPull).toBe(acrPull);
     const vault = module('assistant-host-vault', host());
     expect(JSON.stringify(vault.properties)).toContain("'{0}-hostkv'");
-    const vaultRoles = roles(vault.properties.template?.resources ?? []);
+    const vaultRoles = roles(vault.properties.template?.resources ?? []).filter(
+      (r) => !JSON.stringify(r).includes("parameters('metadataReaderPrincipalId')"),
+    );
     expect(vaultRoles.map((r) => r.properties.roleDefinitionId)).toEqual([
       expect.stringContaining("variables('secretsUser')"),
     ]);
+    expect(JSON.stringify(vault.properties.parameters)).not.toContain('metadataReaderPrincipalId');
     expect(vault.properties.template?.variables?.secretsUser).toBe(secretsUser);
     const text = JSON.stringify(host());
     expect(text).not.toMatch(/api-id|Microsoft\.DBforPostgreSQL|keyVaultUri|-kv-/);

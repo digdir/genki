@@ -623,13 +623,14 @@ export const CatalogueV4 = (
     () => ({
       api: props.api,
       tenant: props.tenant,
+      tenantName,
       proto,
       techniques,
       studio,
       reload: props.onRetry,
       service,
     }),
-    [props.api, props.tenant, proto, techniques, studio, props.onRetry, service],
+    [props.api, props.tenant, tenantName, proto, techniques, studio, props.onRetry, service],
   );
   useCatalogueV4State();
   const store = useTechniqueState(
@@ -685,6 +686,12 @@ export const CatalogueV4 = (
   if (kind && id) {
     const item =
       items.find((i) => i.route === kind && i.id === id) ??
+      items.find(
+        (i) =>
+          i.route === 'knowledge' &&
+          kind === 'knowledge' &&
+          i.settings.some((s) => s.key === 'id' && s.value === id),
+      ) ??
       (knownRoutes.has(kind) ? undefined : items.find((i) => i.id === id));
     page = item ? (
       <Detail

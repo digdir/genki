@@ -130,6 +130,8 @@ export interface RetrievalFactoryOptions {
   detectionUse?: 'boost' | 'hint';
   /** The service's only dataset, which every hit without a dataset tag of its own came from. */
   dataset?: string;
+  /** The knowledge searching only `ids`, with the ids `knowledge` gives; undefined if one is unknown. */
+  narrow?: (ids: readonly string[]) => KnowledgePort | undefined;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -170,10 +172,14 @@ const publisherOf = (fields: Record<string, unknown>) => {
 };
 
 /** The document's type, «Årsrapport», from `document_type`; a loader's `type` is not one. */
-const documentTypeOf = (fields: Record<string, unknown>) => {
-  const value = joined(fields, 'document_type');
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-};
+const documentTypeOf = (fields: Record<string, unknown>, typeField?: string) =>
+  ['document_type', typeField]
+    .flatMap((name) => {
+      const value = name === undefined ? undefined : joined(fields, name);
+      const first = Array.isArray(value) ? value[0] : value;
+      return typeof first === 'string' && first.trim() ? [first.trim()] : [];
+    })
+    .at(0);
 
 const concernedYearOf = (fields: Record<string, unknown>) => {
   const raw = joined(fields, 'concerned_years');
@@ -224,6 +230,7 @@ const describe = (
     url?: string;
     fields: Record<string, unknown>;
   },
+  typeField?: string,
   only?: string,
 ): RetrievedSummary => {
   const headers = headingPathOf(base.fields.headingPath) ?? metadataHeaders(base.fields.metadata);
@@ -256,7 +263,7 @@ const describe = (
     ...optional('version', versionOf(base.fields)),
     ...optional('publishedAt', publishedAtOf(base.fields)),
     ...optional('publisher', publisherOf(base.fields)),
-    ...optional('documentType', documentTypeOf(base.fields)),
+    ...optional('documentType', documentTypeOf(base.fields, typeField)),
     ...optional('concernedYear', concernedYearOf(base.fields)),
     ...optional('own', ownOf(base.fields.own)),
     ...optional('dataset', datasetOf(base.fields, only)),
@@ -264,8 +271,8 @@ const describe = (
   };
 };
 
-const summarizeOf = (c: Chunk, only?: string): RetrievedSummary => ({
-  ...describe(c.id, c, only),
+const summarizeOf = (c: Chunk, typeField?: string, only?: string): RetrievedSummary => ({
+  ...describe(c.id, c, typeField, only),
   ...(c.copies?.length
     ? {
         copies: c.copies.map((copy) => ({
@@ -279,8 +286,8 @@ const summarizeOf = (c: Chunk, only?: string): RetrievedSummary => ({
   rank: c.originalRank,
 });
 
-const fromHitOf = (h: Hit, only?: string): RetrievedChunk => ({
-  ...describe(h.id, h, only),
+const fromHitOf = (h: Hit, typeField?: string, only?: string): RetrievedChunk => ({
+  ...describe(h.id, h, typeField, only),
   content: h.text,
 });
 
@@ -343,10 +350,10 @@ const textFieldsOf = (knowledge: KnowledgePort) =>
 
 export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
   const config = retrievalConfig.parse(options.config ?? {});
+  const only = options.dataset;
+  const typed = (h: Hit) => fromHitOf(h, config.documentTypeField, only);
   const facetCache = options.facetCache ?? new FacetCache();
   const metadata = new Map<string, unknown>();
-  const only = options.dataset;
-  const fromHit = (h: Hit) => fromHitOf(h, only);
   const remember = (id: string, fields: Record<string, unknown>) => {
     if (fields.metadata !== undefined) metadata.set(id, fields.metadata);
   };
@@ -355,10 +362,11 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
     userIntent: string | undefined,
     filters: Record<string, FilterInput> | undefined,
     signal: AbortSignal,
+    knowledge: KnowledgePort = options.knowledge,
   ) => {
     signal.throwIfAborted();
     const result = await retrieve({
-      knowledge: options.knowledge,
+      knowledge,
       ...optional('rerank', options.rerank),
       ...optional('model', options.model),
       queries,
@@ -376,9 +384,8 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
     signal.throwIfAborted();
     const hits = await options.knowledge.fetch(ids);
     for (const h of hits) remember(h.id, h.fields);
-    return hits.map(fromHit);
+    return hits.map(typed);
   };
-  const summarize = (c: Chunk) => summarizeOf(c, only);
 
   return {
     run,
@@ -396,7 +403,7 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       signal.throwIfAborted();
       const hits = await options.knowledge.range(document, from, to);
       for (const h of hits) remember(h.id, h.fields);
-      return hits.map(fromHit);
+      return hits.map(typed);
     },
     rerank: async <C extends RetrievedChunk>(
       query: string,
@@ -431,9 +438,9 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       });
     },
     attribution: (trace: PassTrace) => attributionOf(trace, options.filters),
-    summarize,
+    summarize: (c: Chunk) => summarizeOf(c, config.documentTypeField, only),
     toFilters,
-    fromHit,
+    fromHit: typed,
   };
 };
 
@@ -481,14 +488,18 @@ export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
   return {
     search: async (
       queries: string[],
-      opts: { filters?: FilterSelection[]; userIntent?: string },
+      opts: { filters?: FilterSelection[]; userIntent?: string; sources?: readonly string[] },
       signal: AbortSignal,
     ): Promise<{ chunks: SearchHitSummary[]; attribution?: RetrievalAttribution }> => {
+      const narrowed = opts.sources?.length ? options.narrow?.(opts.sources) : undefined;
+      if (opts.sources?.length && !narrowed)
+        throw new Error(`no such source: ${opts.sources.join(', ')}`);
       const result = await backend.run(
         queries,
         opts.userIntent,
         backend.toFilters(opts.filters, textFieldsOf(options.knowledge)),
         signal,
+        narrowed,
       );
       const snippetQuery = opts.userIntent ?? queries.join(' ');
       return {

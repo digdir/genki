@@ -55,6 +55,26 @@ describe('step flow progress on /v1', () => {
     });
   });
 
+  it('says which asked filter values were searched without a filter because the dataset did not know them', () => {
+    expect(
+      new FlowProgress('nb').step({
+        kind: 'documents',
+        count: 9,
+        selection: { orgs_short: ['Digdir'] },
+        unmatched: ['Ukjent etat'],
+      }),
+    ).toEqual({
+      stage: 'documents',
+      label: 'Fant 9 dokumenter · Ukjent etat søkt uten filter',
+      count: 9,
+      filters: { orgs_short: ['Digdir'] },
+      unmatched: ['Ukjent etat'],
+    });
+    expect(
+      new FlowProgress('en').step({ kind: 'documents', count: 1, unmatched: ['X'] })?.label,
+    ).toBe('Found 1 document · X searched without filter');
+  });
+
   it('counts the documents read in a loop in the order they start, whatever their place', () => {
     const progress = new FlowProgress('en');
 

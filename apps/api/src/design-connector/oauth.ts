@@ -1,4 +1,5 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { hasher, sameSecret } from '@genai/crypto-policy/node';
 import { negotiate } from '@genai/i18n';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -86,13 +87,7 @@ interface Client {
   secretHash?: string;
 }
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-
-const sameText = (a: string, b: string) => {
-  const left = createHash('sha256').update(a).digest();
-  const right = createHash('sha256').update(b).digest();
-  return timingSafeEqual(left, right);
-};
+const sha256 = (value: string) => hasher('secretDigest').update(value).digest('hex');
 
 const s256 = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
 
@@ -400,7 +395,7 @@ export const createDesignConnector = (options: DesignConnectorOptions) => {
     const client = await openClient(clientId);
     if (!client || !clientId) return undefined;
     if (client.method === 'none') return { client, clientId };
-    if (!secret || !client.secretHash || !sameText(sha256(secret), client.secretHash))
+    if (!secret || !client.secretHash || !sameSecret(sha256(secret), client.secretHash))
       return undefined;
     return { client, clientId };
   };
@@ -438,7 +433,7 @@ export const createDesignConnector = (options: DesignConnectorOptions) => {
           code.grant.clientId !== caller.clientId ||
           code.redirectUri !== form.get('redirect_uri') ||
           !verifierPattern.test(verifier) ||
-          !sameText(s256(verifier), code.challenge)
+          !sameSecret(s256(verifier), code.challenge)
         ) {
           log('design connector code refused', {});
           return oauthError(c, 400, 'invalid_grant', 'The code is not valid');

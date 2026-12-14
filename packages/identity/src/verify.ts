@@ -20,6 +20,7 @@ import {
   type SystemUserDetail,
 } from './claims.js';
 import { PLATFORM_RIGHTS } from './platform-rights.js';
+import { acceptedAlgorithms, type SigningAlgorithm } from './signing-algorithms.js';
 
 export type AuthenticationErrorCode =
   | 'unknown_issuer'
@@ -115,6 +116,7 @@ export type TrustedIssuer =
       issuer: string;
       audience: string;
       keys: JWTVerifyGetKey;
+      algorithms?: readonly SigningAlgorithm[];
       minAssurance?: 'substantial' | 'high';
       acceptEntraId?: boolean;
       trustedEntra?: TrustedEntra;
@@ -133,6 +135,7 @@ export type TrustedIssuer =
       issuer: string;
       audience: string;
       keys: JWTVerifyGetKey;
+      algorithms?: readonly SigningAlgorithm[];
       requiredScopes?: string[];
     }
   | {
@@ -141,6 +144,7 @@ export type TrustedIssuer =
       tenantId: string;
       audience: string;
       keys: JWTVerifyGetKey;
+      algorithms?: readonly SigningAlgorithm[];
       roles: Record<string, string>;
       allowApplications?: boolean;
     };
@@ -662,7 +666,7 @@ export const createTokenVerifier = (options: TokenVerifierOptions) => ({
       ({ payload } = await jwtVerify(token, issuer.keys, {
         issuer: issuer.issuer,
         audience: registered ? [issuer.audience, registered.audience] : issuer.audience,
-        algorithms: ['RS256'],
+        algorithms: acceptedAlgorithms(issuer.algorithms),
         requiredClaims: ['exp', 'iat'],
         clockTolerance: options.clockToleranceSeconds ?? 30,
         ...(options.now ? { currentDate: options.now() } : {}),

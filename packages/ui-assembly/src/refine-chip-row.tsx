@@ -13,20 +13,23 @@ const words = {
 const RefineChipRow = ({ a, turn }: { a: AssistantState; turn: ConversationAnswer }): ReactNode => {
   const t = useT();
   const runId = a.turns.find((one) => one.id === turn.id)?.answer?.runId;
-  if (!runId || turn.noAnswer || turn.plan) return null;
+  if (!runId || turn.noAnswer || turn.plan || turn.figures?.length) return null;
+  const scope = refineScope(turn.sources);
+  const plurals = a.corpusKey ? a.profile?.corpora?.[a.corpusKey]?.typePlurals : undefined;
+  const shown = scope === undefined ? undefined : (plurals?.[scope] ?? scope);
   return (
     <Chips
       className="uia-refine"
       disabled={a.working}
-      onRefine={(ask, scope) =>
+      onRefine={(ask) =>
         a.send(
           ask === 'scope'
-            ? t('answerActions.refineScope', { type: (scope ?? '').toLocaleLowerCase('nb') })
+            ? t('answerActions.refineScope', { type: (shown ?? '').toLocaleLowerCase('nb') })
             : t(words[ask]),
-          { refine: { of: runId, ask, ...(scope ? { scope } : {}) } },
+          { refine: { of: runId, ask, ...(ask === 'scope' && scope ? { scope } : {}) } },
         )
       }
-      scope={refineScope(turn.sources)}
+      scope={shown}
     />
   );
 };

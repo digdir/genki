@@ -21,6 +21,8 @@ import { completedRuns, whenText } from '../quality/QualityOverview';
 import { FeedbackProposals, setMeta } from '../quality/QualityPage';
 import { caseTypeKeys, problemTitle, testSetId, type SetFlash } from '../quality/shared';
 import type { QualityStore } from './compare-store';
+import { SuggestedTests } from '../services/assistant/SuggestedTests';
+import '../services/assistant/assistant.css';
 import { useServiceV3 } from './context';
 import { useAnchor } from './quality-nav';
 import { RunButton } from './quality-run';
@@ -82,7 +84,7 @@ const SetPicker = ({
 
 export const TestQuestions = ({ store, setFlash }: { store: QualityStore; setFlash: SetFlash }) => {
   const { t } = usePortalFormat();
-  const { api, tenant, id, readOnly } = useServiceV3();
+  const { api, tenant, id, readOnly, assistant } = useServiceV3();
   const canManage = useRights().has('manage-services') && !readOnly;
   const [chosen, setChosen] = useState<string>();
   const set = store.sets.find((s) => s.id === chosen) ?? store.testSet;
@@ -301,6 +303,17 @@ export const TestQuestions = ({ store, setFlash }: { store: QualityStore; setFla
           existingIds={list.map((c) => c.id)}
           setFlash={setFlash}
           onImported={changed}
+        />
+      ) : null}
+      {canManage ? (
+        <SuggestedTests
+          state={assistant.tests}
+          off={assistant.availability.kind !== 'ready'}
+          onSuggest={() => void assistant.suggestTests()}
+          onDecide={(cid, decision) => {
+            assistant.decideTest(cid, decision);
+            if (decision === 'accepted') changed();
+          }}
         />
       ) : null}
       <FeedbackProposals api={api} tenant={tenant} serviceId={id} setFlash={setFlash} />

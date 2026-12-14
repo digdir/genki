@@ -1,4 +1,6 @@
+import { Alert, Paragraph } from '@digdir/designsystemet-react';
 import type { SettingsAboutYouProps, SettingsMemory, SettingsPrivacyProps } from '@genai/ui-blocks';
+import { createElement } from 'react';
 import { translator } from './i18n.js';
 import type { AboutYouFields, RememberedItem } from './memory.js';
 import type { AssistantState } from './useAssistant.js';
@@ -25,6 +27,23 @@ export const aboutYouProps = (a: AssistantState): Partial<SettingsAboutYouProps>
   const about = memory.about;
   const stored = memory.memories.length > 0 || hasAbout(about);
   return {
+    ...(memory.failed
+      ? {
+          children: createElement(
+            Alert,
+            { 'data-color': 'warning', 'data-size': 'sm' },
+            createElement(
+              Paragraph,
+              null,
+              t(
+                memory.failed === 'save'
+                  ? 'assembly.memorySaveFailed'
+                  : 'assembly.memoryLoadFailed',
+              ),
+            ),
+          ),
+        }
+      : {}),
     ...(memory.offers.about
       ? {
           role: { value: about.role ?? '', onChange: (role) => memory.changeAbout({ role }) },

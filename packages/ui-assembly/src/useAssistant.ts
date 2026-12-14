@@ -301,6 +301,7 @@ const typeNames: Record<string, string> = {
   'text/markdown': 'Markdown',
   'text/csv': 'CSV',
   'application/json': 'JSON',
+  'application/xhtml+xml': 'XHTML',
 };
 const typeName = (type: string) => typeNames[type] ?? (type.split('/')[1] ?? type).toUpperCase();
 
@@ -405,7 +406,8 @@ const RUN_DEADLINE_MS = 300_000;
 /** The last question has no stored answer and was asked within genki's deadline for a run. */
 const mayStillCome = (turns: readonly Turn[], at: Date) => {
   const last = turns.at(-1);
-  return !!last?.question && !last.answer && at.getTime() - last.askedAt < RUN_DEADLINE_MS;
+  if (!last?.question || last.answer) return false;
+  return last.running === true || at.getTime() - last.askedAt < RUN_DEADLINE_MS;
 };
 
 const ANSWER_POLL_MS = 5_000;
@@ -1159,7 +1161,11 @@ export const useAssistant = ({
 
   useEffect(() => {
     const id = currentId;
-    const askedAt = id === undefined ? undefined : cutHere.current.get(id);
+    const waiting = turns.at(-1);
+    const askedAt =
+      id === undefined
+        ? undefined
+        : (cutHere.current.get(id) ?? (waiting?.answer ? undefined : waiting?.askedAt));
     if (!answerMayCome || view !== 'ready' || id === undefined || askedAt === undefined) return;
     const timer = setTimeout(() => {
       const read = ++reads.current;
@@ -1173,7 +1179,8 @@ export const useAssistant = ({
           (error: Error) => {
             if (!still()) return;
             if (error instanceof HttpError && error.status === 404) setView('notfound');
-            else if (now().getTime() - askedAt >= RUN_DEADLINE_MS) setAnswerMayCome(false);
+            else if (!waiting?.running && now().getTime() - askedAt >= RUN_DEADLINE_MS)
+              setAnswerMayCome(false);
           },
         )
         .finally(() => setPolled((n) => n + 1));
@@ -1589,12 +1596,17 @@ export const useAssistant = ({
     };
     const update = (patch: (answer: AnswerData) => AnswerData) =>
       change((t) => (t.answer ? { ...t, answer: patch(t.answer) } : t));
-    const finish = () =>
+    const finish = (ended?: 'stopped' | 'failed') =>
       change((t) =>
-        t.approach ? { ...t, approach: { ...t.approach, finishedAt: Date.now() } } : t,
+        t.approach
+          ? {
+              ...t,
+              approach: { ...t.approach, finishedAt: Date.now(), ...(ended ? { ended } : {}) },
+            }
+          : t,
       );
     run.showStopped = () => {
-      finish();
+      finish('stopped');
       update((a) => ({ ...a, reading: undefined, status: 'aborted' }));
       if (shown.current === run) {
         shown.current = undefined;
@@ -1781,7 +1793,7 @@ export const useAssistant = ({
         return;
       }
       if (!aborted && run.thread) failedHere.current.add(run.thread);
-      finish();
+      finish(aborted ? 'stopped' : 'failed');
       update((a) => ({
         ...a,
         reading: undefined,
@@ -1865,7 +1877,10 @@ export const useAssistant = ({
                         },
                       }
                     : {}),
-                  ...(answer.checking && answer.status === 'streaming' ? { checking: true } : {}),
+                  ...(answer.checking &&
+                  (answer.status === 'streaming' || answer.status === 'aborted')
+                    ? { checking: true }
+                    : {}),
                   ...scopeOf(),
                   ...(answer.status === 'complete' ? { createdAt: answer.created } : {}),
                 },
@@ -2216,7 +2231,7 @@ export const useAssistant = ({
     reloadProjects,
     projectView: page === 'project' ? projectView : undefined,
     projectGoalInAnswers,
-    /** «Prosjekter»: the projects page, from the side panel or its icon on the rail. */
+    /** «Prosjekter»: the projects page, from the side panel. */
     showProjects: () => {
       setProjectView({ kind: 'list' });
       setPage('project');

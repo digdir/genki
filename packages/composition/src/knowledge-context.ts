@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { Ref } from '@genai/contracts';
+import type { Principal, Ref } from '@genai/contracts';
+import { INTERNAL_GRANT_PREFIX } from '@genai/identity';
 import type { PortContext } from '@genai/kernel';
-import { KnowledgeRouter, type KnowledgePort } from '@genai/port-knowledge';
+import { KnowledgeRouter, type DatasetEmbedding, type KnowledgePort } from '@genai/port-knowledge';
 
 export const portContexts = new AsyncLocalStorage<PortContext>();
 
@@ -31,8 +32,64 @@ const withinContext = (port: KnowledgePort, ctx: PortContext): KnowledgePort => 
   };
 };
 
+/** A generation a run reads in place of the active one, with its embedding (ADR 0042). */
+export interface GenerationRead {
+  dataset: string;
+  /** The endpoint the generation is on, such as an engine switch's; the dataset's own when left out. */
+  endpoint?: string;
+  generation: string;
+  embedding?: DatasetEmbedding;
+  options?: Record<string, unknown>;
+}
+
+const generationReadPrefix = `${INTERNAL_GRANT_PREFIX}read-generation:`;
+
+/** Grants reading a generation; tokens and API keys never carry `grant:` scopes. */
+export const withGenerationRead = (principal: Principal, read: GenerationRead): Principal => ({
+  ...principal,
+  scopes: [
+    ...(principal.scopes ?? []),
+    `${generationReadPrefix}${Buffer.from(JSON.stringify(read)).toString('base64url')}`,
+  ],
+});
+
+const isRead = (value: unknown): value is GenerationRead => {
+  const read = value as Partial<GenerationRead> | null;
+  return (
+    typeof read === 'object' &&
+    read !== null &&
+    typeof read.dataset === 'string' &&
+    typeof read.generation === 'string' &&
+    read.generation.length > 0
+  );
+};
+
+/** The generations a principal's grants name, in the order granted; a malformed grant names none. */
+export const generationReadsOf = (principal: Principal): GenerationRead[] =>
+  (principal.scopes ?? []).flatMap((scope) => {
+    if (!scope.startsWith(generationReadPrefix)) return [];
+    try {
+      const read: unknown = JSON.parse(
+        Buffer.from(scope.slice(generationReadPrefix.length), 'base64url').toString(),
+      );
+      return isRead(read) ? [read] : [];
+    } catch {
+      return [];
+    }
+  });
+
 export class ContextualKnowledgeRouter extends KnowledgeRouter {
   override open(ref: Ref, ctx: PortContext): KnowledgePort {
+    const id = this.resolve(ref.id) ?? ref.id;
+    const read = generationReadsOf(ctx.principal).find((r) => r.dataset === id);
+    const endpoint =
+      read && (read.endpoint ?? this.datasetConfigs().find((d) => d.config.id === id)?.endpoint);
+    if (read && endpoint)
+      return this.openAt(ref, endpoint, ctx, {
+        generation: read.generation,
+        ...(read.embedding ? { embedding: read.embedding } : {}),
+        ...(read.options ? { datasetOptions: read.options } : {}),
+      });
     return withinContext(super.open(ref, ctx), ctx);
   }
 

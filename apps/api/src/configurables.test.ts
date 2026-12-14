@@ -94,6 +94,7 @@ export const boot = async (
     jobRuns?: JobRuns;
     answer?: string;
     tenants?: { orgNumber: string; name: string }[];
+    datasets?: Record<string, unknown>[];
   } = {},
 ) => {
   const model = await fakeHttp((body) =>
@@ -128,7 +129,7 @@ export const boot = async (
             auth: { kind: 'api-key', secret: 'secret://env/search-key' },
           },
         },
-        datasets: [
+        datasets: options.datasets ?? [
           { id: 'digdir/kudos', endpoint: 'search', residency: 'norway', options: kudosOptions },
         ],
       },
@@ -358,6 +359,102 @@ describe('model, price and endpoint catalog over the API', () => {
       method: 'DELETE',
     });
     expect(second.platform.prices['fake/gpt']).toBeUndefined();
+  });
+});
+
+describe('a dataset defined in git', () => {
+  const kudos = (patch: Record<string, unknown> = {}) => ({
+    id: 'digdir/kudos',
+    name: 'Kudos',
+    description: 'Rapporter fra staten',
+    endpoint: 'search',
+    residency: 'norway',
+    filters: { type: 'multiselect' },
+    options: kudosOptions,
+    ...patch,
+  });
+  const kudosPath = `/operator/datasets/${encodeURIComponent('digdir/kudos')}`;
+  const describeKudos = async (call: Awaited<ReturnType<typeof boot>>['call']) =>
+    call(kudosPath, 'drift', {
+      method: 'PUT',
+      body: { description: 'Årsrapporter og evalueringer fra staten' },
+      reason: 'Klarere beskrivelse',
+    });
+  const live = (platform: Awaited<ReturnType<typeof boot>>['platform']) =>
+    platform.catalog.get('dataset', 'digdir/kudos')?.spec;
+
+  it("an operator's description survives a restart with an unchanged knowledge.yaml", async () => {
+    const store = new InMemoryConfigEntryStore();
+    const first = await boot({ store, datasets: [kudos()] });
+    expect((await describeKudos(first.call)).status).toBe(200);
+
+    const second = await boot({ store, datasets: [kudos()] });
+
+    expect(live(second.platform)?.description).toBe('Årsrapporter og evalueringer fra staten');
+    expect(live(second.platform)?.name).toBe('Kudos');
+    expect((await first.admin.audit(digdir)).at(-1)).toMatchObject({
+      action: 'platform.catalog.publish',
+      outcome: 'applied',
+      reason: 'Klarere beskrivelse',
+      actor: expect.stringContaining('drift'),
+    });
+  });
+
+  it('a git change to a field nobody edited reaches the dataset at the next start', async () => {
+    const store = new InMemoryConfigEntryStore();
+    await describeKudos((await boot({ store, datasets: [kudos()] })).call);
+
+    const next = await boot({
+      store,
+      datasets: [kudos({ name: 'Kudos-arkivet', valueTypes: { year: 'integer' } })],
+    });
+
+    expect(live(next.platform)).toMatchObject({
+      name: 'Kudos-arkivet',
+      description: 'Årsrapporter og evalueringer fra staten',
+      valueTypes: { year: 'integer' },
+    });
+    expect(next.platform.knowledge.datasets().get('digdir/kudos')?.name).toBe('Kudos-arkivet');
+  });
+
+  it("a person's edit is kept when git changes the same field, and shows as drift", async () => {
+    const store = new InMemoryConfigEntryStore();
+    await describeKudos((await boot({ store, datasets: [kudos()] })).call);
+
+    const next = await boot({ store, datasets: [kudos({ description: 'Ny tekst fra git' })] });
+
+    expect(live(next.platform)?.description).toBe('Årsrapporter og evalueringer fra staten');
+    expect(await next.platform.catalog.datasetDrift()).toEqual([
+      {
+        id: 'digdir/kudos',
+        state: 'drifted',
+        published: expect.objectContaining({ version: 1, reason: 'Klarere beskrivelse' }),
+        differences: [
+          {
+            field: 'description',
+            git: 'Ny tekst fra git',
+            live: 'Årsrapporter og evalueringer fra staten',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("saving git's value hands the field back to git", async () => {
+    const store = new InMemoryConfigEntryStore();
+    const first = await boot({ store, datasets: [kudos()] });
+    await describeKudos(first.call);
+    await first.call(kudosPath, 'drift', {
+      method: 'PUT',
+      body: { description: 'Rapporter fra staten' },
+    });
+
+    const next = await boot({ store, datasets: [kudos({ description: 'Ny tekst fra git' })] });
+
+    expect(live(next.platform)?.description).toBe('Ny tekst fra git');
+    expect(await next.platform.catalog.datasetDrift()).toEqual([
+      expect.objectContaining({ id: 'digdir/kudos', state: 'in-sync' }),
+    ]);
   });
 });
 

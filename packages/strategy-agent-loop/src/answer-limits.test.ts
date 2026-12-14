@@ -262,20 +262,20 @@ describe('sources with strict answers', () => {
 });
 
 describe('without strict answers', () => {
-  it('leaves a cut answer, its footnotes, its sources and its notices as they were', async () => {
+  it('flags a cut answer and leaves its footnotes, its sources and its other notices as they were', async () => {
     const out = await answerFrom(
       [() => cut('Turnover var 8 prosent.³ Mange er usik'), () => 'Noe annet.'],
       lenient,
     );
 
-    expect(out.text).toBe('Turnover var 8 prosent.³ Mange er usik');
-    expect(out.meta?.truncated).toBeUndefined();
+    expect(out.text).toBe(`Turnover var 8 prosent.³ Mange er usik\n\n${truncatedNotes.nb}`);
+    expect(out.meta?.truncated).toBe(true);
     expect(out.sources.map((s) => s.chunkId).sort()).toEqual(['c1', 'c2']);
     expect(
       out.notices.filter((n) =>
         ['answer-written', 'answer-truncated', 'sentence-citations'].includes(String(n.stage)),
       ),
-    ).toEqual([]);
+    ).toEqual([{ stage: 'answer-truncated', maxTokens: 4000 }]);
     expect(out.notices).not.toContainEqual(expect.objectContaining({ reason: 'dead-markers' }));
   });
 

@@ -14,6 +14,7 @@ import {
   type PayloadGuard,
   type PortContext,
   type PortProvider,
+  withUse,
 } from './index.js';
 import {
   gateContract,
@@ -538,6 +539,18 @@ describe('the bar before real data', () => {
 });
 
 describe('use', () => {
+  it('a wrapper that adds its own options keeps the signal it was given', () => {
+    const given = new AbortController();
+    const own = new AbortController();
+
+    const alone = withUse({ signal: given.signal }, { guards: [] });
+    const both = withUse({ signal: given.signal }, { signal: own.signal });
+    given.abort();
+
+    expect(alone.signal).toBe(given.signal);
+    expect(both.signal?.aborted).toBe(true);
+  });
+
   it('hands the guards and the service residency to the port and writes kernel.gate.call to the audit log', async () => {
     const guard: PayloadGuard = { masker: tokenMasker() };
     const opened: PortContext[] = [];

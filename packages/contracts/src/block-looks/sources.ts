@@ -239,6 +239,7 @@ export const sourcesLook = {
     'sources.ownDocument': [],
     'sources.toolResult': [],
     'sources.published': ['date'],
+    'sources.concerns': ['year'],
     'sources.version': ['version'],
     'sources.excerptNumber': ['n'],
     'sources.excerptUnnumbered': [],

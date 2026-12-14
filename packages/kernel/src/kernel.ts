@@ -751,7 +751,9 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
           principal: l.principal,
           task: l.task.id,
           capability: l.capability.descriptor.id,
-          signal: l.controller.signal,
+          signal: useOptions.signal
+            ? AbortSignal.any([l.controller.signal, useOptions.signal])
+            : l.controller.signal,
           meter: (usage, model, end) =>
             chargeLive(l, usage, { port, ref, ...(model ? { model } : {}), ...end }),
           outputLimit: () => outputLimit(l),

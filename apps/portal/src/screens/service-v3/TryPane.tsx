@@ -16,6 +16,8 @@ import {
   type ReactNode,
 } from 'react';
 import { Icon } from '../../components/Icon';
+import { variantsOf } from '../../data/service-form';
+import { PublishedTest } from '../service/PublishedTest';
 import { formatKr, formatSecondsShort } from '../../data/playground';
 import { useT } from '../../i18n';
 import { useRights } from '../../Shell';
@@ -26,7 +28,6 @@ import { useRunPrice } from './quality-run';
 import { MetaLine, revealInRail, scrollRailToEnd, SideAnswer, useModelName } from './run-answer';
 import { explainSteps, modelOfSteps, removedClaims } from './run-explain';
 import { ExplainList } from './run-explain-list';
-import { useFlag } from '../../flags';
 import { TechniqueRun, useServiceUsesTechnique } from '../techniques/ServiceTechnique';
 import { v3Href } from './tabs';
 import { testSetIdFor, useTestQuestions } from './try-cases';
@@ -84,9 +85,11 @@ const SideActions = ({
 export const playgroundHref = (service: string, edition: 'test' | 'inUse') =>
   `#/playground?${new URLSearchParams({ service, edition: edition === 'inUse' ? 'live' : 'test' })}`;
 
+export const showsPublishedTest = (primary: string, operationSteps: boolean | undefined) =>
+  primary === 'inUse' && operationSteps === true;
+
 export const TryPane = () => {
   const techniquesOn = useServiceUsesTechnique();
-  const v4 = useFlag('serviceV4');
   const t = useT();
   const f = useFormat();
   const ctx = useServiceV3();
@@ -435,28 +438,24 @@ export const TryPane = () => {
 
   return (
     <div className="v3-try" data-size="sm" onKeyDown={onPaneKey}>
-      {canCompare || !count || v4 ? (
-        <div className="v3-try-top">
-          {count ? null : (
-            <Tag data-size="sm" data-color="info">
-              {t(primary === 'inUse' ? 'v3Try.inUse' : 'v3Try.test')}
-            </Tag>
-          )}
-          {canCompare ? (
-            <Switch
-              data-size="sm"
-              label={t('v3Try.compare')}
-              checked={comparing}
-              onChange={() => rail.setComparing(!rail.comparing)}
-            />
-          ) : null}
-          {v4 ? (
-            <Link href={playgroundHref(id, primary)} className="v3-try-playground">
-              {t('v3Try.openInPlayground')}
-            </Link>
-          ) : null}
-        </div>
-      ) : null}
+      <div className="v3-try-top">
+        {count ? null : (
+          <Tag data-size="sm" data-color="info">
+            {t(primary === 'inUse' ? 'v3Try.inUse' : 'v3Try.test')}
+          </Tag>
+        )}
+        {canCompare ? (
+          <Switch
+            data-size="sm"
+            label={t('v3Try.compare')}
+            checked={comparing}
+            onChange={() => rail.setComparing(!rail.comparing)}
+          />
+        ) : null}
+        <Link href={playgroundHref(id, primary)} className="v3-try-playground">
+          {t('v3Try.openInPlayground')}
+        </Link>
+      </div>
       {comparing && ctx.changes.length ? (
         <p className="v3-run-meta">{changeSummary(ctx.changes, t)}</p>
       ) : null}
@@ -547,6 +546,13 @@ export const TryPane = () => {
         <div ref={end} />
       </div>
 
+      {inUse && inUseVersion !== undefined && showsPublishedTest(primary, ctx.operationSteps) ? (
+        <PublishedTest
+          api={api}
+          model={variantsOf(inUse.spec)[0]?.publicName || `${id}__default`}
+          version={inUseVersion}
+        />
+      ) : null}
       <form
         className="v3-run-composer"
         onSubmit={(event) => {

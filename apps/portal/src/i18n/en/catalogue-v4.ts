@@ -307,7 +307,6 @@ export const cat4 = {
   runState_succeeded: 'Done',
   runState_failed: 'Failed',
   runState_cancelled: 'Cancelled',
-  approvalReason: 'Asking for approval from Katalog',
   accessReason: 'Changed access',
   deleteReason: 'Deleted from Katalog',
   instructionText: 'Text',

@@ -80,10 +80,11 @@
                 brief, what it includes and leaves out, the filters as removable chips («Alle
                 virksomheter» when no body is named), the sub-questions, «Svaret blir» (Tabell,
                 Rapport, Kort svar; the planner picks one from the question, and the pick here
-                wins), the time and kroner estimate, «Endre» and «Start». When a term has two
-                meanings the card asks which one first, and «Start» waits for the pick. «Endre»
-                opens the brief, the rules and the sub-questions as fields, and the term too unless
-                the card asks which meaning.
+                wins), the time and kroner estimate, «Endre» and «Start». The estimate counts the
+                documents the filters match and hides once the format or a filter changes, since it
+                was made for the proposed plan. When a term has two meanings the card asks which one
+                first, and «Start» waits for the pick. «Endre» opens the brief, the rules and the
+                sub-questions as fields, and the term too unless the card asks which meaning.
               </li>
               <li>
                 Read only, with <code>disabled</code>: once started, or while an answer comes.
@@ -221,7 +222,8 @@
                 A scope comes back like any plan, as <code>genai_plan</code> with its
                 <code>research</code>; the chosen meaning is its <code>term</code> and the choice is
                 dropped. The server writes the brief, the term, the rules and the filters into the
-                question the input checks read, and recomputes the estimate.
+                question the input checks read, and recomputes the estimate. When that estimate
+                would pass the kroner left in the run, it reads fewer documents.
               </li>
               <li>
                 A card answered to a question asked in a mode, such as «Dyp research», starts in the
@@ -240,6 +242,7 @@
             <ul>
               <li>Should the card let the person add a scope value, or only remove one?</li>
               <li>Should the scope card name how many documents the estimate counts?</li>
+              <li>Should the card recompute the estimate for an edit instead of hiding it?</li>
             </ul>
           </div>
         </div>

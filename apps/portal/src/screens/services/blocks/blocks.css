@@ -15,6 +15,11 @@
   display: flex;
 }
 
+/* Lifts the 1240px --v3-column cap from the builder, its menu row and the full-screen preview only. */
+.v3-main > :is(.blocks-split, .blocks-fullscreen, .stack-sm:has(> .blocks-transfer-menu)) {
+  max-inline-size: none;
+}
+
 .blocks-left {
   flex: 0 0 var(--left-width);
   min-width: 0;
@@ -372,6 +377,11 @@
 }
 
 /* «Kopier oppsettet» and «Lim inn oppsett», under the templates or the blocks. */
+.blocks-transfer-menu {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .blocks-transfer {
   margin-top: var(--ds-size-8);
   padding-top: var(--ds-size-6);

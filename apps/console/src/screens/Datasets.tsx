@@ -8,6 +8,7 @@ import {
   TabsPanel,
   TabsTab,
   Tag,
+  Textfield,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
 import { useState, type ReactNode } from 'react';
@@ -29,6 +30,7 @@ import {
   ScopeBar,
   scopeEyebrow,
   useConfigScope,
+  type FieldsAbove,
   type RegistryPaths,
   type TenantView,
 } from './config/Registry';
@@ -66,6 +68,46 @@ interface Health {
 }
 
 type Status = AsyncState<Map<string, Health>>;
+
+const withText = (spec: Record<string, unknown>, field: string, value: string) => {
+  const rest = Object.fromEntries(Object.entries(spec).filter(([key]) => key !== field));
+  return value ? { ...rest, [field]: value } : rest;
+};
+
+const DatasetText: FieldsAbove = ({ spec, readOnly, onChange }) => (
+  <DatasetTextFields spec={spec} readOnly={readOnly} onChange={onChange} />
+);
+
+const DatasetTextFields = ({
+  spec,
+  readOnly,
+  onChange,
+}: {
+  spec: Record<string, unknown> | undefined;
+  readOnly: boolean;
+  onChange: (spec: Record<string, unknown>) => void;
+}) => {
+  const t = useT();
+  const text = (field: string) => (typeof spec?.[field] === 'string' ? spec[field] : '');
+  return (
+    <>
+      <Textfield
+        label={t('datasets.fieldName')}
+        value={text('name')}
+        readOnly={readOnly || !spec}
+        onChange={(e) => spec && onChange(withText(spec, 'name', e.target.value))}
+      />
+      <Textfield
+        label={t('datasets.fieldDescription')}
+        multiline
+        rows={3}
+        value={text('description')}
+        readOnly={readOnly || !spec}
+        onChange={(e) => spec && onChange(withText(spec, 'description', e.target.value))}
+      />
+    </>
+  );
+};
 
 const platformOnly = (e: ConfigEntry) => !e.scope || e.scope === 'platform';
 
@@ -521,6 +563,7 @@ const Detail = ({
                 template={template}
                 mandatory={false}
                 tenant={view}
+                fields={DatasetText}
                 history={false}
                 onSaved={onSaved}
                 onRemoved={onRemoved}
@@ -674,6 +717,7 @@ const InScope = ({
           template={template}
           mandatory={false}
           tenant={tenant}
+          fields={DatasetText}
           onSaved={saved}
           onCancel={() => setCreating(false)}
         />

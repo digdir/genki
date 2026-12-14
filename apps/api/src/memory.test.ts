@@ -99,6 +99,35 @@ describe('the memory writer', () => {
     expect(await store.list(owner)).toEqual([]);
   });
 
+  it.each([
+    [
+      'turns memory off',
+      (store: InMemoryUserMemoryStore) => store.saveProfile(owner, { remember: false }),
+    ],
+    ['presses «Glem alt»', (store: InMemoryUserMemoryStore) => store.clear(owner)],
+  ])(
+    'saves nothing when the person %s while the writer waits on its model',
+    async (_case, optOut) => {
+      const store = new InMemoryUserMemoryStore();
+      await store.saveProfile(owner, { remember: true });
+      const events: string[] = [];
+      const write = memoryWriter({
+        store,
+        settingOf: async () => on,
+        modelFor: async () => 'fake/mini',
+        complete: async () => {
+          await optOut(store);
+          return facts('Jobber med datadeling');
+        },
+        onEvent: async (event) => void events.push(event.action),
+      });
+
+      expect(await write(turn('Jeg jobber med datadeling.'))).toEqual([]);
+      expect(await store.list(owner)).toEqual([]);
+      expect(events).toEqual([]);
+    },
+  );
+
   it('calls no model when the service has no spec.memory', async () => {
     const { store, asked, write } = writerWith(facts('Jobber med datadeling'), 'off');
     await store.saveProfile(owner, { remember: true });
@@ -332,6 +361,88 @@ describe('the memory routes', () => {
       }),
     };
   };
+
+  it('lets a person list and erase their memory after the environment turns memory off (ADR 0088)', async () => {
+    const store = new InMemoryUserMemoryStore();
+    const app = userMemoryRoutes({
+      store,
+      auth: { authenticate: async () => ({ principal: kari }) },
+      settingOf: async () => undefined,
+    });
+    await store.saveProfile(owner, { about: { role: 'Rådgiver' }, remember: true });
+    const one = await store.add(owner, { text: 'Jobber med data' });
+    await store.add(owner, { text: 'Skriver rapporter' });
+
+    const listed = await app.request('/api/memory?service=ka');
+    const body = (await listed.json()) as { offers: unknown; about: unknown; memories: unknown[] };
+    const forgotten = await app.request(`/api/memory/${one.id}?service=ka`, { method: 'DELETE' });
+    const cleared = await app.request('/api/memory?service=ka', { method: 'DELETE' });
+    const after = await app.request('/api/memory?service=ka');
+
+    expect(listed.status).toBe(200);
+    expect(body).toMatchObject({
+      offers: { about: false, learn: false },
+      about: { role: 'Rådgiver' },
+    });
+    expect(body.memories).toHaveLength(2);
+    expect([forgotten.status, cleared.status]).toEqual([200, 200]);
+    expect(await store.list(owner)).toEqual([]);
+    expect(await store.profile(owner)).toEqual({ about: {}, remember: false });
+    expect(after.status).toBe(404);
+  });
+
+  it('answers 404 to reading or erasing memory when the environment refuses the caller, and keeps the memory', async () => {
+    const store = new InMemoryUserMemoryStore();
+    const app = userMemoryRoutes({
+      store,
+      auth: { authenticate: async () => ({ principal: kari }) },
+      settingOf: async () => on,
+      environmentFor: async () => ({ ok: false }),
+    });
+    await store.add(owner, { text: 'Jobber med data' });
+
+    const listed = await app.request('/api/memory?service=ka');
+    const cleared = await app.request('/api/memory?service=ka', { method: 'DELETE' });
+
+    expect([listed.status, cleared.status]).toEqual([404, 404]);
+    expect(await store.list(owner)).toHaveLength(1);
+  });
+
+  it('with memory off and nothing stored, reading and both erasures answer 404 memory_off', async () => {
+    const app = userMemoryRoutes({
+      store: new InMemoryUserMemoryStore(),
+      auth: { authenticate: async () => ({ principal: kari }) },
+      settingOf: async () => undefined,
+    });
+
+    const answers = await Promise.all([
+      app.request('/api/memory?service=ka'),
+      app.request('/api/memory?service=ka', { method: 'DELETE' }),
+      app.request('/api/memory/m1?service=ka', { method: 'DELETE' }),
+    ]);
+
+    expect(answers.map((a) => a.status)).toEqual([404, 404, 404]);
+    for (const answer of answers) expect(await answer.json()).toMatchObject({ code: 'memory_off' });
+  });
+
+  it('still refuses to save or change memory while the environment has memory off', async () => {
+    const store = new InMemoryUserMemoryStore();
+    const app = userMemoryRoutes({
+      store,
+      auth: { authenticate: async () => ({ principal: kari }) },
+      settingOf: async () => undefined,
+    });
+    const put = (path: string, body: unknown) =>
+      app.request(path, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    expect((await put('/api/memory/about?service=ka', { role: 'Rådgiver' })).status).toBe(404);
+    expect((await put('/api/memory/settings?service=ka', { remember: true })).status).toBe(404);
+    expect(await store.profile(owner)).toEqual({ about: {}, remember: false });
+  });
 
   it('refuse to change a learnt memory once the service stops learning', async () => {
     const { app, store } = routes({ principal: kari }, { ...on, learn: false });

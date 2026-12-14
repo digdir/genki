@@ -151,6 +151,8 @@ export const documentTypes: readonly string[] = [
   'application/json',
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/html',
+  'application/xhtml+xml',
 ];
 
 /** A draft's `/v1/models` rows as genki would list them; the datasets' fields from `filtersOf`. */

@@ -91,31 +91,31 @@ describe('Slik behandles data', () => {
 
     const table = await screen.findByRole('table');
     expect(bodyRows(table)).toEqual([
-      [
-        'Borealisai-gateway/aivar-borealis',
-        'Norge',
-        'Ikke oppgitt',
-        'Azure, Nederland',
-        '90 dager (standard)',
-      ],
+      ['Borealisai-gateway/aivar-borealis', 'Norge', 'Ikke oppgitt'],
       [
         'GPT-4.1 minifoundry-openai/gpt-4.1-mini',
         'Global behandling, kan være utenfor EU/EØS',
         'Ikke oppgitt',
-        'Azure, Nederland',
-        '90 dager (standard)',
       ],
-      [
-        'GPT-6 lunafoundry-openai/gpt-6-luna',
-        'EU/EØS',
-        'Ikke oppgitt',
-        'Azure, Nederland',
-        '90 dager (standard)',
-      ],
+      ['GPT-6 lunafoundry-openai/gpt-6-luna', 'EU/EØS', 'Ikke oppgitt'],
     ]);
     expect(
       screen.getByText('1 av de 3 modellene dere kan bruke, har global behandling.'),
     ).toBeTruthy();
+  });
+
+  it('shows where genki stores answers once, above the models table, not as a column', async () => {
+    render(<App auth={await signedIn()} fetch={mockFetch(undefined, undefined, models)} live />);
+
+    const table = await screen.findByRole('table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual(['Modell', 'Hvor data behandles', 'Drives av']);
+    const line = screen.getByText(nb('about.dhStoredByGenki'));
+    expect(line.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(table.textContent).not.toMatch(/Nederland|90 dager/);
   });
 
   it('names who runs each model and its region from the model facts, and the Azure models as a sub-processor', async () => {

@@ -247,7 +247,7 @@ export interface PortalRouteDeps {
   qualityWarnings?(tenant: string): Promise<{ service: string; message: string }[]>;
   batchTasks?(tenant: string): Promise<Set<string>>;
   drafts?: DraftRunner;
-  /** Whether a worker reads PDF and Word sent with a question, so the portal offers them. */
+  /** Whether a worker reads PDF, Word and HTML sent with a question, so the portal offers them. */
   convertsUploads?: boolean;
   gatewayUsage?: UsageReads;
   countingRule?(): CountingRule;

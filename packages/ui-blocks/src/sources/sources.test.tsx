@@ -100,6 +100,11 @@ describe('the sources block', () => {
     expect(screen.getByText(/Publisert 1\. mars 2022/)).toBeTruthy();
   });
 
+  it('says which year a document concerns beside when it was published', () => {
+    render(<Sources sources={[{ ...nkom, concernedYear: 2021 }]} corpus="Kudos" />);
+    expect(screen.getByText(/Gjelder 2021 · Publisert 1\. mars 2022/)).toBeTruthy();
+  });
+
   it('names each document by its title and never by a number', () => {
     draw({ citations: cite('kudos::2021-2') });
     const heading = screen.getByRole('heading', { level: 3, name: nkom.title });
@@ -1312,7 +1317,7 @@ describe('a source from a tool with its own data (#758)', () => {
     expect(within(card).queryByText(/Svar fra verktøyet|ikke et dokument/)).toBeNull();
   });
 
-  it('offers no excerpt actions, such as «Vis i dokumentet», on a tool entry, which is no document', () => {
+  it('offers «Vis i dokumentet» on a tool entry too, so a lookup opens in the document view like a document', () => {
     render(
       <Sources
         sources={[sum, { ...nkom, index: 2 }]}
@@ -1325,8 +1330,8 @@ describe('a source from a tool with its own data (#758)', () => {
     fireEvent.click(toggleOf(/^Utdrag 2/));
 
     expect(
-      within(rowOf(/^Oppslag 1/)).queryByRole('button', { name: 'Vis i dokumentet' }),
-    ).toBeNull();
+      within(rowOf(/^Oppslag 1/)).getByRole('button', { name: 'Vis i dokumentet' }),
+    ).toBeTruthy();
     expect(
       within(rowOf(/^Utdrag 2/)).getByRole('button', { name: 'Vis i dokumentet' }),
     ).toBeTruthy();

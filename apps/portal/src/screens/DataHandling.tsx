@@ -35,14 +35,12 @@ type ModelFacts = ModelOption & {
   gateway?: boolean;
 };
 
-type Column = 'model' | 'where' | 'operator' | 'stored' | 'howLong';
+type Column = 'model' | 'where' | 'operator';
 
 const columns: readonly (readonly [Column, PlainKey])[] = [
   ['model', 'about.dhColumnModel'],
   ['where', 'about.dhColumnWhere'],
   ['operator', 'about.dhColumnOperator'],
-  ['stored', 'about.dhColumnStored'],
-  ['howLong', 'about.dhColumnHowLong'],
 ];
 
 interface Row {
@@ -50,8 +48,6 @@ interface Row {
   model: string;
   where: string;
   operator: string;
-  stored: string;
-  howLong: string;
 }
 
 const isPlatformHost = (m: ModelFacts) => /azure|microsoft/i.test(m.operator?.name ?? '');
@@ -72,8 +68,6 @@ const ModelTable = ({ models }: { models: ModelFacts[] }) => {
         })
       : t(residencyKeys[m.residency]),
     operator: m.operator?.name ?? t('about.dhOperatorUnknown'),
-    stored: t('about.dhStoredWhere'),
-    howLong: t('about.dhHowLongStandard'),
   }));
   rows.sort(
     (a, b) => a[sort.key].localeCompare(b[sort.key], 'nb') * sort.dir || a.id.localeCompare(b.id),
@@ -118,8 +112,6 @@ const ModelTable = ({ models }: { models: ModelFacts[] }) => {
                 </TableCell>
                 <TableCell>{r.where}</TableCell>
                 <TableCell>{r.operator}</TableCell>
-                <TableCell>{r.stored}</TableCell>
-                <TableCell>{r.howLong}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -225,6 +217,7 @@ export const DataHandlingContent = ({
         <Heading level={2} data-size="sm" id="dh-models-h">
           {t('about.dhModelsHeading')}
         </Heading>
+        <Paragraph>{t('about.dhStoredByGenki')}</Paragraph>
         <Models {...(models ? { models } : {})} {...(onRetry ? { onRetry } : {})} />
       </section>
       <section aria-labelledby="dh-stored-h" className="stack-sm">

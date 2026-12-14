@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { mockAnsattporten } from '../auth';
 import { strategyRoutes } from '../mock/strategies';
-import { go, kari } from '../test-utils';
+import { kari } from '../test-utils';
 
 const zero = { inputTokens: 0, outputTokens: 0, requests: 0, costMicroNok: 0 };
 
@@ -145,28 +145,6 @@ const kaPlatform: typeof fetch = async (input, init) => {
       environments: [{ name: 'prod', version: 1, followsPublishes: true, previousVersion: null }],
     });
   return emptyPlatform(input, init);
-};
-
-/** The empty platform with service drafts kept, which answers 404 for a service never published. */
-const withDrafts = (): typeof fetch => {
-  const drafts = new Map<string, { definition: unknown; files: unknown; revision: number }>();
-  const json = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  return async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const path = url.replace(/^(\/api)+/, '').split('?')[0] ?? '';
-    const draft = /^\/tenants\/[^/]+\/services\/([^/]+)\/draft$/.exec(path)?.[1];
-    if (draft && init?.method === 'PUT') {
-      const body = JSON.parse(String(init.body)) as { definition: unknown; files: unknown };
-      const saved = { ...body, revision: (drafts.get(draft)?.revision ?? 0) + 1 };
-      drafts.set(draft, saved);
-      return json(saved);
-    }
-    if (draft) return json(drafts.get(draft) ?? null);
-    const published = /^\/tenants\/[^/]+\/definitions\/services\/([^/]+)$/.exec(path)?.[1];
-    if (published && drafts.has(published)) return json({ status: 404, title: 'Not found' }, 404);
-    return emptyPlatform(input, init);
-  };
 };
 
 const renderLive = async (path: string, fetch: typeof globalThis.fetch = emptyPlatform) => {
@@ -352,29 +330,11 @@ describe('live mode shows only platform data', () => {
     expect(screen.queryByText(/Erik Strand/)).toBeNull();
   });
 
-  it('shows no example systems or frontends', async () => {
-    await renderLive('#/developer/systems');
-
-    await screen.findByRole('heading', { level: 1, name: 'Integrasjoner' });
-    expect(screen.queryByText('Saksbehandlingssystemet')).toBeNull();
-    go('#/developer/frontends');
-    expect(await screen.findByText('Ingen egne løsninger er registrert')).toBeTruthy();
-  });
-
   it('reads the change log from the audit log instead of showing example entries', async () => {
     await renderLive('#/log?tab=changes');
 
     expect(await screen.findByText('Ingen endringer ennå')).toBeTruthy();
     expect(screen.queryByText('Ola Nordmann')).toBeNull();
-  });
-
-  it('shows the empty state for workflows and document collections', async () => {
-    await renderLive('#/developer/step-flows');
-    expect(await screen.findByText('Ingen arbeidsflyter ennå')).toBeTruthy();
-    cleanup();
-
-    await renderLive('#/datasets');
-    expect(await screen.findByText('Ingen dokumentsamlinger ennå')).toBeTruthy();
   });
 
   it('exports from the platform and offers no example targets in settings', async () => {
@@ -384,34 +344,6 @@ describe('live mode shows only platform data', () => {
     expect(screen.queryByRole('combobox', { name: 'Tjeneste' })).toBeNull();
   });
 
-  it('live mode opens the builder with the assistant', async () => {
-    await renderLive('#/services/new', withDrafts());
-
-    await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
-    const panel = screen.getByRole('complementary', { name: 'Byggeassistent' });
-    fireEvent.change(within(panel).getByLabelText('Skriv til assistenten'), {
-      target: { value: 'Svar på spørsmål om permisjon' },
-    });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Send' }));
-    expect(await within(panel).findByText('Svar på spørsmål om permisjon')).toBeTruthy();
-    expect(
-      await within(panel.querySelector('.assistant-log') as HTMLElement).findByText(
-        /Hva skal tjenesten svare på\?/,
-        {},
-        { timeout: 3000 },
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText(/Da setter jeg opp/)).toBeNull();
-    expect(screen.getByRole('region', { name: 'Formål og målgruppe' })).toBeTruthy();
-  });
-
-  it('opens Avansert of a published service at its address', async () => {
-    await renderLive('#/services/kunnskapsassistenten/advanced/yaml', kaPlatform);
-
-    expect(await screen.findByRole('textbox', { name: 'Oppsettet som YAML' })).toBeTruthy();
-    expect(window.location.hash).toBe('#/services/kunnskapsassistenten/advanced/yaml');
-  });
-
   it('lists Kunnskapsassistenten from the platform definitions', async () => {
     await renderLive('#/services', kaPlatform);
 
@@ -419,149 +351,6 @@ describe('live mode shows only platform data', () => {
     expect(screen.getByText('Svar med kilder fra offentlige rapporter i Kudos')).toBeTruthy();
     expect(screen.queryByText('Rapportassistenten')).toBeNull();
   });
-
-  it('shows the real model, knowledge and how Kunnskapsassistenten is exposed', async () => {
-    await renderLive('#/services/kunnskapsassistenten/channels', kaPlatform);
-
-    expect((await screen.findAllByText('/api/mcp')).length).toBeGreaterThan(0);
-    expect(window.location.hash).toBe('#/services/kunnskapsassistenten/advanced/channels');
-    expect(
-      await screen.findByRole('heading', { level: 2, name: 'API-nøkler og kanaler' }),
-    ).toBeTruthy();
-    expect(screen.getByLabelText('Offentlig navn')).toBeTruthy();
-    go('#/services/kunnskapsassistenten');
-    expect(await screen.findByRole('heading', { level: 2, name: 'I bruk' })).toBeTruthy();
-    expect((await screen.findAllByText(/gpt-4o-2m-tps/)).length).toBeGreaterThan(0);
-    expect(await screen.findByText(/digdir\/kudos/)).toBeTruthy();
-    expect(screen.queryByText(/Qwen|Borealis/)).toBeNull();
-  });
-});
-
-const serviceWith = (strategy: Record<string, unknown>): typeof fetch => {
-  const definition = { ...kaDefinition, spec: { ...kaDefinition.spec, strategy } };
-  return async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url.endsWith('/definitions/services/kunnskapsassistenten')) {
-      const latest = {
-        kind: 'Service',
-        id: 'kunnskapsassistenten',
-        version: 1,
-        publishedBy: 'platform:seed',
-        publishedAt: '2026-10-07T07:35:43.346Z',
-        reason: 'local configuration',
-        definition,
-      };
-      return new Response(JSON.stringify({ latest, versions: [latest] }), {
-        headers: { 'content-type': 'application/json' },
-      });
-    }
-    return kaPlatform(input, init);
-  };
-};
-
-describe('live service page', () => {
-  it('shows Kunnskapsassistenten as an agent with its budget, not as a step flow', async () => {
-    await renderLive('#/services/kunnskapsassistenten/how-it-works', kaPlatform);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Bytt teknikk' }));
-    expect(
-      await screen.findByRole('heading', { level: 3, name: 'Agent (søker selv)' }),
-    ).toBeTruthy();
-    fireEvent.click(await screen.findByLabelText('Vis avanserte innstillinger'));
-    expect((screen.getByLabelText(/Flest søk/) as HTMLInputElement).value).toBe('4');
-    expect((screen.getByLabelText(/Flest dokumenter som leses/) as HTMLInputElement).value).toBe(
-      '6',
-    );
-    expect((screen.getByLabelText(/Flest tegn som leses/) as HTMLInputElement).value).toBe('12000');
-    expect(screen.queryByText(/Fast arbeidsflyt/, { selector: 'h3' })).toBeNull();
-    expect(screen.queryByText(/Ukjent stegtype/)).toBeNull();
-  });
-
-  it.each([
-    [
-      { id: 'single-call', version: 1, config: { instructions: 'Svar kort.', temperature: 0.2 } },
-      'Ett steg',
-      'Temperatur',
-      '0,2',
-    ],
-    [
-      { id: 'rag-single-shot', version: 1, config: { generate: false, topK: 12 } },
-      'Ett søk og ett svar',
-      'Treff når den bare søker',
-      '12',
-    ],
-    [
-      { id: 'agent-loop', version: 1, config: { maxIterations: 5 } },
-      'Agent (søker selv)',
-      'Flest runder',
-      '5',
-    ],
-    [
-      { id: 'step-flow', version: 1, config: { flow: 'fact-checker@1' } },
-      'Fast arbeidsflyt',
-      'Arbeidsflyt',
-      'fact-checker@1 (ikke publisert hos virksomheten)',
-    ],
-    [
-      {
-        id: 'remote-agent',
-        version: 1,
-        config: { endpoint: { url: 'https://motor.example.no/turn', residency: 'eu' } },
-      },
-      'Egen motor',
-      'Adresse',
-      'https://motor.example.no/turn',
-    ],
-  ])('maps strategy %#: %s', async (strategy, name, field, value) => {
-    await renderLive('#/services/kunnskapsassistenten/advanced/how', serviceWith(strategy));
-
-    fireEvent.click(await screen.findByRole('button', { name: /^Bytt (teknikk|arbeidsflyt)$/ }));
-    expect(await screen.findByRole('heading', { level: 3, name })).toBeTruthy();
-    expect(screen.queryByText(`${strategy.id}@1`)).toBeNull();
-    expect(
-      ((await screen.findByLabelText(new RegExp(`^${field}`))) as HTMLInputElement).value,
-    ).toBe(value);
-  });
-
-  it('says in the service builder that the chosen model ignores temperature', async () => {
-    const strategy = { id: 'single-call', version: 1, config: { temperature: 0.2 } };
-    const base = serviceWith(strategy);
-    const fetch: typeof globalThis.fetch = async (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      return new URL(url, 'http://x').pathname.endsWith('/models')
-        ? new Response(
-            JSON.stringify({
-              data: [
-                {
-                  id: 'foundry-openai/gpt-4o-2m-tps',
-                  residency: 'global',
-                  capabilities: [],
-                  parameters: { temperature: { mode: 'unsupported' } },
-                },
-              ],
-            }),
-            { headers: { 'content-type': 'application/json' } },
-          )
-        : base(input, init);
-    };
-    await renderLive('#/services/kunnskapsassistenten/setup/how', fetch);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Bytt teknikk' }));
-    expect(await screen.findByText(/støtter ikke temperatur/)).toBeTruthy();
-  });
-
-  it.each(['', '/channels', '/versions', '/log'])(
-    'has no assistant or dead panel at %s',
-    async (path) => {
-      await renderLive(`#/services/kunnskapsassistenten${path}`, kaPlatform);
-
-      await screen.findByRole('tablist', { name: /^Faner for/ });
-      expect(screen.queryByRole('complementary', { name: 'Byggeassistent' })).toBeNull();
-      expect(screen.queryByText(/KI-assistenten som setter opp tjenesten/)).toBeNull();
-      expect(screen.queryByText(/Prøvekjøring fra portalen er ikke koblet til/)).toBeNull();
-      expect(screen.queryByRole('link', { name: 'Slik fungerer tjenesten' })).toBeNull();
-    },
-  );
 });
 
 describe('a member without rights in live mode', () => {

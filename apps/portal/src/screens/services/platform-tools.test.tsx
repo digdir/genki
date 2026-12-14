@@ -82,30 +82,22 @@ const login = async () => {
   return auth;
 };
 
-/** Starts a new service and opens its tools under Oppsett. */
-const openTools = async (fetch: typeof globalThis.fetch) => {
-  const auth = await login();
-  window.location.hash = '#/services/new';
-  render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' }, { timeout: 40_000 });
-  window.location.hash = window.location.hash.replace(/\/setup$/, '/advanced/tools');
-  await screen.findByRole('heading', { level: 2, name: 'Verktøy' });
-  return auth;
-};
+/** The Verktøy section of Oppsett, where the tool pickers live. */
+const toolsSection = async () =>
+  (await screen.findByRole('heading', { level: 2, name: 'Verktøy' }, { timeout: 40_000 })).closest(
+    'section',
+  ) as HTMLElement;
 
-const openCatalogue = async () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy fra katalogen' }));
-  return screen.findByRole('heading', { level: 3, name: 'Plattformverktøy' });
-};
-
-/** Starts a new service on the new service page and waits for Oppsett. */
+/** Starts a new service on the new service page and opens Katalog under Verktøy. */
 const openV3 = async (fetch: typeof globalThis.fetch) => {
   const auth = await login();
   window.location.hash = '#/services/new';
   render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByRole('button', { name: 'Legg til fra Katalog' }, { timeout: 40_000 });
-  return auth;
+  const tools = await toolsSection();
+  const add = within(tools).queryByRole('button', { name: 'Legg til fra Katalog' });
+  if (add?.getAttribute('aria-expanded') === 'false') fireEvent.click(add);
+  await within(tools).findByPlaceholderText('Søk i Katalog');
+  return tools;
 };
 
 const names = [
@@ -115,136 +107,28 @@ const names = [
   'Statsregnskapet',
   'Stortinget',
 ];
-const refs = [
-  'source-facts@1',
-  'service-facts@1',
-  'state-organisation@1',
-  'state-accounts@1',
-  'stortinget@1',
-];
 
 describe('platform tools in the builder', { timeout: 90_000 }, () => {
-  it('adds and removes each platform tool on an agent-loop service, and keeps the choice after a refetch', async () => {
-    const { fetch, drafts } = platform({
-      strategy: 'agent-loop',
-      datasets: ['digdir/kudos'],
-    });
-    const auth = await openTools(fetch);
-    await openCatalogue();
-
-    for (const name of names)
-      fireEvent.click(await screen.findByRole('button', { name: `Legg til ${name}` }));
-    await waitFor(() => expect(drafts.at(-1)?.tools).toEqual(refs));
-    for (const name of names)
-      fireEvent.click(screen.getByRole('button', { name: `Fjern verktøyet ${name}` }));
-    await waitFor(() => expect(drafts.at(-1)?.tools).toEqual([]));
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til Statens organisasjon' }));
-    await waitFor(() => expect(drafts.at(-1)?.tools).toEqual(['state-organisation@1']));
-
-    const hash = window.location.hash;
-    cleanup();
-    window.location.hash = hash;
-    render(<App auth={auth} fetch={fetch} live />);
-    expect(
-      await screen.findByRole(
-        'button',
-        { name: 'Fjern Statens organisasjon' },
-        { timeout: 40_000 },
-      ),
-    ).toBeTruthy();
-  });
-
-  it('does not offer a platform tool on a strategy that cannot use it', async () => {
-    const { fetch } = platform({ strategy: 'single-call' });
-    await openTools(fetch);
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy fra katalogen' }));
-
-    expect(await screen.findByRole('button', { name: 'Legg til arkiv.sok' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Plattformverktøy' })).toBeNull();
-    for (const name of names)
-      expect(screen.queryByRole('button', { name: `Legg til ${name}` })).toBeNull();
-  });
-
-  it('shows source facts disabled with its reason on a service with no dataset', async () => {
-    const { fetch } = platform({ strategy: 'agent-loop' });
-    await openTools(fetch);
-    await openCatalogue();
-
-    const add = screen.getByRole('button', { name: 'Legg til Fakta om kildene' });
-    expect(add.getAttribute('aria-disabled')).toBe('true');
-    expect(add.getAttribute('aria-describedby')).toBeTruthy();
-    expect(document.getElementById(add.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
-      'Legg til en dokumentsamling under Kunnskap først.',
-    );
-    expect(
-      screen
-        .getByRole('button', { name: 'Legg til Statens organisasjon' })
-        .getAttribute('aria-disabled'),
-    ).toBeNull();
-  });
-
-  it('shows a platform tool the strategy cannot use with its reason and Fjern', async () => {
-    const { fetch, drafts } = platform({
-      strategy: 'single-call',
-      tools: ['state-organisation@1'],
-    });
-    await openTools(fetch);
-
-    const remove = await screen.findByRole('button', { name: 'Fjern Statens organisasjon' });
-    const row = remove.closest('li') as HTMLElement;
-    expect(within(row).getByText('Brukes ikke av Ett steg')).toBeTruthy();
-    fireEvent.click(remove);
-    await waitFor(() => expect(drafts.at(-1)?.tools).toEqual([]));
-  });
-
-  it('shows the platform tools group in English', async () => {
-    const { fetch } = platform({ strategy: 'agent-loop', english: true });
+  it('offers the platform tools in the Verktøy picker on the new service page', async () => {
+    const { fetch, drafts } = platform({ strategy: 'agent-loop', flags: {} });
     const auth = await login();
     window.location.hash = '#/services/new';
     render(<App auth={auth} fetch={fetch} live />);
-    await screen.findByRole('heading', { level: 2, name: 'Basics' }, { timeout: 40_000 });
-    window.location.hash = window.location.hash.replace(/\/setup$/, '/advanced/tools');
-    await screen.findByRole('heading', { level: 2, name: 'Tools' });
-    fireEvent.click(screen.getByRole('button', { name: 'Add tool' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add a tool from the catalogue' }));
-
-    expect(await screen.findByRole('heading', { level: 3, name: 'Platform tools' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add State organisation' })).toBeTruthy();
-    expect(screen.getByText('Add a document collection under Knowledge first.')).toBeTruthy();
-  });
-
-  it("offers the platform tools in the new service page's Legg til picker", async () => {
-    const { fetch, drafts } = platform({ strategy: 'agent-loop', flags: { serviceV3: true } });
-    const auth = await login();
-    window.location.hash = '#/services/new';
-    render(<App auth={auth} fetch={fetch} live />);
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Legg til fra Katalog' }, { timeout: 40_000 }),
-    );
-    const box = (await screen.findByPlaceholderText('Søk i Katalog')).closest(
-      '.v3-setup-catalog',
-    ) as HTMLElement;
+    const box = (
+      await within(await toolsSection()).findByPlaceholderText('Søk i Katalog', undefined, {
+        timeout: 40_000,
+      })
+    ).closest('.v3-setup-catalog') as HTMLElement;
     const group = await within(box).findByRole('list', { name: 'Plattformverktøy' });
 
     const sourceFacts = within(group).getByRole('button', { name: 'Legg til Fakta om kildene' });
     expect(sourceFacts.getAttribute('aria-disabled')).toBe('true');
     expect(
       document.getElementById(sourceFacts.getAttribute('aria-describedby') ?? '')?.textContent,
-    ).toBe('Legg til en dokumentsamling under Slår opp i først.');
+    ).toBe('Legg til en dokumentsamling under Kunnskap først.');
     fireEvent.click(within(group).getByRole('button', { name: 'Legg til Statens organisasjon' }));
     await waitFor(() => expect(drafts.at(-1)?.tools).toEqual(['state-organisation@1']));
     expect(await screen.findByRole('button', { name: 'Fjern Statens organisasjon' })).toBeTruthy();
-  });
-
-  it("shows the integrations' tools when the platform tool listing fails", async () => {
-    const { fetch } = platform({ strategy: 'agent-loop', noListing: true });
-    await openTools(fetch);
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy fra katalogen' }));
-
-    expect(await screen.findByRole('button', { name: 'Legg til arkiv.sok' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Plattformverktøy' })).toBeNull();
   });
 
   it.each([
@@ -256,35 +140,9 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
       'Legg til en dokumentsamling under Kunnskap først.',
     ],
   ])(
-    'shows why a chosen platform tool cannot be used, on its row and in the tool editor (%s, %s)',
-    async (strategy, ref, name, reason) => {
-      const { fetch } = platform({ strategy, tools: [ref] });
-      await openTools(fetch);
-
-      const row = (await screen.findByRole('button', { name: `Fjern ${name}` })).closest(
-        'li',
-      ) as HTMLElement;
-      expect(within(row).getByText(reason)).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy' }));
-      const editorRow = (
-        await screen.findByRole('button', { name: `Fjern verktøyet ${name}` })
-      ).closest('.item-row') as HTMLElement;
-      expect(within(editorRow).getByText(reason)).toBeTruthy();
-    },
-  );
-
-  it.each([
-    ['single-call', 'state-organisation@1', 'Statens organisasjon', 'Brukes ikke av Ett steg'],
-    [
-      'agent-loop',
-      'source-facts@1',
-      'Fakta om kildene',
-      'Legg til en dokumentsamling under Slår opp i først.',
-    ],
-  ])(
     'shows why a chosen platform tool cannot be used on the new service page (%s, %s)',
     async (strategy, ref, name, reason) => {
-      const { fetch } = platform({ strategy, tools: [ref], flags: { serviceV3: true } });
+      const { fetch } = platform({ strategy, tools: [ref], flags: {} });
       await openV3(fetch);
 
       const row = (await screen.findByRole('button', { name: `Fjern ${name}` })).closest(
@@ -298,10 +156,12 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     const { fetch } = platform({
       strategy: 'agent-loop',
       tools: ['state-organisation@1'],
-      flags: { serviceV3: true },
+      flags: {},
     });
     await openV3(fetch);
     window.location.hash = window.location.hash.replace(/\/setup.*$/, '/advanced/tools');
+    // Oppsett has a Verktøy heading too, so wait for Avansert first.
+    await screen.findByRole('navigation', { name: 'Avanserte innstillinger' });
     await screen.findByRole('heading', { level: 2, name: 'Verktøy' });
 
     const remove = await screen.findByRole(
@@ -313,14 +173,16 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     expect(window.location.hash).toMatch(/\/advanced\/tools$/);
   });
 
-  it('points source facts at Slår opp i in the tool editor on the new service page', async () => {
+  it('points source facts at Kunnskap in the tool editor on the new service page', async () => {
     const { fetch } = platform({
       strategy: 'agent-loop',
       tools: ['source-facts@1'],
-      flags: { serviceV3: true },
+      flags: {},
     });
     await openV3(fetch);
     window.location.hash = window.location.hash.replace(/\/setup.*$/, '/advanced/tools');
+    // Oppsett has a Verktøy heading too, so wait for Avansert first.
+    await screen.findByRole('navigation', { name: 'Avanserte innstillinger' });
     await screen.findByRole('heading', { level: 2, name: 'Verktøy' });
     fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy' }));
 
@@ -328,21 +190,20 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
       await screen.findByRole('button', { name: 'Fjern verktøyet Fakta om kildene' })
     ).closest('.item-row') as HTMLElement;
     expect(
-      within(editorRow).getByText('Legg til en dokumentsamling under Slår opp i først.'),
+      within(editorRow).getByText('Legg til en dokumentsamling under Kunnskap først.'),
     ).toBeTruthy();
   });
 
   it("does not offer a platform tool in the new service page's picker on a strategy that cannot use it", async () => {
-    const { fetch } = platform({ strategy: 'single-call', flags: { serviceV3: true } });
-    await openV3(fetch);
-    fireEvent.click(screen.getByRole('button', { name: 'Legg til fra Katalog' }));
-    const box = (await screen.findByPlaceholderText('Søk i Katalog')).closest(
-      '.v3-setup-catalog',
-    ) as HTMLElement;
-
-    expect(await within(box).findByRole('list', { name: 'Verktøy' })).toBeTruthy();
+    const { fetch } = platform({ strategy: 'single-call', flags: {} });
+    const tools = await openV3(fetch);
+    const search = await within(tools).findByPlaceholderText('Søk i Katalog');
+    const box = search.closest('.v3-setup-catalog') as HTMLElement;
     expect(within(box).queryByRole('list', { name: 'Plattformverktøy' })).toBeNull();
     for (const name of names)
       expect(within(box).queryByRole('button', { name: `Legg til ${name}` })).toBeNull();
+
+    fireEvent.change(search, { target: { value: '.' } });
+    expect(await within(box).findByRole('list', { name: 'Verktøy' })).toBeTruthy();
   });
 });

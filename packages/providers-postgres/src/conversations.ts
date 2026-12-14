@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   activeLeaf,
+  answersTask,
   defaultTopic,
   hasTags,
   nanoId,
@@ -10,6 +11,7 @@ import {
   type ConversationChanges,
   type ConversationStore,
   type Message,
+  type NewAnswer,
   type NewConversation,
   type NewMessage,
   UserProjectNotFoundError,
@@ -54,7 +56,7 @@ export const threadScope = (conversation: string) => `thread:${conversation}`;
 const seqOf = (id: string) => Number(id.slice(id.lastIndexOf('.') + 1));
 
 const hashOwner = (owner: Owner) =>
-  createHash('sha256').update(`${owner.tenant}\u0000${owner.user}`).digest('hex');
+  hasher('content').update(`${owner.tenant}\u0000${owner.user}`).digest('hex');
 
 export class PostgresConversationStore implements ConversationStore {
   constructor(
@@ -199,16 +201,43 @@ export class PostgresConversationStore implements ConversationStore {
   async append(owner: Owner, id: string, message: NewMessage) {
     return withTenant(this.pool, owner.tenant, async (client) => {
       if (!(await this.#find(client, owner, id, true))) return undefined;
-      const last = await client.query<{ seq: number; created: string }>(
-        'select seq, created from conversation_messages where conversation = $1 order by seq desc limit 1',
-        [id],
-      );
-      const seq = (last.rows[0]?.seq ?? -1) + 1;
-      const created = Math.max(this.now(), Number(last.rows[0]?.created ?? 0) + 1);
       const key = await this.#key(owner.tenant, id, true, client);
-      const parentSeq = await this.#parentFor(client, id, message);
-      return this.#insertMessage(client, key, owner.tenant, id, seq, created, message, parentSeq);
+      return this.#appendLocked(client, key, owner.tenant, id, message);
     });
+  }
+
+  async appendAnswer(owner: Owner, id: string, answer: NewAnswer) {
+    return withTenant(this.pool, owner.tenant, async (client) => {
+      if (!(await this.#find(client, owner, id, true))) return undefined;
+      const key = await this.#key(owner.tenant, id, true, client);
+      const rows = await client.query<MessageRow>(
+        'select seq, created, parent_seq, body from conversation_messages where conversation = $1 and tenant = $2 order by seq',
+        [id, owner.tenant],
+      );
+      const kept = rows.rows
+        .map((row) => this.#decodeMessage(key, id, row))
+        .find(answersTask(answer.task));
+      if (kept) return { message: kept, inserted: false };
+      const message = await this.#appendLocked(client, key, owner.tenant, id, answer);
+      return { message, inserted: true };
+    });
+  }
+
+  async #appendLocked(
+    client: PoolClient,
+    key: Buffer,
+    tenant: string,
+    id: string,
+    message: NewMessage,
+  ) {
+    const last = await client.query<{ seq: number; created: string }>(
+      'select seq, created from conversation_messages where conversation = $1 order by seq desc limit 1',
+      [id],
+    );
+    const seq = (last.rows[0]?.seq ?? -1) + 1;
+    const created = Math.max(this.now(), Number(last.rows[0]?.created ?? 0) + 1);
+    const parentSeq = await this.#parentFor(client, id, message);
+    return this.#insertMessage(client, key, tenant, id, seq, created, message, parentSeq);
   }
 
   async delete(owner: Owner, id: string) {
@@ -337,6 +366,7 @@ export class PostgresConversationStore implements ConversationStore {
       ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
       ...(input.task === undefined ? {} : { task: input.task }),
       ...(input.stopped ? { stopped: true as const } : {}),
+      ...(input.noAnswer ? { noAnswer: true } : {}),
       ...(input.failure ? { failure: { code: input.failure.code } } : {}),
       ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       ...(input.input ? { input: input.input } : {}),

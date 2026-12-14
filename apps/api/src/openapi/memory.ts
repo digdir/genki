@@ -51,7 +51,10 @@ const serviceQuery = z.object({
 const idParam = z.object({ id: z.string() });
 
 const off = problem(
-  '`memory_off`: the service, in the version the request’s environment runs (chosen as for a run, prod by default), has no `spec.memory` or does not take this part of it; also for a key without `x-user-id`, or one not allowed the service',
+  '`memory_off`: the service, in the version the request’s environment runs (chosen as for a run, prod by default), has no `spec.memory` or does not take this part of it; also for a key without `x-user-id`, one not allowed the service, or an environment the caller may not use',
+);
+const offAndEmpty = problem(
+  '`memory_off`: the service has no `spec.memory` in the version the request’s environment runs and the login has nothing stored there; also for a key without `x-user-id`, one not allowed the service, or an environment the caller may not use',
 );
 const unauthorized = problem('Invalid or missing credentials');
 
@@ -73,11 +76,11 @@ export const memoryRoutes: RouteConfig[] = [
           retentionDays: z.number().int(),
           memories: z.array(Memory).describe('Newest first'),
         }),
-        'Yours',
+        'Yours; with `offers` both false when the service has no `spec.memory` but the login still has memory stored there, so it can be seen and erased',
       ),
       400: problem('No service given'),
       401: unauthorized,
-      404: off,
+      404: offAndEmpty,
     },
   }),
   createRoute({
@@ -151,7 +154,7 @@ export const memoryRoutes: RouteConfig[] = [
       200: json(z.object({ success: z.literal(true) }), 'Forgotten'),
       401: unauthorized,
       404: problem(
-        "`memory_not_found`, also for another user's memory; or `memory_off` for the service",
+        "`memory_not_found`, also for another user's memory; or `memory_off` when the service has no `spec.memory` and the login has nothing stored there",
       ),
     },
   }),
@@ -168,7 +171,7 @@ export const memoryRoutes: RouteConfig[] = [
         'Forgotten; `forgotten` counts the learnt memories',
       ),
       401: unauthorized,
-      404: off,
+      404: offAndEmpty,
     },
   }),
   createRoute({

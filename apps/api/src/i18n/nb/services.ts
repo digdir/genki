@@ -102,6 +102,7 @@ export const services = defineNamespace({
   environmentBlockNoEarlier:
     'Miljøet {environment} har ingen tidligere utgave av {block} å rulle tilbake til.',
   environmentBlockEdition: 'Oppgi utgaven av designelementet som et positivt heltall.',
+  publishNeedsReason: 'Skriv hva som er endret, og hvorfor, før du publiserer.',
   environmentBlockKeepsLatest:
     'Samme som versjon {version}, siden {block} bare ble byttet i miljøet {environment}: {reason}',
   environmentBlockRollbackLive: 'Bare utgaven i bruk kan gå tilbake. Testutgaven blir der den er.',

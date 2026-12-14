@@ -33,6 +33,7 @@ describe('the refine chips', () => {
         {},
       ]),
     ).toBe('Årsrapport');
+    expect(refineScope([{}, { documentType: undefined }])).toBe(undefined);
     render(<RefineChips onRefine={() => {}} />);
     expect(screen.queryByRole('button', { name: /^Bare/ })).toBeNull();
   });

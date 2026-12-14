@@ -63,6 +63,20 @@ param maskinportenJwksUri string = ''
 param maskinportenTokenUrl string = ''
 param maskinportenRequiredScope string = ''
 
+@description('JWS algorithms accepted per issuer, and RS256 retired for it (ADR 0008). Empty keeps the API default.')
+param ansattportenSigningAlgorithms string = ''
+@allowed(['', 'true', 'false'])
+param ansattportenRetireClassicalSignatures string = ''
+param maskinportenSigningAlgorithms string = ''
+@allowed(['', 'true', 'false'])
+param maskinportenRetireClassicalSignatures string = ''
+param hostnameBinderSigningAlgorithms string = ''
+@allowed(['', 'true', 'false'])
+param hostnameBinderRetireClassicalSignatures string = ''
+param demoRecorderSigningAlgorithms string = ''
+@allowed(['', 'true', 'false'])
+param demoRecorderRetireClassicalSignatures string = ''
+
 @description('Altinn access management for the Tilgang people list (ADR 0060). Empty leaves it off.')
 param altinnPeopleUrl string = ''
 param altinnPeopleMaskinportenClientId string = ''
@@ -104,6 +118,9 @@ param blockOriginDnsZone string = ''
 @description('Key Vault secret names the api reads. Each becomes an env var and resolves as secret://env/<name>.')
 param keyVaultSecretNames array = []
 param keyVaultPublicNetworkAccess string = 'Enabled'
+
+@description('Object id of the key age workflow\'s identity, which gets Key Vault Reader on genki\'s vault (infra/key-classes.json). Empty: none.')
+param keyAgeReaderPrincipalId string = ''
 
 @description('Object id of the principal that runs deployments; gets AcrPush. Empty to skip.')
 param deployPrincipalId string = ''
@@ -403,6 +420,22 @@ resource appIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-3
   tags: allTags
 }
 
+resource sweepWriterIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: '${baseName}-sweep-writer-id'
+  location: location
+  tags: allTags
+}
+
+resource sweepWriterTrust 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = {
+  parent: sweepWriterIdentity
+  name: 'github-main'
+  properties: {
+    issuer: 'https://token.actions.githubusercontent.com'
+    subject: 'repo:digdir@51157288/genki@1411915404:ref:refs/heads/main'
+    audiences: ['api://AzureADTokenExchange']
+  }
+}
+
 resource binderIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (binderOn) {
   name: '${baseName}-binder-id'
   location: location
@@ -474,6 +507,7 @@ module vault 'modules/keyvault.bicep' = if (infra) {
     tags: allTags
     readerPrincipalId: appIdentity.properties.principalId
     publicNetworkAccess: keyVaultPublicNetworkAccess
+    metadataReaderPrincipalId: keyAgeReaderPrincipalId
   }
 }
 
@@ -492,6 +526,7 @@ module postgres 'modules/postgres.bicep' = if (infra && deployDatabases) {
     highAvailability: postgresHighAvailability
     maintenanceWindow: postgresMaintenanceWindow
     maxConnections: postgresConnections.maxConnections[postgresSkuName]
+    sslMinProtocolVersion: 'TLSv1.3'
     databaseNames: [platformDatabase]
     delegatedSubnetId: infra ? network!.outputs.postgresSubnetId : ''
     privateDnsZoneId: infra ? network!.outputs.postgresDnsZoneId : ''
@@ -618,6 +653,7 @@ module storage 'modules/storage.bicep' = if (infra) {
     location: location
     tags: allTags
     conversionsWriterPrincipalId: knowledgeOn ? knowledgeWorkerIdentity!.properties.principalId : ''
+    securitySweepWriterPrincipalId: sweepWriterIdentity.properties.principalId
   }
 }
 
@@ -698,6 +734,10 @@ module apps 'modules/containerapps.bicep' = {
       MASKINPORTEN_JWKS_URI: maskinportenJwksUri
       MASKINPORTEN_TOKEN_URL: maskinportenTokenUrl
       MASKINPORTEN_REQUIRED_SCOPE: maskinportenRequiredScope
+      ANSATTPORTEN_SIGNING_ALGORITHMS: ansattportenSigningAlgorithms
+      ANSATTPORTEN_RETIRE_CLASSICAL_SIGNATURES: ansattportenRetireClassicalSignatures
+      MASKINPORTEN_SIGNING_ALGORITHMS: maskinportenSigningAlgorithms
+      MASKINPORTEN_RETIRE_CLASSICAL_SIGNATURES: maskinportenRetireClassicalSignatures
       ALTINN_PEOPLE_URL: altinnPeopleUrl
       ALTINN_PEOPLE_MASKINPORTEN_CLIENT_ID: altinnPeopleMaskinportenClientId
       ALTINN_PEOPLE_MASKINPORTEN_SCOPE: altinnPeopleMaskinportenScope
@@ -713,6 +753,8 @@ module apps 'modules/containerapps.bicep' = {
       GENAI_HOSTNAME_BINDER_PRINCIPAL_ID: binderOn ? binderIdentity!.properties.principalId : ''
       GENAI_HOSTNAME_BINDER_AUDIENCE: binderOn ? hostnameBinderAudience : ''
       GENAI_HOSTNAME_BINDER_TENANT_ID: binderOn ? tenant().tenantId : ''
+      GENAI_HOSTNAME_BINDER_SIGNING_ALGORITHMS: binderOn ? hostnameBinderSigningAlgorithms : ''
+      GENAI_HOSTNAME_BINDER_RETIRE_CLASSICAL_SIGNATURES: binderOn ? hostnameBinderRetireClassicalSignatures : ''
       GENAI_DNS_ZONE: binderOn && createDnsZone ? dnsZoneName : ''
       GENAI_ASSISTANT_HOST_FQDN: binderOn ? existingHost.properties.configuration.ingress.fqdn : ''
       GENAI_ASSISTANT_HOST_VERIFICATION_ID: binderOn
@@ -723,6 +765,8 @@ module apps 'modules/containerapps.bicep' = {
       GENAI_DEMO_RECORDER_PRINCIPAL_ID: recorderJobOn ? recorderIdentity!.properties.principalId : ''
       GENAI_DEMO_RECORDER_AUDIENCE: recorderJobOn ? demoRecorderAudience : ''
       GENAI_DEMO_RECORDER_TENANT_ID: recorderJobOn ? tenant().tenantId : ''
+      GENAI_DEMO_RECORDER_SIGNING_ALGORITHMS: recorderJobOn ? demoRecorderSigningAlgorithms : ''
+      GENAI_DEMO_RECORDER_RETIRE_CLASSICAL_SIGNATURES: recorderJobOn ? demoRecorderRetireClassicalSignatures : ''
       GENAI_DEMO_RECORDER_JOB: recorderJobOn ? recorderJobId : ''
     }
     webSettings: {
@@ -912,6 +956,7 @@ module alerts 'modules/alerts.bicep' = if (alertsEnabled && infra) {
     backupJobName: apps.outputs.platformBackupJobName
     serviceHealthAlert: serviceHealthAlertEnabled
     mailMaxSeverity: alertMailMaxSeverity
+    keyVaultName: vaultName
   }
 }
 
@@ -1048,6 +1093,7 @@ output outboundIp string = infra ? network!.outputs.outboundIp : existingOutboun
 output postgresHost string = infra && deployDatabases ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
 output appIdentityClientId string = appIdentity.properties.clientId
 output appIdentityName string = appIdentity.name
+output securitySweepWriterClientId string = sweepWriterIdentity.properties.clientId
 output knowledgePostgresHost string = knowledgeOn ? knowledgeHost : ''
 output knowledgeApiIdentity object = knowledgeOn
   ? { name: knowledgeApiIdentity!.name, principalId: knowledgeApiIdentity!.properties.principalId }

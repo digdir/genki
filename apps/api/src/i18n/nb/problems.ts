@@ -134,7 +134,7 @@ export const problems = defineNamespace({
   keptUnavailable: 'Egne dokumenter er ikke slått på i dette miljøet',
   keptTooLarge: 'Et dokument kan være på høyst {size} MB.',
   keptOneFile: 'Send ett dokument i feltet file som multipart/form-data',
-  keptUnsupportedType: 'genki leser PDF, Word, tekst og Markdown',
+  keptUnsupportedType: 'genki leser PDF, Word, HTML, tekst og Markdown',
   keptEmpty: 'Dokumentet er tomt',
   keptEncrypted: 'Dokumentet er beskyttet med passord. Fjern passordet og last det opp igjen.',
   keptLockdown: 'Du kan ikke laste opp egne dokumenter mens genki er låst',
@@ -160,6 +160,10 @@ export const problems = defineNamespace({
   draftNotFound: 'Tjenesten har ikke noe utkast',
   draftOtherService:
     'Utkastet gjelder en annen virksomhet eller tjeneste enn den det er lagret for',
+  evalSwitchNotFound: 'Fant ikke søkemotorbyttet {named}',
+  evalSwitchNotReady: 'Søkemotorbyttet er {state}, ikke klart til å sammenlignes',
+  evalRepeatsInvalid: 'repeats er et heltall fra 1 til 20',
+  evalSwitchInvalid: 'engineSwitch navngir et bytte som dokumentsamling:nummer',
   datasetDocumentsQueryUnsupported:
     'Søkemotoren bak dokumentsamlingen kan ikke søke i dokumenttitler',
   datasetDocumentsSortUnsupported:

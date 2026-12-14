@@ -100,6 +100,7 @@ export const services = {
   environmentBlockNoEarlier:
     'The environment {environment} has no earlier edition of {block} to roll back to.',
   environmentBlockEdition: 'Give the edition of the design element as a positive whole number.',
+  publishNeedsReason: 'Write what changed, and why, before you publish.',
   environmentBlockKeepsLatest:
     'Same as version {version}, since {block} changed only in the environment {environment}: {reason}',
   environmentBlockRollbackLive:

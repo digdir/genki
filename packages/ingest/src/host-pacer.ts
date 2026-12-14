@@ -16,6 +16,19 @@ export interface HostPacer {
   refused(url: string, refusal: HttpStatusError, heldMs: number): number;
   /** Told that the host answered, so the next refusal backs off from the start again. */
   served(url: string): void;
+  /** Each host's requests, waits and refusals since the last call, which starts them again (issue 1376). */
+  tally?(): HostTally[];
+}
+
+/** What one host's requests met since the pacer was last asked: never a path or query. */
+export interface HostTally {
+  host: string;
+  /** Requests given a turn. */
+  requests: number;
+  /** The time those requests waited for their turns, summed. */
+  waitedMs: number;
+  /** 429 and 503 answers the host gave. */
+  refused: number;
 }
 
 export interface HostTurnOptions {
@@ -215,6 +228,15 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
   const logOver = options.logOverMs ?? hostWaitLogOverMs;
   const holdLimit = options.holdLimitMs ?? hostHoldLimitMs;
   const hosts = new Map<string, HostState>();
+  const tallies = new Map<string, HostTally>();
+  const tallyOf = (host: string) => {
+    let tally = tallies.get(host);
+    if (!tally) {
+      tally = { host, requests: 0, waitedMs: 0, refused: 0 };
+      tallies.set(host, tally);
+    }
+    return tally;
+  };
 
   const stateOf = (host: string) => {
     let state = hosts.get(host);
@@ -270,6 +292,7 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
     origin: string,
     state: HostState,
     turn: HostTurnOptions,
+    asked: number,
   ) => {
     turn.signal?.throwIfAborted();
     if (now() - state.robotsReadAt >= robotsKeptMs) {
@@ -292,6 +315,10 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
       }
     }
     await slot(host, state, Math.max(gapOf(host), state.crawlDelayMs), turn.signal);
+    // Counted once its turn is given, with all it waited since it asked (issue 1376).
+    const tally = tallyOf(host);
+    tally.requests += 1;
+    tally.waitedMs += now() - asked;
   };
 
   return {
@@ -300,9 +327,10 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
       const origin = originOf(url);
       const state = stateOf(host);
       const { paceMs, signal } = turn;
+      const asked = now();
       if (!paceMs || paceMs <= gapOf(host))
         return raced(
-          queued(state, () => hostTurn(host, origin, state, turn)),
+          queued(state, () => hostTurn(host, origin, state, turn, asked)),
           signal,
         );
       // A slower pace waits in its pipeline's own lane, then takes an ordinary host turn.
@@ -312,7 +340,7 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
           const wait = lane.last + paceMs - now();
           if (wait > 0) await sleepUnless(sleep, wait, signal);
           await raced(
-            queued(state, () => hostTurn(host, origin, state, turn)),
+            queued(state, () => hostTurn(host, origin, state, turn, asked)),
             signal,
           );
           lane.last = now();
@@ -324,6 +352,7 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
       const host = hostOfUrl(url);
       const state = stateOf(host);
       state.refusedInARow += 1;
+      tallyOf(host).refused += 1;
       const ceiling = Math.min(
         kudosDownloadLongestWaitMs,
         kudosDownloadFirstWaitMs * 2 ** Math.min(state.refusedInARow - 1, 30),
@@ -341,6 +370,11 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
     served(url) {
       const state = hosts.get(hostOfUrl(url));
       if (state) state.refusedInARow = 0;
+    },
+    tally() {
+      const all = [...tallies.values()];
+      tallies.clear();
+      return all;
     },
   };
 };

@@ -15,9 +15,18 @@ const forwardHost = {
       if (asked.endsWith('.localhost')) request.setHeader('x-forwarded-host', asked);
     }),
 };
+// A hosted client admits writes only from its own origin, so send VITE_GENKI_HOST's.
+const hostedOrigin = {
+  configure: (proxy: { on: (event: 'proxyReq', handler: ProxyReq) => void }) =>
+    proxy.on('proxyReq', (request, incoming) => {
+      const origin = incoming.headers.origin ?? '';
+      if (hostname && /^https?:\/\/localhost(:\d+)?$/.test(origin))
+        request.setHeader('origin', `https://${hostname}`);
+    }),
+};
 type ProxyReq = (
   request: { setHeader: (name: string, value: string) => void },
-  incoming: { headers: { host?: string } },
+  incoming: { headers: { host?: string; origin?: string } },
 ) => void;
 const cert = process.env.ASSISTANT_TLS_CERT;
 const key = process.env.ASSISTANT_TLS_KEY;
@@ -34,7 +43,7 @@ export default defineConfig({
       '/api': {
         target: api,
         rewrite: (p) => p.replace(/^\/api/, ''),
-        ...(bff ? { headers: bff, ...forwardHost } : {}),
+        ...(bff ? { headers: bff, ...forwardHost } : hostname ? hostedOrigin : {}),
       },
       // As nginx does in the apps image: /auth/ goes to the API's BFF with the hostname and the proxy key.
       ...(bff

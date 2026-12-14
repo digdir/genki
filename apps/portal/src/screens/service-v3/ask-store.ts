@@ -12,6 +12,11 @@ export const askDecisions = {
     byScope.set(scope, { ...(byScope.get(scope) ?? none), [key]: decision });
     listeners.forEach((listen) => listen());
   },
+  unset: (scope: string, key: string) => {
+    const kept = Object.entries(byScope.get(scope) ?? none).filter(([k]) => k !== key);
+    byScope.set(scope, Object.fromEntries(kept));
+    listeners.forEach((listen) => listen());
+  },
   subscribe: (listen: () => void) => {
     listeners.add(listen);
     return () => {

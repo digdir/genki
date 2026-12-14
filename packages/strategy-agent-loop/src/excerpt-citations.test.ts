@@ -214,12 +214,12 @@ describe('the sources published under an answer', () => {
   it('publishes only the cited excerpts, in footnote order, when citing excerpts', async () => {
     const out = await readFive('Avsnitt fire [4]. Avsnitt to [2].', byExcerpt);
 
-    expect(out.text).toBe('Avsnitt fire [4]. Avsnitt to [2].');
+    expect(out.text).toBe('Avsnitt fire [1]. Avsnitt to [2].');
     expect(out.meta?.citations).toEqual([
+      { index: 1, chunkId: 'c4', document: 'd1' },
       { index: 2, chunkId: 'c2', document: 'd1' },
-      { index: 4, chunkId: 'c4', document: 'd1' },
     ]);
-    expect(out.sources.map((s) => s.chunkId)).toEqual(['c2', 'c4']);
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c4', 'c2']);
   });
 
   it('publishes every chunk read from a cited document when citing documents', async () => {

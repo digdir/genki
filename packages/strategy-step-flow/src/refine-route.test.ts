@@ -133,8 +133,8 @@ describe('a refine turn on a technique without a refine route', () => {
   });
 });
 
-const agentLoopKernel = (agent: Strategy<unknown>, replies: Reply[]) => {
-  const models = fakeModels({ primary: replies });
+const agentLoopKernel = (agent: Strategy<unknown>, replies: Reply[], stream = false) => {
+  const models = fakeModels({ primary: replies }, { stream });
   const kernel = createKernel({
     strategies: [withRefineTurn(agent, { blocks: builtinBlocks(), flows: () => undefined })],
     capabilities: [
@@ -183,5 +183,191 @@ describe('a refine turn on an agent-loop service', () => {
     await started.result;
 
     expect(calls).toHaveLength(1);
+  });
+});
+
+const report = (id: string, page: number, position: number) =>
+  chunk(id, {
+    document: 'kudos:arsrapport-2024',
+    title: 'Årsrapport Digitaliseringsdirektoratet 2024',
+    content: `Utdrag ${id} fra side ${page}.`,
+    page,
+    position,
+    fileUrl: 'https://kudos.dfo.no/fil.pdf',
+  });
+
+const supportsAll = (request: ChatRequest) =>
+  JSON.stringify({
+    supported: segmentIds(request).map((id) => ({ id, sources: ['a', 'c', 'n'] })),
+    unsupported: [],
+    notClaims: [],
+    gaps: [],
+  });
+
+const refined = async (refine: Record<string, unknown>, reply: string) => {
+  const { agent } = searchingAgent();
+  const { kernel, models } = agentLoopKernel(agent, [reply, supportsAll]);
+  const started = await kernel.invoke(kari, 'agent', question, { steering: { refine } });
+  const result = (await started.result) as Part[];
+  await collect(started.events);
+  const text = result.find((p) => p.mime === 'text/plain');
+  const sources = result.find((p) => p.mime !== 'text/plain');
+  return {
+    text: textOf([text]),
+    meta: text?.meta,
+    sources: (sources?.body as { json: { sources: Record<string, unknown>[] } }).json.sources,
+    prompt: String(models.seen[0]?.request.messages[1]?.content),
+  };
+};
+
+describe('a refined answer keeps the citation shape of the answer it refines', () => {
+  const excerpts = [report('a', 26, 37), report('b', 52, 75), report('c', 16, 21)];
+
+  it('a refined answer keeps one source per document with the excerpts’ pages, its markers numbered by appearance', async () => {
+    const out = await refined(
+      { ask: 'shorter', citeBy: 'excerpt', text: 'Langt svar [1] [2] [3].', chunks: excerpts },
+      'Kort om laben [3]. Om strategien [1]. Igjen laben [3].',
+    );
+
+    expect(out.text).toBe('Kort om laben [1]. Om strategien [2]. Igjen laben [1].');
+    expect(out.meta).toMatchObject({
+      citeBy: 'excerpt',
+      citations: [
+        { index: 1, chunkId: 'c', document: 'kudos:arsrapport-2024' },
+        { index: 2, chunkId: 'a', document: 'kudos:arsrapport-2024' },
+      ],
+    });
+    expect(out.sources.map((s) => [s.chunkId, s.page])).toEqual([
+      ['a', 26],
+      ['c', 16],
+    ]);
+  });
+
+  it('a refined answer cited by document numbers each document once, by appearance, and keeps all its excerpts', async () => {
+    const other = chunk('n', { document: 'kudos:nav-2023', title: 'Nav årsrapport 2023' });
+    const out = await refined(
+      {
+        ask: 'shorter',
+        text: 'Langt svar [1] [2].',
+        chunks: [excerpts[0], excerpts[1], other],
+      },
+      'Nav [2]. Digdir [1]. Nav igjen [2].',
+    );
+
+    expect(out.prompt).toContain('Utdrag a fra side 26.\n\nUtdrag b fra side 52.');
+    expect(out.text).toBe('Nav [1]. Digdir [2]. Nav igjen [1].');
+    expect(out.meta).not.toHaveProperty('citeBy');
+    expect(out.meta).toMatchObject({
+      citations: [
+        { index: 1, chunkId: 'n' },
+        { index: 2, chunkId: 'a' },
+      ],
+    });
+    expect(out.sources.map((s) => [s.chunkId, s.page])).toEqual([
+      ['a', 26],
+      ['b', 52],
+      ['n', undefined],
+    ]);
+  });
+});
+
+const turnOf = async (refine: Record<string, unknown>, replies: Reply[], stream = false) => {
+  const { agent } = searchingAgent();
+  const { kernel, models } = agentLoopKernel(agent, replies, stream);
+  const started = await kernel.invoke(kari, 'agent', question, { steering: { refine } });
+  const result = (await started.result) as Part[];
+  const events = await collect(started.events);
+  const sources = result.find((p) => p.mime !== 'text/plain');
+  return {
+    text: textOf(result.filter((p) => p.mime === 'text/plain')),
+    events,
+    sources: (sources?.body as { json: { sources: Record<string, unknown>[] } }).json.sources,
+    system: String(models.seen[0]?.request.messages[0]?.content),
+    prompt: String(models.seen[0]?.request.messages[1]?.content),
+  };
+};
+
+describe('a refined answer says what the rewrite lost', () => {
+  it('a refine that drops unsupported claims says how many under the answer and warns in the run log', async () => {
+    const out = await turnOf({ ask: 'shorter', ...previous }, [
+      'Nav brukte KI [1]. Lånekassen brukte KI i stor skala [2].',
+      supportsFirstOnly,
+    ]);
+
+    expect(out.text).toBe(
+      'Nav brukte KI [1].\n\nÉn påstand uten støtte i kildene er tatt ut av svaret.',
+    );
+    expect(notices(out.events)).toContainEqual(
+      expect.objectContaining({
+        stage: 'answer-discarded',
+        reason: 'unsupported-claims',
+        removed: 1,
+      }),
+    );
+  });
+
+  it('a refine cut at the length limit says so under the answer and warns in the run log', async () => {
+    const out = await turnOf({ ask: 'longer', ...previous }, [
+      { truncated: 'Nav brukte KI [1].' },
+      supportsFirstOnly,
+    ]);
+
+    expect(out.text).toBe(
+      'Nav brukte KI [1].\n\n*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*',
+    );
+    expect(notices(out.events)).toContainEqual(
+      expect.objectContaining({ stage: 'answer-truncated', step: 'rewrite', maxTokens: 1500 }),
+    );
+  });
+
+  it('a refine is never streamed before the source check: no claim it removes reaches the screen', async () => {
+    const out = await turnOf(
+      { ask: 'shorter', ...previous },
+      ['Nav brukte KI [1]. Lånekassen brukte KI i stor skala [2].', supportsFirstOnly],
+      true,
+    );
+
+    expect(JSON.stringify(out.events)).not.toContain('stor skala');
+  });
+
+  it('a shorter or fuller refine keeps a table a table, and each excerpt names its page', async () => {
+    const out = await turnOf(
+      {
+        ask: 'shorter',
+        citeBy: 'excerpt',
+        text: '| Virksomhet | KI |\n| --- | --- |\n| Digdir | Lab [1] (s. 26) |',
+        chunks: [report('a', 26, 37)],
+      },
+      ['| Virksomhet | KI |\n| --- | --- |\n| Digdir | Lab [1] (s. 26) |', supportsAll],
+    );
+
+    expect(out.system).toContain('a table stays a table');
+    expect(out.system).toContain('keep that page after the number of the same excerpt');
+    expect(out.prompt).toContain('[1] Årsrapport Digitaliseringsdirektoratet 2024 (s. 26)');
+  });
+
+  it('a refined source keeps its version, year, lookup kind, credit and own-file mark', async () => {
+    const credit = { text: 'Data fra SSB', licence: 'CC BY 4.0' };
+    const out = await turnOf(
+      {
+        ask: 'shorter',
+        text: 'Svar [1] [2].',
+        chunks: [
+          chunk('c1', {
+            content: 'Nav tok i bruk KI i 2023.',
+            version: '3',
+            concernedYear: 2024,
+            own: 'kept',
+          }),
+          { ...chunk('c2', { content: 'Lånekassen prøvde KI.' }), kind: 'lookup', credit },
+        ],
+      },
+      ['Nav [1]. Lånekassen [2].', supportsAll],
+    );
+
+    expect(out.sources).toEqual([
+      expect.objectContaining({ chunkId: 'c1', version: '3', concernedYear: 2024, own: 'kept' }),
+      expect.objectContaining({ chunkId: 'c2', kind: 'lookup', credit }),
+    ]);
   });
 });

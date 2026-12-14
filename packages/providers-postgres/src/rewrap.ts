@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import type { Pool } from 'pg';
 import type { LocalKeyWrapper } from './crypto.js';
 import { withPlatformAccess } from './tenancy.js';
@@ -74,13 +74,14 @@ export const rewrapContentKeys = async (
         progress.checked += 1;
         let rewrapped: Buffer;
         try {
-          rewrapped = await wrapper.wrap(await wrapper.unwrap(row.wrapped));
+          const context = { tenant: row.tenant, scope: row.scope };
+          rewrapped = await wrapper.wrap(await wrapper.unwrap(row.wrapped, context), context);
         } catch (error) {
           progress.failed += 1;
           if (failures.length < maxFailuresListed)
             failures.push({
               tenant: row.tenant,
-              scopeSha256: createHash('sha256').update(row.scope).digest('hex'),
+              scopeSha256: hasher('secretDigest').update(row.scope).digest('hex'),
               reason: error instanceof Error ? error.message : 'unknown',
             });
           continue;

@@ -236,6 +236,32 @@
   .uib-document-view-quote > :last-child {
     margin-block-end: 0;
   }
+  /* What a tool returned as JSON: labelled fields, nested ones indented under their label. */
+  .uib-document-view-tool {
+    font-size: var(--genai-document-view-quote-font-size, var(--ds-body-sm-font-size));
+    line-height: var(--genai-document-view-quote-line-height, var(--ds-line-height-lg));
+  }
+  .uib-document-view-tool-fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-document-view-tool-gap, var(--ds-size-1));
+    margin: 0;
+  }
+  .uib-document-view-tool-field > dt {
+    font-weight: var(--genai-document-view-tool-label-font-weight, var(--ds-font-weight-medium));
+    color: var(--genai-document-view-tool-label-color, var(--ds-color-text-subtle));
+  }
+  .uib-document-view-tool-field > dd {
+    margin: 0;
+    padding-inline-start: var(--genai-document-view-tool-indent, var(--ds-size-4));
+  }
+  .uib-document-view-tool-table {
+    overflow-x: auto;
+  }
+  .uib-document-view-tool-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .uib-document-view-quote pre {
     overflow-x: visible;
     white-space: pre-wrap;

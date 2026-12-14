@@ -407,6 +407,22 @@ describe('the builder assistant API', () => {
     expect(chatCount()).toBe(calls);
   });
 
+  it('the usage after a turn counts the earlier turns of the day and this one', async () => {
+    const { turn } = await boot([
+      { text: 'Hei.', tokens: [30, 10] },
+      { text: 'Hei igjen.', tokens: [50, 20] },
+    ]);
+
+    await json(await turn({ message: 'Hjelp meg' }));
+    const second = await json(await turn({ message: 'Hjelp meg igjen' }));
+
+    expect(second.usage).toEqual({
+      tokens: 70,
+      budgetLeftToday: 200_000 - 40 - 70,
+      dailyBudget: 200_000,
+    });
+  });
+
   it('a disabled assistant returns refused', async () => {
     const { settings, turn, chatCount } = await boot([{ text: 'Hei.' }]);
     expect(settings.setTenant(tenant, 'assistant.enabled', false)).toMatchObject({ ok: true });

@@ -1,5 +1,6 @@
 import { Alert, Button, Details, Heading, Paragraph, Skeleton } from '@digdir/designsystemet-react';
 import { useState } from 'react';
+import { BatchSection } from '../batch/BatchSection';
 import { usePortalFormat } from '../../format';
 import { qualityTrend } from '../service/overview-model';
 import { Improvements } from '../quality/Improvements';
@@ -83,6 +84,30 @@ const Runs = ({ store }: { store: QualityStore }) => {
   );
 };
 
+export const batchRunOf = (detail: string | undefined) => {
+  const [part, run] = detail?.split('/') ?? [];
+  return part === 'batch' ? { run } : undefined;
+};
+
+const Batch = () => {
+  const asked = batchRunOf(useServiceV3().detail);
+  return <BatchDetails key={asked ? 'asked' : 'closed'} asked={asked} />;
+};
+
+const BatchDetails = ({ asked }: { asked: { run: string | undefined } | undefined }) => {
+  const { t } = usePortalFormat();
+  const { api, tenant, id } = useServiceV3();
+  const [open, setOpen] = useState(asked !== undefined);
+  return (
+    <Details defaultOpen={open} onToggle={() => setOpen(true)}>
+      <Details.Summary>{t('serviceDev.batchTitle')}</Details.Summary>
+      <Details.Content>
+        {open ? <BatchSection api={api} tenant={tenant} id={id} runId={asked?.run} /> : null}
+      </Details.Content>
+    </Details>
+  );
+};
+
 const Feedback = () => {
   const { api, tenant, id } = useServiceV3();
   const heading = useAnchor<HTMLDivElement>('feedback', true);
@@ -143,6 +168,7 @@ export const QualityV3 = () => {
           </div>
         </section>
         <TestQuestions store={store} setFlash={setFlash} />
+        <Batch />
         <Feedback />
       </div>
     );
@@ -198,6 +224,7 @@ export const QualityV3 = () => {
         <QuestionByQuestion comparison={store.comparison} />
         <TestQuestions store={store} setFlash={setFlash} />
         <Runs store={store} />
+        <Batch />
         <Details onToggle={() => setImprovementsOpen(true)}>
           <Details.Summary>{t('v3Quality.improvementsTitle')}</Details.Summary>
           <Details.Content>

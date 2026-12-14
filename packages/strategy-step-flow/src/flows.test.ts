@@ -58,7 +58,7 @@ describe('ported headless-rag flows', () => {
     );
     expect(prompt).toContain('Claim: Digdir har fått økt bevilgning i 2025');
     expect(models.seen[0]?.request.messages[0]?.content).toBe(
-      `You are a helpful assistant. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${untrustedDataNotes.nb}`,
+      `Answer the question from the sources you are given. The date this conversation was created at is 6. oktober 2026 (Norwegian time).\n\n${untrustedDataNotes.nb}`,
     );
     expect(answerOf(out.result)).toEqual({
       mime: 'text/plain',

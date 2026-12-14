@@ -55,6 +55,8 @@ const byDocument = {
 };
 let reply = byDocument;
 let extraParts: Part[] = [];
+let notices: Record<string, unknown>[] = [];
+let models: string[] = [];
 
 const strategy: Strategy = {
   id: 'echo',
@@ -66,6 +68,7 @@ const strategy: Strategy = {
     seen.overrides = data.overrides;
     yield { type: 'kernel.notice', data: { event: 'agent/iteration-started', iteration: 1 } };
     yield { type: 'kernel.notice', data: { kind: 'retrieval', hits: 3 } };
+    for (const data of notices) yield { type: 'kernel.notice', data };
     yield { type: 'kernel.part.delta', data: { text: reply.answer } };
     const parts: Part[] = [
       { ...textPart(reply.answer), meta: reply.meta },
@@ -170,11 +173,12 @@ const setup = (
     filterIssues,
     overridePolicy: { check: () => ({ ok: true }) },
     newId: () => 'fixed',
+    modelsOf: async () => models,
   });
-  const ask = (body: Record<string, unknown>) =>
+  const ask = (body: Record<string, unknown>, headers: Record<string, string> = {}) =>
     app.request('/v1/chat/completions', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify({
         model: 'ka__default',
         messages: [{ role: 'user', content: 'Hva?' }],
@@ -1038,5 +1042,232 @@ describe('/v1 frontend contract: sources from a tool with its own data (#758)', 
       [2, 'd2'],
       [undefined, 'state-accounts:abc'],
     ]);
+  });
+});
+
+describe('/v1 frontend contract: answers that are not answers', () => {
+  afterEach(() => {
+    reply = byDocument;
+    extraParts = [];
+  });
+
+  it("marks a decline written in the service's own words with no_answer and gives those words as the notice", async () => {
+    const declined = 'Jeg fant ikke svaret i kildene.';
+    reply = { answer: declined, meta: { citations: [], noAnswer: true } };
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as Record<
+      string,
+      unknown
+    >;
+    const streamed = await (await setup().ask({ stream: true })).text();
+
+    expect(body).toMatchObject({ no_answer: true, notice: declined });
+    expect(body.choices).toEqual([
+      expect.objectContaining({ message: { role: 'assistant', content: declined } }),
+    ]);
+    expect(streamed).toContain(`"no_answer":true,"notice":"${declined}"`);
+    expect(stored.get('conv-1')?.[1]).toMatchObject({ text: declined, noAnswer: true });
+  });
+
+  it('gives a clarifying question its options, also when streamed', async () => {
+    const clarification = {
+      question: 'Hvilket år?',
+      options: ['2023', '2024'],
+      'context-summary': 'x',
+    };
+    reply = { answer: 'Hvilket år?', meta: { citations: [] } };
+    extraParts = [
+      { mime: SOURCES_MIME, body: { kind: 'json', json: { sources: [], clarification } } },
+    ];
+
+    const body = (await (await setup().ask({})).json()) as Record<string, unknown>;
+    const streamed = await (await setup().ask({ stream: true })).text();
+
+    expect(body.clarification).toEqual({ question: 'Hvilket år?', options: ['2023', '2024'] });
+    expect(streamed).toContain(
+      '"clarification":{"question":"Hvilket år?","options":["2023","2024"]}',
+    );
+  });
+});
+
+describe('/v1 frontend contract: every [N] resolves', () => {
+  afterEach(() => {
+    reply = byDocument;
+  });
+
+  it('takes a marker whose source is not listed out of the answer text', async () => {
+    reply = {
+      answer: 'Svar [1] og [5].',
+      meta: {
+        citations: [
+          { index: 1, chunkId: 'c1' },
+          { index: 5, chunkId: 'gone' },
+        ],
+      },
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as {
+      choices: { message: { content: string } }[];
+    };
+    const warned = warn.mock.calls.length;
+    warn.mockRestore();
+
+    expect(body.choices[0]?.message.content).toBe('Svar [1] og.');
+    expect(stored.get('conv-1')?.[1]?.text).toBe('Svar [1] og.');
+    expect(warned).toBeGreaterThan(0);
+  });
+
+  it("gives each excerpt one number, in the order the excerpts are first cited, and keeps every place's quote, when the service cites excerpts", async () => {
+    reply = {
+      answer: 'A [1]. B [2]. C [3]. D [4].',
+      meta: {
+        citeBy: 'excerpt',
+        citations: [
+          {
+            index: 1,
+            chunkId: 'c1',
+            document: 'd1',
+            quote: { type: 'TextQuoteSelector', exact: 'Første', prefix: '', suffix: '' },
+          },
+          { index: 2, chunkId: 'c1b', document: 'd1' },
+          {
+            index: 3,
+            chunkId: 'c1',
+            document: 'd1',
+            quote: { type: 'TextQuoteSelector', exact: 'Første', prefix: 'x', suffix: '' },
+          },
+          { index: 4, chunkId: 'c2', document: 'd2' },
+        ],
+      },
+    };
+
+    const body = (await (await setup().ask({})).json()) as {
+      choices: { message: { content: string } }[];
+      markers: { marker: string; chunk_id: string; quote?: unknown }[];
+    };
+
+    expect(body.choices[0]?.message.content).toBe('A [1]. B [2]. C [1]. D [3].');
+    expect(body.markers.map((m) => [m.marker, m.chunk_id])).toEqual([
+      ['1', 'c1'],
+      ['2', 'c1b'],
+      ['3', 'c2'],
+    ]);
+    expect(body.markers[0]?.quote).toMatchObject({ exact: 'Første', prefix: '' });
+    expect(body.markers[0]).toHaveProperty('quotes', [
+      { type: 'TextQuoteSelector', exact: 'Første', prefix: '', suffix: '' },
+      { type: 'TextQuoteSelector', exact: 'Første', prefix: 'x', suffix: '' },
+    ]);
+    expect(body.markers[1]).not.toHaveProperty('quotes');
+  });
+
+  it("lists a source's excerpts in marker order, not in the order they stand in the document", async () => {
+    reply = {
+      answer: 'A [1]. B [2].',
+      meta: {
+        citeBy: 'excerpt',
+        citations: [
+          { index: 1, chunkId: 'c1b', document: 'd1' },
+          { index: 2, chunkId: 'c1', document: 'd1' },
+        ],
+      },
+    };
+
+    const body = (await (await setup().ask({})).json()) as { sources: Source[] };
+
+    expect(body.sources[0]?.excerpts.map((e) => e.chunk_id)).toEqual(['c1b', 'c1']);
+  });
+
+  it('names a source without a title in the language the caller asked for', async () => {
+    pool = [{ chunkId: 'u1', text: 'Tekst', document: 'u' }];
+    reply = { answer: 'Svar [1].', meta: { citations: [{ index: 1, chunkId: 'u1' }] } };
+    const titleIn = async (language: string) =>
+      (
+        (await (await setup().ask({}, { 'accept-language': language })).json()) as {
+          sources: Source[];
+        }
+      ).sources[0]?.title;
+    try {
+      expect(await titleIn('nb')).toBe('Kilde uten tittel');
+      expect(await titleIn('en')).toBe('Untitled source');
+    } finally {
+      pool = chunks;
+    }
+  });
+});
+
+describe('/v1 frontend contract: what a step frame carries', () => {
+  afterEach(() => {
+    notices = [];
+    models = [];
+  });
+  const stepsOf = async (headers: Record<string, string> = {}) =>
+    (await (await setup().ask({ stream: true, genai_steps: true }, headers)).text())
+      .split('\n\n')
+      .flatMap((f) => {
+        const data = f.split('\n').find((l) => l.startsWith('data: {'));
+        const step = data
+          ? (JSON.parse(data.slice(6)) as { genai_step?: unknown }).genai_step
+          : undefined;
+        return step === undefined ? [] : [step as Record<string, unknown>];
+      });
+
+  it("sends a turn's tool calls as tool, ok, time and count, never their arguments or results", async () => {
+    notices = [
+      {
+        event: 'agent/turn-completed',
+        iteration: 1,
+        'tool-calls': [
+          {
+            tool: 'search',
+            args: { queries: ['a', 'b'] },
+            'ok?': true,
+            'duration-ms': 40,
+            'result-summary': '<untrusted_data>x',
+          },
+          {
+            tool: 'read_chunks',
+            args: { chunk_ids: ['c1', 'c2'] },
+            'ok?': true,
+            'duration-ms': 9,
+            'result-summary': 'y',
+          },
+        ],
+      },
+    ];
+
+    const turn = (await stepsOf()).find((s) => s.event === 'agent/turn-completed');
+
+    expect(turn?.['tool-calls']).toEqual([
+      { tool: 'search', ok: true, 'duration-ms': 40, count: 2 },
+      {
+        tool: 'read_chunks',
+        ok: true,
+        'duration-ms': 9,
+        count: 2,
+        args: { chunk_ids: ['c1', 'c2'] },
+      },
+    ]);
+  });
+
+  it('labels the verifier stage in the language the caller asked for', async () => {
+    notices = [{ stage: 'verifier' }];
+
+    expect((await stepsOf()).find((s) => s.stage === 'verifier')?.label).toBe(
+      'Sjekker svaret mot kildene',
+    );
+    expect(
+      (await stepsOf({ 'accept-language': 'en' })).find((s) => s.stage === 'verifier')?.label,
+    ).toBe('Checking the answer against the sources');
+  });
+
+  it('names the model that answered in the stop frame, since a stream cannot send the header', async () => {
+    models = ['gpt-test'];
+    const text = await (await setup().ask({ stream: true })).text();
+    const stop = text.split('\n\n').find((f) => f.includes('"finish_reason":"stop"'));
+
+    expect(stop).toContain('"genai_model":"gpt-test"');
   });
 });

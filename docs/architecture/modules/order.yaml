@@ -37,6 +37,7 @@
 - eval
 - jobs
 - valuehash
+- crypto-policy
 - i18n
 - identity
 - guardrails

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -121,6 +121,55 @@ describe('postgres user memory', () => {
     expect(await memory.profile(owner)).toEqual({ about: {}, remember: false });
     await memory.saveProfile(owner, { about: { role: 'Ny start' } });
     expect((await memory.profile(owner)).about).toEqual({ role: 'Ny start' });
+  });
+
+  it('learns only while the login has memory on, so an opt-out or «Glem alt» before the write keeps nothing', async () => {
+    const { memory } = store();
+    const ola = { ...kari, user: 'https://ansattporten.no|ola-learn' };
+
+    expect(await memory.learn(ola, { text: 'Før samtykke' })).toBeUndefined();
+    await memory.saveProfile(ola, { remember: true });
+    expect(await memory.learn(ola, { text: 'Jobber med datadeling' })).toMatchObject({
+      text: 'Jobber med datadeling',
+    });
+    await memory.saveProfile(ola, { remember: false });
+    expect(await memory.learn(ola, { text: 'Etter av' })).toBeUndefined();
+    await memory.saveProfile(ola, { remember: true });
+    await memory.clear(ola);
+    expect(await memory.learn(ola, { text: 'Etter Glem alt' })).toBeUndefined();
+
+    expect((await memory.list(ola)).map((m) => m.text)).toEqual([]);
+  });
+
+  it('«Glem alt» waits for a learn that holds the login’s lock, then leaves no learnt row behind', async () => {
+    const { memory } = store();
+    const per = { ...kari, user: 'https://ansattporten.no|per-clear' };
+    await memory.saveProfile(per, { remember: true });
+    const hash = createHash('sha256').update(`${per.tenant}\u0000${per.user}`).digest('hex');
+    const held = await runtime.connect();
+    try {
+      await held.query('begin');
+      await held.query(`select set_config('app.tenant', $1, true)`, [per.tenant]);
+      await held.query(
+        `select id from user_memory where tenant = $1 and service = $2 and owner_hash = $3
+         and kind = 'about' for update`,
+        [per.tenant, per.service, hash],
+      );
+      const clearing = memory.clear(per);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await held.query(
+        `insert into user_memory (id, tenant, service, owner_hash, kind, created, updated, last_used, body)
+         values ($1, $2, $3, $4, 'learnt', 0, 0, 0, $5)`,
+        ['held-learnt', per.tenant, per.service, hash, Buffer.from('x')],
+      );
+      await held.query('commit');
+      await clearing;
+    } finally {
+      held.release();
+    }
+
+    const left = await admin.query('select id from user_memory where owner_hash = $1', [hash]);
+    expect(left.rowCount).toBe(0);
   });
 
   it('erasing the memory writer’s run leaves its task content unreadable', async () => {

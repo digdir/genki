@@ -118,7 +118,7 @@ describe('footer pages', () => {
 
   it('shows the footer pages in English when the language is English', async () => {
     await open('#/developer/status', health([up('dev')]), ['en']);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Integrations' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'For developers' })).toBeTruthy();
     expect(await screen.findByText('Everything works')).toBeTruthy();
     cleanup();
     await open('#/contact', mockFetch(), ['en']);

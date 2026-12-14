@@ -50,6 +50,7 @@ export interface UserMemoryStore {
   saveProfile(owner: MemoryOwner, changes: Partial<MemoryProfile>): Promise<MemoryProfile>;
   list(owner: MemoryOwner, filter?: MemoryFilter): Promise<UserMemory[]>;
   add(owner: MemoryOwner, input: NewUserMemory): Promise<UserMemory>;
+  learn(owner: MemoryOwner, input: NewUserMemory): Promise<UserMemory | undefined>;
   update(owner: MemoryOwner, id: string, text: string): Promise<UserMemory | undefined>;
   forget(owner: MemoryOwner, id: string): Promise<boolean>;
   /** «Glem alt»: every row of the owner in the service, and the key they were sealed with. */
@@ -152,6 +153,10 @@ export class InMemoryUserMemoryStore implements UserMemoryStore {
     };
     this.#rows.set(memory.id, { ...memory, owner: ownerKey(owner), tenant: owner.tenant });
     return structuredClone(memory);
+  }
+
+  async learn(owner: MemoryOwner, input: NewUserMemory) {
+    return (await this.profile(owner)).remember ? this.add(owner, input) : undefined;
   }
 
   async update(owner: MemoryOwner, id: string, text: string) {

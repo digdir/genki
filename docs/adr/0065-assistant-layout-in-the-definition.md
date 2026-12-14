@@ -1,6 +1,6 @@
 # 0065 A service keeps its assistant layout in its definition
 
-Status: proposed, 2026-11-19
+Status: proposed, 2026-11-19 (partly built: `spec.interface` with its `layout` and `icon` in the service definition (`packages/definitions/src/service-interface.ts`), saved in the draft from «Utforming», 2026-11-20)
 
 Left: the bounds `available` and `required`. It needs its own change. The theme is ADR 0063's. The menu and pages are ADR 0061's.
 

@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   adoptedActXhtml,
+  CellarTextRefused,
   commissionXhtml,
   consolidatedActXhtml,
   euCredit,
@@ -77,7 +78,83 @@ const consolidatedAct = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML//EN" "xhtml-st
 const h2s = (xhtml: string) =>
   [...xhtml.matchAll(/<h2(?: id="([^"]+)")?>([^<]*)<\/h2>/g)].map((m) => [m[1], m[2]]);
 
+/** The text of the section under a heading, up to the next one. */
+const sectionText = (xhtml: string, heading: string) =>
+  xhtml.split(/<h2[^>]*>/).find((part) => part.startsWith(`${heading}</h2>`)) ?? '';
+
+const fixture = (name: string) =>
+  gunzipSync(
+    readFileSync(join(repo, 'scripts/html-parts-check/fixtures', `${name}.xhtml.gz`)),
+  ).toString('utf8');
+
 const version = { celex: '02024R1689-20260727', date: '2026-07-27' };
+
+const wine = {
+  celex: '31977R0482',
+  title: '31977R0482 Council Regulation (EEC) No 482/77 concluding an Agreement with Morocco',
+  date: '1977-03-08',
+};
+
+// An act as CELLAR's 2015 converter wrote it, with no ids (trimmed from 31977R0482 and 31980D0391).
+const oldAct = `<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>L_1977065EN.01000101.xml</title></head><body>
+<table><col width="10%"/><tbody><tr>
+  <td><p class="hd-date">11.3.1977</p></td><td><p class="hd-lg">EN</p></td>
+  <td><p class="hd-ti">Official Journal of the European Communities</p></td><td><p class="hd-oj">L 65/1</p></td>
+</tr></tbody></table>
+<hr class="separator"/>
+<p class="doc-ti" id="d1e39-1-1">COUNCIL REGULATION (EEC) No 482/77</p>
+<p class="doc-ti">of 8 March 1977</p>
+<p class="normal">THE COUNCIL OF THE EUROPEAN COMMUNITIES,</p>
+<p class="normal">Whereas the Cooperation Agreement was signed on 27 April 1976<a id="ntc1-E0001" href="#ntr1-E0001"> (<span class="super">1</span>)</a>;</p>
+<p class="normal">HAS ADOPTED THIS REGULATION:</p>
+<p id="d1e89-1-1" class="ti-art">Article 1</p>
+<p class="normal">The Agreement with the Kingdom of Morocco is hereby approved.</p>
+<p id="d1e99-1-1" class="ti-art">Article 2</p>
+<p class="normal">The President of the Council is authorized to designate the person empowered to sign.</p>
+<p id="d1e111-1-1" class="ti-art">Article 3</p>
+<p class="normal">This Regulation shall enter into force on the day following its publication.</p>
+<div class="final">
+  <p class="normal">This Regulation shall be binding in its entirety.</p>
+  <div class="signatory"><p class="signatory">D. OWEN</p></div>
+</div>
+<hr class="doc-sep"/>
+<p class="doc-ti" id="d1e32-28-1">ANNEX B. 3</p>
+<p class="doc-ti">ANNEX CONCERNING REIMPORTATION IN THE SAME STATE</p>
+<p class="normal">Goods exported may be reimported free of duties.</p>
+<hr class="note"/>
+<p class="note"><a id="ntr1-E0001" href="#ntc1-E0001">(<span class="super">1</span>)</a> OJ No L 141, 28. 5. 1976, p. 98.</p>
+</body></html>`;
+
+// A decision with one article, whose id is "art" alone and whose recitals have no ids (trimmed from 32007D0535).
+const soleArticle = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<div class="eli-container">
+  <div class="eli-main-title" id="tit_1"><p class="oj-doc-ti">COMMISSION DECISION of 10 July 2007</p></div>
+  <div class="eli-subdivision" id="pbl_1">
+    <p class="oj-normal">THE COMMISSION OF THE EUROPEAN COMMUNITIES,</p>
+    <p class="oj-normal">Whereas:</p>
+    <p class="oj-ti-grseq-1">A.   PROCEDURE</p>
+    <p class="oj-normal">The complaint was withdrawn on 2 May 2007.</p>
+  </div>
+  <div class="eli-subdivision" id="enc_1">
+    <div class="eli-subdivision" id="art">
+      <p class="oj-ti-art">Sole Article</p>
+      <p class="oj-normal">The anti-subsidy proceeding is hereby terminated.</p>
+    </div>
+  </div>
+</div></body></html>`;
+
+// A consolidated text as CELLAR's converter wrote it before article ids.
+const oldConsolidated = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<p class="disclaimer">This text is meant purely as a documentation tool.</p>
+<p class="title-doc-first">COUNCIL REGULATION (EEC) No 482/77</p>
+<p class="title-article-norm">Article 1</p>
+<p class="norm">The Agreement, as amended, is hereby approved.</p>
+<p class="title-article-norm">Article 2</p>
+<p class="norm">The amended rule applies.</p>
+<p class="title-annex-1">ANNEX</p>
+<p class="norm">The list of wines.</p>
+</body></html>`;
 
 describe('the XHTML a cellar source reads an act as', () => {
   it('an act is written with each recital block, article and annex as an h2 with its CELLAR id', () => {
@@ -140,6 +217,232 @@ describe('the XHTML a cellar source reads an act as', () => {
     ).toEqual(version);
   });
 
+  it('an act whose text has no CELLAR article ids is read by its own Article headings', () => {
+    const xhtml = adoptedActXhtml(wine, oldAct);
+    expect(h2s(xhtml)).toEqual([
+      [undefined, 'Preamble'],
+      [undefined, 'Article 1'],
+      [undefined, 'Article 2'],
+      [undefined, 'Article 3'],
+      [undefined, 'ANNEX B. 3: ANNEX CONCERNING REIMPORTATION IN THE SAME STATE'],
+    ]);
+    expect(xhtml).toContain('<p>The Agreement with the Kingdom of Morocco is hereby approved.</p>');
+    expect(xhtml).toContain(
+      '<p>Whereas the Cooperation Agreement was signed on 27 April 1976;</p>',
+    );
+    expect(xhtml).toContain('<p>Goods exported may be reimported free of duties.</p>');
+    // The page header, the closing formula, the signature and the footnotes are not part of an article.
+    expect(xhtml).not.toMatch(/L 65\/1|binding in its entirety|D\. OWEN|OJ No L 141/);
+  });
+
+  it("a sole article with id art is read as the act's article", () => {
+    const xhtml = adoptedActXhtml({ ...wine, celex: '32007D0535' }, soleArticle);
+    expect(h2s(xhtml)).toEqual([
+      [undefined, 'Preamble'],
+      ['art', 'Sole Article'],
+    ]);
+    expect(xhtml).toContain('<p>The anti-subsidy proceeding is hereby terminated.</p>');
+    expect(xhtml).toContain('<p>The complaint was withdrawn on 2 May 2007.</p>');
+  });
+
+  it('a consolidated text without CELLAR article ids is read by its own Article headings', () => {
+    const xhtml = consolidatedActXhtml(
+      { ...wine, consolidated: { celex: '01977R0482-19900101', date: '1990-01-01' } },
+      oldConsolidated,
+    );
+    expect(h2s(xhtml)).toEqual([
+      [undefined, 'Article 1'],
+      [undefined, 'Article 2'],
+      [undefined, 'ANNEX'],
+    ]);
+    expect(xhtml).toContain('<p>The amended rule applies.</p>');
+    expect(xhtml).not.toContain('documentation tool');
+  });
+
+  it("an old amended act's recitals are read from the text before its first Article heading", () => {
+    const xhtml = recitalsXhtml(wine, oldAct);
+    expect(h2s(xhtml)).toEqual([[undefined, 'Preamble']]);
+    expect(xhtml).toContain(
+      '<p>Whereas the Cooperation Agreement was signed on 27 April 1976;</p>',
+    );
+    expect(xhtml).not.toContain('hereby approved');
+  });
+
+  it('a text with no Article heading is still refused as no_text', () => {
+    const noArticles = `<html><body><p class="doc-ti">NOTICE</p><p class="normal">Only a notice.</p></body></html>`;
+    expect(() => adoptedActXhtml(wine, noArticles)).toThrow(CellarTextRefused);
+    expect(() =>
+      consolidatedActXhtml(
+        { ...wine, consolidated: { celex: '01977R0482-19900101', date: '1990-01-01' } },
+        noArticles,
+      ),
+    ).toThrow(CellarTextRefused);
+  });
+
+  it("an agreement after an old act's articles is a section of its own, and its articles carry its title", () => {
+    const withAgreement = oldAct.replace(
+      '<hr class="doc-sep"/>',
+      `<hr class="doc-sep"/>
+<p class="doc-ti">COOPERATION AGREEMENT</p>
+<p class="doc-ti">between the European Economic Community and the Kingdom of Morocco</p>
+<p class="normal">HAVE AGREED AS FOLLOWS:</p>
+<p class="ti-art">Article 1</p>
+<p class="normal">The objective is trade.</p>
+<hr class="doc-sep"/>`,
+    );
+    const xhtml = adoptedActXhtml(wine, withAgreement);
+    const agreement =
+      'COOPERATION AGREEMENT between the European Economic Community and the Kingdom of Morocco';
+    expect(h2s(xhtml).map(([, text]) => text)).toEqual([
+      'Preamble',
+      'Article 1',
+      'Article 2',
+      'Article 3',
+      agreement,
+      `${agreement}: Article 1`,
+      'ANNEX B. 3: ANNEX CONCERNING REIMPORTATION IN THE SAME STATE',
+    ]);
+    expect(sectionText(xhtml, agreement)).toContain('<p>HAVE AGREED AS FOLLOWS:</p>');
+    expect(sectionText(xhtml, 'Article 1')).not.toContain('HAVE AGREED');
+    expect(sectionText(xhtml, `${agreement}: Article 1`)).toContain(
+      '<p>The objective is trade.</p>',
+    );
+  });
+
+  it("an Article heading inside an old act's annex carries the annex's heading", () => {
+    const withAnnexArticle = oldAct.replace(
+      '<p class="normal">Goods exported may be reimported free of duties.</p>',
+      `<p class="normal">Goods exported may be reimported free of duties.</p>
+<p class="ti-art">Article 1</p>
+<p class="normal">The annex applies to wine.</p>`,
+    );
+    const annex = 'ANNEX B. 3: ANNEX CONCERNING REIMPORTATION IN THE SAME STATE';
+    const xhtml = adoptedActXhtml(wine, withAnnexArticle);
+    expect(h2s(xhtml).map(([, text]) => text)).toEqual([
+      'Preamble',
+      'Article 1',
+      'Article 2',
+      'Article 3',
+      annex,
+      `${annex}: Article 1`,
+    ]);
+    expect(sectionText(xhtml, `${annex}: Article 1`)).toContain(
+      '<p>The annex applies to wine.</p>',
+    );
+  });
+
+  it('a quoted Article heading in an old amending act stays in the article that quotes it', () => {
+    const amending = oldAct.replace(
+      '<p class="normal">The Agreement with the Kingdom of Morocco is hereby approved.</p>',
+      `<p class="normal">Regulation (EEC) No 100/76 is amended as follows:</p>
+<p class="ti-art">‘Article 3</p>
+<p class="normal">Wine shall be labelled.’</p>`,
+    );
+    const xhtml = adoptedActXhtml(wine, amending);
+    expect(h2s(xhtml).map(([, text]) => text)).toEqual([
+      'Preamble',
+      'Article 1',
+      'Article 2',
+      'Article 3',
+      'ANNEX B. 3: ANNEX CONCERNING REIMPORTATION IN THE SAME STATE',
+    ]);
+    expect(sectionText(xhtml, 'Article 1')).toContain('<p>‘Article 3</p>');
+  });
+
+  it("an old text's page header and title are left out of its preamble", () => {
+    const preamble = sectionText(adoptedActXhtml(wine, oldAct), 'Preamble');
+    expect(preamble).toContain('<p>THE COUNCIL OF THE EUROPEAN COMMUNITIES,</p>');
+    for (const left of [
+      '11.3.1977',
+      '<p>EN</p>',
+      'Official Journal of the European Communities',
+      'L 65/1',
+      'COUNCIL REGULATION (EEC) No 482/77',
+      'of 8 March 1977',
+    ])
+      expect(preamble, left).not.toContain(left);
+  });
+
+  it("the Official Journal's L-series page header and its flag are left out of a preamble read by its own headings", () => {
+    // The AI Act with its recital ids renamed, so its preamble is read by its own headings.
+    const noRecitalIds = fixture('eu-32024R1689').replace(/id="rct_/g, 'id="x_');
+    const xhtml = adoptedActXhtml(aiAct, noRecitalIds);
+    const preamble = h2s(xhtml)
+      .map(([, text]) => text as string)
+      .filter((h) => h.startsWith('Preamble'))
+      .map((h) => sectionText(xhtml, h))
+      .join('');
+    expect(preamble).toMatch(/^Preamble<\/h2>\n<p>THE EUROPEAN PARLIAMENT AND THE COUNCIL/);
+    for (const left of ['[Image: European flag]', 'L series', '<p>2024/1689</p>', '12.7.2024'])
+      expect(preamble, left).not.toContain(left);
+  });
+
+  it("the Official Journal's L-series header is left out of a preamble even when the text has no title", () => {
+    const untitled = oldAct
+      .replace(
+        '<p class="hd-oj">L 65/1</p>',
+        '<p class="hd-coll">L series</p><p class="hd-uniq">1977/482</p>',
+      )
+      .replace(/<p class="doc-ti"[^>]*>(?:COUNCIL REGULATION|of 8 March)[^<]*<\/p>/g, '');
+    const preamble = sectionText(adoptedActXhtml(wine, untitled), 'Preamble');
+    expect(preamble).toContain('<p>THE COUNCIL OF THE EUROPEAN COMMUNITIES,</p>');
+    expect(preamble).not.toContain('L series');
+    expect(preamble).not.toContain('1977/482');
+  });
+
+  it("a subtitle line right under an old act's ANNEX heading stays in the annex's text", () => {
+    const annexed = oldAct.replace(
+      '<p class="doc-ti">ANNEX CONCERNING REIMPORTATION IN THE SAME STATE</p>',
+      '<p class="sti-art">Reimportation</p>',
+    );
+    const xhtml = adoptedActXhtml(wine, annexed);
+    expect(h2s(xhtml).map(([, text]) => text)).toContain('ANNEX B. 3');
+    expect(sectionText(xhtml, 'ANNEX B. 3')).toContain('<p>Reimportation</p>');
+  });
+
+  it('a footnote marker in an Official Journal text leaves no empty brackets behind', () => {
+    const recitals = recitalsXhtml(aiAct, fixture('eu-32024R1689'));
+    expect(recitals).toContain('The purpose of this Regulation is to improve');
+    expect(recitals).not.toMatch(/\(\s*\)/);
+  });
+
+  it("an old article's subtitle with class sti-art joins its heading", () => {
+    const subtitled = oldAct.replace(
+      '<p id="d1e99-1-1" class="ti-art">Article 2</p>',
+      '<p id="d1e99-1-1" class="ti-art">Article 2</p><p class="sti-art">Signature</p>',
+    );
+    expect(h2s(adoptedActXhtml(wine, subtitled)).map(([, text]) => text)).toContain(
+      'Article 2: Signature',
+    );
+  });
+
+  it('a preamble over 4,000 characters is split into Preamble, part 2 and on', () => {
+    const whereas = Array.from(
+      { length: 10 },
+      (_, i) => `<p class="normal">Whereas reason ${i + 1} ${'is long '.repeat(120)};</p>`,
+    ).join('\n');
+    const long = oldAct.replace(
+      '<p class="normal">HAS ADOPTED',
+      `${whereas}\n<p class="normal">HAS ADOPTED`,
+    );
+    const headings = h2s(adoptedActXhtml(wine, long)).map(([, text]) => text);
+    expect(headings.slice(0, 3)).toEqual(['Preamble', 'Preamble, part 2', 'Preamble, part 3']);
+  });
+
+  it("a Single Article heading is read as the act's article", () => {
+    const single = oldAct
+      .replace(
+        '<p id="d1e89-1-1" class="ti-art">Article 1</p>',
+        '<p class="ti-art">Single Article</p>',
+      )
+      .replace(/<p id="d1e99-1-1"[\s\S]*?(?=<div class="final">)/, '');
+    expect(h2s(adoptedActXhtml(wine, single)).map(([, text]) => text)).toEqual([
+      'Preamble',
+      'Single Article',
+      'ANNEX B. 3: ANNEX CONCERNING REIMPORTATION IN THE SAME STATE',
+    ]);
+  });
+
   it("a Commission file's title page and contents are left out when it has sections of its own", () => {
     const part = (sections: string[], opening: string[]) =>
       `<html><body>${opening.map((l) => `<p class="Normal">${l}</p>`).join('')}${sections
@@ -180,10 +483,6 @@ describe('the XHTML a cellar source reads an act as', () => {
   });
 
   it('parts-section keeps every chunk of the AI Act within one article, with its heading path', () => {
-    const fixture = (name: string) =>
-      gunzipSync(
-        readFileSync(join(repo, 'scripts/html-parts-check/fixtures', `${name}.xhtml.gz`)),
-      ).toString('utf8');
     const files = [
       consolidatedActXhtml({ ...aiAct, consolidated: version }, fixture('eu-02024R1689-20260727')),
       recitalsXhtml(aiAct, fixture('eu-32024R1689')),

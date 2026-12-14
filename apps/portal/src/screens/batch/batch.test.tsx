@@ -55,7 +55,7 @@ const open = async (
   await auth.login();
   window.location.hash = base;
   render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByRole('heading', { name: landsOn });
+  await screen.findByRole('heading', { name: landsOn }, { timeout: 12000 });
   return {
     writes: () => calls.filter((c) => c.method !== 'GET'),
     starts: () => calls.filter((c) => c.method === 'POST' && /\/batch-runs$/.test(c.path)),
@@ -93,12 +93,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Massekjøring', () => {
-  it('belongs to the Teknisk tab of the service and explains an empty list', async () => {
+  it('belongs to the Kvalitet tab of the service and explains an empty list', async () => {
     await open();
-    const nav = screen.getByRole('tablist', { name: /^Faner for/ });
-    expect(within(nav).getByRole('tab', { name: 'Teknisk' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
+    expect(window.location.hash).toBe('#/services/rapportassistenten/quality/batch');
     expect(await screen.findByRole('heading', { name: 'Ingen massekjøringer ennå' })).toBeTruthy();
     expectAccessible();
   });

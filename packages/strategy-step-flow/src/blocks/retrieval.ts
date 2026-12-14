@@ -14,7 +14,7 @@ import { contextFromChunks } from './context.js';
 import { languageOf } from './plan.js';
 import { callModel, withUntrustedNote } from './model.js';
 import {
-  knownValues,
+  matchValues,
   namesFilters,
   questionScope,
   scopeFieldParams,
@@ -24,6 +24,8 @@ import {
   scopedQuery,
   scopeSchema,
   scopeSummary,
+  unmatchedOf,
+  unmatchedValues,
   type Scope,
 } from './scope-filters.js';
 
@@ -188,13 +190,27 @@ const datasetScope = async (
   const filters = scope?.filters;
   if (!filters) return scope;
   const match = async (asked: string[] | null | undefined, fields: string[]) => {
-    if (!asked?.length) return asked;
+    if (!asked?.length) return { values: asked, unmatched: [] };
     const known = await fieldValues(retrieval, fields, signal);
-    return known ? knownValues(asked, known) : asked;
+    if (!known) return { values: asked, unmatched: [] };
+    const found = matchValues(asked, known);
+    return { values: found.matched, unmatched: found.unmatched };
   };
   const types = await match(filters.types, params.typeField ? [params.typeField] : []);
   const orgs = await match(filters.orgs, params.organisationFields ?? []);
-  return { ...scope, filters: { ...filters, types, orgs } };
+  const unmatched = {
+    types: [...(unmatchedOf(filters)?.types ?? []), ...types.unmatched],
+    orgs: [...(unmatchedOf(filters)?.orgs ?? []), ...orgs.unmatched],
+  };
+  return {
+    ...scope,
+    filters: {
+      ...filters,
+      types: types.values,
+      orgs: orgs.values,
+      ...(unmatched.types.length > 0 || unmatched.orgs.length > 0 ? { unmatched } : {}),
+    },
+  };
 };
 
 const askedScope = async (
@@ -269,6 +285,9 @@ export const retrieveBlock: Block<z.infer<typeof retrieveInput>, z.infer<typeof 
           queries,
           ...(detections?.length ? { detections } : {}),
           ...(scoped ? { filters: scopeSummary(scoped) } : {}),
+          ...(scoped && unmatchedValues(scoped).length > 0
+            ? { unmatched: unmatchedValues(scoped) }
+            : {}),
           searches: found.searches,
           documents: documentCount(found.chunks),
         },
@@ -631,8 +650,12 @@ export const sourceRecord = (c: FlowChunk) => ({
   ...(c.position === undefined ? {} : { position: c.position }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
+  ...(c.publishedAt === undefined ? {} : { publishedAt: c.publishedAt }),
+  ...(c.version === undefined ? {} : { version: c.version }),
   ...(c.concernedYear === undefined ? {} : { concernedYear: c.concernedYear }),
   ...(c.own === undefined ? {} : { own: c.own }),
+  ...(c.kind === undefined ? {} : { kind: c.kind }),
+  ...(c.credit === undefined ? {} : { credit: c.credit }),
 });
 
 const answerParams = z.strictObject({ sources: z.enum(['read', 'cited']).default('read') });

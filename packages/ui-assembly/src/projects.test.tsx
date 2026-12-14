@@ -299,7 +299,7 @@ describe('projects in the hosted assistant', () => {
     ).toBeTruthy();
   });
 
-  it('the folded panel has «Ny tråd» and a «Prosjekter» icon, which opens the projects page', async () => {
+  it('the folded panel has only «Ny tråd», no «Prosjekter» icon', async () => {
     draw();
     await projectsLink();
     fireEvent.click(screen.getByRole('button', { name: /^Skjul tråder/ }));
@@ -310,11 +310,7 @@ describe('projects in the hosted assistant', () => {
         .getAllByRole('link')
         .map((l) => l.getAttribute('aria-label')),
     ).toEqual(['Ny tråd']);
-    fireEvent.click(within(rail).getByRole('button', { name: 'Prosjekter' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Prosjekter' })).toBeTruthy();
-    const icon = within(rail).getByRole('button', { name: 'Prosjekter' });
-    expect(icon.getAttribute('aria-current')).toBe('page');
-    expect(icon.classList.contains('uib-projects-rail')).toBe(true);
+    expect(within(rail).queryByRole('button', { name: 'Prosjekter' })).toBeNull();
   });
 
   it('draws no «Prosjekter» when the layout does not place it', async () => {
@@ -726,7 +722,7 @@ describe("a project's own documents in the hosted assistant", () => {
     draw(withDocuments());
     await openProject();
     expect(await screen.findByRole('heading', { name: 'Egne dokumenter, 1' })).toBeTruthy();
-    expect(screen.getByText('PDF, Word eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('PDF, Word, HTML eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
     expect(screen.getByText('PDF · 400 kB · Klar')).toBeTruthy();
   });
 
@@ -937,7 +933,7 @@ describe("a project's own documents in the hosted assistant", () => {
     fireEvent.change(screen.getByLabelText(/Hva er målet med prosjektet/), {
       target: { value: 'Svar kort.' },
     });
-    expect(screen.getByText('PDF, Word eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('PDF, Word, HTML eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
     const en = new File(['a'], 'En.pdf', { type: 'application/pdf' });
     const to = new File(['b'], 'To.pdf', { type: 'application/pdf' });
     pick(en, to);

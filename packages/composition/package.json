@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@genai/contracts": "0.0.0",
+    "@genai/crypto-policy": "0.0.0",
     "@genai/definitions": "0.0.0",
     "@genai/eval": "0.0.0",
     "@genai/guardrails": "0.0.0",

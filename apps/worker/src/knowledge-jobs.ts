@@ -16,6 +16,7 @@ import {
 import {
   CellarListingIncomplete,
   CellarQueryRefused,
+  CellarRecordRefused,
   CellarUnavailable,
   ConversionRefused,
   DocumentTooLargeError,
@@ -112,7 +113,10 @@ const errorKind = (error: unknown) => {
     error: error instanceof Error ? error.name : typeof error,
     ...(typeof code === 'string' || typeof code === 'number' ? { code: String(code) } : {}),
     // Only genki's own detail and CELLAR's public refusal text: a library's detail can quote a row.
-    ...((error instanceof KnowledgeJobFailed || error instanceof CellarQueryRefused) && error.detail
+    ...((error instanceof KnowledgeJobFailed ||
+      error instanceof CellarQueryRefused ||
+      error instanceof CellarRecordRefused) &&
+    error.detail
       ? { detail: error.detail }
       : {}),
   };
@@ -159,6 +163,7 @@ const reasonOf = (error: unknown): Record<string, unknown> => {
   if (error instanceof EmbeddingError) return { reason: 'embedding' };
   if (error instanceof GateError) return { reason: 'gate_refused', code: error.refusal };
   if (error instanceof CellarQueryRefused) return { reason: 'cellar_query_refused' };
+  if (error instanceof CellarRecordRefused) return { reason: 'cellar_record_refused' };
   if (error instanceof CellarUnavailable) return { reason: 'cellar_unavailable' };
   if (error instanceof CellarListingIncomplete) return { reason: 'cellar_listing_incomplete' };
   if (error instanceof IndexFault) return { reason: error.reason };

@@ -190,11 +190,13 @@
 
   /* ds-ok: the large format is 1080 px wide, wider than the dialog's own maximum. */
   .uib-figure-dialog {
-    margin: auto;
     --dsc-dialog-max-width: min(
       var(--genai-figure-dialog-width, 1080px),
       calc(100% - var(--genai-figure-dialog-margin, 64px))
     );
+  }
+  .ds-dialog.uib-figure-dialog[open] {
+    margin: auto;
   }
   /* The dialog draws its corner from lg, square where it fills the screen: lg is ours here. */
   .uib-figure-dialog {

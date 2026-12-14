@@ -34,7 +34,7 @@ const tweaks: Record<string, string> = {
   liste: '/services',
   ny: '/services/new',
   'uttrekk-samtale': '/services/soknadsuttrekk/setup',
-  'uttrekk-inn-og-ut': '/services/soknadsuttrekk/setup?pane=tjeneste',
+  'uttrekk-inn-og-ut': '/services/soknadsuttrekk/setup',
   'uttrekk-prove': '/services/soknadsuttrekk/test',
   'uttrekk-yaml': '/services/soknadsuttrekk/advanced/yaml',
   'uttrekk-publiser': '/services/soknadsuttrekk?publiser=1',
@@ -44,7 +44,6 @@ const tweaks: Record<string, string> = {
 const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
   const p = usePortalFormat();
   const { t } = p;
-  const v3 = useFlag('serviceV3');
   const [state, retry] = useAsync(
     async (signal): Promise<{ rows: ListedService[]; listed?: number }> => {
       if (live) {
@@ -75,7 +74,7 @@ const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
             purpose: s.purpose,
             ...(s.model ? { model: modelLabel(s.model.id, models) } : {}),
             job: jobOf(s.outputKind),
-            start: startKeysFor(s.channels, v3).map((key) => t(key)),
+            start: startKeysFor(s.channels).map((key) => t(key)),
             status:
               s.lifecycle === 'archived'
                 ? 'Arkivert'
@@ -83,7 +82,7 @@ const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
                   ? 'Satt på pause'
                   : 'I bruk',
             usage: p.number(s.runsThisWeek),
-            unit: t(v3 ? 'v3Overview.listUnit' : 'servicesScreen.runsUnit'),
+            unit: t('v3Overview.listUnit'),
             by: s.updatedBy ? p.actor(s.updatedBy, s.updatedByName) : '–',
             when: s.updatedAt ? p.dateTime(s.updatedAt) : '–',
           })),
@@ -106,10 +105,9 @@ const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
               ? { model: modelLabel(service.spec.model.primary) }
               : {}),
             job: jobOf(service.spec.output.kind),
-            start: startKeysFor(
-              channelKeys.filter((key) => channelOn(service.spec, key)),
-              v3,
-            ).map((key) => t(key)),
+            start: startKeysFor(channelKeys.filter((key) => channelOn(service.spec, key))).map(
+              (key) => t(key),
+            ),
             status: 'I bruk',
             usage: '–',
             unit: t('servicesScreen.runsUnit'),
@@ -124,7 +122,7 @@ const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
       });
       return { rows: [...known, ...extra] };
     },
-    [api, tenant, live, v3],
+    [api, tenant, live],
   );
   useEffect(() => {
     if (state.status === 'ready') rememberServiceNames(tenant, state.data.rows);
@@ -170,11 +168,6 @@ const useLocation = (id: string, route: ScreenProps['route'], isNew: boolean) =>
   return location;
 };
 
-const paneOf = (query: URLSearchParams) => {
-  const p = query.get('pane');
-  return p === 'assistent' || p === 'tjeneste' ? p : undefined;
-};
-
 const BuilderScreen = (
   props: ScreenProps & { id: string; location: ReturnType<typeof locate> },
 ) => {
@@ -182,7 +175,6 @@ const BuilderScreen = (
   const p = usePortalFormat();
   const { t } = p;
   const canManage = useRights().has('manage-services');
-  const v3 = useFlag('serviceV3');
   const inUse =
     editionOf(route.query) === 'inUse' && editionView(location.section, 'inUse') === 'inUse';
   const [state, retry] = useAsync(
@@ -269,14 +261,13 @@ const BuilderScreen = (
         }}
         route={route}
         section={
-          v3 && !route.segments[2]
+          !route.segments[2]
             ? 'overview'
             : sections.includes(settled.section)
               ? settled.section
               : 'setup'
         }
         detail={settled.detail}
-        pane={paneOf(route.query)}
         openPublish={false}
       />
     );
@@ -330,7 +321,6 @@ const BuilderScreen = (
     ...(state.data && 'rebasedTo' in state.data ? { rebasedTo: state.data.rebasedTo } : {}),
     ...(props.live && live ? { opened: draft ?? null } : {}),
   };
-  const pane = paneOf(route.query);
   return (
     <Builder
       key={`${id}-${live?.latest.version ?? 0}-${inUse ? 'in-use' : 'test'}`}
@@ -342,10 +332,8 @@ const BuilderScreen = (
       route={route}
       section={settled.section}
       detail={settled.detail}
-      pane={pane}
       openPublish={route.query.get('publiser') === '1'}
       edition={inUse ? 'inUse' : 'test'}
-      {...(shownInUse ? { inUseEdition: shownInUse } : {})}
       onPublished={retry}
     />
   );
@@ -458,6 +446,7 @@ const StartRecommendedDraft = ({
   start,
 }: Pick<ScreenProps, 'api' | 'tenant'> & { start: string | undefined }) => {
   const t = useT();
+  const techniques = useFlag('techniques');
   const reason = t('services.draftSavedReason');
   const started = useRef<{ tenant: string; id: Promise<string> }>(undefined);
   const opened = useRef(tenant);
@@ -479,6 +468,7 @@ const StartRecommendedDraft = ({
           start,
           locale: t.locale,
           reason,
+          techniques,
           stillOpen: () => mounted.current,
         }),
       };
@@ -501,7 +491,6 @@ const ServiceScreens = (props: ScreenProps) => {
   const { route } = props;
   const [, id] = route.segments;
   const building = id === 'new';
-  const v3 = useFlag('serviceV3');
   const flagsReady = useFlags().ready;
   const flagsSeen = useRef(false);
   if (flagsReady) flagsSeen.current = true;
@@ -527,7 +516,9 @@ const ServiceScreens = (props: ScreenProps) => {
     );
   if (building) {
     const start = route.query.get('start');
-    if (props.live && v3 && start !== 'blank')
+    if (props.live && !flagsSeen.current)
+      return <Loading label={t('servicesScreen.loadingStart')} shape="form" />;
+    if (props.live && start !== 'blank')
       return (
         <StartRecommendedDraft
           key={`${route.query.get('org') ?? ''}-${start ?? ''}`}
@@ -536,8 +527,6 @@ const ServiceScreens = (props: ScreenProps) => {
           start={start ?? undefined}
         />
       );
-    if (props.live && !flagsSeen.current)
-      return <Loading label={t('servicesScreen.loadingStart')} shape="form" />;
     if (props.live)
       return (
         <StartDraft
@@ -557,19 +546,9 @@ const ServiceScreens = (props: ScreenProps) => {
         route={route}
         section={location.section}
         detail={location.detail}
-        pane={paneOf(route.query)}
         openPublish={false}
       />
     );
   }
-  if (!flagsSeen.current)
-    return (
-      <ServiceLoading
-        tenant={props.tenant}
-        id={id}
-        section={location.section}
-        label={t('servicesScreen.loadingService')}
-      />
-    );
   return <BuilderScreen key={id} {...props} id={id} location={location} />;
 };

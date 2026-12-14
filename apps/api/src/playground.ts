@@ -5,6 +5,7 @@ import {
   documentLimits,
   invalidInputProblem,
   markersOf,
+  openable,
   type AnswerMarker,
   type RuntimeDocument,
   type SourceRecord,
@@ -69,6 +70,7 @@ import { datasetDataLocation, setupResidency } from './residency.js';
 import { requireRight, rightLabels, type Right } from './rights.js';
 import { strategyTitle } from './schemas.js';
 import { strategyCatalogue, type StrategyEntry } from './strategy-catalogue.js';
+import { ungrantedPresetModels } from './techniques.js';
 import { environmentsOf, environmentViews, productionEnvironment } from './service-environments.js';
 
 export type PlaygroundOutput = 'text' | 'fields';
@@ -958,9 +960,15 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return {
         ...(fields ? { fields } : table ? table : { text: run.answer }),
         ...(run.noAnswer && !clarification ? { noAnswer: true as const } : {}),
-        sources: run.sources.map(withPlainHeadings).map((source) => {
+        sources: run.sources.map(withPlainHeadings).map(({ url, ...source }) => {
           const score = mapper.hits.get(source.chunkId)?.score;
-          return score === undefined ? source : { ...source, score };
+          // Only an address a browser opens as a page, as /v1 gives it.
+          const link = openable(url);
+          return {
+            ...source,
+            ...(link === undefined ? {} : { url: link }),
+            ...(score === undefined ? {} : { score }),
+          };
         }),
         ...(citations.length ? { citations } : {}),
         ...(markers.length ? { markers } : {}),
@@ -1340,6 +1348,18 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           };
           return c.json(refusal, 403, { 'content-type': 'application/problem+json' });
         }
+        const ungranted = await ungrantedPresetModels(deps, definition.definition);
+        if (ungranted.length)
+          return c.json(
+            {
+              type: 'about:blank',
+              title: 'Invalid setup',
+              status: 422,
+              errors: ungranted.map((e) => ({ path: `${name}.${e.path}`, message: e.message })),
+            },
+            422,
+            { 'content-type': 'application/problem+json' },
+          );
         definitions.push({
           name,
           setup,

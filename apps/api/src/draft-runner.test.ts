@@ -234,7 +234,7 @@ describe('a draft with options drawn from dataset facets', () => {
     }
   });
 
-  it('offers PDF and Word in the file types only where a worker reads them', async () => {
+  it('offers PDF, Word and HTML in the file types only where a worker reads them', async () => {
     const withPdf = {
       ...withForm,
       spec: {
@@ -255,6 +255,8 @@ describe('a draft with options drawn from dataset facets', () => {
       ...text,
       'application/pdf',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/html',
+      'application/xhtml+xml',
     ]);
   });
 

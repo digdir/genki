@@ -50,11 +50,6 @@ export const guessArea = (area: string) => {
 const Access = lazy(
   withTexts('access', () => import('./screens/Access').then((m) => ({ default: m.Access }))),
 );
-const BuildingBlocks = lazy(
-  withTexts('buildingBlocks', () =>
-    import('./screens/BuildingBlocks').then((m) => ({ default: m.BuildingBlocks })),
-  ),
-);
 const CatalogueV3 = lazy(
   withTexts('buildingBlocks', () =>
     import('./screens/catalogue/CatalogueV3').then((m) => ({ default: m.CatalogueV3 })),
@@ -98,9 +93,9 @@ const Onboarding = lazy(
     import('./screens/Onboarding').then((m) => ({ default: m.Onboarding })),
   ),
 );
-const Playground = lazy(
+const PlaygroundFrontend = lazy(
   withTexts('playground', () =>
-    import('./screens/Playground').then((m) => ({ default: m.Playground })),
+    import('./screens/bench/Frontend').then((m) => ({ default: m.PlaygroundFrontend })),
   ),
 );
 const Bench = lazy(
@@ -172,10 +167,8 @@ export const Page = (props: ScreenProps) => (
 const Screen = (props: ScreenProps) => {
   const t = useT();
   const [area = 'overview', id, sub] = props.route.segments;
-  const v4 = useFlag('serviceV4');
   const proto = useTechniquesPrototype();
-  const moved =
-    techniqueHashOfRecipe(props.route) ?? (v4 ? catalogueHomeOf(props.route, proto) : undefined);
+  const moved = techniqueHashOfRecipe(props.route) ?? catalogueHomeOf(props.route, proto);
   if (moved) return <MovedTo hash={moved} />;
   if (area === 'overview') return <Overview {...props} />;
   if (area === 'services') return <Services {...props} />;
@@ -190,7 +183,9 @@ const Screen = (props: ScreenProps) => {
   if (area === 'datasets') return <Datasets {...props} />;
   if (area === 'building-blocks') return <CatalogueArea {...props} />;
   if (area === 'skills') return <Skills {...props} />;
-  if (area === 'playground') return v4 ? <Bench {...props} /> : <Playground {...props} />;
+  if (area === 'playground' && (id === 'frontend' || id === 'preview'))
+    return <PlaygroundFrontend {...props} />;
+  if (area === 'playground') return <Bench {...props} />;
   if (area === 'access') return <Access {...props} />;
   if (area === 'usage')
     return <MovedTo hash={window.location.hash.replace(/^#\/usage/, '#/statistics')} />;
@@ -248,9 +243,8 @@ const DesignArea = (props: ScreenProps) => {
 
 const CatalogueArea = (props: ScreenProps) => {
   const { ready } = useFlags();
-  const on = useFlag('serviceV3');
   if (!ready) return <ScreenLoading route={props.route} />;
-  return on ? <CatalogueV3 {...props} /> : <BuildingBlocks {...props} />;
+  return <CatalogueV3 {...props} />;
 };
 
 const NotFound = ({ area }: { area: string }) => {

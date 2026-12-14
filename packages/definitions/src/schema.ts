@@ -305,6 +305,7 @@ export const serviceSpec = z.strictObject({
     .strictObject({
       testSets: z.array(z.string()).default([]),
       gates: z.array(z.string()).default([]),
+      fromTechnique: z.boolean().optional(),
     })
     .default({ testSets: [], gates: [] }),
   improve: z
@@ -340,6 +341,16 @@ export const isCoveredUntil = (until: RepeatUntil): until is CoveredUntil =>
   typeof until === 'object';
 
 export const maxPresetRounds = 10;
+
+export const maxRunSeconds = 300;
+
+export const runSeconds = z
+  .number()
+  .int()
+  .min(10)
+  .max(maxRunSeconds, {
+    message: `budget.seconds can be at most ${maxRunSeconds}: every run stops after ${maxRunSeconds} seconds`,
+  });
 
 export interface FlowStep {
   id: string;
@@ -461,7 +472,7 @@ export const techniquePreset = z.strictObject({
   rounds: z.number().int().min(1).max(maxPresetRounds).optional(),
   budget: z
     .strictObject({
-      seconds: z.number().int().min(10).max(600).optional(),
+      seconds: runSeconds.optional(),
       kr: z.number().positive().optional(),
     })
     .optional(),
@@ -476,7 +487,7 @@ const answerBudget = z.strictObject({
   searches: z.number().int().positive().optional(),
   reads: z.number().int().positive().optional(),
   readChars: z.number().int().positive().optional(),
-  seconds: z.number().int().min(10).max(600).optional(),
+  seconds: runSeconds.optional(),
 });
 
 export const techniqueLimits = z.strictObject({
@@ -497,6 +508,7 @@ export const techniqueSpec = z
     presets: z.array(techniquePreset).min(1),
     limits: techniqueLimits.optional(),
     testSets: z.array(z.string().min(1)).default([]),
+    gates: z.array(z.string().min(1)).optional(),
     ownOrganisationOnly: z.literal(true).optional(),
     guarantees: fixedGuarantees,
   })

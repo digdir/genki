@@ -11,7 +11,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ApiClient } from '../../api';
 import type { EvalRun, ServiceDraft, ServiceTestSet } from '../../api/quality';
 import { usePortalFormat } from '../../format';
-import { useFlag } from '../../flags';
 import { useAsync } from '../../hooks';
 import type { PlainKey, T } from '../../i18n';
 import type { FeedbackItem } from '../../types';
@@ -278,7 +277,6 @@ export const FeedbackSection = ({
   showAll?: boolean;
 }) => {
   const { t, date } = usePortalFormat();
-  const v3 = useFlag('serviceV3');
   const [now] = useState(() => Math.floor(Date.now() / hourMs) * hourMs);
   const since = now - feedbackDays * 24 * 60 * 60 * 1000;
   const [filter, setFilter] = useState<FeedbackFilter>('all');
@@ -351,11 +349,9 @@ export const FeedbackSection = ({
               down: state.data.items.filter((i) => i.rating === 'down').length,
             })}
           </Paragraph>
-          {v3 ? (
-            <Paragraph data-size="sm" className="meta">
-              {t('qualityPage.feedbackAnonymous')}
-            </Paragraph>
-          ) : null}
+          <Paragraph data-size="sm" className="meta">
+            {t('qualityPage.feedbackAnonymous')}
+          </Paragraph>
           <div
             ref={(el) => {
               if (el && filter === 'all')
@@ -388,7 +384,7 @@ export const FeedbackSection = ({
                           {item.comment ? (
                             <span className="quality-feedback-comment">«{item.comment}»</span>
                           ) : null}
-                          {v3 && item.reasons?.length ? (
+                          {item.reasons?.length ? (
                             <span className="meta">{item.reasons.join(', ')}</span>
                           ) : null}
                         </span>

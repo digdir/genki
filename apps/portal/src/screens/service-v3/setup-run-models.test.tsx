@@ -11,7 +11,7 @@ import { forgetChosenEditions } from './ServiceV3Page';
 import { forgetSetupNotices } from './SetupV3';
 import { runModelsOf, type BoundTechnique } from './setup-run-models';
 
-const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
+const v3On = { features: { flags: { tenant: {} } } };
 
 const sparring: BoundTechnique = {
   id: 'sparring',

@@ -64,6 +64,7 @@ The platform's Altinn resource (`urn:altinn:resource:digdir-genai-platform`) has
 For Ansattporten, only configuration changes in `apps/api`:
 
 - `ANSATTPORTEN_ISSUER=https://test.ansattporten.no` (or `https://ansattporten.no`). The JWKS defaults to `<issuer>/jwks.json`, and `ANSATTPORTEN_JWKS_URI` overrides it. With an issuer set, the mock and `/mock/dev-login` are not mounted. Without one, the API mounts them only with `GENAI_DEV_MODE=true` and otherwise refuses to start.
+- `ANSATTPORTEN_SIGNING_ALGORITHMS` and `MASKINPORTEN_SIGNING_ALGORITHMS` list the JWS algorithms each issuer's tokens may be signed with: RS256, ML-DSA-65 and ML-DSA-87 (RFC 9964, `AKP` keys) when unset, so ML-DSA works the day the issuer publishes such a key. `ANSATTPORTEN_RETIRE_CLASSICAL_SIGNATURES=true` (and `MASKINPORTEN_`) then drops RS256 for that issuer. `none` and HMAC algorithms are refused at start ([ADR 0008](../../docs/adr/0008-principal-model-and-api-key-bridge.md)). `createSigningKey(kid, alg)` makes the mocks sign with ML-DSA in tests, and the dev mock signs with ML-DSA-87. A Maskinporten client key may be an ML-DSA private JWK: the assertion is signed with its `alg`.
 - `API_AUDIENCE` must match the audience registered for the client in Samarbeidsportalen, and the frontend must send it as `resource`.
 - The frontend client is registered with `integration_type: ansattporten`, the scopes `openid profile`, PKCE, and the Altinn resource it requests in `authorization_details`. A backend client should use `private_key_jwt`.
 

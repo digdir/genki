@@ -38,7 +38,12 @@ export interface Clarification {
 export const sourcesPart = (
   sources: SourceRecord[],
   clarification?: Clarification,
-  extra: { filtersApplied?: unknown[]; insufficient?: boolean; executionMetadata?: unknown } = {},
+  extra: {
+    filtersApplied?: unknown[];
+    insufficient?: boolean;
+    executionMetadata?: unknown;
+    excerptsRead?: number;
+  } = {},
 ): Part => ({
   mime: SOURCES_MIME,
   body: {
@@ -48,6 +53,7 @@ export const sourcesPart = (
       ...(clarification ? { clarification } : {}),
       ...(extra.filtersApplied?.length ? { filtersApplied: extra.filtersApplied } : {}),
       ...(extra.insufficient === undefined ? {} : { insufficient: extra.insufficient }),
+      ...(extra.excerptsRead ? { excerptsRead: extra.excerptsRead } : {}),
       ...(extra.executionMetadata === undefined
         ? {}
         : { executionMetadata: extra.executionMetadata }),

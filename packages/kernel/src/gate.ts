@@ -93,16 +93,21 @@ export interface UseOptions {
   serviceResidency?: Residency;
   /** Media types the service's confirmed risk assessment lets out unmasked (#326). */
   unmaskedMedia?: readonly string[];
+  signal?: AbortSignal;
 }
 
 export const withUse = (given: UseOptions | undefined, own: UseOptions): UseOptions => {
   const guards = [...(given?.guards ?? []), ...(own.guards ?? [])];
   const serviceResidency = narrowerResidency(given?.serviceResidency, own.serviceResidency);
   const unmaskedMedia = own.unmaskedMedia ?? given?.unmaskedMedia;
+  const signals = [given?.signal, own.signal].filter((s): s is AbortSignal => s !== undefined);
   return {
     ...(guards.length > 0 ? { guards } : {}),
     ...(serviceResidency ? { serviceResidency } : {}),
     ...(unmaskedMedia?.length ? { unmaskedMedia } : {}),
+    ...(signals.length > 0
+      ? { signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals) }
+      : {}),
   };
 };
 

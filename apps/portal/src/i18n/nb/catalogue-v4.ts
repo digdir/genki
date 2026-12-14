@@ -309,7 +309,6 @@ export const cat4 = defineNamespace({
   runState_succeeded: 'Fullført',
   runState_failed: 'Feilet',
   runState_cancelled: 'Avbrutt',
-  approvalReason: 'Ber om godkjenning fra Katalog',
   accessReason: 'Endret tilgang',
   deleteReason: 'Slettet fra Katalog',
   instructionText: 'Tekst',

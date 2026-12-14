@@ -682,6 +682,13 @@
                 still have no state for <code>skipped_documents</code>.
               </li>
               <li>
+                An HTML or XHTML page attached to a question is read by the worker as a PDF or Word
+                file is, to its main text, and a page too big for the prompt is cut by its own
+                section headings (<a href="https://github.com/digdir/genki/issues/1527"
+                  >genki#1527</a
+                >). A genki with no worker does not offer it.
+              </li>
+              <li>
                 A file the API refuses after sending (<code>document_too_long</code>,
                 <code>document_encrypted</code> and the rest) fails the answer with the API's
                 message; the chip is gone by then. Should the file come back to the field with the

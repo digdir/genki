@@ -13,6 +13,7 @@ import {
   verifiedBy,
   type Files,
 } from './adr-check.ts';
+import { indexEnd, indexPath, indexStart, renderIndex } from './adr-index.ts';
 
 const adr = (number: string, status: string, ...sections: string[]) =>
   [`# ${number} A decision`, '', `Status: ${status}, 2026-12-06`, '', ...sections, ''].join('\n');
@@ -197,6 +198,29 @@ describe('the ADR check', () => {
     expect(check(files, [], ['0001-a.md', '0002-b.md', '0003-c.md'])).toEqual([]);
     expect(check(files, [], ['0001-a.md'])).toEqual([
       `${baselinePath}: the baseline may only shrink, and 0002-b.md was added`,
+    ]);
+  });
+
+  it('fails the check when the index is stale', () => {
+    const records = { 'docs/adr/0001-a.md': adr('0001', 'proposed') };
+    const readme = ['# Architecture decisions', '', indexStart, indexEnd, ''].join('\n');
+    const current = renderIndex(
+      readme,
+      Object.entries(records).map(([path, source]) => ({
+        name: path.slice('docs/adr/'.length),
+        source,
+      })),
+    );
+    expect(check({ ...records, [indexPath]: current })).toEqual([]);
+    expect(check({ ...records, [indexPath]: readme })).toEqual([
+      `${indexPath}: the index is not what the ADRs give; run npm run adr:index and commit the result`,
+    ]);
+    expect(check({ ...records, [indexPath]: '# Architecture decisions\n' })).toEqual([
+      `${indexPath}: has no ${indexStart} line to put the index under`,
+    ]);
+    const probe = { 'docs/adr/0099-Probe.md': adr('0099', 'proposed') };
+    expect(check({ ...records, ...probe, [indexPath]: current })).toEqual([
+      'docs/adr/0099-Probe.md: the file name is not NNNN-short-title.md',
     ]);
   });
 

@@ -51,6 +51,8 @@ export interface HtmlPages {
   /** The sha256 the record's first fetch of the page at its current change had, when one was kept. */
   first(): Promise<string | undefined>;
   keep(sha256: string, bytes: Uint8Array): Promise<void>;
+  /** The bytes kept under a sha256, when Blob storage has them (issue 1376). */
+  read?(sha256: string): Promise<Uint8Array | undefined>;
 }
 
 /**
@@ -133,9 +135,22 @@ export const storedConverter = (
         ]);
       }
     : undefined;
+  // The first fetch's bytes, so the job after its parts wait does not fetch the page again (#1376).
+  const read = html?.read;
+  const kept: DocumentConverter['kept'] =
+    html && read
+      ? async () => {
+          const first = await html.first();
+          const bytes = first ? await read.call(html, first) : undefined;
+          return bytes && createHash('sha256').update(bytes).digest('hex') === first
+            ? bytes
+            : undefined;
+        }
+      : undefined;
   return {
     ...(inner.extensions ? { extensions: inner.extensions } : {}),
     ...(htmlParts ? { html: htmlParts } : {}),
+    ...(kept ? { kept } : {}),
     stored,
     convert: (file) =>
       stored({ name: file.name, sha256: createHash('sha256').update(file.bytes).digest('hex') }),

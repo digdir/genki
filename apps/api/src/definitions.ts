@@ -68,6 +68,7 @@ export interface DefinitionsApiOptions {
   ) => Promise<AddressOutcome>;
   unmaskedInput?: (definition: Definition) => Promise<UnmaskedInputUse[]>;
   themeProblems?: (definition: Definition) => Promise<ValidationError[]>;
+  missingFlows?: (definition: Definition) => Promise<ValidationError[]>;
   names?: ActorNames;
   now?: () => Date;
   registered?: (tenant: string) => Promise<boolean>;
@@ -505,6 +506,7 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
         ? await blockRefProblems(store, validated.definition)
         : []),
       ...((await options.themeProblems?.(validated.definition)) ?? []),
+      ...((await options.missingFlows?.(validated.definition)) ?? []),
     ];
     if (errors.length > 0)
       return problem(c, 422, 'Invalid definition', { errors, ...unmaskedInput });

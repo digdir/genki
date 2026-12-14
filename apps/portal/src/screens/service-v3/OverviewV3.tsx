@@ -5,7 +5,6 @@ import { useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import { strategyFor } from '../../data/strategies';
 import { usePortalFormat } from '../../format';
-import { useFlag } from '../../flags';
 import { useAsync, type AsyncState } from '../../hooks';
 import { channelKeys, channelOn, datasetsOf } from '../../data/service-form';
 import { mediaKind } from '../../data/unmasked-input';
@@ -20,14 +19,7 @@ import {
   unusedDays,
   type DayFigures,
 } from '../service/overview-model';
-import {
-  Bars,
-  PublishedEntries,
-  RecentRunsTable,
-  useWhoUses,
-  WhoUsesList,
-  type WhoUses,
-} from '../service/overview-parts';
+import { Bars, RecentRunsTable, useWhoUses, type WhoUses } from '../service/overview-parts';
 import { channelText } from '../service/OverviewSection';
 import { PausedBanner } from '../service/PausedBanner';
 import { useQualityStore } from './compare-store';
@@ -35,6 +27,8 @@ import { measuredAt } from './compare';
 import { useServiceV3 } from './context';
 import { useKr } from './money';
 import { startKeysFor } from './starts';
+import { ServiceShareRequest } from '../service/ServiceShareRequest';
+import { useRights } from '../../Shell';
 import { answerPeriods, periodStart, runTitle, type AnswerPeriod } from './log-answers';
 import { appliesTo, gateStopText, judgeGate } from './quality-gates';
 import { changesAnswers, useMeasuredStale } from './publish-gate';
@@ -409,10 +403,7 @@ const About = () => {
       ? t('v3Overview.howAgent')
       : strategyFor(s.strategy.id, t)?.name);
   const notSet = t('v3Overview.notSet');
-  const starts = startKeysFor(
-    channelKeys.filter((key) => channelOn(s, key)),
-    true,
-  ).map((key) => t(key));
+  const starts = startKeysFor(channelKeys.filter((key) => channelOn(s, key))).map((key) => t(key));
   return (
     <V3Section titleId="v3-overview-about" title={t('v3Overview.aboutTitle')}>
       <dl className="v3-overview-facts">
@@ -749,55 +740,10 @@ const Recent = ({ who }: { who: WhoUses }) => {
   );
 };
 
-const Who = ({ who }: { who: WhoUses }) => {
-  const t = useT();
-  const { id, routeId, tenantName, tenant } = useServiceV3();
-  return (
-    <Part
-      id="v3-overview-who"
-      title={t('v3Overview.whoTitle')}
-      loading={who.status === 'loading'}
-      side
-    >
-      <WhoUsesList
-        who={who}
-        org={tenantName || tenant}
-        channelsHref={v3Href(routeId, 'advanced', 'test', '/channels')}
-        accessHref={`#/access/services?open=${encodeURIComponent(id)}`}
-        shareOfKey="v3Overview.frontendShareOfAnswers"
-      />
-    </Part>
-  );
-};
-
-const Published = ({ versions, loading }: { versions: VersionSummary[]; loading: boolean }) => {
-  const { t, f } = usePortalFormat();
-  const { routeId } = useServiceV3();
-  if (!loading && versions.length === 0) return null;
-  return (
-    <Part
-      id="v3-overview-published"
-      title={t('v3Overview.changesTitle')}
-      loading={loading}
-      side
-      action={
-        <Link href={v3Href(routeId, 'log', 'test', '/changes')}>{t('v3Overview.allChanges')}</Link>
-      }
-    >
-      <ol className="plain-list ov-changes">
-        <PublishedEntries
-          versions={[...versions].reverse().slice(0, 2)}
-          when={(iso) => shortWhen(iso, f)}
-          entryKey="v3Overview.versionEntry"
-        />
-      </ol>
-    </Part>
-  );
-};
-
 const Glance = ({ who }: { who: WhoUses }) => {
   const t = useT();
-  const { id, routeId, tenantName, tenant } = useServiceV3();
+  const { api, id, live, routeId, tenantName, tenant } = useServiceV3();
+  const canManage = useRights().has('manage-services');
   const data = who.status === 'ready' ? who.data : undefined;
   const channels = v3Href(routeId, 'advanced', 'test', '/channels');
   const frontends = data?.shared?.frontends.length;
@@ -832,6 +778,9 @@ const Glance = ({ who }: { who: WhoUses }) => {
           )}
         </ul>
       )}
+      {live ? (
+        <ServiceShareRequest api={api} tenant={tenant} service={id} canManage={canManage} />
+      ) : null}
     </Part>
   );
 };
@@ -863,7 +812,6 @@ const LastPublished = ({ versions, loading }: { versions: VersionSummary[]; load
 
 export const OverviewV3 = ({ now = () => new Date() }: { now?: () => Date }) => {
   const t = useT();
-  const v4 = useFlag('serviceV4');
   const { api, tenant, id, live, isNew, inUse, inUseVersion, definition } = useServiceV3();
   const published = !isNew && inUse !== undefined;
   const health = useHealthData(now, live && published);
@@ -886,17 +834,10 @@ export const OverviewV3 = ({ now = () => new Date() }: { now?: () => Date }) => 
         <>
           <V3Layout
             side={
-              v4 ? (
-                <>
-                  <Glance who={health.who} />
-                  <LastPublished versions={versions} loading={history.status === 'loading'} />
-                </>
-              ) : (
-                <>
-                  <Who who={health.who} />
-                  <Published versions={versions} loading={history.status === 'loading'} />
-                </>
-              )
+              <>
+                <Glance who={health.who} />
+                <LastPublished versions={versions} loading={history.status === 'loading'} />
+              </>
             }
           >
             <Health health={health} calm={needs.length === 0} />

@@ -94,7 +94,7 @@ const setup = async (
   const deps: KeptReadDeps = {
     store,
     blobs,
-    read: (bytes, deadline, s) => readUpload(uploadDeps, bytes, deadline, s, now),
+    read: (file, deadline, s) => readUpload(uploadDeps, file, deadline, s, now),
     embed: async (_tenant, texts) => {
       embedded.push(texts);
       return { model, vectors: texts.map(embedText) };

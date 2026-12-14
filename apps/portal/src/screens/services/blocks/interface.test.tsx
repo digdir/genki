@@ -13,7 +13,7 @@ import { createApiClient } from '../../../api';
 import { loadArea } from '../../../i18n/areas';
 import { mockAnsattporten } from '../../../auth';
 import { exampleServices, mockFetch } from '../../../mock';
-import { expectAccessible, go, kari, renderAt } from '../../../test-utils';
+import { expectAccessible, go, kari } from '../../../test-utils';
 import { InterfaceTab } from './InterfaceTab';
 import { keptStart, layoutJson, readLayout, type BlocksStart } from './layoutStore';
 
@@ -28,8 +28,7 @@ afterEach(() => {
   else Reflect.deleteProperty(navigator, 'clipboard');
 });
 
-const navLink = (name: string) =>
-  within(screen.getByRole('tablist', { name: /^Faner for/ })).getByRole('tab', { name });
+const navLink = (name: string) => screen.getByRole('tab', { name });
 
 let writes: unknown[] = [];
 const recording = (base = mockFetch()): typeof fetch => {
@@ -52,13 +51,10 @@ const openInterface = async (fetch = recording()) => {
   return fetch;
 };
 
-/** Avansert → JSON of the published service, where «Kopier oppsettet» and «Lim inn oppsett» are. */
 const openJson = async (fetch = recording()) => {
-  const auth = mockAnsattporten(kari);
-  await auth.login();
-  window.location.hash = '#/services/rapportassistenten/advanced/json';
-  render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
+  await openInterface(fetch);
+  fireEvent.click(screen.getByRole('button', { name: 'Oppsettet som JSON' }));
+  fireEvent.click(await screen.findByText('Oppsettet som JSON', { selector: 'button' }));
   await screen.findByRole('button', { name: 'Kopier oppsettet' });
   return fetch;
 };
@@ -91,20 +87,6 @@ describe('the Utforming tab', () => {
     expect(
       screen.getByRole('button', { name: 'Bruk Kunnskapsassistenten, nytt utseende' }).ariaPressed,
     ).toBe('true');
-    expectAccessible();
-  });
-
-  it('is on the page of a new service, between Oppsett and Avansert', async () => {
-    await renderAt('#/services/new');
-    await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
-    const nav = screen.getByRole('tablist', { name: /^Faner for/ });
-    expect(
-      within(nav)
-        .getAllByRole('tab')
-        .map((a) => a.textContent),
-    ).toEqual(['Oppsett', 'Utforming', 'Avansert']);
-    fireEvent.click(navLink('Utforming'));
-    expect(await screen.findByRole('group', { name: 'Designelementer og struktur' })).toBeTruthy();
     expectAccessible();
   });
 

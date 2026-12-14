@@ -74,7 +74,7 @@ describe('the portal on the platform login', () => {
   });
 
   it('logs in through the platform login: sends the browser to /auth/login with the current page as next', async () => {
-    window.location.hash = '#/datasets';
+    window.location.hash = '#/services';
     const { auth, send, visited } = platform(
       () =>
         new Response(JSON.stringify({ code: 'signed-out' }), {
@@ -135,9 +135,9 @@ describe('the portal on the platform login', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const endsAt = Date.now() + 4 * 60_000;
     const { auth, send, visited } = platform(() => ok(signedIn(endsAt)));
-    window.location.hash = '#/datasets';
+    window.location.hash = '#/services';
     render(<App auth={auth} fetch={send} live />);
-    fireEvent.change(await screen.findByLabelText('Søk i dokumentsamlinger'), {
+    fireEvent.change(await screen.findByLabelText('Søk i tjenester'), {
       target: { value: 'tilsyn' },
     });
 

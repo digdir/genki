@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { InLocale } from '@genai/i18n/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OwnDocument } from '../documents/Documents.js';
 import type { ThreadItem } from '../threads/types.js';
@@ -235,6 +236,38 @@ describe('the project form', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('counts the characters left in the goal only from 500 left, and says how much to cut when over', () => {
+    const { container } = render(
+      <ProjectForm onSubmit={async () => undefined} onCancel={() => {}} />,
+    );
+    const goal = screen.getByLabelText('Hva er målet med prosjektet?');
+    // Designsystemet's <ds-field> writes the text from these templates in the browser.
+    const counter = () => container.querySelector('[data-field="counter"]');
+    fireEvent.change(goal, { target: { value: 'x'.repeat(3499) } });
+    expect(counter()).toBeNull();
+    fireEvent.change(goal, { target: { value: 'x'.repeat(3500) } });
+    expect(counter()?.getAttribute('data-limit')).toBe('4000');
+    expect(counter()?.getAttribute('data-under')).toBe('%d tegn igjen');
+    expect(counter()?.getAttribute('data-over')).toBe(
+      'Målet er for langt. Kort det ned med %d tegn.',
+    );
+  });
+
+  it('counts the goal in English with the number on its own, so one is never «1 characters»', () => {
+    const { container } = render(
+      <InLocale locale="en">
+        <ProjectForm onSubmit={async () => undefined} onCancel={() => {}} />
+      </InLocale>,
+    );
+    fireEvent.change(screen.getByLabelText('What is the goal of the project?'), {
+      target: { value: 'x'.repeat(3999) },
+    });
+    // Designsystemet puts the number where %d stands and has no plural forms.
+    const counter = container.querySelector('[data-field="counter"]');
+    expect(counter?.getAttribute('data-under')).toBe('Characters left: %d');
+    expect(counter?.getAttribute('data-over')).toBe('The goal is too long. Characters to cut: %d.');
+  });
+
   it('offers the newest threads in no project and moves the picked ones in', async () => {
     const onSubmit = vi.fn(async () => undefined);
     const threads = Array.from({ length: 7 }, (_, i) => thread(`t${i}`, `Tråd ${i}`, i));
@@ -272,7 +305,7 @@ describe('the project form', () => {
     expect(
       screen.getByText('Dokumentene blir kilder i alle trådene i prosjektet. Bare du ser dem.'),
     ).toBeTruthy();
-    expect(screen.getByText('PDF, Word eller tekst. Inntil 20 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('PDF, Word, HTML eller tekst. Inntil 20 MB per fil.')).toBeTruthy();
     expect(screen.getByText('Velg filer')).toBeTruthy();
     expect(screen.queryByText('Ny')).toBeNull();
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -469,7 +502,7 @@ describe('the project page', () => {
     expect(
       screen.getByText('Dokumentene blir kilder i alle trådene i prosjektet. Bare du ser dem.'),
     ).toBeTruthy();
-    expect(screen.getByText('PDF, Word eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('PDF, Word, HTML eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
     expect(screen.getByText('Last opp')).toBeTruthy();
     expect(screen.getByText('PDF · 400 kB · Leses')).toBeTruthy();
     expect(screen.getByText('Word · 1,2 MB · Klar')).toBeTruthy();

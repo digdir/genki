@@ -16,8 +16,10 @@ export const flagsFromSetting = (setting: string | undefined): Partial<Record<Fl
   );
 
 export const flagsMock = (options: FlagsMockOptions = {}): MockHandler => {
-  const person = new Map(Object.entries(options.person ?? {}) as [FlagKey, boolean][]);
-  const tenant = new Map(Object.entries(options.tenant ?? {}) as [FlagKey, boolean][]);
+  const known = (level: FlagsMockOptions['person']) =>
+    new Map(Object.entries(level ?? {}).filter(([key]) => isFlagKey(key)) as [FlagKey, boolean][]);
+  const person = known(options.person);
+  const tenant = known(options.tenant);
   const stateOf = (key: FlagKey): FlagState => {
     const mine = person.get(key);
     const theirs = tenant.get(key);

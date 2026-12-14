@@ -64,6 +64,7 @@ export const saveRecommendedDraft = async ({
   start,
   locale,
   reason,
+  techniques = true,
   stillOpen = () => true,
   random = Math.random,
 }: {
@@ -72,6 +73,7 @@ export const saveRecommendedDraft = async ({
   start: string | undefined;
   locale: string;
   reason: string;
+  techniques?: boolean;
   stillOpen?: () => boolean;
   random?: () => number;
 }) => {
@@ -81,7 +83,8 @@ export const saveRecommendedDraft = async ({
     api.services(tenant),
     api.quality.drafts(tenant).catch(() => []),
   ]);
-  const recipe = recipes.find((r) => r.ref === start) ?? firstReadyRecipe(recipes);
+  const recipe =
+    recipes.find((r) => r.ref === start) ?? (techniques ? firstReadyRecipe(recipes) : undefined);
   const takenIds = new Set([...services.data.map((s) => s.id), ...drafts.map((d) => d.id)]);
   const takenNames = new Set(
     [...services.data.map((s) => s.name), ...drafts.map((d) => d.name ?? '')].map((n) =>

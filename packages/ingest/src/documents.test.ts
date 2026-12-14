@@ -2,8 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { InMemoryBlobStore } from '@genai/port-blob';
+import { keptPageConverter } from './kept-page.test-utils.js';
 import { memoryEngine, openTarget } from '@genai/port-knowledge/testing';
 import {
+  ConversionPending,
   NoTextLayerError,
   convertibleExtensions,
   folderSource,
@@ -308,6 +310,33 @@ describe('web content', () => {
     expect(text).toContain('Departementet stiller midler til disposisjon');
     for (const phrase of boilerplate) expect(text).not.toContain(phrase);
     expect(text).not.toMatch(/ {2}|\n{3}/);
+  });
+
+  it('a page that waits on its parts is fetched once', async () => {
+    const html = await digdirPage();
+    let fetched = 0;
+    const { converter, derive } = keptPageConverter();
+    const source = websiteSource({
+      entries: [{ loc: 'https://www.digdir.no/om-oss/7432' }],
+      baseUrl: 'https://www.digdir.no/',
+      converter,
+      fetchBody: async () => {
+        fetched += 1;
+        return { bytes: new Uint8Array(html), contentType: 'text/html; charset=utf-8' };
+      },
+    });
+    const first = async () => {
+      for await (const doc of source.documents()) return doc;
+      throw new Error('no page');
+    };
+
+    await expect(first()).rejects.toThrow(ConversionPending);
+    expect(fetched).toBe(1);
+    derive();
+
+    const doc = await first();
+    expect(fetched).toBe(1);
+    expect(doc.texts[0]).toContain('Departementet stiller midler til disposisjon');
   });
 
   it('a page title returned by fetchMarkdown also replaces the URL tail', async () => {

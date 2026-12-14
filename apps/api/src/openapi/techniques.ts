@@ -1,5 +1,5 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
-import { techniquePurposes } from '@genai/definitions';
+import { maxRunSeconds, techniquePurposes } from '@genai/definitions';
 import { changeReason, problemContent } from '../http.js';
 
 const pathParam = (name: string, example: string) =>
@@ -87,7 +87,7 @@ const Budget = z.object({
   searches: z.number().int().positive().optional(),
   reads: z.number().int().positive().optional(),
   readChars: z.number().int().positive().optional(),
-  seconds: z.number().int().min(10).max(600).optional(),
+  seconds: z.number().int().min(10).max(maxRunSeconds).optional(),
 });
 
 const Limits = z

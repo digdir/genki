@@ -4,6 +4,7 @@ import type { ApiClient } from '../../api';
 export interface CatalogueEnv {
   api: ApiClient;
   tenant: string;
+  tenantName: string;
   proto: boolean;
   techniques: boolean;
   studio: boolean;

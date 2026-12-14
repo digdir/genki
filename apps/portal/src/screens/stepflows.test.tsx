@@ -604,7 +604,7 @@ describe('YAML model', () => {
 describe('Arbeidsflyter in Integrasjoner', () => {
   it('lists the step flows in a table with their version and the services that use them', async () => {
     await openHome();
-    expect(screen.getByRole('heading', { level: 1, name: 'Integrasjoner' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'For utviklere' })).toBeTruthy();
     const table = await screen.findByRole('table', { name: 'Arbeidsflyter' });
     const postruting = within(table).getByRole('link', { name: 'Postruting' });
     expect(postruting.getAttribute('href')).toBe('#/developer/step-flows/postruting');
@@ -738,14 +738,6 @@ describe('Arbeidsflyter in Integrasjoner', () => {
     expect(within(row).queryByText(/^Fra /)).toBeNull();
   });
 
-  it('marks Integrasjoner in the menu while a step flow is open', async () => {
-    await openService();
-    const nav = screen.getByRole('navigation', { name: /hovedmeny|meny/i });
-    expect(
-      within(nav).getByRole('link', { name: 'Integrasjoner' }).getAttribute('aria-current'),
-    ).toBe('page');
-  });
-
   it('sends the old step flow addresses to Integrasjoner, keeping the flow and the query', async () => {
     await renderAt('#/step-flows/postruting?flyt=sak');
     await waitFor(() =>
@@ -874,7 +866,7 @@ describe('Arbeidsflyter in Integrasjoner', () => {
     expect(within(dialog).queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
   });
 
-  it('with serviceV3 on, refuses to connect a published flow whose steps have errors', async () => {
+  it('refuses to connect a published flow whose steps have errors', async () => {
     const definition = {
       ...exampleStepFlow.latest.definition,
       metadata: { id: 'sf-hoering', name: 'Høringsoppsummering', version: 3 },
@@ -884,7 +876,7 @@ describe('Arbeidsflyter in Integrasjoner', () => {
       '#/developer/step-flows/sf-hoering',
       mockFetch(undefined, undefined, undefined, undefined, {
         features: {
-          flags: { tenant: { serviceV3: true } },
+          flags: { tenant: {} },
           blocks: {
             flowDefinitions: {
               'sf-hoering': {

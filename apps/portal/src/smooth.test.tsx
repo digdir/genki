@@ -225,7 +225,6 @@ describe('a smooth portal', () => {
         /\/service-drafts$/,
       ],
     ],
-    ['Dokumentsamlinger', '#/developer', '#/datasets', [datasetList, /\/catalog\?kind=dataset$/]],
     ['Innstillinger', '#/developer', '#/settings', [/\/settings$/, /\/settings\/effective$/]],
     ['Logg', '#/developer', '#/log', [logRuns, logTestRuns, /\/services$/]],
   ];

@@ -238,8 +238,6 @@ export const tech = {
   bindAsTechnique: 'As the technique',
   switch: 'Switch technique',
   edit: 'Edit technique',
-  howAnswers: 'How the service answers',
-  howWorks: 'How the service works',
   advancedItem: 'Technique',
   openInCatalogue: 'Open in Katalog',
   digdirReadOnlyLine: "Digdir's technique, read only, version {version}",

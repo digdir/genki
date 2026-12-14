@@ -272,9 +272,7 @@ export const playgroundUi = {
     doneEditing: 'Done',
     candidateName: '{name} (not released)',
     sideRunning: 'Running setup {key}',
-    viewsLabel: 'Playground',
     tabFrontend: 'Frontend',
-    tabBackend: 'Backend',
     frontendLead:
       'Try the design of a service with the same design elements as in Design. Only the conversation answers for real; the other elements show examples.',
     frontendAddress: 'service.genki.no',

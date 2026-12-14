@@ -830,6 +830,39 @@ describe('kernel: budgets, deadlines and limits', () => {
     await expect(run.result).rejects.toMatchObject({ code: 'deadline_exceeded' });
   });
 
+  it("a strategy's own signal stops a port's calls without stopping the run", async () => {
+    const gpt = { kind: 'model', id: 'gpt' };
+    const portSignals: AbortSignal[] = [];
+    const timed = strategy(
+      'timed',
+      async function* (ctx) {
+        const stop = new AbortController();
+        await ctx.use('model', gpt, { signal: stop.signal });
+        stop.abort();
+        yield { type: 'kernel.result', data: [textPart(String(ctx.signal.aborted))] };
+      },
+      { requires: { kernel: 1, ports: ['model'], features: [] } },
+    );
+    const kernel = kernelWith({
+      strategies: [timed],
+      capabilities: [capability('ka', 'timed', { grants: [{ port: 'model', ref: gpt }] })],
+      ports: {
+        model: {
+          open: (_ref, ctx) => {
+            portSignals.push(ctx.signal);
+            return {};
+          },
+        },
+      },
+    });
+
+    const run = await kernel.invoke(kari, 'ka', {});
+    const parts = await run.result;
+
+    expect(portSignals.map((s) => s.aborted)).toEqual([true]);
+    expect(parts[0]?.body).toEqual({ kind: 'text', text: 'false' });
+  });
+
   it('stops sub-invocations past the depth limit, and refuses them without the subinvoke feature', async () => {
     const recursive = strategy(
       'recursive',

@@ -279,6 +279,23 @@ describe('user projects', () => {
     expect(res.status).toBe(400);
   });
 
+  it('refuses a goal with personal data when it is saved, so no question in the project is refused for it', async () => {
+    const { send, project, events } = setup();
+    const email = ['kari', 'example.no'].join('@');
+    const created = await send('/api/projects', 'kari', 'POST', {
+      name: 'Søknad',
+      goal: `Svar meg på ${email}.`,
+    });
+    const id = await project('kari', 'Helse', 'Om helsetjenester i kommunene.');
+    const changed = await send(`/api/projects/${id}`, 'kari', 'PUT', {
+      goal: 'Ring meg på 912 34 567.',
+    });
+
+    expect([created.status, changed.status]).toEqual([400, 400]);
+    expect(await created.json()).toMatchObject({ code: 'goal_has_personal_data' });
+    expect(events.map((e) => e.action)).toEqual(['created']);
+  });
+
   it('records a project made, a thread moved in and out, and a goal changed, with ids and who', async () => {
     const { send, project, thread, move, events } = setup();
     const id = await project('kari', 'Saken om Ola Nordmann', 'Hemmelig mål.');

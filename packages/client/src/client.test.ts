@@ -214,6 +214,51 @@ describe('@genai/client requests', () => {
     ]);
   });
 
+  it('keeps a source’s publisher, type, concerned year, lookup credit and own kind, so a live answer shows what a reloaded one does', async () => {
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Se [1] og [2].' } }],
+        sources: [
+          {
+            index: 1,
+            title: 'Årsrapport',
+            document_id: 'd1',
+            publisher: 'Digdir',
+            document_type: 'Årsrapport',
+            concerned_year: 2023,
+            own: 'kept',
+            excerpts: [],
+          },
+          {
+            index: 2,
+            title: 'Statsregnskapet',
+            document_id: 'tool:1',
+            kind: 'lookup',
+            credit: { text: 'DFØ', licence: 'NLOD', url: 'https://dfo.no' },
+            excerpts: [],
+          },
+        ],
+      }),
+    );
+
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.sources[0]).toMatchObject({
+      publisher: 'Digdir',
+      documentType: 'Årsrapport',
+      concernedYear: 2023,
+      own: 'kept',
+    });
+    expect(answer.sources[1]).toMatchObject({
+      kind: 'lookup',
+      credit: { text: 'DFØ', licence: 'NLOD', url: 'https://dfo.no' },
+    });
+  });
+
   it('passes on the excerpt each marker cites when the service cites excerpts', async () => {
     const { fetchFn } = recording(() => Response.json(excerptBody));
 

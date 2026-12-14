@@ -15,8 +15,7 @@ import {
 const maxClicks = 4;
 
 const flagsOf: Record<FlagState, Record<string, boolean>> = {
-  katalogOff: {},
-  katalogOn: { serviceV4: true },
+  katalogOn: {},
 };
 
 const nb = translator('nb');
@@ -49,7 +48,13 @@ export interface Crawl {
   broken: Map<string, readonly string[]>;
 }
 
-export const crawl = async (state: FlagState): Promise<Crawl> => {
+export interface CrawlStart {
+  hash: string;
+  seed: (fetch: typeof globalThis.fetch) => Promise<void>;
+  within: (hash: string) => boolean;
+}
+
+export const crawl = async (state: FlagState, start?: CrawlStart): Promise<Crawl> => {
   await preloadScreens();
   let pending = 0;
   let writesBlocked = false;
@@ -57,6 +62,7 @@ export const crawl = async (state: FlagState): Promise<Crawl> => {
     example: true,
     features: { flags: { tenant: flagsOf[state] } },
   });
+  await start?.seed(base);
   const fetch: typeof globalThis.fetch = async (input, init) => {
     pending++;
     try {
@@ -143,17 +149,16 @@ export const crawl = async (state: FlagState): Promise<Crawl> => {
   const routes = routesFor(state);
   const auth = mockAnsattporten(kari);
   await auth.login();
-  window.location.hash = '#/overview';
+  const first = start?.hash ?? '#/overview';
+  window.location.hash = first;
   render(<App auth={auth} fetch={fetch} live />);
   for (let i = 0; i < 600 && !document.querySelector('nav a[href^="#/"]'); i++) await wait();
   await settle();
 
   const result: Crawl = { reached: new Map(), unknown: new Map(), broken: new Map() };
   const visited = new Set<string>();
-  const queued = new Set<string>(['#/overview']);
-  const queue: { hash: string; trail: readonly string[] }[] = [
-    { hash: '#/overview', trail: ['#/overview'] },
-  ];
+  const queued = new Set<string>([first]);
+  const queue: { hash: string; trail: readonly string[] }[] = [{ hash: first, trail: [first] }];
   while (queue.length > 0) {
     const next = queue.shift();
     if (!next) break;
@@ -182,7 +187,7 @@ export const crawl = async (state: FlagState): Promise<Crawl> => {
     if (trail.length > maxClicks) continue;
     const found = [...links(), ...(await menuLinks()), ...(await buttonTargets(landed))];
     for (const hash of found) {
-      if (queued.has(hash)) continue;
+      if (queued.has(hash) || (start && !start.within(hash))) continue;
       queued.add(hash);
       queue.push({ hash, trail: [...trail, hash] });
     }

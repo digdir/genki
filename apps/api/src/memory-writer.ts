@@ -260,12 +260,13 @@ export const memoryWriter =
       kept.push(fact);
     }
     for (const text of kept) {
-      const saved = await deps.store.add(owner, {
+      const saved = await deps.store.learn(owner, {
         text,
         thread: turn.thread,
         task: turn.task,
         ...(turn.project ? { project: turn.project } : {}),
       });
+      if (!saved) return kept.slice(0, kept.indexOf(text));
       await deps.onEvent?.({
         action: 'saved',
         principal: turn.principal,

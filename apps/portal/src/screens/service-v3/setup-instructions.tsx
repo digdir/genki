@@ -16,6 +16,7 @@ import {
   languagesOf,
   perLanguageInstructions,
   sharedInstructionsOf,
+  withLanguageInstruction,
   withSharedInstructions,
   type AnswerLanguage,
 } from '../../data/service-languages';
@@ -35,7 +36,7 @@ import { stepName, useStepBlocks } from './setup-how';
 import { useFlow } from './step-composer';
 import type { Step } from '../../data/stepflows';
 import { ComparedEdition, SetupSection, useOtherEdition } from './setup-parts';
-import { v3Href } from './tabs';
+import { v3Href, v3Published } from './tabs';
 
 export interface OutlineHeading {
   title: string;
@@ -47,6 +48,98 @@ export const headingsOf = (text: string): OutlineHeading[] =>
     const m = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
     return m?.[1] ? [{ title: m[1], line: i }] : [];
   });
+
+export const withToday = (text: string, now: Date) =>
+  text.replaceAll(
+    '{date}',
+    new Intl.DateTimeFormat('nb-NO', {
+      timeZone: 'Europe/Oslo',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(now),
+  );
+
+const instructionFile = /\.(txt|md)$/i;
+
+export const LoadFromFile = ({
+  current,
+  onLoad,
+}: {
+  current: string;
+  onLoad: (text: string) => void;
+}) => {
+  const t = useT();
+  const input = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<{ name: string; text: string }>();
+  const [undo, setUndo] = useState<{ before: string; loaded: string }>();
+  const load = (text: string) => {
+    setUndo({ before: current, loaded: text });
+    setPending(undefined);
+    onLoad(text);
+  };
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept=".txt,.md,text/plain,text/markdown"
+        hidden
+        aria-label={t('v3Setup.loadFromFile')}
+        data-testid="instructions-file"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file || !instructionFile.test(file.name)) return;
+          const text = await file.text();
+          if (current.trim()) setPending({ name: file.name, text });
+          else load(text);
+        }}
+      />
+      {pending ? (
+        <>
+          <Button
+            variant="secondary"
+            data-size="sm"
+            aria-label={t('v3Setup.loadFromFileReplaceLabel', { name: pending.name })}
+            onClick={() => load(pending.text)}
+          >
+            {t('v3Setup.loadFromFileReplace')}
+          </Button>
+          <Button
+            variant="tertiary"
+            data-size="sm"
+            className="v3-setup-instr-action"
+            onClick={() => setPending(undefined)}
+          >
+            {t('v3Setup.loadFromFileCancel')}
+          </Button>
+        </>
+      ) : undo && undo.loaded === current ? (
+        <Button
+          variant="tertiary"
+          data-size="sm"
+          className="v3-setup-instr-action"
+          onClick={() => {
+            onLoad(undo.before);
+            setUndo(undefined);
+          }}
+        >
+          {t('v3Setup.undo')}
+        </Button>
+      ) : (
+        <Button
+          variant="tertiary"
+          data-size="sm"
+          className="v3-setup-instr-action"
+          onClick={() => input.current?.click()}
+        >
+          {t('v3Setup.loadFromFile')}
+        </Button>
+      )}
+    </>
+  );
+};
 
 export const changedLines = (before: string | undefined, text: string) => {
   const lines =
@@ -120,7 +213,6 @@ const Meta = ({ text: shown, before: other }: { text: string; before: string | u
   return (
     <>
       <span className="v3-setup-instr-meta">
-        <span>{t('v3Setup.chars', { count: shown.length })}</span>
         {lines ? (
           <Button
             variant="tertiary"
@@ -142,28 +234,11 @@ const Meta = ({ text: shown, before: other }: { text: string; before: string | u
   );
 };
 
-const LanguageInstructions = ({
-  fullPrompt,
-  own = false,
-  foot,
-}: {
-  fullPrompt: boolean;
-  own?: boolean;
-  foot?: (language: AnswerLanguage) => ReactNode;
-}) => {
+const usePanel = (own = false, part: 'all' | 'text' = 'text', labelHidden = false) => {
   const t = useT();
   const { api, tenant, definition, patch, readOnly } = useServiceV3();
-  const languages = languagesOf(definition.spec);
-  const preferred: AnswerLanguage = t.locale === 'en' ? 'en' : 'nb';
-  const [chosen, setChosen] = useState<AnswerLanguage>();
-  const language =
-    chosen && languages.includes(chosen)
-      ? chosen
-      : languages.includes(preferred)
-        ? preferred
-        : (languages[0] ?? preferred);
   const inherited = useInheritedHouseStyle(api, tenant);
-  const panel = (l: AnswerLanguage) => (
+  return (l: AnswerLanguage, fullPrompt = false) => (
     <LanguageInstructionPanel
       key={l}
       definition={definition}
@@ -174,14 +249,31 @@ const LanguageInstructions = ({
       readOnlyAsText
       houseStyleReadOnly
       fullPrompt={fullPrompt}
+      part={part}
       {...(own
         ? {
             textLabel: t('v3Setup.instructionsOwnText'),
             textHelp: t('v3Setup.instructionsOwnDesc'),
+            textLabelHidden: labelHidden,
+            rows: 4,
           }
         : {})}
     />
   );
+};
+
+/** The texts per answer language, on Avansert → Instruksjoner. */
+export const LanguageTexts = () => {
+  const t = useT();
+  const { definition, readOnly } = useServiceV3();
+  const languages = languagesOf(definition.spec);
+  const [chosen, setChosen] = useState<AnswerLanguage>();
+  const language = chosen && languages.includes(chosen) ? chosen : (languages[0] ?? 'nb');
+  const fixed = !!flowOf(definition.spec) || definition.spec.strategy.id === 'remote-agent';
+  const recipe = useRecipeLine(definition.spec);
+  const panel = usePanel(!!recipe, 'all');
+  if (definition.spec.strategy.id === 'remote-agent')
+    return <Paragraph data-size="sm">{t('v3Advanced.instructionsRemote')}</Paragraph>;
   if (readOnly)
     return (
       <div className="v3-setup-languages">
@@ -192,8 +284,7 @@ const LanguageInstructions = ({
                 {t(languageName(l))}
               </Heading>
             ) : null}
-            {panel(l)}
-            {foot?.(l)}
+            {panel(l, !fixed)}
           </div>
         ))}
       </div>
@@ -214,9 +305,36 @@ const LanguageInstructions = ({
           ))}
         </ToggleGroup>
       ) : null}
-      {panel(language)}
-      {foot?.(language)}
+      {panel(language, !fixed)}
     </div>
+  );
+};
+
+/** The service's own text in its main language, where Oppsett has no other instructions to edit. */
+const MainLanguageText = ({ foot }: { foot: (language: AnswerLanguage) => ReactNode }) => {
+  const { definition } = useServiceV3();
+  const language = languagesOf(definition.spec)[0] ?? 'nb';
+  const panel = usePanel(true, 'text', true);
+  return (
+    <div className="v3-setup-languages v3-setup-own-text">
+      {panel(language)}
+      {foot(language)}
+    </div>
+  );
+};
+
+/** Historikk opens Logg, which a service only has once it is published. */
+const useHistoryShown = () => v3Published(useServiceV3());
+
+/** Whether a language has text of its own, kept on Avansert → Instruksjoner. */
+const hasLanguageTexts = (definition: ServiceDefinition) =>
+  Object.values(languageInstructionsOf(definition.spec)).some((text) => !!text?.trim());
+
+/** Whether a language other than the main one has text of its own, which Oppsett does not show. */
+const hasOtherLanguageTexts = (definition: ServiceDefinition) => {
+  const main = languagesOf(definition.spec)[0] ?? 'nb';
+  return Object.entries(languageInstructionsOf(definition.spec)).some(
+    ([language, text]) => language !== main && !!text?.trim(),
   );
 };
 
@@ -230,6 +348,8 @@ const promptParams = ['instructions', 'generationPrompt', 'systemPrompt', 'syste
 interface InstructionStep {
   id: string;
   name: string;
+  summary: string;
+  dated: boolean;
   text: string;
 }
 
@@ -264,16 +384,78 @@ const useInstructionSteps = (): InstructionStep[] => {
       ? defaultInstructionsOf(builtInFor[name], t.locale)?.text
       : undefined;
     if (!keys.length && !builtIn) return [];
-    return [{ id: step.id, name: stepName(step, blocks, locale), text: literal ?? builtIn ?? '' }];
+    const raw = literal ?? builtIn ?? '';
+    return [
+      {
+        id: step.id,
+        name: stepName(step, blocks, locale),
+        summary: schema?.summary[locale] ?? '',
+        dated: raw.includes('{date}'),
+        text: withToday(raw, new Date()),
+      },
+    ];
   });
+};
+
+const BuiltInText = ({ step }: { step: InstructionStep }) => {
+  const t = useT();
+  const [shown, setShown] = useState(false);
+  const lines = [step.summary, step.dated ? t('v3Setup.instructionsBuiltInDate') : '']
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <>
+      {lines ? <Paragraph data-size="sm">{lines}</Paragraph> : null}
+      <Button
+        variant="tertiary"
+        data-size="sm"
+        className="v3-setup-instr-action"
+        aria-expanded={shown}
+        onClick={() => setShown(!shown)}
+      >
+        {t('v3Setup.instructionsBuiltInText')}
+      </Button>
+      {shown ? (
+        <div className="v3-setup-instr v3-setup-instr-read" tabIndex={0}>
+          {step.text}
+        </div>
+      ) : null}
+    </>
+  );
 };
 
 const OwnInstructions = () => {
   const t = useT();
-  const { definition, inUse, routeId, edition } = useServiceV3();
+  const historyShown = useHistoryShown();
+  const { definition, inUse, routeId, edition, readOnly, patch } = useServiceV3();
   const steps = useInstructionSteps();
   return (
     <>
+      <MainLanguageText
+        foot={(language) => (
+          <div className="v3-setup-instr-foot">
+            <Meta
+              text={languageInstructionsOf(definition.spec)[language] ?? ''}
+              before={inUse ? (languageInstructionsOf(inUse.spec)[language] ?? '') : undefined}
+            />
+            <span className="v3-setup-instr-actions">
+              {readOnly ? null : (
+                <LoadFromFile
+                  current={languageInstructionsOf(definition.spec)[language] ?? ''}
+                  onLoad={(text) =>
+                    patch((cur) => withLanguageInstruction(cur.spec, language, text || undefined))
+                  }
+                />
+              )}
+              {historyShown ? (
+                <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
+                  <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
+                </Button>
+              ) : null}
+            </span>
+          </div>
+        )}
+      />
       {steps.map((step) =>
         step.text ? (
           <Details
@@ -282,45 +464,23 @@ const OwnInstructions = () => {
             className="v3-setting-details v3-setup-instr-builtin"
           >
             <Details.Summary>
-              {t('v3Setup.instructionsBuiltIn', { name: step.name })}
+              {steps.length > 1
+                ? t('v3Setup.instructionsBuiltInNamed', { name: step.name })
+                : t('v3Setup.instructionsBuiltIn')}
             </Details.Summary>
             <Details.Content>
-              <div className="v3-setup-instr v3-setup-instr-read" tabIndex={0}>
-                {step.text}
-              </div>
+              <BuiltInText step={step} />
             </Details.Content>
           </Details>
         ) : null,
       )}
-      <LanguageInstructions
-        fullPrompt={false}
-        own
-        foot={(language) => (
-          <div className="v3-setup-instr-foot">
-            <Meta
-              text={languageInstructionsOf(definition.spec)[language] ?? ''}
-              before={inUse ? (languageInstructionsOf(inUse.spec)[language] ?? '') : undefined}
-            />
-            <span className="v3-setup-instr-actions">
-              <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
-                <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
-              </Button>
-            </span>
-          </div>
-        )}
-      />
     </>
   );
 };
 
-export const InstructionsSection = ({
-  onBig,
-  classic = false,
-}: {
-  onBig: () => void;
-  classic?: boolean;
-}) => {
+export const InstructionsSection = ({ onBig }: { onBig: () => void }) => {
   const t = useT();
+  const historyShown = useHistoryShown();
   const { definition, readOnly, routeId, edition } = useServiceV3();
   const { text, before, set } = useInstructions();
   const fixed = flowOf(definition.spec) || definition.spec.strategy.id === 'remote-agent';
@@ -338,9 +498,15 @@ export const InstructionsSection = ({
       title={t('v3Setup.instructionsTitle')}
       lead={t('v3Setup.instructionsLead')}
       question={t('v3Setup.instructionsAsk')}
-      improve={!fixed}
+      improve={
+        recipe
+          ? !!languageInstructionsOf(definition.spec)[
+              languagesOf(definition.spec)[0] ?? 'nb'
+            ]?.trim()
+          : !fixed && !!text.trim()
+      }
     >
-      {recipe && !classic ? (
+      {recipe ? (
         <OwnInstructions />
       ) : note ? (
         <Paragraph data-size="sm">
@@ -364,7 +530,7 @@ export const InstructionsSection = ({
         <Textarea
           className="v3-setup-instr"
           aria-label={t('v3Setup.instructionsTitle')}
-          rows={8}
+          rows={4}
           value={text}
           onChange={(e) => set(e.target.value)}
         />
@@ -374,28 +540,42 @@ export const InstructionsSection = ({
           <Meta text={text} before={before} />
           <span className="v3-setup-instr-actions">
             {readOnly ? null : (
-              <Button
-                variant="tertiary"
-                data-size="sm"
-                className="v3-setup-instr-action"
-                onClick={onBig}
-              >
-                {t('v3Setup.openEditor')}
-              </Button>
+              <>
+                <LoadFromFile current={text} onLoad={set} />
+                <Button
+                  variant="tertiary"
+                  data-size="sm"
+                  className="v3-setup-instr-action"
+                  onClick={onBig}
+                >
+                  {t('v3Setup.openEditor')}
+                </Button>
+              </>
             )}
-            <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
-              <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
-            </Button>
+            {historyShown ? (
+              <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
+                <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
+              </Button>
+            ) : null}
           </span>
         </div>
       )}
-      {byLanguage && !recipe ? <LanguageInstructions fullPrompt={!fixed} /> : null}
+      {byLanguage &&
+      (recipe ? hasOtherLanguageTexts(definition) : perLanguage || hasLanguageTexts(definition)) ? (
+        <Paragraph data-size="sm">
+          {t('v3Setup.languageTextsElsewhere')}{' '}
+          <Link href={v3Href(routeId, 'advanced', edition, '/instructions')}>
+            {t('v3Setup.languageTextsLink')}
+          </Link>
+        </Paragraph>
+      ) : null}
     </SetupSection>
   );
 };
 
 export const BigEditor = ({ onClose }: { onClose: () => void }) => {
   const t = useT();
+  const historyShown = useHistoryShown();
   const { definition, routeId, edition } = useServiceV3();
   const { text, before, set } = useInstructions();
   const [diff, setDiff] = useState(false);
@@ -407,7 +587,14 @@ export const BigEditor = ({ onClose }: { onClose: () => void }) => {
   const sections = found?.sections.length
     ? found.sections
     : found?.text
-      ? [{ id: 'text', title: t('v3Setup.builtInTitle'), reason: '', text: found.text }]
+      ? [
+          {
+            id: 'text',
+            title: t('v3Setup.builtInTitle'),
+            reason: '',
+            text: withToday(found.text, new Date()),
+          },
+        ]
       : [];
   const jump = (line: number) => {
     setAt(line);
@@ -501,9 +688,11 @@ export const BigEditor = ({ onClose }: { onClose: () => void }) => {
           )}
           <div className="v3-setup-instr-foot">
             <Meta text={text} before={before} />
-            <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
-              <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
-            </Button>
+            {historyShown ? (
+              <Button asChild variant="tertiary" data-size="sm" className="v3-setup-instr-action">
+                <a href={v3Href(routeId, 'log', edition, '/changes')}>{t('v3Setup.history')}</a>
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>

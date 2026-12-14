@@ -139,10 +139,17 @@ describe('final verification', () => {
     expect(verifierNotice(out.notices)).toMatchObject({ outcome: 'answer' });
   });
 
-  it('counts a claim the verifier leaves out as unsupported', async () => {
+  it('keeps a claim the verifier leaves out as unchecked and says how many claims were checked', async () => {
     const out = await runFinal({ verify: judge({ 1: ['c3'], 2: 'skip' }) });
 
-    expect(out.text).not.toContain('300 millioner');
+    expect(verifierNotice(out.notices)).toMatchObject({
+      outcome: 'partial',
+      claims: 2,
+      checked: 1,
+      removed: 0,
+    });
+    expect(out.text).toContain('Budsjettet er 300 millioner kroner');
+    expect(out.text).toContain('1 av 2 påstander ble kontrollert mot kildene.');
   });
 
   it('keeps a segment the verifier says is no claim, without a source', async () => {
@@ -208,6 +215,20 @@ describe('final verification', () => {
     expect(out.text).toContain(
       'Svaret kunne ikke kontrolleres mot kildene. Les kildene selv før du bruker det.',
     );
+  });
+
+  it('keeps why the verifier failed in its notice, so an unchecked answer is never silent', async () => {
+    const out = await run({
+      config: {
+        ...finalConfig(),
+        model: { ...baseConfig.model, roles: { verifier: 'not-granted' } },
+      },
+      scripts: { primary: { loop: researched(), synth: [() => twoClaims] } },
+    });
+
+    const notice = verifierNotice(out.notices);
+    expect(notice).toMatchObject({ outcome: 'partial', degraded: true });
+    expect(notice?.errors).toEqual([expect.stringContaining('not-granted')]);
   });
 
   it('a long answer with 40 claims is checked in full', async () => {

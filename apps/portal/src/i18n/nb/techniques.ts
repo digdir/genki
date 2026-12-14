@@ -238,8 +238,6 @@ export const tech = defineNamespace({
   bindAsTechnique: 'Som teknikken',
   switch: 'Bytt teknikk',
   edit: 'Rediger teknikk',
-  howAnswers: 'Slik svarer tjenesten',
-  howWorks: 'Slik jobber tjenesten',
   advancedItem: 'Teknikk',
   openInCatalogue: 'Åpne i Katalog',
   digdirReadOnlyLine: 'Digdirs teknikk, bare lesing, versjon {version}',

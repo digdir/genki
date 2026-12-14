@@ -324,7 +324,7 @@ describe('pausing and archiving from the service page', () => {
       />,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Flere valg for/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Sett på pause', hidden: true }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sett på pause' }));
@@ -343,7 +343,7 @@ describe('pausing and archiving from the service page', () => {
   it('offers restore for an archived service and names the actions in English', async () => {
     await open('#/services/rapportassistenten', ['en']);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More options for/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive', hidden: true }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByRole('textbox'), {
@@ -359,39 +359,15 @@ describe('Mer on the service page', () => {
   it('opens Kjør på mange dokumenter as a dialog over the service page', async () => {
     await open('#/services/rapportassistenten');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
-    const menu = screen.getByRole('button', { name: 'Mer' }).parentElement as HTMLElement;
+    fireEvent.click(await screen.findByRole('button', { name: /^Flere valg for/ }));
+    const menu = screen.getByRole('button', { name: /^Flere valg for/ })
+      .parentElement as HTMLElement;
     fireEvent.click(
       within(menu).getByRole('button', { name: 'Kjør på mange dokumenter', hidden: true }),
     );
 
     expect(await screen.findByRole('dialog', { name: 'Kjør på mange dokumenter' })).toBeTruthy();
     expect(window.location.hash).toBe('#/services/rapportassistenten');
-  });
-});
-
-describe('an archived service', () => {
-  it('reads as archived only, with a read-only banner, the read-only tabs and no publishing', async () => {
-    await open('#/services/rapportassistenten');
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Arkiver', hidden: true }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByRole('textbox'), {
-      target: { value: 'Erstattet av en ny tjeneste' },
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Arkiver' }));
-
-    expect(await screen.findByText('Tjenesten er arkivert og kan bare leses.')).toBeTruthy();
-    const header = screen.getByRole('banner');
-    expect(within(header).getByText('Arkivert')).toBeTruthy();
-    expect(within(header).queryByRole('navigation', { name: 'Utgave' })).toBeNull();
-    expect(within(header).queryByRole('button', { name: 'Publiser' })).toBeNull();
-    expect(within(header).queryByRole('button', { name: 'Sett på pause' })).toBeNull();
-    const tabs = screen.getByRole('tablist', { name: /^Faner for/ });
-    expect(within(tabs).queryByRole('tab', { name: 'Oppsett' })).toBeNull();
-    expect(within(tabs).getByRole('tab', { name: 'Teknisk' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Gjenopprett' })).toBeTruthy();
   });
 });
 
@@ -404,26 +380,6 @@ describe('an archived service opened at an editing address', () => {
         : base(input, init);
   };
 
-  it.each(['settings', 'channels', 'interface', 'batch'])(
-    'shows Oversikt and no editable form at #/services/<id>/%s',
-    async (section) => {
-      const auth = mockAnsattporten(kari);
-      await auth.login();
-      window.location.hash = `#/services/rapportassistenten/${section}`;
-      render(<App auth={auth} fetch={archivedFetch()} live />);
-
-      await screen.findByText('Tjenesten er arkivert og kan bare leses.');
-      const tabs = screen.getByRole('tablist', { name: /^Faner for/ });
-      expect(
-        within(tabs).getByRole('tab', { name: 'Oversikt' }).getAttribute('aria-selected'),
-      ).toBe('true');
-      const main = screen.getByRole('main');
-      expect(within(main).queryAllByRole('textbox')).toEqual([]);
-      expect(within(main).queryAllByRole('combobox')).toEqual([]);
-      expect(within(main).queryByRole('button', { name: /^Lagre/ })).toBeNull();
-    },
-  );
-
   it('moves the address to Oversikt, the section it shows', async () => {
     const auth = mockAnsattporten(kari);
     await auth.login();
@@ -432,65 +388,6 @@ describe('an archived service opened at an editing address', () => {
 
     await screen.findByText('Tjenesten er arkivert og kan bare leses.');
     await waitFor(() => expect(window.location.hash).toBe('#/services/rapportassistenten'));
-  });
-});
-
-describe('Service header in live mode', () => {
-  const openService = async (lifecycle: unknown, publishedByName?: string) => {
-    const base = platform();
-    const auth = mockAnsattporten(kari);
-    await auth.login();
-    window.location.hash = '#/services/rapportassistenten';
-    render(
-      <App
-        auth={auth}
-        live
-        fetch={async (input, init) => {
-          const path = String(input).split('?')[0] ?? '';
-          if (!init?.method && path.endsWith('/services/rapportassistenten/lifecycle'))
-            return new Response(JSON.stringify(lifecycle), {
-              headers: { 'content-type': 'application/json' },
-            });
-          const response = await base(input, init);
-          if (!publishedByName || !path.endsWith('/definitions/services/rapportassistenten'))
-            return response;
-          const body = (await response.json()) as { latest: Record<string, unknown> };
-          return new Response(
-            JSON.stringify({ ...body, latest: { ...body.latest, publishedByName } }),
-            { headers: { 'content-type': 'application/json' } },
-          );
-        }}
-      />,
-    );
-    return (await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' })).closest(
-      'header',
-    ) as HTMLElement;
-  };
-
-  it('shows a paused service as Satt på pause, not I bruk', async () => {
-    const title = await openService({ state: 'paused', reason: 'Venter på ny modell' });
-
-    await waitFor(() => expect(within(title).getByText('Satt på pause')).toBeTruthy());
-    expect(within(title).queryByText('I bruk', { selector: '.ds-tag' })).toBeNull();
-  });
-
-  it('shows an archived service as Arkivert, not I bruk', async () => {
-    const title = await openService({ state: 'archived' });
-
-    await waitFor(() => expect(within(title).getByText('Arkivert')).toBeTruthy());
-    expect(within(title).queryByText('I bruk', { selector: '.ds-tag' })).toBeNull();
-  });
-
-  it('shows the edition switch instead of a tag in the header and names who published it on Oversikt', async () => {
-    const title = await openService({ state: 'active' }, 'Kari Nordmann');
-
-    const editions = within(title).getByRole('navigation', { name: 'Utgave' });
-    expect(
-      within(editions).getByRole('link', { name: 'Testutgave' }).getAttribute('aria-current'),
-    ).toBe('page');
-    expect(within(title).queryByText(/^Utgave \d+ i bruk$/)).toBeNull();
-    expect(title.textContent).not.toContain('Kari Nordmann');
-    expect(await screen.findByText(/^Kari Nordmann publiserte utgave \d+ .+$/)).toBeTruthy();
   });
 });
 

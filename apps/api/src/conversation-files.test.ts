@@ -10,6 +10,7 @@ import {
 import {
   conversationPiecesName,
   MemoryKeptDocuments,
+  uploadAskedName,
   uploadFolder,
   uploadPartsName,
   uploadReadingName,
@@ -645,6 +646,67 @@ describe('files for a conversation, searched when too big', () => {
     expect((await other.searchedDocuments?.()) ?? []).toEqual([]);
   });
 
+  it('a thread keeps its files across a publish, a variant switch and research mode, keyed by tenant and service', async () => {
+    const blobs = new InMemoryBlobStore();
+    const store = new MemoryKeptDocuments();
+    const intake = runtimeDocumentStore(
+      blobs,
+      {},
+      { store, serviceOf: async () => ({ budget: 30, searches: true }) },
+    );
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const first = await intake.store(
+      principal,
+      [
+        {
+          name: 'notat.txt',
+          mediaType: 'text/plain',
+          body: new TextEncoder().encode('Fristen er 1. mai.'),
+        },
+        {
+          name: 'arsrapport.txt',
+          mediaType: 'text/plain',
+          body: new TextEncoder().encode('Driftsresultatet var 42 millioner.'),
+        },
+      ],
+      `${digdir}/assistent/default`,
+      'samtale-1',
+    );
+    expect(await first.parts).toMatchObject({ searched: ['arsrapport'] });
+    await first.asked?.();
+
+    for (const capability of [
+      `${digdir}/assistent/default@2`,
+      `${digdir}/assistent/kort`,
+      `${digdir}/assistent/default.research@3`,
+    ]) {
+      const later = await intake.store(principal, [], capability, 'samtale-1');
+      expect(JSON.stringify(await later.parts)).toContain('Fristen er 1. mai.');
+      expect(await later.searchedDocuments?.()).toEqual([{ name: 'arsrapport', state: 'reading' }]);
+    }
+  });
+
+  it('a thread still reads a file kept before files were keyed by service, under its versioned folder', async () => {
+    const blobs = new InMemoryBlobStore();
+    const intake = runtimeDocumentStore(blobs);
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const legacy = `run-documents/${digdir}.assistent.default.2/conversations/c-samtale-1/u1`;
+    await blobs.put(
+      { tenant: digdir, path: `${legacy}/notat.txt` },
+      new TextEncoder().encode('Fristen er 1. mai.'),
+      'text/plain',
+    );
+    await blobs.put(
+      { tenant: digdir, path: `${legacy}/${uploadAskedName}` },
+      new TextEncoder().encode('{}'),
+      'application/json',
+    );
+
+    const later = await intake.store(principal, [], `${digdir}/assistent/default@2`, 'samtale-1');
+
+    expect(JSON.stringify(await later.parts)).toContain('Fristen er 1. mai.');
+  });
+
   it("a question that is not asked keeps an earlier turn's file it found too big to read whole", async () => {
     const blobs = new InMemoryBlobStore();
     const store = new MemoryKeptDocuments();
@@ -869,6 +931,40 @@ describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
       { text: 'a.pdf\n\nSide 1', page: 1 },
       { text: 'a.pdf\n\nSide 2', page: 2 },
     ]);
+  });
+
+  it('a too-big .md file sent in a chat is cut by section from markdown-parts', () => {
+    const text = [
+      'Veileder',
+      '========',
+      '',
+      'Innledning.',
+      '',
+      '## Ansvar',
+      '',
+      '```',
+      '# ikke en overskrift',
+      '```',
+      '',
+      '## Kontakt',
+      '',
+      'Skriv til oss.',
+    ].join('\n');
+    const file = (mediaType: string) => ({
+      name: 'veileder.md',
+      mediaType,
+      parts: [{ mime: mediaType, body: { kind: 'text' as const, text } }],
+    });
+
+    const { pieces } = conversationPiecesOf(file('text/markdown'));
+
+    expect(pieces.map((p) => [p.headingPath, p.text.split('\n\n')[0]])).toEqual([
+      [['Veileder'], 'veileder.md > Veileder'],
+      [['Veileder', 'Ansvar'], 'veileder.md > Veileder > Ansvar'],
+      [['Veileder', 'Kontakt'], 'veileder.md > Veileder > Kontakt'],
+    ]);
+    // Plain text has no parts of its own: it is cut at its headings as before.
+    expect(conversationPiecesOf(file('text/plain')).pieces[0]?.headingPath).toBeUndefined();
   });
 
   it("a page longer than a piece is split, so no piece's text passes 4,000 characters after its file line", () => {

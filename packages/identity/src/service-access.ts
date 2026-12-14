@@ -45,7 +45,8 @@ export const serviceAccessPolicy = (
     }
     if (selected === undefined) return inner.decide(principal, action, resource);
     const personId = await options.identities.personId(principal.issuer, principal.subject);
-    if (!personId || !selected.includes(options.key(personId)))
+    const ids = personId ? (options.key.all?.(personId) ?? [options.key(personId)]) : [];
+    if (!ids.some((id) => selected.includes(id)))
       return {
         allow: false,
         reason: 'the organisation has limited this service to selected people',

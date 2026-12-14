@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   nanoId,
   type NewUserProject,
@@ -22,7 +22,7 @@ interface ProjectRow {
 export const userProjectScope = (project: string) => `user-project:${project}`;
 
 const hashOwner = (owner: Owner) =>
-  createHash('sha256').update(`${owner.tenant}\u0000${owner.user}`).digest('hex');
+  hasher('content').update(`${owner.tenant}\u0000${owner.user}`).digest('hex');
 
 const aad = (id: string) => `user-project:${id}`;
 

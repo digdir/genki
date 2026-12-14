@@ -760,6 +760,9 @@ export const Bench = (props: ScreenProps) => {
           <ToggleGroup.Item value="compare">{t('bench.compare')}</ToggleGroup.Item>
         </ToggleGroup>
         <span className="wb-spacer" />
+        <Button asChild variant="tertiary" data-size="sm">
+          <a href="#/playground/frontend">{t('playground.tabFrontend')}</a>
+        </Button>
         <Button variant="tertiary" data-size="sm" onClick={reset} disabled={busy}>
           {t('bench.newChat')}
         </Button>
@@ -928,7 +931,7 @@ export const Bench = (props: ScreenProps) => {
             className="wb-composer"
             onSubmit={(e) => {
               e.preventDefault();
-              send();
+              if (canSend) send();
             }}
           >
             <Textarea
@@ -946,7 +949,7 @@ export const Bench = (props: ScreenProps) => {
             />
             <div className="wb-composer-bar">
               <span className="wb-muted">{t('bench.sendHint')}</span>
-              <Button type="submit" data-size="sm" disabled={!canSend}>
+              <Button type="submit" data-size="sm" aria-disabled={canSend ? undefined : true}>
                 {t(setup.kind === 'tool' && mode === 'single' ? 'bench.call' : 'bench.send')}
               </Button>
             </div>

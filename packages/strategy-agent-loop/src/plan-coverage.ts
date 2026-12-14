@@ -61,13 +61,19 @@ const namesOf = (question: string) =>
 export const covers = (question: string, text: string) => {
   const found = termsOf(text);
   const has = (w: string) => found.has(w) || [...found].some((f) => f.startsWith(w));
+  const every = new Set(wordsOf(text).map(lower));
+  const hasName = (w: string) =>
+    every.has(w) ||
+    (w.length >= 3 && has(w)) ||
+    (w.length >= 3 && w.endsWith('s') && every.has(w.slice(0, -1)));
   const names = namesOf(question);
-  if (names.length) return names.every(has);
-  const wanted = [...termsOf(question)];
+  const needed = names.filter((w) => w.length >= 3 || /^\d+$/.test(w));
+  if (needed.length) return needed.every(hasName);
+  const terms = [...termsOf(question)];
+  const wanted = terms.length ? terms : names;
   if (wanted.length === 0) return true;
-  return (
-    wanted.filter(has).length >= Math.min(wanted.length, Math.max(2, Math.ceil(wanted.length / 2)))
-  );
+  const hits = wanted.filter(hasName).length + (terms.length ? names.filter(hasName).length : 0);
+  return hits >= Math.min(wanted.length, Math.max(2, Math.ceil(wanted.length / 2)));
 };
 
 export const uncoveredQuestions = (questions: readonly string[], texts: readonly string[]) =>

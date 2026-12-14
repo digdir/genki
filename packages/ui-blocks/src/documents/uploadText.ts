@@ -22,12 +22,17 @@ const typeNames: Record<string, string> = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'Word',
   'text/markdown': 'Markdown',
   'text/plain': 'TXT',
+  'text/html': 'HTML',
+  'application/xhtml+xml': 'HTML',
 };
 const endingNames: Record<string, string> = {
   pdf: 'PDF',
   docx: 'Word',
   md: 'Markdown',
   txt: 'TXT',
+  html: 'HTML',
+  htm: 'HTML',
+  xhtml: 'HTML',
 };
 
 /** A file's type as a reader writes it, «PDF» or «Word», from its media type or else its name. */
@@ -38,10 +43,13 @@ export const fileType = (mediaType: string, name: string): string => {
   return endingNames[ending] ?? ending.toUpperCase();
 };
 
-/** The files genki keeps as a person's own documents: PDF, Word and text (ADR 0077). */
+/** The files genki keeps as a person's own documents: PDF, Word, HTML and text (ADR 0077, #1527). */
 export const keptAccept = [
   '.pdf',
   '.docx',
+  '.html',
+  '.htm',
+  '.xhtml',
   '.txt',
   '.md',
   'application/pdf',

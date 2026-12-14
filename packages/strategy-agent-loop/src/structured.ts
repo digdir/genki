@@ -1,4 +1,9 @@
-export type Evaluator = (system: string, user: string) => Promise<string>;
+export interface JudgeSchema {
+  name: string;
+  schema: Record<string, unknown>;
+}
+
+export type Evaluator = (system: string, user: string, schema?: JudgeSchema) => Promise<string>;
 
 export class StructuredEvalError extends Error {
   constructor(
@@ -10,23 +15,9 @@ export class StructuredEvalError extends Error {
   }
 }
 
-export const stripCodeFences = (text: string): string => {
-  const trimmed = text.trim();
-  if (trimmed.length < 6 || !trimmed.startsWith('```') || !trimmed.endsWith('```')) return trimmed;
-  const inner = trimmed.slice(3, -3);
-  return (inner.startsWith('json') ? inner.slice(4) : inner).trim();
-};
-
-export const extractJsonObject = (text: string): string => {
-  const cleaned = stripCodeFences(text);
-  const start = cleaned.indexOf('{');
-  const end = cleaned.lastIndexOf('}');
-  return start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned;
-};
-
 export const parseJsonResponse = (text: string): Record<string, unknown> => {
   try {
-    const parsed: unknown = JSON.parse(extractJsonObject(text));
+    const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
       throw new Error('not an object');
     return parsed as Record<string, unknown>;
@@ -75,15 +66,24 @@ export const structuredEvaluate = async <T>(options: {
   llm: Evaluator;
   system: string;
   user: string;
+  schema: JudgeSchema;
   normalize: (parsed: Record<string, unknown>) => T;
   fallback: (error: unknown) => T;
+  malformed?: (error: unknown) => T;
   signal: AbortSignal;
 }): Promise<T> => {
+  let content: string;
   try {
-    return options.normalize(parseJsonResponse(await options.llm(options.system, options.user)));
+    content = await options.llm(options.system, options.user, options.schema);
   } catch (error) {
     if (options.signal.aborted) throw error;
     return options.fallback(error);
+  }
+  try {
+    return options.normalize(parseJsonResponse(content));
+  } catch (error) {
+    if (options.signal.aborted) throw error;
+    return (options.malformed ?? options.fallback)(error);
   }
 };
 

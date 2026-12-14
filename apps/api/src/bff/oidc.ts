@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { remoteJwks } from '@genai/identity';
+import { acceptedAlgorithms, remoteJwks, type SigningAlgorithm } from '@genai/identity';
 import { decodeJwt, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 
 export interface Discovery {
@@ -9,6 +9,7 @@ export interface Discovery {
   jwks_uri: string;
   end_session_endpoint?: string;
   revocation_endpoint?: string;
+  id_token_signing_alg_values_supported?: string[];
 }
 
 export interface TokenSet {
@@ -49,7 +50,13 @@ const endpointAllowed = (issuer: string, value: unknown): value is string => {
   return protocol === 'https:' || (protocol === 'http:' && issuer.startsWith('http:'));
 };
 
-export const createOidc = (options: { fetch?: typeof fetch; now?: () => number } = {}) => {
+export const createOidc = (
+  options: {
+    fetch?: typeof fetch;
+    now?: () => number;
+    algorithms?: readonly SigningAlgorithm[];
+  } = {},
+) => {
   const send = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
   const discovered = new Map<string, { value: Discovery; until: number }>();
@@ -81,6 +88,14 @@ export const createOidc = (options: { fetch?: typeof fetch; now?: () => number }
         : {}),
       ...(endpointAllowed(issuer, value.revocation_endpoint)
         ? { revocation_endpoint: value.revocation_endpoint }
+        : {}),
+      ...(Array.isArray(value.id_token_signing_alg_values_supported)
+        ? {
+            id_token_signing_alg_values_supported:
+              value.id_token_signing_alg_values_supported.filter(
+                (alg): alg is string => typeof alg === 'string',
+              ),
+          }
         : {}),
     };
     discovered.set(issuer, { value: found, until: now() + discoveryMs });
@@ -156,13 +171,16 @@ export const createOidc = (options: { fetch?: typeof fetch; now?: () => number }
     const { payload } = await jwtVerify(idToken, keysFor(discovery), {
       issuer: discovery.issuer,
       audience: clientId,
-      algorithms: ['RS256'],
+      algorithms: algorithmsFor(discovery),
       currentDate: new Date(now()),
       clockTolerance: 30,
     });
     if (payload.nonce !== nonce) throw new Error('the id token has another nonce');
     return payload;
   };
+
+  const algorithmsFor = (discovery: Discovery) =>
+    acceptedAlgorithms(options.algorithms, discovery.id_token_signing_alg_values_supported);
 
   const keysFor = (discovery: Discovery) => {
     let keys = keySets.get(discovery.jwks_uri);
@@ -182,7 +200,7 @@ export const createOidc = (options: { fetch?: typeof fetch; now?: () => number }
     const { payload } = await jwtVerify(logoutToken, keysFor(discovery), {
       issuer: discovery.issuer,
       audience: clientId,
-      algorithms: ['RS256'],
+      algorithms: algorithmsFor(discovery),
       currentDate: new Date(now()),
       clockTolerance: 30,
       maxTokenAge: logoutTokenMaxAgeSeconds,

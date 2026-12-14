@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { hmacFor } from '@genai/crypto-policy/node';
 import type { Event, Task } from '@genai/contracts';
 import type { ContentScope, EventLog, SecretResolver } from '@genai/kernel';
 import { exporterConfig, tracesUrl, type ExporterConfigInput } from './config.js';
@@ -81,7 +81,7 @@ export const createTraceExporter = (
     pseudonymKey ??= deps.secrets.resolve(config.pseudonymKey);
     const key = await pseudonymKey;
     if (!key) return undefined;
-    return createHmac('sha256', key)
+    return hmacFor('pseudonym', key)
       .update(`${task.principal.kind}:${task.principal.id}`)
       .digest('hex')
       .slice(0, 32);

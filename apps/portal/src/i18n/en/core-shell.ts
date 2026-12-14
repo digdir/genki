@@ -152,10 +152,7 @@ export const profile = {
   flagBlockStudio: 'New design tools',
   flagBlockStudioText: "Make your own design elements for a service's app, with or without code.",
   flagServiceV3: 'New service page',
-  flagServiceV3Text: 'Change a service and try it on the same page.',
   flagServiceV4: 'New Katalog and playground',
-  flagServiceV4Text:
-    'Everything services are built from in Katalog, document collections too. Try models and services side by side. Also turns on the new service page.',
   flagTechniques: 'Techniques',
   flagTechniquesText: 'Choose how a service works, for example agent, deep research or sparring.',
   flagForYou: 'Turn on for me',
@@ -165,7 +162,6 @@ export const profile = {
   flagOffForYou: 'Off for you',
   flagOnForOrganisation: 'On for the whole organisation',
   flagOn: 'On',
-  flagOnThrough: 'On with {name}',
   flagOff: 'Off',
   flagFailed: 'The change was not saved. Try again.',
 } satisfies Translation<typeof profileSource>;

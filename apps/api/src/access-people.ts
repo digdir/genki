@@ -5,9 +5,11 @@ import {
   altinnDirectory,
   altinnTokens,
   httpAltinnPeople,
+  isPrivateSigningJwk,
   maskinportenTokens,
   peopleFromTestData,
   personKeys,
+  personKeySecretsFromEnv,
   type AltinnDirectory,
   type IdentityTestDataInput,
   type OrgPerson,
@@ -81,7 +83,8 @@ export type PeopleSource =
 
 const privateKeyOf = (raw: string): JWK => {
   const key = JSON.parse(raw) as JWK;
-  if (!key.kty || !key.d) throw new Error('the Maskinporten key must be a private JWK in JSON');
+  if (!isPrivateSigningJwk(key as Record<string, unknown>))
+    throw new Error('the Maskinporten key must be a private JWK in JSON');
   return key;
 };
 
@@ -107,13 +110,15 @@ export const peopleSourceFrom = (
   resource: string,
   fetchFn: typeof fetch = fetch,
 ): PeopleSource => {
-  const secret = env.ACCESS_PERSON_KEY_SECRET;
+  const ring = personKeySecretsFromEnv(env);
+  const keyOr = (fallback: string) =>
+    ring.secrets.length > 0 ? personKeys(ring.secrets, ring.active) : personKeys(fallback);
   if (!env.ALTINN_PEOPLE_URL) {
     if (!env.ALTINN_PDP_URL && rightsFromEntraGroups(env) && !mockRightsWanted(env))
-      return { kind: 'entra-groups', key: personKeys(secret ?? randomBytes(32).toString('hex')) };
+      return { kind: 'entra-groups', key: keyOr(randomBytes(32).toString('hex')) };
     if (!isDevMode(env))
-      return { kind: 'not-configured', key: personKeys(secret ?? randomBytes(32).toString('hex')) };
-    const key = personKeys(secret ?? 'local-dev-person-key');
+      return { kind: 'not-configured', key: keyOr(randomBytes(32).toString('hex')) };
+    const key = keyOr('local-dev-person-key');
     return {
       kind: 'test-data',
       key,
@@ -124,7 +129,11 @@ export const peopleSourceFrom = (
     env.ALTINN_PEOPLE_MASKINPORTEN_CLIENT_ID ?? env.ALTINN_PDP_MASKINPORTEN_CLIENT_ID;
   const rawKey = env.ALTINN_PEOPLE_MASKINPORTEN_KEY ?? env.ALTINN_PDP_MASKINPORTEN_KEY;
   const missing = [
-    ...altinnPeopleSettings.filter((name) => !env[name]),
+    ...altinnPeopleSettings.filter(
+      (name) =>
+        !env[name] &&
+        !(name === 'ACCESS_PERSON_KEY_SECRET' && ring.secrets.some((s) => s.version > 1)),
+    ),
     ...(clientId ? [] : ['ALTINN_PEOPLE_MASKINPORTEN_CLIENT_ID']),
     ...(rawKey ? [] : ['ALTINN_PEOPLE_MASKINPORTEN_KEY']),
   ];
@@ -132,8 +141,11 @@ export const peopleSourceFrom = (
     throw new Error(`ALTINN_PEOPLE_URL is set, but these are missing: ${missing.join(', ')}`);
   const baseURL = withoutTrailingSlashes(env.ALTINN_PEOPLE_URL as string);
   if (!baseURL.startsWith('https://')) throw new Error('ALTINN_PEOPLE_URL must use HTTPS');
-  if ((env.ACCESS_PERSON_KEY_SECRET as string).length < minKeySecretLength)
-    throw new Error(`ACCESS_PERSON_KEY_SECRET must be at least ${minKeySecretLength} characters`);
+  const short = ring.secrets.find((s) => s.secret.length < minKeySecretLength);
+  if (short)
+    throw new Error(
+      `${short.version === 1 ? 'ACCESS_PERSON_KEY_SECRET' : `ACCESS_PERSON_KEY_SECRET_${short.version}`} must be at least ${minKeySecretLength} characters`,
+    );
   const privateKey = privateKeyOf(rawKey as string);
   const perOrg = new Map<string, { token(): Promise<string> }>();
   const tokenFor = (org: string) => {
@@ -158,7 +170,7 @@ export const peopleSourceFrom = (
     }
     return tokens.token();
   };
-  const key = personKeys(env.ACCESS_PERSON_KEY_SECRET as string);
+  const key = personKeys(ring.secrets, ring.active);
   return {
     kind: 'altinn',
     key,
@@ -239,11 +251,15 @@ export const createAccessPeopleModule =
             const view = await peopleOf(tenant);
             const usable =
               view && (!view.stale || now() - Date.parse(view.at) <= staleListMaxHours * 3_600_000);
-            for (const person of usable ? view.people : []) known.set(person.id, person);
+            for (const person of usable ? view.people : []) {
+              known.set(person.id, person);
+              for (const former of person.formerIds ?? []) known.set(former, person);
+            }
             const unknown = wanted.filter((m) => !known.has(m));
             if (unknown.length > 0)
               return failed(target, 'members', 'only people in the organisation can be chosen');
-            members = wanted.map((m) => ({ id: m, name: (known.get(m) as Member).name }));
+            const chosen = wanted.map((m) => known.get(m) as OrgPerson | Member);
+            members = [...new Map(chosen.map((p) => [p.id, { id: p.id, name: p.name }])).values()];
           }
           const actor = principal.actor ?? principal;
           await appendVersion<Spec>(entries, {
@@ -311,7 +327,11 @@ export const createAccessPeopleModule =
             return problem(c, 503, 'Altinn is not connected', [], 'altinn_not_configured');
           const view = await peopleOf(guard.tenant);
           if (!view) return problem(c, 503, 'Altinn did not answer', [], 'altinn_unavailable');
-          return c.json({ ...view, source: source.kind });
+          return c.json({
+            ...view,
+            people: view.people.map((p) => ({ id: p.id, name: p.name, rights: p.rights })),
+            source: source.kind,
+          });
         });
 
         app.get('/tenants/:tenant/access/services', async (c) => {
@@ -321,10 +341,18 @@ export const createAccessPeopleModule =
             .filter((e) => !e.deleted)
             .map((e) => e.id)
             .sort();
+          const view = await peopleOf(guard.tenant);
+          const current = new Map<string, string>();
+          for (const person of view?.people ?? [])
+            for (const former of person.formerIds ?? []) current.set(former, person.id);
+          const services = await Promise.all(
+            limited.map((id) => serviceAccessOf(entries, guard.tenant, id)),
+          );
           return c.json({
-            services: await Promise.all(
-              limited.map((id) => serviceAccessOf(entries, guard.tenant, id)),
-            ),
+            services: services.map((service) => ({
+              ...service,
+              members: service.members.map((m) => ({ ...m, id: current.get(m.id) ?? m.id })),
+            })),
           });
         });
 

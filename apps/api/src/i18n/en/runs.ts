@@ -51,6 +51,8 @@ export const runs = {
     'Read {read}, cited {cited}, {checked} of {total} claims checked, {supported} supported',
   guaranteeTitle: 'Guarantee {guarantee}',
   guaranteeEnforced: 'The answer was corrected so the guarantee holds',
+  techniquePreset: 'Preset: {preset}',
+  guaranteeRefusedSmallTalk: "Small talk: the answer was replaced with the platform's greeting",
   guaranteeRefused: 'The answer was held back because it does not cite its sources',
   stepSkipped: 'Skipped',
   stepDefaulted: 'Used the default value',

@@ -18,6 +18,7 @@ import {
 } from '@genai/eval';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
+import { memoryEngine } from '@genai/port-knowledge/testing';
 import type { ModelCatalog } from '@genai/port-model';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
@@ -27,7 +28,7 @@ import { resolveCatalog } from './catalogs.js';
 import { publishPlatformServices } from './platform-services.js';
 import { createPlatform, platformModules } from './composition.js';
 import type { ModelPrice } from './draft-runner.js';
-import { saveUsdNok } from '@genai/composition';
+import { generationReadsOf, saveUsdNok } from '@genai/composition';
 import { translateMessage } from './i18n/index.js';
 import { restartMessage, type LeaseOptions } from './background-lease.js';
 import { InMemoryConfigEntryStore } from './config-store.js';
@@ -199,7 +200,22 @@ interface BootOptions {
   evalWait?: { everyMs: number; deadlineMs: number };
   gates?: Map<string, ReturnType<typeof gate.parse>>;
   logger?: (msg: string, fields: Record<string, unknown>) => void;
+  /** A dataset of the organisation's own, on an in-memory engine. */
+  dataset?: boolean;
 }
+
+const withDataset = <C>(catalog: C, add: boolean): C => {
+  if (!add) return catalog;
+  const raw = catalog as { endpoints?: Record<string, unknown>; datasets?: unknown[] };
+  return {
+    ...raw,
+    endpoints: { ...raw.endpoints, lokal: { engine: 'memory', sharing: { tenants: '*' } } },
+    datasets: [
+      ...(raw.datasets ?? []),
+      { id: `${tenant}/veiledning`, endpoint: 'lokal', residency: 'norway', filters: {} },
+    ],
+  } as C;
+};
 
 const boot = async (prices?: Record<string, ModelPrice>, options: BootOptions = {}) => {
   const optimiserPrompts: string[] = [];
@@ -255,7 +271,10 @@ const boot = async (prices?: Record<string, ModelPrice>, options: BootOptions = 
   const platform = await createPlatform({
     catalogs: {
       models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog as ModelCatalog,
-      knowledge: resolveCatalog(yaml('knowledge.yaml'), 'datasets', env).catalog,
+      knowledge: withDataset(
+        resolveCatalog(yaml('knowledge.yaml'), 'datasets', env).catalog,
+        options.dataset === true,
+      ),
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
     secrets: envSecrets({
@@ -274,6 +293,7 @@ const boot = async (prices?: Record<string, ModelPrice>, options: BootOptions = 
     ...(options.evalWait ? { evalWait: options.evalWait } : {}),
     ...(options.gates ? { gates: options.gates } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
+    ...(options.dataset ? { knowledgeEngines: [memoryEngine()] } : {}),
     modules: [
       ...platformModules.filter((m) => m !== qualityModule),
       createQualityModule({
@@ -5111,5 +5131,213 @@ describe('comparing two test runs case by case', () => {
     expect((await env.send('GET', `${compare}?candidate=${draft}`, 'mona')).status).toBe(200);
     expect((await env.send('GET', `${compare}?candidate=${draft}`, 'erik')).status).toBe(403);
     expect((await env.send('GET', `${compare}?candidate=${draft}`, 'ingen')).status).toBe(401);
+  });
+});
+
+describe('an eval run with repeats', () => {
+  it('an eval run with repeats answers every case that many times', async () => {
+    const env = await boot();
+    const started = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      repeats: 3,
+    });
+    expect(started.status).toBe(202);
+    await env.settled();
+    const stored = await env.platform.evalStores.runs.get(String(started.body.id));
+    const cases = new Set(stored?.run.results.map((r) => r.case));
+    expect(cases.size).toBeGreaterThan(0);
+    expect(stored?.run).toMatchObject({ repeats: 3, status: 'completed' });
+    expect(stored?.run.results).toHaveLength(cases.size * 3);
+    expect(stored?.run.progress).toEqual({ done: cases.size * 3, total: cases.size * 3 });
+  });
+
+  it('refuses repeats that are not a whole number from 1 to 20', async () => {
+    const env = await boot();
+    for (const repeats of [0, 21, 1.5, '3']) {
+      const refused = await env.send('POST', `${services}/eval-runs`, 'kari', {
+        testSet: 'svar-frister',
+        repeats,
+      });
+      expect(refused.status).toBe(400);
+    }
+  });
+});
+
+describe("an eval run that reads an engine switch's generation", () => {
+  const candidate = 'g-20261209-ab12cd';
+  /** The dataset rebuilt: the first the organisation sees in the catalog. */
+  let kudos = '';
+
+  /** A ready rebuild of Kudos by section, as the engine switch stores it. */
+  const withSwitch = async (state = 'ready', otherTenant = false) => {
+    const store = new InMemoryConfigEntryStore();
+    const env = await boot(undefined, { store, dataset: true, otherTenant });
+    const item = env.platform.catalog.visibleTo(tenant).find((i) => i.kind === 'dataset');
+    if (!item) throw new Error('no dataset in the catalog');
+    kudos = item.id;
+    const short = item.id.startsWith(`${item.scope}/`)
+      ? item.id.slice(item.scope.length + 1)
+      : item.id;
+    await store.append({
+      kind: 'engine-switch',
+      scope: item.scope,
+      id: `${short}:1`,
+      version: 1,
+      spec: {
+        dataset: kudos,
+        from: String(item.spec.endpoint),
+        to: String(item.spec.endpoint),
+        method: 'reingest',
+        state,
+        generation: candidate,
+        embedding: { model: 'foundry/text-embedding-3-small', dimensions: 1536 },
+        chunking: { strategy: { kind: 'parts-section', splitMaxLength: 4000 } },
+        decisions: [],
+        cleanup: [],
+      },
+      deleted: false,
+      by: 'test',
+      reason: 'Kapittel for kapittel',
+      at: '2026-12-09T12:00:00.000Z',
+    });
+    return env;
+  };
+
+  const invoked = (env: Awaited<ReturnType<typeof boot>>) => {
+    const principals: Principal[] = [];
+    const invoke = env.platform.kernel.invoke.bind(env.platform.kernel);
+    vi.spyOn(env.platform.kernel, 'invoke').mockImplementation((principal, ...rest) => {
+      principals.push(principal);
+      return invoke(principal, ...rest);
+    });
+    return principals;
+  };
+
+  it("a service reads a candidate generation only in an eval run started by someone who manages the dataset's organisation's datasets", async () => {
+    const env = await withSwitch();
+    const principals = invoked(env);
+    const started = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}:1`,
+    });
+    expect(started.status).toBe(202);
+    await env.settled();
+    expect(principals.length).toBeGreaterThan(0);
+    for (const principal of principals)
+      expect(generationReadsOf(principal)).toEqual([
+        {
+          dataset: kudos,
+          endpoint: 'lokal',
+          generation: candidate,
+          embedding: { model: 'foundry/text-embedding-3-small', dimensions: 1536 },
+        },
+      ]);
+    // A run that names no switch reads what the catalog names active.
+    principals.length = 0;
+    await runPublished(env);
+    expect(principals.length).toBeGreaterThan(0);
+    expect(principals.flatMap(generationReadsOf)).toEqual([]);
+  });
+
+  it('an eval run naming an engine switch that is not ready is refused, since it has no generation to read yet', async () => {
+    const running = await withSwitch('running');
+    const refused = await running.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}:1`,
+    });
+    expect(refused.status).toBe(409);
+  });
+
+  it('an eval run naming an engine switch that does not exist, or not as text, is refused', async () => {
+    const env = await withSwitch();
+    const unknown = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}:9`,
+    });
+    expect(unknown.status).toBe(404);
+    const malformed = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      engineSwitch: 9,
+    });
+    expect(malformed.status).toBe(400);
+  });
+
+  it('an eval run naming an engine switch is refused for someone who only manages services', async () => {
+    const env = await withSwitch();
+    const principals = invoked(env);
+    const refused = await env.send('POST', `${services}/eval-runs`, 'mona', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}:1`,
+    });
+    expect(refused.status).toBe(403);
+    await env.settled();
+    expect(principals).toEqual([]);
+    // Without a switch, the same person may run the service as before.
+    const plain = await env.send('POST', `${services}/eval-runs`, 'mona', {
+      testSet: 'svar-frister',
+    });
+    expect(plain.status).toBe(202);
+  });
+
+  it("an eval run naming another organisation's dataset gets 404, as one that does not exist", async () => {
+    const env = await withSwitch('ready', true);
+    const theirs = `/tenants/${other}/services/svar-to/eval-runs`;
+    const named = await env.send('POST', theirs, 'ola', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}:1`,
+    });
+    const missing = await env.send('POST', theirs, 'ola', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}-finnes-ikke:1`,
+    });
+    expect(missing.status).toBe(404);
+    expect(named.status).toBe(404);
+  });
+
+  it("an eval run that reads a switch's generation is never the version in use's baseline", async () => {
+    const env = await withSwitch();
+    const switched = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}:1`,
+    });
+    expect(switched.status).toBe(202);
+    await env.settled();
+    const draft = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      version: 'draft',
+      definition: structuredClone(service),
+    });
+    await env.settled();
+    const compared = await env.send(
+      'GET',
+      `${services}/eval-runs/compare?candidate=${String(draft.body.id)}`,
+    );
+    expect(compared.status).toBe(404);
+  });
+
+  it("an eval run that reads a switch's generation records it in its provenance, so a compare sees different data", async () => {
+    const env = await withSwitch();
+    const baseline = await runPublished(env);
+    const started = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-frister',
+      engineSwitch: `${kudos}:1`,
+    });
+    await env.settled();
+    const candidateRun = String(started.body.id);
+    const stored = await env.platform.evalStores.runs.get(candidateRun);
+    expect(stored?.run.provenance.data).toBe(`candidate:${kudos}@${candidate}`);
+    expect((await env.platform.evalStores.runs.get(baseline))?.run.provenance.data).toBe('live');
+    const metric = Object.keys(stored?.run.metrics ?? {})[0] ?? '';
+    const compared = await env.send(
+      'GET',
+      `/eval-runs/compare?baseline=${baseline}&candidate=${candidateRun}&metric=${metric}`,
+    );
+    expect(compared.status).toBe(400);
+    expect(JSON.stringify(compared.body)).toContain('runs differ in data');
+    const allowed = await env.send(
+      'GET',
+      `/eval-runs/compare?baseline=${baseline}&candidate=${candidateRun}&metric=${metric}&allowDifferent=data`,
+    );
+    expect(allowed.status).toBe(200);
   });
 });

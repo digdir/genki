@@ -234,7 +234,7 @@ export const createMockAnsattporten = (options: MockAnsattportenOptions) => {
 
   const sign = (claims: Record<string, unknown>, audience: string) =>
     new SignJWT(claims)
-      .setProtectedHeader({ alg: 'RS256', kid: options.key.kid, typ: 'JWT' })
+      .setProtectedHeader({ alg: options.key.alg, kid: options.key.kid, typ: 'JWT' })
       .setIssuer(options.issuer)
       .setAudience(audience)
       .setIssuedAt(seconds())
@@ -421,7 +421,7 @@ export const createMockAnsattporten = (options: MockAnsattportenOptions) => {
       response_modes_supported: ['query'],
       grant_types_supported: ['authorization_code', 'refresh_token'],
       subject_types_supported: ['pairwise'],
-      id_token_signing_alg_values_supported: ['RS256'],
+      id_token_signing_alg_values_supported: [options.key.alg],
       token_endpoint_auth_methods_supported: [
         'client_secret_basic',
         'client_secret_post',

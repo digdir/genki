@@ -446,3 +446,53 @@ describe('dataset ids', () => {
     expect(kept.ok).toBe(true);
   });
 });
+
+describe('a dataset defined in git', () => {
+  const gitSeed = (patch: Record<string, unknown> = {}) =>
+    seedWith({
+      endpoints: { server: knowledgeServer },
+      datasets: [{ id: 'digdir/docs', name: 'Docs', ...dataset('server', patch) }],
+    });
+  const docsOf = (registry: CatalogRegistry) =>
+    registry.effective().knowledge.datasets.find((d) => d.id === 'digdir/docs');
+
+  it('an entry stored before edits were recorded keeps every field it differs from git in', async () => {
+    const store = new InMemoryConfigEntryStore();
+    await save(
+      store,
+      'dataset',
+      'digdir/docs',
+      { name: 'Docs', ...dataset('server', { generation: 'g-20261101-aaaaaa' }) },
+      '2026-11-17T09:22:00Z',
+    );
+    const registry = registryOn(store, gitSeed({ links: 'kudos-legacy' }));
+
+    await registry.initialize();
+
+    expect(docsOf(registry)?.generation).toBe('g-20261101-aaaaaa');
+    expect(docsOf(registry)?.links).toBeUndefined();
+  });
+
+  it("a change that names no fields counts only the fields it changes as the person's", async () => {
+    const store = new InMemoryConfigEntryStore();
+    const first = registryOn(store, gitSeed({ generation: 'g-20261101-aaaaaa' }));
+    await first.initialize();
+    const current = first.get('dataset', 'digdir/docs')?.spec ?? {};
+    await first.publish({
+      kind: 'dataset',
+      scope: platformScope,
+      id: 'digdir/docs',
+      spec: { ...current, name: 'Dokumenter' },
+      by: 'drift',
+      reason: 'test',
+    });
+
+    const next = registryOn(
+      store,
+      gitSeed({ generation: 'g-20261101-aaaaaa', residency: 'global' }),
+    );
+    await next.initialize();
+
+    expect(docsOf(next)).toMatchObject({ name: 'Dokumenter', residency: 'global' });
+  });
+});

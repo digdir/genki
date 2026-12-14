@@ -39,4 +39,11 @@ edges:
     witness:
       file: packages/conversations/src/routes.ts
       imports: '@genai/contracts'
+  - to: guardrails
+    label: Refuses a project goal with personal data when it is saved
+    kind: call
+    target: call
+    witness:
+      file: packages/conversations/src/projects.ts
+      imports: '@genai/guardrails'
 keywords: conversations threads messages history

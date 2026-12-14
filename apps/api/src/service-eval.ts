@@ -19,6 +19,7 @@ import {
   mean,
   perCaseMeans,
   judgedAgainst,
+  readsCandidate,
   runState,
   splitsFor,
   staleJudges,
@@ -60,6 +61,7 @@ import type { ModuleDeps } from './platform-modules.js';
 import { serviceDrafts } from './service-drafts.js';
 import { chooseEnvironment } from './service-environments.js';
 import { runCanceller } from './tenant-run-cancel.js';
+import { platformRefusalPatterns } from './refusal-patterns.js';
 
 export const judgedModels = (byModel: DraftModelUsage[]) =>
   byModel.filter(judgedAgainst).map((m) => m.model);
@@ -662,6 +664,7 @@ export const serviceEval = (
           context: {
             servedModels: usedModels.length ? usedModels : served,
             modelFamily: choice.familyOf,
+            refusalPatterns: platformRefusalPatterns,
           },
         },
       );
@@ -801,6 +804,7 @@ export const serviceEval = (
         !s.run.tested?.selected &&
         !s.run.tested?.split &&
         !s.run.tested?.variant &&
+        !readsCandidate(s.run) &&
         (s.subject === subject || s.run.tested?.version === found.version),
     );
   };
@@ -1104,6 +1108,7 @@ export const serviceEval = (
             ],
             provenance: { commit: first.provenance.commit, data: first.provenance.data },
             splits: first.splits,
+            repeats: first.repeats,
             ...(sink ? { sink: sink.id } : {}),
             ...(sinkJudges.length > 0 ? { sinkJudges: sinkJudges.map((j) => j.snapshot) } : {}),
             // The judge is picked outside every model the service may answer with, fallback too.
@@ -1199,7 +1204,7 @@ export const serviceEval = (
             ...(usdNok && result.usage ? { usage: { ...result.usage, usdNok } } : {}),
             provenance: { ...result.provenance, services: named(result.provenance.services) },
             ...(first.tested ? { tested: first.tested } : {}),
-            progress: { done: cases.length, total: cases.length },
+            progress: { done: cases.length * first.repeats, total: cases.length * first.repeats },
             ...(pace ? { pace } : {}),
             ...(run.resumes ? { resumes: run.resumes } : {}),
           };
@@ -1258,7 +1263,7 @@ export const serviceEval = (
     subject: Subject,
     split?: CaseSplit,
     only?: string[],
-    options: { trace?: boolean } = {},
+    options: { trace?: boolean; data?: string; repeats?: number } = {},
   ) => {
     if (!deps.evalCapability) throw new Error('the platform has no eval capability');
     // Locked cases never leave the platform, so a run of them alone sends nothing anywhere.
@@ -1336,12 +1341,13 @@ export const serviceEval = (
       testSet: { tenant, id: set.metadata.id, version: set.metadata.version },
       capability: prepared.capability,
       splits: split ? splitsFor(split) : ['train', 'validation', 'holdout'],
-      repeats: 1,
+      repeats: options.repeats ?? 1,
       startedAt,
       endedAt: startedAt,
       provenance: {
         commit: deps.appVersion ?? 'dev',
-        data: 'live',
+        // What the service read: the live catalog, or a candidate generation it was granted.
+        data: options.data ?? 'live',
         servedModels: [],
         judges: [],
         services: [],
@@ -1351,7 +1357,7 @@ export const serviceEval = (
       byTag: {},
       incomplete: [],
       status: 'running',
-      progress: { done: 0, total: cases.length },
+      progress: { done: 0, total: cases.length * (options.repeats ?? 1) },
       tested: {
         version: subject.version,
         ...(subject.draftRevision ? { draftRevision: subject.draftRevision } : {}),

@@ -14,6 +14,8 @@ import {
   documentNameOf,
   documentPieceLength,
   documentPiecesOf,
+  markdownParts,
+  partsFormatOf,
   documentSectionsOf,
   storedDocumentName,
 } from '@genai/ingest';
@@ -25,7 +27,9 @@ import {
   type ConversationPieces,
   type KeptDocumentStore,
   runDocumentFolder,
+  runDocumentServiceFolder,
   runDocumentsFolder,
+  serviceDocumentFolder,
   uploadFolder,
   uploadPartsName,
   uploadReading,
@@ -44,7 +48,7 @@ import { mediaTypeCovers } from '@genai/kernel';
 import { blobPart, readablePart, type BlobInfo, type BlobStore } from '@genai/port-blob';
 import { parse as parseYaml } from 'yaml';
 
-/** Text the API reads itself, and PDF and Word, which the worker reads (ADR 0077). */
+/** Text the API reads itself, and PDF, Word and HTML, which the worker reads (ADR 0077). */
 const readableTypes = new Set([
   'text/plain',
   'text/markdown',
@@ -53,7 +57,7 @@ const readableTypes = new Set([
   ...convertedTypes,
 ]);
 
-/** Every document type genki reads, not `input.accepts`; PDF and Word only with a worker (#1312). */
+/** Every document type genki reads, not `input.accepts`; PDF, Word and HTML only with a worker (#1312). */
 export const runtimeDocumentTypes = (
   spec: unknown,
   { converted = true }: { converted?: boolean } = {},
@@ -145,7 +149,7 @@ export const deleteConversationDocuments = async (
   serviceFolders: Iterable<string> = [],
 ): Promise<number> => {
   const segment = conversationSegment(conversation);
-  const folders = new Set(serviceFolders);
+  const folders = new Set([...serviceFolders].flatMap((f) => [f, runDocumentServiceFolder(f)]));
   let deleted = 0;
   for (const blob of await blobs.list(tenant, `${runDocumentsFolder}/`)) {
     const parts = blob.path.split('/');
@@ -156,9 +160,9 @@ export const deleteConversationDocuments = async (
   return deleted;
 };
 
-/** How the API has the worker read a PDF or Word file, and how long a question waits for it. */
+/** How the API has the worker read a PDF, Word or HTML file, and how long a question waits for it. */
 export interface UploadReader {
-  /** Sends `upload.convert`; without it, PDF and Word cannot be read here. */
+  /** Sends `upload.convert`; without it, PDF, Word and HTML cannot be read here. */
   convert?: (job: UploadConvertJob) => Promise<void>;
   /** 2 minutes: Azure's ingress ends a request at 240 s, and the answer needs the rest (ADR 0077). */
   waitMs?: number;
@@ -169,7 +173,7 @@ export interface UploadReader {
 
 const unavailable: DocumentProblem = {
   code: 'documents_not_accepted',
-  message: 'PDF and Word files cannot be read right now. Try again later.',
+  message: 'PDF, Word and HTML files cannot be read right now. Try again later.',
   status: 400,
 };
 
@@ -227,25 +231,30 @@ const textLength = (parts: Part[]) =>
  * use too (#1309): every piece starts with the line «file > heading path».
  */
 export const conversationPiecesOf = (
-  file: Pick<ReadFile, 'name' | 'parts'>,
+  file: Pick<ReadFile, 'name' | 'parts'> & { mediaType?: string },
   units?: readonly ConversionUnit[],
-): ConversationPieces => ({
-  pieces: documentPiecesOf(
-    file.parts.flatMap((part) =>
-      part.body.kind === 'text'
-        ? [
-            {
-              text: part.body.text,
-              ...(typeof part.meta?.page === 'number' ? { page: part.meta.page } : {}),
-            },
-          ]
-        : [],
-    ),
-    { ...(units ? { units } : {}), label: file.name },
-  ),
-});
+): ConversationPieces => {
+  const texts = file.parts.flatMap((part) =>
+    part.body.kind === 'text'
+      ? [
+          {
+            text: part.body.text,
+            ...(typeof part.meta?.page === 'number' ? { page: part.meta.page } : {}),
+          },
+        ]
+      : [],
+  );
+  // Markdown the API read itself gets its own parts, picked by its media type (#1524).
+  const text = texts.map((t) => t.text).join('\n\n');
+  const own =
+    units ??
+    (partsFormatOf(new TextEncoder().encode(text), file.mediaType) === 'markdown'
+      ? markdownParts(text)
+      : undefined);
+  return { pieces: documentPiecesOf(texts, { ...(own ? { units: own } : {}), label: file.name }) };
+};
 
-/** The parts `upload.convert` kept beside the upload, when Docling read it (#1170 Q20). */
+/** The parts `upload.convert` kept beside the upload, a PDF's or a Word file's (#1170 Q20, #1524). */
 const keptUnits = async (blobs: BlobStore, tenant: string, folder: string) => {
   const found = await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` });
   if (!found) return undefined;
@@ -269,10 +278,7 @@ const keptTitle = async (blobs: BlobStore, tenant: string, folder: string) => {
   }
 };
 
-/**
- * A whole file's sections, cut from the parts Docling gave it, handed to the run on its first page
- * so the run cites it by section; its prompt text stays its pages (#1377). None without parts.
- */
+/** A whole file's sections from its kept parts, on its first page, so the run cites it by section (#1377, #1524). */
 const withSections = (parts: Part[], units: readonly ConversionUnit[] | undefined): Part[] => {
   const sections = units ? documentSectionsOf(units) : [];
   const [first, ...rest] = parts;
@@ -366,11 +372,21 @@ export const runtimeDocumentStore = (
     let stopped = false;
     if (documents.some(converted) && !reader.convert)
       return { reading: [], parts: Promise.resolve(unavailable), discard };
-    const capabilityFolder = runDocumentFolder(capability);
+    const capabilityFolder = serviceDocumentFolder(capability);
     const conversationName = conversation && safeConversation(conversation);
     const folder = conversationName
       ? `${capabilityFolder}/conversations/c-${conversationName}`
       : capabilityFolder;
+    const threadFolders = conversationName
+      ? [
+          ...new Set([
+            folder,
+            `${runDocumentFolder(capability)}/conversations/c-${conversationName}`,
+          ]),
+        ]
+      : [];
+    const ownFile = (f: { folder?: string }) =>
+      f.folder !== undefined && runDocumentServiceFolder(f.folder) === capabilityFolder;
     const sleep = reader.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     const now = reader.now ?? Date.now;
     const waitMs = reader.waitMs ?? uploadWaitMs;
@@ -468,16 +484,17 @@ export const runtimeDocumentStore = (
       // Only this service's own: a conversation is not bound to one service, and another service's
       // file is neither searched nor named here (#1170).
       const searched = ((await files?.store.conversationFiles(tenant, conversation)) ?? []).filter(
-        (f) => f.folder?.startsWith(`${folder}/`),
+        ownFile,
       );
       const searchedFolders = new Set(searched.map((f) => f.folder));
       const byUpload = new Map<string, BlobInfo[]>();
-      for (const blob of await blobs.list(tenant, `${folder}/`)) {
-        const rest = blob.path.slice(folder.length + 1).split('/');
-        if (rest.length < 2) continue;
-        const upload = `${folder}/${rest[0]}`;
-        byUpload.set(upload, [...(byUpload.get(upload) ?? []), blob]);
-      }
+      for (const at of threadFolders)
+        for (const blob of await blobs.list(tenant, `${at}/`)) {
+          const rest = blob.path.slice(at.length + 1).split('/');
+          if (rest.length < 2) continue;
+          const upload = `${at}/${rest[0]}`;
+          byUpload.set(upload, [...(byUpload.get(upload) ?? []), blob]);
+        }
       /** An upload's own file, the one blob directly in its folder, and the name it was kept by. */
       const originalOf = (upload: string) =>
         byUpload.get(upload)?.find((b) => !b.path.slice(upload.length + 1).includes('/'));
@@ -700,7 +717,7 @@ export const runtimeDocumentStore = (
       searchedDocuments: async () =>
         conversation && files
           ? (await files.store.conversationFiles(tenant, conversation))
-              .filter((f) => f.folder?.startsWith(`${folder}/`))
+              .filter(ownFile)
               .map((f) => ({
                 name: storedDocumentName(f.name),
                 state: f.status === 'ready' ? ('searched' as const) : ('reading' as const),

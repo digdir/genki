@@ -33,9 +33,11 @@ import {
   NotAsked,
   type AskParams,
   type AssistantApi,
+  type Turn,
   type DatasetRef,
 } from './api.js';
 import { Assistant, type ShellSizes } from './Assistant.js';
+import { useUserMemory, type MemoryApi, type MemoryView } from './memory.js';
 import type { AssistantProfile, FieldSpec } from './profile.js';
 import { browserStorage, type AssistantStorage } from './storage.js';
 import { useAssistant, type AssistantFeedback } from './useAssistant.js';
@@ -2703,6 +2705,57 @@ describe('Dokumentvisning in the assistant', () => {
     expect(hint()).not.toContain('kildene');
   });
 
+  // A stored answer that cites a data tool's lookup, as stortinget@1 gives one.
+  const lookupApi = () => {
+    const made = fakeApi();
+    made.api.loadThread = vi.fn(async () => ({
+      title: 'En gammel tråd',
+      turns: [
+        {
+          id: 'm1',
+          question: 'Hva skjedde med saken?',
+          askedAt: 1,
+          answer: {
+            text: 'Forslaget ble ikke vedtatt [1].',
+            status: 'complete' as const,
+            sources: [
+              {
+                index: 1,
+                title: 'Stortinget, sak 100032: Grunnlovsforslag',
+                url: 'https://www.stortinget.no/no/Saker-og-publikasjoner/Saker/Sak/?p=100032',
+                documentId: 'tool:run-1:1',
+                kind: 'lookup' as const,
+                credit: { text: 'NLOD' },
+                excerpts: [{ chunkId: 'tool:run-1:1', text: '- **Status:** ferdigbehandlet' }],
+              },
+            ],
+            markers: [{ marker: '1', chunkId: 'tool:run-1:1', documentId: 'tool:run-1:1' }],
+            created: 2,
+          },
+        },
+      ],
+    }));
+    return made.api;
+  };
+  const lookupTitle = () =>
+    screen.findByRole('heading', { name: 'Stortinget, sak 100032: Grunnlovsforslag' });
+
+  it('opens a lookup in Dokumentvisning from «Vis i dokumentet» in Kilder, like a document', async () => {
+    const footnote = await stored(withView().layout, lookupApi());
+    fireEvent.click(footnote);
+    fireEvent.click(await screen.findByRole('button', { name: /Vis i dokumentet/ }));
+    await waitFor(() => expect(tab('Dokumentvisning').getAttribute('aria-selected')).toBe('true'));
+    expect(await lookupTitle()).toBeTruthy();
+    expect(await screen.findByText('Her er det som ble slått opp i dataene.')).toBeTruthy();
+  });
+
+  it('opens a lookup from its footnote in Dokumentvisning without Kilder, like a document', async () => {
+    const footnote = await stored(withoutSources().layout, lookupApi());
+    fireEvent.click(footnote);
+    expect(await lookupTitle()).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Åpne dataene hos kilden/ })).toBeTruthy();
+  });
+
   it('gives the focus back to «Vis i dokumentet» on «Tilbake til kildene», with Kilder shown', async () => {
     const footnote = await stored(withView().layout);
     fireEvent.click(footnote);
@@ -4845,6 +4898,13 @@ describe('Kilder in the next look', () => {
 
 // genki takes feedback on a run, so the host is handed the run behind the answer it is on.
 describe('feedback on an answer', () => {
+  // The next look asks for more in a dialog.
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
   const withFeedback = withSetting(state('knowledge-assistant'), 'chat', 'feedback', true).layout;
   const drawWith = (api: AssistantApi, onFeedback: (feedback: AssistantFeedback) => void) =>
     render(
@@ -4859,10 +4919,10 @@ describe('feedback on an answer', () => {
       />,
     );
   // The thumbs stand in the actions' row; the form and the status come under it, in the block.
-  const rate = async () => {
+  const rate = async (name = 'Svaret var nyttig') => {
     const thumbs = await screen.findByRole('group', { name: 'Var svaret nyttig?' });
     await act(async () => {
-      fireEvent.click(within(thumbs).getByRole('button', { name: 'Nyttig' }));
+      fireEvent.click(within(thumbs).getByRole('button', { name }));
     });
     return thumbs.closest('.uib-answer-actions') as HTMLElement;
   };
@@ -4904,8 +4964,6 @@ describe('feedback on an answer', () => {
     expect(given).toEqual([
       { answerId: expect.any(String), runId: 'task-1', rating: 'up', reasons: [], comment: '' },
     ]);
-    await within(group).findByText('Takk!');
-
     fireEvent.change(within(group).getByRole('textbox', { name: 'Kommentar (valgfritt)' }), {
       target: { value: 'Godt svar' },
     });
@@ -4920,9 +4978,25 @@ describe('feedback on an answer', () => {
       reasons: [],
       comment: 'Godt svar',
     });
-    await within(group).findByText(
-      'Takk! Tilbakemeldingen lagres for tjenesten, ikke for deg som person.',
-    );
+  });
+
+  it('thanks no one while the form under the row is still open for a comment', async () => {
+    drawWith(withRun('task-1'), () => {});
+    await ask();
+    const group = await rate();
+    expect(within(group).getByRole('textbox', { name: 'Kommentar (valgfritt)' })).toBeTruthy();
+    expect(within(group).getByRole('status').textContent).toBe('');
+  });
+
+  it('names the service the host draws in the thanks after «Send»', async () => {
+    drawWith(withRun('task-1'), () => {});
+    await ask();
+    const group = await rate();
+    await act(async () => {
+      fireEvent.click(within(group).getByRole('button', { name: 'Send' }));
+    });
+    const thanks = await within(group).findByText('Takk! Tilbakemeldingen din gjør KA bedre.');
+    expect(thanks.closest('.ds-validation-message')?.getAttribute('data-color')).toBe('success');
   });
 
   it('hands the host the run id of a stored answer in a thread opened again', async () => {
@@ -4971,6 +5045,43 @@ describe('feedback on an answer', () => {
     await ask();
     await rate();
     expect(given).toEqual([expect.objectContaining({ runId: 'task-1', rating: 'up' })]);
+  });
+
+  it('asks for more in a «Tilbakemelding» dialog in the next look, and sends the reasons and the comment with the rating', async () => {
+    const given: AssistantFeedback[] = [];
+    render(
+      <Assistant
+        api={withRun('task-1')}
+        layout={fromTemplate('knowledge-assistant-next').layout}
+        service="ka"
+        tenant="digdir"
+        profile={{ assistantName: 'KA' }}
+        threadInUrl
+        onFeedback={(feedback) => void given.push(feedback)}
+      />,
+    );
+    await ask();
+    const group = await rate('Svaret var ikke nyttig');
+    expect(group.getAttribute('data-feedback-form')).toBe('dialog');
+    expect(group.querySelector('.uib-answer-actions-form')).toBeNull();
+    const dialog = within(screen.getByRole('dialog', { name: 'Tilbakemelding' }));
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Mangler kilde' }));
+    fireEvent.change(dialog.getByRole('textbox', { name: /^Fortell oss mer/ }), {
+      target: { value: 'Mangler årstall' },
+    });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole('button', { name: 'Send' }));
+    });
+    expect(given.at(-1)).toEqual(
+      expect.objectContaining({
+        runId: 'task-1',
+        rating: 'down',
+        reasons: ['Mangler kilde'],
+        comment: 'Mangler årstall',
+      }),
+    );
+    await within(group).findByText('Takk for tilbakemeldingen!');
+    expect(screen.queryByRole('dialog', { name: 'Tilbakemelding' })).toBeNull();
   });
 });
 
@@ -5871,5 +5982,283 @@ describe('an answer that came while the reader was away', () => {
     await screen.findByRole('link', { name: 'En gammel tråd' });
     await waitFor(() => expect(kept.get('unseen')).toEqual({}));
     expect(fake.api.loadThread).not.toHaveBeenCalled();
+  });
+});
+
+describe('honest answer states', () => {
+  const stateRows: ModelRow[] = [
+    {
+      id: 'ka__default',
+      _service: 'ka',
+      _service_title: 'KA',
+      _variant_title: 'Svar med kilder',
+      _pickable: true,
+      _chat: true,
+      _datasets: [{ tenant: 'digdir', 'dataset-config-key': 'kudos', filters: [] }],
+    },
+  ];
+
+  const sources = [
+    {
+      index: 1,
+      title: 'Årsrapport 2023',
+      documentId: '1',
+      document_type: 'Årsrapport',
+      excerpts: [{ chunkId: 'c1', text: 'Data deles lite.' }],
+    },
+    {
+      index: 2,
+      title: 'Tildelingsbrev 2023',
+      documentId: '2',
+      document_type: 'Tildelingsbrev',
+      excerpts: [{ chunkId: 'c2', text: 'Del mer data.' }],
+    },
+  ];
+
+  const figure = {
+    title: { nb: 'Ansatte', en: 'Staff' },
+    table: { columns: [{ key: 'n', label: { nb: 'Antall', en: 'Count' } }], rows: [{ n: 1000 }] },
+    source: { cite: { nb: 'Kilde: årsrapporten.', en: 'Source: the annual report.' } },
+  };
+
+  type Script = (params: AskParams) => AsyncGenerator<StreamEvent, void>;
+
+  const fake = (script: Script, thread?: () => Promise<{ title: string; turns: Turn[] }>) => {
+    const api: AssistantApi = {
+      loadModels: vi.fn(async () => stateRows),
+      loadThreads: vi.fn(async () => []),
+      loadThread: vi.fn(thread ?? (async () => ({ title: 'Tråd', turns: [] }))),
+      loadCorpora: vi.fn(async () => [{ key: 'kudos', label: 'Kudos' }]),
+      loadFields: vi.fn(async () => []),
+      loadFacets: vi.fn(async () => []),
+      loadAbout: vi.fn(async () => undefined),
+      ask: script,
+    };
+    return api;
+  };
+
+  const done = (
+    answer: Partial<Extract<StreamEvent, { type: 'done' }>['answer']>,
+  ): StreamEvent => ({
+    type: 'done',
+    answer: {
+      id: 'a',
+      text: 'Svar [1].',
+      sources: [],
+      citations: [],
+      noAnswer: false,
+      taskId: 'task-1',
+      ...answer,
+    },
+  });
+
+  const layout = withSetting(fromTemplate('knowledge-assistant'), 'chat', 'refine', true).layout;
+
+  const draw = (api: AssistantApi, now?: () => Date) =>
+    render(
+      <Assistant
+        api={api}
+        layout={layout}
+        service="ka"
+        tenant="digdir"
+        threadInUrl
+        {...(now ? { now } : {})}
+      />,
+    );
+
+  const ask = async (question: string) => {
+    const field = await screen.findByRole('textbox', { name: /^(Spørsmål til|Still et spørsmål)/ });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Send spørsmålet' })).toBeTruthy(),
+    );
+    fireEvent.change(field, { target: { value: question } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send spørsmålet' }));
+    });
+  };
+
+  const answered = () =>
+    waitFor(() => expect(document.querySelector('.uib-answer-text')).toBeTruthy());
+  const noSourcesNote = /Svaret har ingen kilder/;
+
+  describe('the answer states a reader can meet', () => {
+    it('a decline genki flags as no_answer gets no «no sources» note and no refine chips', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield done({ text: 'Kildene i Kudos dekker ikke dette.', noAnswer: true });
+        }),
+      );
+      await ask('Hva koster kantina?');
+      await answered();
+      expect(screen.getByText('Kildene i Kudos dekker ikke dette.')).toBeTruthy();
+      expect(screen.queryByText(noSourcesNote)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Kortere' })).toBeNull();
+    });
+
+    it('a decline genki does not flag yet still reads as an answer without sources', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield done({ text: 'Kildene i Kudos dekker ikke dette.' });
+        }),
+      );
+      await ask('Hva koster kantina?');
+      await answered();
+      expect(screen.getAllByText(noSourcesNote).length).toBeGreaterThan(0);
+    });
+
+    it('an answer with figures gets no refine chips, so a rewrite cannot drop its table', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield done({
+            text: 'Digdir hadde 1000 ansatte [1] (figur 1).',
+            sources,
+            figures: [figure],
+          });
+        }),
+      );
+      await ask('Hvor mange ansatte?');
+      await screen.findByRole('figure', { name: 'Ansatte' });
+      expect(screen.queryByRole('button', { name: 'Kortere' })).toBeNull();
+    });
+
+    it('an answer with sources and no figures keeps its refine chips, the type chip in the plural the profile gives', async () => {
+      const api = fake(async function* () {
+        yield { type: 'conversation', conversationId: 't-new' };
+        yield done({ sources: [...sources, { ...sources[0], index: 3, documentId: '3' }] });
+      });
+      render(
+        <Assistant
+          api={api}
+          layout={layout}
+          service="ka"
+          tenant="digdir"
+          profile={{ corpora: { kudos: { typePlurals: { Årsrapport: 'Årsrapporter' } } } }}
+        />,
+      );
+      await ask('Hva hindrer datadeling?');
+      expect(await screen.findByRole('button', { name: 'Kortere' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Bare årsrapporter' })).toBeTruthy();
+    });
+
+    it('stopping during the check keeps the draft, says it was not checked, and marks the step stopped', async () => {
+      draw(
+        fake(async function* (params) {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield { type: 'step', step: { tool: 'generate_response' } };
+          yield { type: 'text', text: 'Utkastet sier 1000 ansatte [1].' };
+          yield { type: 'step', step: { stage: 'answer-written' } };
+          yield { type: 'task', taskId: 'task-1' };
+          await new Promise<void>((_, reject) => {
+            const stop = () => reject(new DOMException('aborted', 'AbortError'));
+            if (params.signal.aborted) stop();
+            params.signal.addEventListener('abort', stop);
+          });
+        }),
+      );
+      await ask('Hvor mange ansatte?');
+      await screen.findByText('Kontrollerer svaret mot kildene …');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Avbryt genereringen' }));
+      });
+      expect(
+        await screen.findByText('Du stoppet kontrollen, så svaret er ikke sjekket mot kildene.'),
+      ).toBeTruthy();
+      expect(document.querySelector('.uib-answer-text')?.textContent).toContain('1000 ansatte');
+      expect(document.querySelector('.uib-approach-card')?.textContent).toContain('stoppet');
+    });
+
+    it('a run that fails marks the step it failed on as failed in Fremgangsmåte', async () => {
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield { type: 'step', step: { tool: 'search' } };
+          throw new Error('model_error');
+        }),
+      );
+      await ask('Hva er nytt?');
+      await waitFor(() =>
+        expect(document.querySelector('.uib-approach-card')?.textContent).toContain('feilet'),
+      );
+      quiet.mockRestore();
+    });
+
+    it('a check skipped for time shows in Fremgangsmåte', async () => {
+      draw(
+        fake(async function* () {
+          yield { type: 'conversation', conversationId: 't-new' };
+          yield { type: 'step', step: { tool: 'generate_response' } };
+          yield { type: 'step', step: { stage: 'time-budget', reason: 'finalize' } };
+          yield done({ sources });
+        }),
+      );
+      await ask('Hva er nytt?');
+      await answered();
+      expect(document.querySelector('.uib-approach-card')?.textContent).toContain(
+        'Hoppet over kontrollen, tiden var ute',
+      );
+    });
+
+    it('keeps fetching a reloaded question genki says is still running past the default deadline', async () => {
+      const asked = Date.UTC(2026, 11, 9, 12);
+      let reads = 0;
+      const api = fake(
+        async function* () {},
+        async () => {
+          reads += 1;
+          return {
+            title: 'Tråd',
+            turns: [{ id: 'q', question: 'Lang analyse?', askedAt: asked, running: true }],
+          };
+        },
+      );
+      history.replaceState(null, '', '/?t=t-1');
+      draw(api, () => new Date(asked + 20 * 60_000));
+      expect(await screen.findByRole('button', { name: 'Hent på nytt' })).toBeTruthy();
+      await waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 7_000 });
+    }, 10_000);
+  });
+
+  describe('«Om deg» when genki does not answer', () => {
+    const view = (): MemoryView => ({
+      offers: { about: true, learn: true },
+      about: { role: 'Rådgiver' },
+      remember: true,
+      memories: [],
+    });
+    const memoryApi = (over: Partial<MemoryApi> = {}): MemoryApi => ({
+      load: vi.fn(async () => view()),
+      saveAbout: vi.fn(async () => {}),
+      setRemember: vi.fn(async () => {}),
+      edit: vi.fn(async () => {}),
+      forget: vi.fn(async () => {}),
+      forgetAll: vi.fn(async () => {}),
+      ...over,
+    });
+
+    it('says a rejected save was not saved, and keeps what the reader typed', async () => {
+      const api = memoryApi({ saveAbout: vi.fn(async () => Promise.reject(new Error('500'))) });
+      const { result } = renderHook(() => useUserMemory(api, 'ka'));
+      await waitFor(() => expect(result.current).toBeDefined());
+      act(() => result.current?.changeAbout({ role: 'Seniorrådgiver' }, 0));
+      await waitFor(() => expect(result.current?.failed).toBe('save'));
+      expect(result.current?.about.role).toBe('Seniorrådgiver');
+    });
+
+    it('keeps the last good view when a later load fails, and says so', async () => {
+      const load = vi.fn(async () => view());
+      const api = memoryApi({ load });
+      const { result } = renderHook(() => useUserMemory(api, 'ka'));
+      await waitFor(() => expect(result.current).toBeDefined());
+      load.mockRejectedValueOnce(new Error('401'));
+      await act(async () => {
+        await result.current?.refresh();
+      });
+      expect(result.current?.about.role).toBe('Rådgiver');
+      expect(result.current?.failed).toBe('load');
+    });
   });
 });

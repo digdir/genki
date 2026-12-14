@@ -21,6 +21,7 @@ import type {
   SearchedDocument,
   Service,
   Source,
+  SourceCredit,
   Step,
   StreamEvent,
   StreamOptions,
@@ -124,6 +125,10 @@ const sourceOf = (raw: unknown): Source[] => {
   const excerpt = str(raw.excerpt);
   const version = str(raw.version);
   const publishedAt = str(raw.published_at);
+  const publisher = str(raw.publisher);
+  const documentType = str(raw.document_type);
+  const concernedYear = wholePage(raw.concerned_year);
+  const credit = isRecord(raw.credit) ? creditOf(raw.credit) : undefined;
   return [
     {
       ...(typeof raw.index === 'number' ? { index: raw.index } : {}),
@@ -135,8 +140,26 @@ const sourceOf = (raw: unknown): Source[] => {
       ...(excerpt === undefined ? {} : { excerpt }),
       ...(version === undefined ? {} : { version }),
       ...(publishedAt === undefined ? {} : { publishedAt }),
+      ...(publisher === undefined ? {} : { publisher }),
+      ...(documentType === undefined ? {} : { documentType }),
+      ...(concernedYear === undefined ? {} : { concernedYear }),
+      ...(raw.kind === 'lookup' ? { kind: 'lookup' as const } : {}),
+      ...(raw.kind === 'lookup' && credit ? { credit } : {}),
+      ...(raw.own === 'conversation' || raw.own === 'kept' ? { own: raw.own } : {}),
     },
   ];
+};
+
+const creditOf = (raw: Json): SourceCredit | undefined => {
+  const text = str(raw.text);
+  if (!text?.trim()) return undefined;
+  const licence = str(raw.licence);
+  const url = str(raw.url);
+  return {
+    text,
+    ...(licence === undefined ? {} : { licence }),
+    ...(url === undefined ? {} : { url }),
+  };
 };
 
 const sourcesOf = (raw: unknown): Source[] => (Array.isArray(raw) ? raw.flatMap(sourceOf) : []);

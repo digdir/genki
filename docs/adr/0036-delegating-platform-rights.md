@@ -1,6 +1,6 @@
 # 0036 Delegating platform rights
 
-Status: proposed, 2026-10-16 (amended with the model #42 closed on, the mock aligned and a right needed to read colleagues' rights, 2026-12-01; use-services alone reads no definitions, dataset contents or run logs, and guests of hosted apps hold no right, ADR 0086, 2026-12-04)
+Status: proposed, 2026-10-16 (partly built: the mock follows the policy, one name per right, and reading colleagues' rights needs a right, 2026-12-02; amended with the model #42 closed on, the mock aligned and a right needed to read colleagues' rights, 2026-12-01; use-services alone reads no definitions, dataset contents or run logs, and guests of hosted apps hold no right, ADR 0086, 2026-12-04)
 
 ## Context
 

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { DocumentConverter } from '@genai/ingest';
 import {
@@ -11,7 +12,15 @@ import {
   uploadTookName,
   type UploadConvertJob,
 } from '@genai/jobs';
-import { docxBytes, InMemoryBlobStore, storeZip, type BlobStore } from '@genai/port-blob';
+import {
+  docxBodyBytes,
+  docxBytes,
+  InMemoryBlobStore,
+  storeZip,
+  type BlobStore,
+} from '@genai/port-blob';
+import { documentPiecesOf } from '@genai/ingest';
+import type { ConversionUnit } from '@genai/port-knowledge';
 import { doclingBusyWaitMs } from '@genai/ingest';
 import { createLocalConverter, pdfNeedsPassword } from '@genai/providers-documents';
 import { encryptedPdf, pdfWithBrokenPages } from '@genai/providers-documents/testing';
@@ -45,6 +54,7 @@ const setup = (
     textLayerMs?: number;
     signal?: AbortSignal;
     parts?: UploadConvertDeps['parts'];
+    partsLimits?: UploadConvertDeps['partsLimits'];
     log?: UploadConvertDeps['log'];
     pdfTitle?: UploadConvertDeps['pdfTitle'];
   } = {},
@@ -75,11 +85,12 @@ const setup = (
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.textLayerMs === undefined ? {} : { textLayerMs: options.textLayerMs }),
     ...(options.parts ? { parts: options.parts } : {}),
+    ...(options.partsLimits ? { partsLimits: options.partsLimits } : {}),
     ...(options.log ? { log: options.log } : {}),
     ...(options.pdfTitle ? { pdfTitle: options.pdfTitle } : {}),
   });
   /** Puts the upload and runs the job on it; the reading is undefined when none was written. */
-  const run = async (name: string, bytes: Uint8Array) => {
+  const run = async (name: string, bytes: Uint8Array, mediaType = 'application/octet-stream') => {
     const job: UploadConvertJob = {
       tenant,
       folder: '991825827.klarsprak.default',
@@ -87,7 +98,7 @@ const setup = (
       upload: randomUUID(),
     };
     const folder = uploadFolder(job);
-    await blobs.put({ tenant, path: `${folder}/${name}` }, bytes, 'application/octet-stream');
+    await blobs.put({ tenant, path: `${folder}/${name}` }, bytes, mediaType);
     await work.handler({
       id: 'j1',
       queue: uploadConvertQueue.name,
@@ -440,6 +451,7 @@ describe('the parts of a conversation file', () => {
     const kept = await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` });
     expect(JSON.parse(new TextDecoder().decode(kept?.body))).toEqual({
       derivation: 'docling-parts',
+      version: 3,
       units,
     });
     // In the upload's folder, so the conversation's delete removes it with the file.
@@ -674,5 +686,227 @@ describe("an upload's own title (#1377)", () => {
     expect(lines.length).toBeGreaterThan(0);
     expect(JSON.stringify(lines)).not.toContain(name.slice(0, -4));
     expect(JSON.stringify(lines)).not.toContain(title);
+  });
+});
+
+/** A Word file whose headings carry their outline level, as Word's heading styles give it. */
+const wordWithHeadings = (blocks: ({ heading: number; text: string } | string)[]) =>
+  docxBodyBytes(
+    blocks
+      .map((block) =>
+        typeof block === 'string'
+          ? `<w:p><w:r><w:t>${block}</w:t></w:r></w:p>`
+          : `<w:p><w:pPr><w:outlineLvl w:val="${block.heading - 1}"/></w:pPr><w:r><w:t>${block.text}</w:t></w:r></w:p>`,
+      )
+      .join(''),
+  );
+
+const veileder = wordWithHeadings([
+  { heading: 1, text: 'Ansvar' },
+  'Den behandlingsansvarlige svarer for behandlingen.',
+  { heading: 2, text: 'Behandling' },
+  'Behandlingen skal ha et formål.',
+  { heading: 1, text: 'Kontakt' },
+  'Skriv til personvernombudet.',
+]);
+
+/** The parts `upload.convert` kept beside an upload, as the API reads them. */
+const keptParts = async (blobs: BlobStore, folder: string) => {
+  const kept = await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` });
+  return kept
+    ? (JSON.parse(new TextDecoder().decode(kept.body)) as {
+        derivation: string;
+        version: number;
+        units: ConversionUnit[];
+      })
+    : undefined;
+};
+
+describe('the parts of a Word file sent with a question (#1524)', () => {
+  it('a Word file uploaded in a chat is cut by section from docx-parts', async () => {
+    const { run, blobs } = setup();
+
+    const { folder, reading } = await run('veileder.docx', veileder);
+
+    const kept = await keptParts(blobs, folder);
+    expect(kept?.derivation).toBe('docx-parts');
+    // The cut the API gives a too-big conversation file from the kept parts.
+    const pieces = documentPiecesOf(
+      reading && 'pages' in reading ? reading.pages : [],
+      kept ? { units: kept.units, label: 'veileder.docx' } : { label: 'veileder.docx' },
+    );
+    expect(pieces.map((p) => p.headingPath)).toEqual([
+      ['Ansvar'],
+      ['Ansvar', 'Behandling'],
+      ['Kontakt'],
+    ]);
+    expect(pieces[1]?.text).toContain('Behandlingen skal ha et formål.');
+    // A Word file's units are sections, not pages: no piece names a page.
+    expect(pieces.map((p) => p.page)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("a chat file's kept parts name the derivation that made them", async () => {
+    const { run, blobs } = setup();
+    const { folder } = await run('veileder.docx', veileder);
+    expect(await keptParts(blobs, folder)).toMatchObject({ derivation: 'docx-parts', version: 1 });
+  });
+
+  it('an upload whose parts fail is cut as before and logged by reason only', async () => {
+    const logged: [string, Record<string, unknown> | undefined][] = [];
+    const docling: DocumentConverter = {
+      extensions: ['.pdf'],
+      convert: async () => ({
+        pages: ['Driftsresultatet var 42 millioner.'],
+        output: new TextEncoder().encode('{"docling":"output"}'),
+        converter: { name: 'docling', version: '1', settings: {} },
+      }),
+    };
+    const { run, blobs } = setup({
+      docling,
+      parts: async () => {
+        throw new SyntaxError('Unexpected token in "Kari Nordmann sitt budsjett"');
+      },
+      log: (msg, extra) => void logged.push([msg, extra]),
+    });
+
+    const { folder, reading } = await run('arsrapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(reading).toMatchObject({
+      pages: [{ page: 1, text: 'Driftsresultatet var 42 millioner.' }],
+    });
+    expect(await keptParts(blobs, folder)).toBeUndefined();
+    expect(logged).toContainEqual([
+      'an upload is cut without its parts',
+      { tenant, reason: 'SyntaxError' },
+    ]);
+    expect(JSON.stringify(logged)).not.toContain('Kari Nordmann');
+  });
+
+  it('a Word upload past docxPartsMaxBytes is cut as before', async () => {
+    const logged: [string, Record<string, unknown> | undefined][] = [];
+    const { run, blobs } = setup({
+      partsLimits: { docxMaxBytes: veileder.byteLength - 1 },
+      log: (msg, extra) => void logged.push([msg, extra]),
+    });
+
+    const { folder, reading } = await run('veileder.docx', veileder);
+
+    expect(reading && 'pages' in reading ? reading.pages.length : 0).toBe(1);
+    expect(await keptParts(blobs, folder)).toBeUndefined();
+    expect(logged).toContainEqual([
+      'an upload is cut without its parts',
+      { tenant, reason: 'too_large' },
+    ]);
+  });
+});
+
+/** A digdir.no page as www.digdir.no served it, with its form and verification tokens blanked (#1527). */
+const rammeverk = new Uint8Array(
+  readFileSync(
+    new URL(
+      '../../../packages/ingest/src/fixtures/digdir/rammeverk-digital-samhandling.html',
+      import.meta.url,
+    ),
+  ),
+);
+
+describe('an HTML file sent with a question (#1527)', () => {
+  const piecesOf = async (blobs: BlobStore, folder: string, reading: unknown) => {
+    const kept = await keptParts(blobs, folder);
+    const pages =
+      reading && typeof reading === 'object' && 'pages' in reading
+        ? (reading as { pages: { text: string }[] }).pages
+        : [];
+    return {
+      kept,
+      pieces: documentPiecesOf(
+        pages,
+        kept ? { units: kept.units, label: 'rammeverk.html' } : { label: 'rammeverk.html' },
+      ),
+    };
+  };
+
+  it('an HTML file uploaded in a chat is cut by section from html-parts', async () => {
+    const { run, blobs } = setup();
+
+    const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
+
+    const { kept, pieces } = await piecesOf(blobs, folder, reading);
+    expect(kept).toMatchObject({ derivation: 'html-parts', version: 1 });
+    expect(pieces.map((p) => p.headingPath)).toContainEqual([
+      'Rammeverk for digital samhandling',
+      'Rammeverkets hoveddeler',
+      'Kapabiltetskart for nasjonal arikitektur',
+    ]);
+    expect(pieces.map((p) => p.page)).not.toContain(1);
+  });
+
+  it("an HTML file's text leaves out its scripts, menus and cookie banner", async () => {
+    const { run, blobs } = setup();
+
+    const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
+
+    const { pieces } = await piecesOf(blobs, folder, reading);
+    const text = pieces.map((p) => p.text).join('\n');
+    expect(text).toContain('Norge forpliktet seg til å implementere EIF');
+    for (const left of [
+      'Godta alle',
+      'informasjonskapsler',
+      'Temaoversikt',
+      'Hopp til hovedinnhold',
+      'function(',
+    ])
+      expect(text).not.toContain(left);
+  });
+
+  it('an HTML page past htmlPartsMaxBytes is cut as before', async () => {
+    const logged: [string, Record<string, unknown> | undefined][] = [];
+    const { run, blobs } = setup({
+      partsLimits: { htmlMaxBytes: rammeverk.byteLength - 1 },
+      log: (msg, extra) => void logged.push([msg, extra]),
+    });
+
+    const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
+
+    expect(reading && 'pages' in reading ? reading.pages[0]?.text : '').toContain(
+      'Rammeverkets hoveddeler',
+    );
+    expect(await keptParts(blobs, folder)).toBeUndefined();
+    expect(logged).toContainEqual([
+      'an upload is cut without its parts',
+      { tenant, reason: 'too_large' },
+    ]);
+  });
+});
+
+describe('an HTML file is told by its type, not its bytes (#1527)', () => {
+  const tookOf = async (blobs: BlobStore, folder: string) => {
+    const found = await blobs.get({ tenant, path: `${folder}/${uploadTookName}` });
+    return found ? uploadTook.parse(JSON.parse(new TextDecoder().decode(found.body))) : undefined;
+  };
+
+  it('a page kept as text/html is read as HTML even when %PDF- stands near its top', async () => {
+    const { run } = setup();
+    const page = new TextEncoder().encode(
+      '<!DOCTYPE html><html><head><title>%PDF-1.7 forklart</title></head><body><h1>PDF</h1><p>Tekst om formatet.</p></body></html>',
+    );
+
+    const { reading } = await run('pdf.html', page, 'text/html');
+
+    expect(reading && 'pages' in reading ? reading.pages[0]?.text : reading).toContain(
+      'Tekst om formatet.',
+    );
+  });
+
+  it('the run steps name the HTML reader, not the Word reader', async () => {
+    const { run, blobs } = setup();
+
+    const { folder, reading } = await run('rammeverk.html', rammeverk, 'text/html');
+
+    expect(await tookOf(blobs, folder)).toMatchObject({ by: 'html', busyWaits: 0 });
+    expect(reading && 'skipped' in reading ? reading.skipped : reading).toEqual({
+      pages: [],
+      images: 0,
+    });
   });
 });

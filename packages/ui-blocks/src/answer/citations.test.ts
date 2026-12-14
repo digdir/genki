@@ -114,6 +114,17 @@ describe('reading an answer’s footnotes', () => {
   });
 });
 
+describe('a marker the answer writes but its markers list lost', () => {
+  it('draws an unlisted marker within the listed range as nothing, and a number past it as text', () => {
+    const read = readFootnotes('Ressursbruk [3], tapt [5]. Se punkt [12].', sources, markers);
+    expect(read.met.map((m) => [m.n, m.dropped])).toEqual([
+      [3, false],
+      [5, true],
+      [12, false],
+    ]);
+  });
+});
+
 describe('the pairing both ways, from the answer’s side', () => {
   const text = 'A [3]. B [1][4]. C [2]. D [9]. E [3]. F [2021].';
 

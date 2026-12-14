@@ -1,5 +1,5 @@
 import type { AssistantProposal } from '../../api/assistant';
-import { sharedInstructionsOf } from '../../data/service-languages';
+import { ownInstructionsOf } from '../../data/service-languages';
 import { asServiceDefinition } from '../../data/service-definition';
 import type { T } from '../../i18n';
 import { lineDiff } from '../quality/diff';
@@ -41,9 +41,7 @@ export const proposalDiff = (
     if (change.topic === 'instructions') {
       if (instructionsDone) continue;
       instructionsDone = true;
-      rows.push(
-        ...instructionRows(sharedInstructionsOf(before.spec), sharedInstructionsOf(after.spec)),
-      );
+      rows.push(...instructionRows(ownInstructionsOf(before.spec), ownInstructionsOf(after.spec)));
     } else rows.push({ kind: 'change', text: changeText(t, change, names) });
   }
   return {

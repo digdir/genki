@@ -603,16 +603,6 @@ describe('Oversikt', () => {
     ).toBeTruthy();
     expect(within(attention).queryByText(/Ingenting trenger deg nå/)).toBeNull();
   });
-
-  it('shows no Dokumentsamlinger badge for a tenant without document collections', async () => {
-    await renderAt('#/overview', withUsage(normalUsage, noFailedDatasets));
-
-    await screen.findByRole('heading', { name: 'Trenger deg nå' });
-    const menu = screen.getByRole('navigation', { name: 'Hovedmeny' });
-    expect(within(menu).getByRole('link', { name: 'Dokumentsamlinger' }).textContent).toBe(
-      'Dokumentsamlinger',
-    );
-  });
 });
 
 describe('Oversikt: the usage card and the service count', () => {

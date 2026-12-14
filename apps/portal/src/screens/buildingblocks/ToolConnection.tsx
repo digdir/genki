@@ -30,11 +30,13 @@ export const SyncButton = ({
   tenant,
   connection,
   onSynced,
+  size,
 }: {
   api: ApiClient;
   tenant: string;
   connection: Pick<ToolConnectionDetail, 'id' | 'name'>;
   onSynced: (message: { ok: boolean; text: string }) => void;
+  size?: 'sm';
 }) => {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -53,7 +55,12 @@ export const SyncButton = ({
     }
   };
   return (
-    <Button variant="secondary" aria-busy={busy} onClick={() => void run()}>
+    <Button
+      variant="secondary"
+      {...(size ? { 'data-size': size } : {})}
+      aria-busy={busy}
+      onClick={() => void run()}
+    >
       {busy ? t('blockTool.syncing') : t('blockTool.syncNow')}
     </Button>
   );

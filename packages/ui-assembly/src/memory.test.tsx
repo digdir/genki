@@ -204,6 +204,21 @@ describe('memory in the hosted assistant', () => {
     await waitFor(() => expect(memory.forgetAll).toHaveBeenCalledWith('ka'));
   });
 
+  it('a later change that saves clears the not-saved warning', async () => {
+    const { api, memory } = fakes();
+    vi.mocked(memory.saveAbout).mockRejectedValueOnce(new Error('offline'));
+    draw(api, '/#innstillinger');
+    await aboutYou();
+    const role = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Rolle' });
+    fireEvent.change(role, { target: { value: 'Seniorrådgiver' } });
+    expect(await screen.findByText('Endringen ble ikke lagret. Prøv igjen.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('switch', { name: 'Husk ting fra tidligere tråder' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Endringen ble ikke lagret. Prøv igjen.')).toBeNull(),
+    );
+    expect(memory.setRemember).toHaveBeenCalledWith('ka', false);
+  });
+
   it('«Angre» on the «Husket» line forgets what that answer saved', async () => {
     const { api, memory } = fakes();
     draw(api, '/?t=t-old');

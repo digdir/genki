@@ -1,3 +1,4 @@
+import { planOf, type Figure, type FigureText } from '@genai/contracts';
 import {
   defaultTopic,
   type ConversationStore,
@@ -29,6 +30,9 @@ export interface AnswerWords {
   sources: string;
   page: (page: number) => string;
   untitled: string;
+  figure: (n: number) => string;
+  extracted: string;
+  locale: 'nb' | 'en';
 }
 
 export interface Inline {
@@ -54,6 +58,42 @@ export const answerRenderMax = 200_000;
 
 export const answerTableLimits = { columns: 30, cells: 5000 } as const;
 
+const refinedTask = (asked: Message | undefined) => {
+  const refine = asked?.input?.refine;
+  const of = refine && typeof refine === 'object' ? (refine as { of?: unknown }).of : undefined;
+  return typeof of === 'string' && of.trim() ? of.trim() : undefined;
+};
+
+const questionOf = (
+  messages: Message[],
+  task: string,
+  seen: Set<string> = new Set(),
+): string | undefined => {
+  const asked = messages.find((m) => m.role === 'user' && m.task === task);
+  const refined = refinedTask(asked);
+  if (refined && !seen.has(refined)) {
+    const original = questionOf(messages, refined, seen.add(task));
+    if (original) return original;
+  }
+  const before = asked?.parentId
+    ? messages.find((m) => m.id === asked.parentId)
+    : asked && messages[messages.indexOf(asked) - 1];
+  const planned =
+    before?.role === 'assistant' && before.plan && asked && /^- \S/m.test(asked.text)
+      ? before
+      : undefined;
+  const sent = planned ? undefined : planOf(asked?.input?.plan);
+  return (
+    planned?.plan?.research?.question?.trim() ||
+    (planned &&
+      messages.find((m) => m.role === 'user' && m.task !== undefined && m.task === planned.task)
+        ?.text) ||
+    sent?.research?.question?.trim() ||
+    sent?.questions[0]?.trim() ||
+    asked?.text
+  )?.trim();
+};
+
 export const answerIn = async (
   store: ConversationStore,
   owner: Owner,
@@ -67,7 +107,7 @@ export const answerIn = async (
     (m) => m.role === 'assistant' && m.task === task && !m.stopped && !m.failure,
   );
   if (!message?.text.trim()) return undefined;
-  const question = messages.find((m) => m.role === 'user' && m.task === task)?.text.trim();
+  const question = questionOf(messages, task);
   return { message, topic: thread.topic, ...(question ? { question } : {}) };
 };
 
@@ -150,6 +190,89 @@ const wholeQuestion = (question: string | undefined) => {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), answerTitleMax / 2)).trimEnd()}…`;
 };
 
+const own = (text: FigureText, words: AnswerWords) =>
+  words.locale === 'en' ? text.en || text.nb : text.nb || text.en;
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+const tableCell = (text: string) => oneLine(text).replace(/[\\|]/g, '\\$&');
+
+const citedLabels = (message: Message) => {
+  const labels = new Map<string, string[]>();
+  for (const marker of message.markers ?? [])
+    labels.set(marker.chunk_id, [...(labels.get(marker.chunk_id) ?? []), marker.marker]);
+  return (chunk: string) => {
+    const index = message.sources?.find((s) => s.excerpts.some((e) => e.chunk_id === chunk))?.index;
+    return labels.get(chunk) ?? (index === undefined ? [] : [String(index)]);
+  };
+};
+
+const figureMarkdown = (
+  figure: Figure,
+  n: number,
+  labelsOf: (chunk: string) => string[],
+  words: AnswerWords,
+) => {
+  const { columns, rows, cites } = figure.table;
+  const shown = (value: Figure['table']['rows'][number][string] | undefined) =>
+    typeof value === 'number'
+      ? value.toLocaleString(words.locale === 'en' ? 'en-GB' : 'nb-NO')
+      : (value ?? '');
+  const cell = (row: number, key: string, value: string) => {
+    const notes = [
+      ...new Set(
+        (cites?.[String(row)]?.[key] ?? []).flatMap(labelsOf).filter((l) => /^\d+$/.test(l)),
+      ),
+    ].toSorted(byLabel);
+    return tableCell(notes.length ? `${value} [${notes.join(', ')}]` : value);
+  };
+  const url = safeHref(figure.source.url);
+  return [
+    `**${words.figure(n)}** ${oneLine(own(figure.title, words))}`,
+    '',
+    `| ${columns.map((c) => tableCell(own(c.label, words))).join(' | ')} |`,
+    `|${' --- |'.repeat(columns.length)}`,
+    ...rows.map(
+      (row, r) => `| ${columns.map((c) => cell(r, c.key, shown(row[c.key]))).join(' | ')} |`,
+    ),
+    '',
+    [
+      own(figure.source.cite, words),
+      figure.source.credit ? own(figure.source.credit, words) : '',
+      figure.origin === 'extracted' ? words.extracted : '',
+      url ? `[${url}](${url})` : '',
+    ]
+      .map(oneLine)
+      .filter(Boolean)
+      .join(' '),
+  ].join('\n');
+};
+
+const withFigures = (body: string, message: Message, words: AnswerWords) => {
+  const figures = message.figures ?? [];
+  if (figures.length === 0) return body;
+  const parts = body.split(/(\n[ \t]*\n)/);
+  let fenced = false;
+  const open = parts.map((part, i) => {
+    if (i % 2 === 0) fenced = (part.match(/^\s*```/gm)?.length ?? 0) % 2 === 1 ? !fenced : fenced;
+    return fenced;
+  });
+  const after = new Map<number, string[]>();
+  const labelsOf = citedLabels(message);
+  figures.forEach((figure, i) => {
+    const named = new RegExp(`(?<![\\p{L}\\p{N}])fig(?:ur|ure)\\s+${i + 1}(?![\\p{N}])`, 'iu');
+    const found = parts.findIndex((part, at) => at % 2 === 0 && named.test(part));
+    const closed =
+      found < 0 ? -1 : parts.findIndex((_, at) => at >= found && at % 2 === 0 && !open[at]);
+    const at = closed < 0 ? parts.length - 1 : closed;
+    after.set(at, [...(after.get(at) ?? []), figureMarkdown(figure, i + 1, labelsOf, words)]);
+  });
+  return parts
+    .map((part, i) => [part, ...(after.get(i) ?? [])].join('\n\n'))
+    .join('')
+    .trim();
+};
+
 export const answerDocumentOf = (
   found: FoundAnswer,
   words: AnswerWords,
@@ -167,7 +290,11 @@ export const answerDocumentOf = (
     words.untitled
   ).slice(0, answerTitleMax);
   if (heading && heading[1]?.trim() === chosen) body = body.slice(heading[0].length).trim();
-  return { title: chosen, body, references: referencesOf(found.message) };
+  return {
+    title: chosen,
+    body: withFigures(body, found.message, words),
+    references: referencesOf(found.message),
+  };
 };
 
 export const referenceText = (reference: AnswerReference, words: AnswerWords) =>
@@ -224,9 +351,9 @@ export const inlinesOf = (text: string, style: Omit<Inline, 'text'> = {}): Inlin
 const cellsOf = (line: string) =>
   line
     .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((cell) => cell.trim());
+    .replace(/(?<!\\)\|$/, '')
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.replace(/\\\|/g, '|').trim());
 
 const tableRule = /^\|[\s:|-]+\|$/;
 

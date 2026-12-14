@@ -9,11 +9,11 @@ const plainStartKeys: Record<string, PlainKey> = {
   a2a: 'v3Overview.startA2a',
 };
 
-export const startKeyFor = (channel: string, v3: boolean): PlainKey | undefined =>
-  (v3 ? plainStartKeys[channel] : undefined) ?? startKeys[channel];
+export const startKeyFor = (channel: string): PlainKey | undefined =>
+  plainStartKeys[channel] ?? startKeys[channel];
 
-export const startKeysFor = (channels: readonly string[], v3: boolean) =>
+export const startKeysFor = (channels: readonly string[]) =>
   channelKeys.flatMap((channel) => {
-    const key = channels.includes(channel) ? startKeyFor(channel, v3) : undefined;
+    const key = channels.includes(channel) ? startKeyFor(channel) : undefined;
     return key ? [key] : [];
   });

@@ -2,6 +2,7 @@ import {
   Button,
   Field,
   Label,
+  Paragraph,
   Tabs,
   TabsList,
   TabsPanel,
@@ -85,6 +86,11 @@ export interface LanguageInstructionPanelProps {
   fullPrompt?: boolean;
   textLabel?: string;
   textHelp?: string;
+  /** Keep the text's label for screen readers only, and drop its description. */
+  textLabelHidden?: boolean;
+  rows?: number;
+  /** Draw only the service's own text, without the inherited house style it cannot change. */
+  part?: 'all' | 'text';
 }
 
 export const LanguageInstructionPanel = ({
@@ -98,6 +104,9 @@ export const LanguageInstructionPanel = ({
   fullPrompt: offerFullPrompt = true,
   textLabel,
   textHelp,
+  textLabelHidden = false,
+  rows = 5,
+  part = 'all',
 }: LanguageInstructionPanelProps) => {
   const t = useT();
   const languages = languagesOf(d.spec);
@@ -174,91 +183,98 @@ export const LanguageInstructionPanel = ({
   const fixedStyle = readOnly || houseStyleReadOnly;
   return (
     <div className="stack-sm" data-testid={`language-panel-${l}`}>
-      {answered ? null : (
+      {answered || part === 'text' ? null : (
         <p className="meta">
           {t('languageTabs.notAnswered', { first: t(tabKeys[languages[0] ?? 'nb']) })}
         </p>
       )}
-      <div className="stack-xs">
-        <span className="ds-label">{t('languageTabs.houseStyle')}</span>
-        <span className="meta">{t('languageTabs.houseStyleHelp')}</span>
-        {own !== undefined && houseStyleReadOnly ? (
-          <>
-            <Tag data-size="sm" className="align-start">
-              {t('languageTabs.fromService')}
-            </Tag>
-            <p className="body-md" data-testid={`house-style-${l}`}>
-              {own}
-            </p>
-          </>
-        ) : own === undefined ? (
-          <>
-            {inherited.status === 'loading' ? (
-              <p className="meta">{t('languageTabs.loadingHouseStyle')}</p>
-            ) : inherited.status === 'error' ? (
-              <p className="meta">{t('languageTabs.houseStyleUnavailable')}</p>
-            ) : from?.text ? (
-              <>
-                <Tag data-size="sm" className="align-start">
-                  {t(sourceKeys[from.source] ?? 'languageTabs.fromPlatform')}
-                </Tag>
-                <p className="body-md" data-testid={`house-style-${l}`}>
-                  {from.text}
-                </p>
-              </>
-            ) : (
-              <p className="meta">{t('languageTabs.noHouseStyle')}</p>
-            )}
-            {fixedStyle ? null : (
-              <Button
-                variant="secondary"
-                data-size="sm"
-                className="align-start"
-                onClick={() => patch((cur) => withHouseStyle(cur.spec, l, from?.text ?? ''))}
-              >
-                {t('languageTabs.override')}
-              </Button>
-            )}
-          </>
-        ) : (
-          <Field>
-            <Label htmlFor={`house-style-${l}-own`}>{t('languageTabs.overrideLabel')}</Label>
-            <Textarea
-              id={`house-style-${l}-own`}
-              rows={4}
-              value={own}
-              readOnly={readOnly}
-              onChange={(e) => {
-                const text = e.target.value;
-                patch((cur) => withHouseStyle(cur.spec, l, text));
-              }}
-            />
-            {readOnly ? null : (
-              <Button
-                variant="tertiary"
-                data-size="sm"
-                className="align-start"
-                onClick={() => patch((cur) => withHouseStyle(cur.spec, l, undefined))}
-              >
-                {t('languageTabs.useInherited')}
-              </Button>
-            )}
-          </Field>
-        )}
-      </div>
+      {part === 'text' ? null : (
+        <div className="stack-xs">
+          <span className="ds-label">{t('languageTabs.houseStyle')}</span>
+          <span className="meta">{t('languageTabs.houseStyleHelp')}</span>
+          {own !== undefined && houseStyleReadOnly ? (
+            <>
+              <Tag data-size="sm" className="align-start">
+                {t('languageTabs.fromService')}
+              </Tag>
+              <Paragraph data-testid={`house-style-${l}`}>{own}</Paragraph>
+            </>
+          ) : own === undefined ? (
+            <>
+              {inherited.status === 'loading' ? (
+                <Paragraph className="meta">{t('languageTabs.loadingHouseStyle')}</Paragraph>
+              ) : inherited.status === 'error' ? (
+                <Paragraph className="meta">{t('languageTabs.houseStyleUnavailable')}</Paragraph>
+              ) : from?.text ? (
+                <>
+                  <Tag data-size="sm" className="align-start">
+                    {t(sourceKeys[from.source] ?? 'languageTabs.fromPlatform')}
+                  </Tag>
+                  <Paragraph data-testid={`house-style-${l}`}>{from.text}</Paragraph>
+                </>
+              ) : (
+                <Paragraph className="meta">{t('languageTabs.noHouseStyle')}</Paragraph>
+              )}
+              {fixedStyle ? null : (
+                <Button
+                  variant="secondary"
+                  data-size="sm"
+                  className="align-start"
+                  onClick={() => patch((cur) => withHouseStyle(cur.spec, l, from?.text ?? ''))}
+                >
+                  {t('languageTabs.override')}
+                </Button>
+              )}
+            </>
+          ) : (
+            <Field>
+              <Label htmlFor={`house-style-${l}-own`}>{t('languageTabs.overrideLabel')}</Label>
+              <Textarea
+                id={`house-style-${l}-own`}
+                rows={4}
+                value={own}
+                readOnly={readOnly}
+                onChange={(e) => {
+                  const text = e.target.value;
+                  patch((cur) => withHouseStyle(cur.spec, l, text));
+                }}
+              />
+              {readOnly ? null : (
+                <Button
+                  variant="tertiary"
+                  data-size="sm"
+                  className="align-start"
+                  onClick={() => patch((cur) => withHouseStyle(cur.spec, l, undefined))}
+                >
+                  {t('languageTabs.useInherited')}
+                </Button>
+              )}
+            </Field>
+          )}
+        </div>
+      )}
       {fullPrompt}
       {asText ? (
         <div className="stack-xs">
-          <span className="ds-label">{textLabel ?? t('languageTabs.serviceText')}</span>
+          <span className={textLabelHidden ? 'visually-hidden' : 'ds-label'}>
+            {textLabel ?? t('languageTabs.serviceText')}
+          </span>
           <p className="body-md">{serviceTexts[l] ?? ''}</p>
         </div>
       ) : (
         <Field>
-          <Label htmlFor={`service-text-${l}`}>{textLabel ?? t('languageTabs.serviceText')}</Label>
-          <Field.Description>{textHelp ?? t('languageTabs.serviceTextHelp')}</Field.Description>
+          <Label
+            htmlFor={`service-text-${l}`}
+            className={textLabelHidden ? 'visually-hidden' : undefined}
+          >
+            {textLabel ?? t('languageTabs.serviceText')}
+          </Label>
+          {textLabelHidden ? null : (
+            <Field.Description>{textHelp ?? t('languageTabs.serviceTextHelp')}</Field.Description>
+          )}
           <Textarea
             id={`service-text-${l}`}
-            rows={5}
+            rows={rows}
             value={serviceTexts[l] ?? ''}
             readOnly={readOnly}
             onChange={(e) => {

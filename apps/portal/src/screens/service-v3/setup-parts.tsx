@@ -1,9 +1,8 @@
 import { Button, Card, Details, Paragraph } from '@digdir/designsystemet-react';
-import { ChatIcon, ChevronRightIcon } from '@navikt/aksel-icons';
+import { ChatIcon } from '@navikt/aksel-icons';
 import { createContext, useContext, useId, type ReactNode } from 'react';
 import { Icon, type IconComponent } from '../../components/Icon';
 import type { ServiceDefinition, SpecPatch } from '../../data/service-definition';
-import { useFlag } from '../../flags';
 import { useT } from '../../i18n';
 import { useServiceV3 } from './context';
 import { V3Section } from './layout';
@@ -74,15 +73,6 @@ const Notice = ({ notice }: { notice: SetupNotice }) => {
     </p>
   );
 };
-
-export const AdvancedLink = ({ href, label }: { href: string; label: string }) => (
-  <Button asChild variant="tertiary" data-size="sm" className="v3-setup-advanced">
-    <a href={href}>
-      {label}
-      <Icon icon={ChevronRightIcon} size={16} />
-    </a>
-  </Button>
-);
 
 interface OpenRow {
   open: string | undefined;
@@ -298,6 +288,7 @@ export const SettingCard = ({
   detailsLink,
   action,
   editor,
+  io,
 }: {
   icon: IconComponent;
   title: ReactNode;
@@ -309,10 +300,10 @@ export const SettingCard = ({
   detailsLink?: ReactNode;
   action?: ReactNode;
   editor?: ReactNode;
+  io?: ReactNode;
 }) => {
   const t = useT();
   const { readOnly } = useServiceV3();
-  const actionBelow = useFlag('serviceV4');
   return (
     <Card data-color="neutral" className="v3-setup-card">
       <div className="v3-setting">
@@ -332,14 +323,10 @@ export const SettingCard = ({
               </span>
             ) : null}
           </div>
-          {action && !readOnly && !actionBelow ? (
-            <span className="v3-setting-action">{action}</span>
-          ) : null}
         </div>
+        {io ? <div className="v3-setting-editor">{io}</div> : null}
         {editor && !readOnly ? <div className="v3-setting-editor">{editor}</div> : null}
-        {action && !readOnly && actionBelow ? (
-          <div className="v3-setting-foot">{action}</div>
-        ) : null}
+        {action && !readOnly ? <div className="v3-setting-foot">{action}</div> : null}
         {summary?.rows.length || details.length ? (
           <Details data-size="sm" className="v3-setting-details">
             <Details.Summary>

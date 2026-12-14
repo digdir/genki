@@ -13,7 +13,7 @@ import { startEditions } from './compare-store';
 import { gateName, judgeGate } from './quality-gates';
 
 const v3On = {
-  features: { flags: { tenant: { serviceV3: true as const } }, quality: { example: true } },
+  features: { flags: { tenant: {} }, quality: { example: true } },
 };
 
 const json = (body: unknown) =>
@@ -80,7 +80,7 @@ describe('Kvalitet on the v3 service page', () => {
     await renderLive('#/services/motereferat/quality', v3On);
     await screen.findByText('Ingen testspørsmål ennå.', undefined, { timeout: 12000 });
     fireEvent.click(screen.getByRole('button', { name: 'Lagre et spørsmål fra Prøv' }));
-    const rail = await screen.findByRole('complementary', { name: 'Prøv og Spør' });
+    const rail = await screen.findByRole('complementary', { name: 'Assistent' });
     expect(within(rail).getByRole('tab', { name: 'Prøv tjenesten', selected: true })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Spørsmål for spørsmål' })).toBeNull();
   });

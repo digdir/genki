@@ -100,6 +100,62 @@ describe('tool results as sources', () => {
     expect(out.meta?.citations).toEqual([{ index: 1, chunkId: toolId(1) }]);
   });
 
+  it('an empty reply after a tool is rewritten from the tool result, so the answer can still cite it', async () => {
+    let finalSaw: string[] = [];
+    const out = await run({
+      registry: registry(),
+      tools: ['register@1'],
+      config: { ...baseConfig, tools: ['rag@1', 'register@1'] },
+      scripts: {
+        primary: {
+          loop: [() => result('', [call('register', { unit: 'Digdir' })]), () => result('')],
+          final: (request) => {
+            finalSaw = rawToolMessages(request);
+            return result('Digdir ligger under Digitaliseringsdepartementet [T1].');
+          },
+        },
+      },
+    });
+
+    expect(finalSaw[0]).toContain('Digdir ligger under Digitaliseringsdepartementet.');
+    expect(finalSaw[0]).toContain(toolCiteNote(1));
+    expect(out.notices).toContainEqual(expect.objectContaining({ stage: 'recovered-empty' }));
+    expect(out.text).toBe('Digdir ligger under Digitaliseringsdepartementet [1].');
+    expect(out.meta?.citations).toEqual([{ index: 1, chunkId: toolId(1) }]);
+  });
+
+  it('an empty reply after a tool with nothing citable is written again from the first messages', async () => {
+    let finalSaw: string[] | undefined;
+    const echo = new ToolRegistry().register({
+      name: 'register',
+      version: '1',
+      description: 'Units',
+      input: z.object({ unit: z.string() }),
+      run: async ({ unit }) => ({
+        parts: [
+          { mime: 'text/plain', body: { kind: 'text', text: unit }, meta: { untrusted: true } },
+        ],
+      }),
+    });
+    const out = await run({
+      registry: echo,
+      tools: ['register@1'],
+      config: { ...baseConfig, tools: ['rag@1', 'register@1'] },
+      scripts: {
+        primary: {
+          loop: [() => result('', [call('register', { unit: 'Digdir' })]), () => result('')],
+          final: (request) => {
+            finalSaw = rawToolMessages(request);
+            return result('Beste svar.');
+          },
+        },
+      },
+    });
+
+    expect(out.notices).toContainEqual(expect.objectContaining({ stage: 'recovered-empty' }));
+    expect(finalSaw).toEqual([]);
+  });
+
   it('an uncited answer after a tool carries no tool source', async () => {
     const out = await askTool('Digdir ligger under Digitaliseringsdepartementet.');
 

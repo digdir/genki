@@ -15,7 +15,7 @@ import { useT } from '../../i18n';
 import { toDefinition } from '../stepflows/model';
 import { withPromptFiles } from '../services/SetupTab';
 import { useServiceV3 } from './context';
-import { recipesHref } from '../catalogue/entries';
+import { entryHref } from '../catalogue/entries';
 import { useFlow } from './step-composer';
 import { agentStepFor, citesSources, freeId, recipeDefinition, shownElsewhere } from './step-flow';
 
@@ -26,7 +26,7 @@ export interface RecipeSource {
   settings?: unknown;
 }
 
-type Outcome = { name: string } | { error: string };
+type Outcome = { name: string; id: string } | { error: string };
 
 const openEvent = 'genki:save-recipe';
 
@@ -104,7 +104,7 @@ const RecipeSaveForm = ({ onClose }: { onClose: () => void }) => {
         false,
         0,
       );
-      setOutcome({ name: name.trim() });
+      setOutcome({ name: name.trim(), id });
     } catch (error) {
       setOutcome({ error: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -132,7 +132,9 @@ const RecipeSaveForm = ({ onClose }: { onClose: () => void }) => {
         <>
           <Alert data-color="success" data-size="sm">
             {t('v3Advanced.recipeSaved', { name: done.name })}{' '}
-            <Link href={recipesHref()}>{t('v3Advanced.recipeFind')}</Link>
+            <Link href={entryHref({ kind: 'recipe', id: done.id })}>
+              {t('v3Advanced.recipeFind')}
+            </Link>
           </Alert>
           <Button variant="secondary" className="align-start" onClick={onClose}>
             {t('v3Advanced.recipeClose')}

@@ -173,7 +173,9 @@ const phasesOf = (steps: TimelineStep[], t: T) => {
   >((groups, step, i) => {
     const last = groups.at(-1);
     const phase =
-      step.iteration !== undefined ? t('v3Try.round', { n: step.iteration }) : (step.phase ?? '');
+      step.iteration !== undefined
+        ? t('v3Try.round', { n: step.iteration + 1 })
+        : (step.phase ?? '');
     if (last && last.phase === phase) last.steps.push([step, numbers[i]]);
     else
       groups.push({

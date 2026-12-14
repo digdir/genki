@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import {
   isModelContextNotice,
   type Event,
@@ -48,7 +48,7 @@ export const attributes = (record: Record<string, AttributeValue>): KeyValue[] =
     v === undefined ? [] : [{ key, value: toValue(v) }],
   );
 
-const hex = (input: string) => createHash('sha256').update(input).digest('hex');
+const hex = (input: string) => hasher('content').update(input).digest('hex');
 export const traceIdFor = (rootTask: string) => hex(`trace:${rootTask}`).slice(0, 32);
 export const rootSpanIdFor = (task: string) => hex(`root:${task}`).slice(0, 16);
 const spanIdFor = (task: string, key: string) => hex(`span:${task}:${key}`).slice(0, 16);

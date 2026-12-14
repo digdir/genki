@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hasher } from '@genai/crypto-policy/node';
 import { Worker } from 'node:worker_threads';
 
 export const moduleLimits = {
@@ -33,7 +33,7 @@ export class ModuleError extends Error {
   }
 }
 
-export const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+export const sha256Of = (bytes: Uint8Array) => hasher('content').update(bytes).digest('hex');
 
 const sectionIds = { memory: 5 } as const;
 

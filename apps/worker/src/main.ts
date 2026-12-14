@@ -196,7 +196,7 @@ import {
 } from './upload-convert.js';
 import { startQueueStats } from './queue-stats.js';
 import { reconcileKnowledgeRuns } from './reconciler.js';
-import { runProgress } from './run-progress.js';
+import { hostProgress, runProgress } from './run-progress.js';
 import { scheduleUsagePolls, usagePollWork, type PolledSource } from './usage-poll.js';
 import { auditEntry, authoritativeDns, scheduleHostnameDns } from './hostname-dns.js';
 import { createWorker, ownTenantOnly, triggerLock } from './worker.js';
@@ -374,7 +374,7 @@ const polledSources: PolledSource[] =
 if (gatewayUsage.config && !db) log('gateway usage is off: it needs a database');
 const work = [
   ...platformWork,
-  // PDF and Word files sent with a question, read next to their upload (ADR 0077).
+  // PDF, Word and HTML files sent with a question, read next to their upload (ADR 0077).
   uploadConvertWork({
     blobs: new FileSystemBlobStore(blobDir),
     ...(uploadDocling ? { docling: uploadDocling } : {}),
@@ -457,6 +457,8 @@ interface SwitchSpec {
   generation: string;
   embedding?: DatasetConfig['embedding'];
   options?: Record<string, unknown>;
+  /** A rebuild's chunking, which its runs fill the new generation with (issue 1237). */
+  chunking?: unknown;
   /** A copy's naming and named documents, decided at its start (#366). */
   copy?: { ids?: CopyIds; documents?: string[] };
 }
@@ -550,6 +552,8 @@ const knowledgeRunRecords = db
     )
   : undefined;
 const knowledgeProgress = runProgress(log);
+/** Each site's requests, waits and refusals, once a minute (issue 1376). */
+const hostRequestsProgress = hostProgress(hostRequests, log);
 // Converters' native output, in the Blob container CONVERSIONS_BLOB_URL names, or a folder locally (ADR 0042).
 const nativeOutputs = knowledgeWriter
   ? (
@@ -621,6 +625,10 @@ const knowledgeHandlers =
         switchDataset: async (run, signal) => {
           const spec = await switchOfRun(run);
           return spec && spec.dataset === run.dataset ? switchedDataset(spec, signal) : undefined;
+        },
+        switchChunking: async (run) => {
+          const spec = await switchOfRun(run);
+          return spec && spec.dataset === run.dataset ? spec.chunking : undefined;
         },
         generationExists: async (generation: string) =>
           Boolean(
@@ -732,7 +740,7 @@ const keptWork =
         keptReadWork({
           store: db.keptDocuments,
           blobs: uploadBlobs,
-          read: (bytes, deadline, signal, onOutput) =>
+          read: (file, deadline, signal, onOutput) =>
             readUpload(
               {
                 blobs: uploadBlobs,
@@ -742,7 +750,7 @@ const keptWork =
                 concurrency: 1,
                 log,
               },
-              bytes,
+              file,
               deadline,
               signal,
               Date.now,
@@ -1475,6 +1483,7 @@ const stop = () => {
   shutdown.abort();
   queueStats?.stop();
   knowledgeProgress.stop();
+  hostRequestsProgress.stop();
   retention?.stop();
   exchangeRate?.stop();
   stateRegister?.stop();

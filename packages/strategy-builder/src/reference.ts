@@ -124,9 +124,6 @@ export const referenceFor = (
     '- Si aldri hvor en modell kjører, hva den koster eller hva et datasett inneholder uten at det står i katalogen eller i fakta om utkastet. Står det ikke der, si at du ikke vet.',
     '- Skriv aldri at du har laget et forslag før plattformen har svart at det er godkjent. Er det avvist, si det.',
     '- Husk det brukeren har svart tidligere i samtalen. Ikke spør om det samme igjen, og ikke gå imot et svar brukeren har gitt.',
-    ...(facts.length > 0
-      ? ['', 'Fakta om utkastet fra registeret:', ...facts.map((f) => `- ${f}`)]
-      : []),
     '',
     `Skjema for hele utkastet (JSON Schema): ${JSON.stringify(jsonSchema(target === 'skill' ? skillDefinition : target === 'stepflow' ? stepFlowDefinition : serviceDefinition))}`,
     ...(target === 'stepflow'
@@ -155,5 +152,8 @@ export const referenceFor = (
     '',
     'Katalog over det virksomheten kan bruke:',
     untrusted('catalogue', catalogueOf(context)),
+    ...(facts.length > 0
+      ? ['', 'Fakta om utkastet fra registeret:', ...facts.map((f) => `- ${f}`)]
+      : []),
   ].join('\n');
 };

@@ -11,6 +11,7 @@ export const v3Ask = defineNamespace({
   discard: 'Forkast',
   applied: 'Brukt i testutgaven',
   discarded: 'Forkastet',
+  undo: 'Angre',
   tryQuestions: 'Prøv forslaget',
   sameAsBefore: 'Samme svar som før',
   withoutProposal: 'Svar uten forslaget',

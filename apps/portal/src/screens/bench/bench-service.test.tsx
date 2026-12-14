@@ -15,7 +15,7 @@ const setup = async (hash: string) => {
   const writes: Write[] = [];
   await renderLive(
     hash,
-    { features: { flags: { tenant: { serviceV4: true as const } }, playground: { runs } } },
+    { features: { flags: { tenant: {} }, playground: { runs } } },
     (url, method, init) => {
       const path = new URL(url, 'http://x').pathname;
       const opensDraft = url.includes('/draft?rebase=clean');

@@ -46,6 +46,7 @@ export const threadsLook = {
       default: 'color.neutral.surface-default',
     },
     '--genai-threads-new-font-size': { type: 'fontSize', default: 'font-size.3' },
+    '--genai-threads-new-icon-size': { type: 'size', default: 'size.5' },
     '--genai-threads-new-size': { type: 'size', default: 'size.11' },
     '--genai-threads-no-matches-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-threads-no-matches-gap': { type: 'size', default: 'size.2' },

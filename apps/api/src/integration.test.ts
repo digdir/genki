@@ -1025,6 +1025,154 @@ describe('the integrated platform', () => {
     expect(better.ok).toBe(true);
   });
 
+  it('a KA change that holds back more answers than the version in use is refused at publish', async () => {
+    const { platform, app, state } = await boot();
+    const ka = yaml('techniques/ka-agent.yaml') as {
+      spec: { technique: { testSets: string[]; gates: string[] } };
+    };
+    const simple = yaml('techniques/simple-answer.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: { technique: Record<string, unknown> };
+    };
+    const technique = {
+      ...simple,
+      metadata: { ...simple.metadata, id: 'ka-like', name: 'KA-lik' },
+      spec: {
+        ...simple.spec,
+        technique: {
+          ...simple.spec.technique,
+          purpose: 'write',
+          testSets: ['mini-ka'],
+          gates: ka.spec.technique.gates,
+        },
+      },
+    };
+    expect((await platform.definitions.publish(technique, 'test', 'test')).ok).toBe(true);
+    const bound = (instructions?: string) =>
+      singleCall('ka-gated', {
+        strategy: {
+          id: 'step-flow',
+          version: 1,
+          config: {
+            flow: 'ka-like@1',
+            ...(instructions ? { serviceInstructions: instructions } : {}),
+          },
+        },
+        evaluation: { testSets: [], gates: [], fromTechnique: true },
+      });
+    expect((await platform.definitions.publish(bound(), 'test', 'test')).ok).toBe(true);
+    await platform.evalStores.testSets.put({
+      apiVersion: 'genai/v1',
+      kind: 'TestSet',
+      metadata: { tenant, id: 'mini-ka', name: 'Mini KA', version: 1 },
+      spec: {
+        service: 'ka-gated',
+        cases: ['status', 'abonnement'].map((input, i) => ({
+          id: `k${i}`,
+          split: 'validation',
+          input,
+          grounding: 'answer-only',
+          expected: { referenceAnswer: 'Den er publisert.' },
+        })),
+      },
+    } as Parameters<typeof platform.evalStores.testSets.put>[0]);
+    const evaluate = async (service: string, subject: string) => {
+      const started = await app.request(`/tenants/${tenant}/eval-runs`, {
+        method: 'POST',
+        headers: as('kari'),
+        body: JSON.stringify({
+          capability: `${tenant}/${service}/default`,
+          testSet: { id: 'mini-ka' },
+          evaluators: ['contract'],
+          provenance: { commit: 'test', data: 'test' },
+          service,
+          subject,
+        }),
+      });
+      const { task } = (await started.json()) as { task: string };
+      for (let i = 0; i < 200; i += 1) {
+        const status = (await (
+          await app.request(`/eval-tasks/${task}`, { headers: as('kari') })
+        ).json()) as { state: string };
+        if (status.state !== 'running') return status.state;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error('eval did not finish');
+    };
+
+    const current = await platform.definitions.get('Service', tenant, 'ka-gated');
+    state.answer = 'Den er publisert.';
+    expect(await evaluate('ka-gated', definitionSubject(current?.definition.spec))).toBe(
+      'completed',
+    );
+    const unevaluated = await platform.definitions.publish(bound('Svar strengt.'), 'test', 'test');
+    const candidate =
+      /subject (spec:[0-9a-f]+)/.exec(
+        unevaluated.ok ? '' : (unevaluated.errors[0]?.message ?? ''),
+      )?.[1] ?? '';
+    state.answer = 'Kildene i Kudos dekker ikke dette.';
+    await evaluate('ka-gated', candidate);
+    const heldBack = await platform.definitions.publish(bound('Svar strengt.'), 'test', 'test');
+    state.answer = 'Den er publisert.';
+    await evaluate('ka-gated', candidate);
+    const answered = await platform.definitions.publish(bound('Svar strengt.'), 'test', 'test');
+
+    expect(candidate).toMatch(/^spec:/);
+    expect(heldBack).toMatchObject({ ok: false, errors: [{ path: 'spec.evaluation' }] });
+    expect(heldBack.ok ? '' : heldBack.errors[0]?.message).toContain('answer-rate-no-decrease');
+    expect(answered.ok).toBe(true);
+  });
+
+  it("a service on a technique is not gated by the technique's test sets unless it opts in", async () => {
+    const { platform } = await boot();
+    const simple = yaml('techniques/simple-answer.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: { technique: Record<string, unknown> };
+    };
+    await platform.definitions.publish(
+      {
+        ...simple,
+        metadata: { ...simple.metadata, id: 'gated-technique', name: 'Med krav' },
+        spec: {
+          ...simple.spec,
+          technique: {
+            ...simple.spec.technique,
+            testSets: ['finnes-ikke'],
+            gates: ['answer-rate-no-decrease'],
+          },
+        },
+      },
+      'test',
+      'test',
+    );
+    const bound = (evaluation?: Record<string, unknown>) =>
+      singleCall('arver', {
+        strategy: { id: 'step-flow', version: 1, config: { flow: 'gated-technique@1' } },
+        ...(evaluation ? { evaluation } : {}),
+      });
+    expect((await platform.definitions.publish(bound(), 'test', 'test')).ok).toBe(true);
+
+    expect(await platform.definitions.publish(bound(), 'test', 'test')).toMatchObject({ ok: true });
+    expect(
+      await platform.definitions.publish(
+        bound({ testSets: [], gates: [], fromTechnique: true }),
+        'test',
+        'test',
+      ),
+    ).toMatchObject({ ok: false, errors: [{ path: 'spec.evaluation' }] });
+    expect(
+      await platform.definitions.publish(
+        bound({
+          testSets: ['finnes-ikke'],
+          gates: ['claim-support-no-decrease'],
+          fromTechnique: true,
+        }),
+        'test',
+        'test',
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
   it('needs a quality run for a channel change when the answers in use never passed today’s gates', async () => {
     const { platform } = await boot();
     const gated = await gatedService(platform, 'kanal-uten-maling');

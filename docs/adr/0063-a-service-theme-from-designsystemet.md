@@ -1,6 +1,6 @@
 # 0063 A service's theme comes from Designsystemet
 
-Status: accepted, 2026-12-06 (built with the organisation layer and its Testutgave and I bruk with «Ta i bruk» and «Gå tilbake», inheritance, the assistant shell's sizes and the «Tema» screen, 2026-11-29; built from genki's own template without the CLI package at runtime, 2026-11-30; Christmas decorations on a service's own layer, 2026-12-04). Proposed 2026-11-19
+Status: accepted, 2026-12-06 (built: the organisation layer and its Testutgave and I bruk with «Ta i bruk» and «Gå tilbake», inheritance, the assistant shell's sizes and the «Tema» screen, 2026-11-29; built from genki's own template without the CLI package at runtime, 2026-11-30; Christmas decorations on a service's own layer, 2026-12-04). Proposed 2026-11-19
 
 Left: logos and images; fonts other than Inter; more than one theme per service or organisation; colours set by hand per token (the config's `overrides`); themes for the portal and console; and a recheck of every service's own layer when the organisation layer changes. Each needs its own change.
 

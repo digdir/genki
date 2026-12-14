@@ -343,6 +343,33 @@ describe('one dataset in the console', () => {
     ).toBe('tilskudd');
   });
 
+  it("an operator changes a dataset's name and description on the settings tab", async () => {
+    at(`/datasets?id=${encoded}&tab=settings`);
+    const { api, calls } = platform(
+      platformRoutes({ [`PUT /operator/catalog/dataset/${encoded}`]: () => [200, kudos] }),
+    );
+    render(<Datasets api={api} />);
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Navn' }), {
+      target: { value: 'Kudos-arkivet' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Beskrivelse' }), {
+      target: { value: 'Årsrapporter fra staten' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: /Begrunnelse/ }), {
+      target: { value: 'Klarere tekst for eierne' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre ny utgave' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+        ...kudos.spec,
+        name: 'Kudos-arkivet',
+        description: 'Årsrapporter fra staten',
+      }),
+    );
+  });
+
   it('returns to the list after a dataset is deleted', async () => {
     at(`/datasets?id=${encoded}&tab=settings`);
     let deleted = false;

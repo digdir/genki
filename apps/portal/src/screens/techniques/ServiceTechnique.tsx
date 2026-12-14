@@ -1,5 +1,6 @@
 import { Button, Card, Heading } from '@digdir/designsystemet-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { keepOwnInstructions } from '../../data/service-languages';
 import { useFlag } from '../../flags';
 import { BindingOverrides } from './BindingOverrides';
 import { useServiceV3 } from '../service-v3/context';
@@ -14,7 +15,8 @@ import {
   type Output,
   type Technique,
 } from './store';
-import { TechniqueChooser, TriggerOutput } from './TechniqueChooser';
+import { TechniqueChooser } from './TechniqueChooser';
+import { IoChips, useOutputWord } from '../service-v3/setup-io';
 import { TechniqueEditor } from './TechniqueEditor';
 import { useTx } from './text';
 import './techniques.css';
@@ -54,25 +56,34 @@ const useBindTechnique = () => {
           )
         : picked;
     if (!own) throw new Error(`no technique ${picked.id}`);
-    patch({ strategy: bindingOf(own, own.presets.some((p) => p.id === preset) ? preset : '') });
+    const binding = bindingOf(own, own.presets.some((p) => p.id === preset) ? preset : '');
+    patch((cur) => ({ strategy: keepOwnInstructions(cur.spec, binding) }));
   };
 };
 
-export const TechniqueBindAction = () => {
+/** «Bytt teknikk» opening the chooser on the page, or `fallback` where it cannot bind. */
+export const TechniqueBindAction = ({
+  fallback = null,
+  inline = false,
+}: {
+  fallback?: ReactNode;
+  inline?: boolean;
+} = {}) => {
   const on = useFlag('techniques');
   const { t } = useTx();
   const { id, readOnly, tenantName } = useServiceV3();
   const { store, technique } = useServiceTechnique();
   const bind = useBindTechnique();
   const [choosing, setChoosing] = useState(false);
-  if (!on || readOnly || store.prototype || technique) return null;
+  if (!on || readOnly || store.prototype || technique) return <>{fallback}</>;
+  const button = (
+    <Button variant="secondary" data-size="sm" onClick={() => setChoosing(true)}>
+      {t('tech.switch')}
+    </Button>
+  );
   return (
     <>
-      <div className="tq-actions">
-        <Button variant="secondary" data-size="sm" onClick={() => setChoosing(true)}>
-          {t('tech.switch')}
-        </Button>
-      </div>
+      {inline ? button : <div className="tq-actions">{button}</div>}
       {choosing ? (
         <TechniqueChooser
           mode="switch"
@@ -94,18 +105,13 @@ const sayKey: Record<Output, 'tech.sayAnswer'> = {
   system: 'tech.saySystem' as 'tech.sayAnswer',
 };
 
-export const useHowTitle = () => {
-  const { t } = useTx();
-  const { technique } = useServiceTechnique();
-  return technique?.trigger === 'question' ? t('tech.howAnswers') : t('tech.howWorks');
-};
-
 export const TechniqueHowCard = () => {
   const x = useTx();
   const { t, d } = x;
-  const { id, readOnly, tenantName } = useServiceV3();
+  const { id, readOnly, tenantName, definition } = useServiceV3();
   const { store, technique, preset } = useServiceTechnique();
   const bind = useBindTechnique();
+  const outputWord = useOutputWord();
   const [switching, setSwitching] = useState(false);
   if (!technique) return null;
   const total = totalOf(technique.steps, preset?.id ?? '', (y) => techniqueById(store, y));
@@ -116,7 +122,10 @@ export const TechniqueHowCard = () => {
           {t(sayKey[technique.output])} <strong>{d(technique.name)}</strong>
           {preset && technique.presets.length > 1 ? `, ${d(preset.name).toLowerCase()}` : ''}.
         </p>
-        <TriggerOutput t={technique} x={x} />
+        <IoChips
+          input={t(`tech.trigger_${technique.trigger}`)}
+          output={outputWord(definition.spec)}
+        />
         <span className="tq-muted">
           {t(technique.owner === 'digdir' ? 'tech.serviceDigdir' : 'tech.serviceOwn', {
             version: technique.version,

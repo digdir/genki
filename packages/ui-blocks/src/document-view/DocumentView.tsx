@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useT } from './i18n.js';
 import { PdfView } from './PdfView.js';
+import { ToolResultView } from './ToolResultView.js';
 import { Markdown } from '../markdown/Markdown.js';
 import { excerptMarkdown, headingText } from '../sources/excerptMarkdown.js';
 import {
@@ -23,6 +24,7 @@ import {
 import {
   DocumentLink,
   ExcerptTitle,
+  isToolResult,
   PageLink,
   prefersStill,
   reachesElement,
@@ -373,6 +375,14 @@ export const DocumentView = ({
     );
 
   const documentTitle = source.title.trim() || t('sources.untitled');
+  // A tool's source is no document: its lines say what it is (#758).
+  const isLookup = source.kind === 'lookup';
+  const toolResult = isToolResult(source);
+  const scope = isLookup
+    ? t('documentView.scopeLookup', { count: passages.length })
+    : toolResult
+      ? t('documentView.scopeTool', { count: passages.length })
+      : undefined;
   const ordered = passages.every((p) => p.position !== undefined);
   const backTo: BackTo | undefined =
     onShowUse || citationHref
@@ -395,10 +405,13 @@ export const DocumentView = ({
   // To a cited excerpt in any of the answer's documents; another document is said aloud too.
   const jump = ({ source: to, excerpt }: Jump) => {
     setJumped({ under: target, to: { chunkId: excerpt.chunkId, documentId: to.documentId } });
+    const title = to.title.trim() || t('sources.untitled');
     setSaid(
       to === source
         ? ''
-        : t('documentView.opened', { title: to.title.trim() || t('sources.untitled') }),
+        : to.kind === 'lookup' || isToolResult(to)
+          ? t('documentView.openedSource', { title })
+          : t('documentView.opened', { title }),
     );
   };
 
@@ -466,13 +479,18 @@ export const DocumentView = ({
                 </Paragraph>
               ) : null}
               <Paragraph data-size="xs" className="uib-document-view-scope">
-                {ordered
-                  ? t('documentView.scope', { count: passages.length })
-                  : t('documentView.scopeUnordered', { count: passages.length })}
+                {scope ??
+                  (ordered
+                    ? t('documentView.scope', { count: passages.length })
+                    : t('documentView.scopeUnordered', { count: passages.length }))}
               </Paragraph>
               {disclaimer ? (
                 <Paragraph data-size="xs" className="uib-document-view-disclaimer">
-                  {t('documentView.disclaimer')}
+                  {isLookup
+                    ? t('documentView.disclaimerLookup')
+                    : toolResult
+                      ? t('documentView.disclaimerTool')
+                      : t('documentView.disclaimer')}
                 </Paragraph>
               ) : null}
               {/* One chip per cited excerpt, each a jump to it; the rest is reached by scrolling. */}
@@ -497,11 +515,20 @@ export const DocumentView = ({
                       const lead = runStarts
                         ? elsewhere
                           ? t('documentView.jumpsIn', { title })
-                          : t('documentView.jumpsHere')
+                          : isLookup
+                            ? t('documentView.jumpsHereLookup')
+                            : toolResult
+                              ? t('documentView.jumpsHereTool')
+                              : t('documentView.jumpsHere')
                         : undefined;
                       // Starts with what the chip shows, then the page and any other document.
                       const name = [
-                        t('sources.excerptNumber', { n }),
+                        t(
+                          item.source.kind === 'lookup'
+                            ? 'sources.lookupNumber'
+                            : 'sources.excerptNumber',
+                          { n },
+                        ),
                         page === undefined ? undefined : pageText(page, excerpt.pageEnd),
                         elsewhere ? t('documentView.jumpIn', { title }) : undefined,
                       ]
@@ -548,7 +575,12 @@ export const DocumentView = ({
                   const path = headingText(excerpt.heading);
                   const section = sectionOf(path);
                   const page = excerpt.page;
-                  const text = excerpt.textUnavailable ? '' : excerptMarkdown(excerpt.text);
+                  // A lookup's Markdown is the tool's own; what another tool returned is drawn as fields.
+                  const text = excerpt.textUnavailable
+                    ? ''
+                    : isLookup || toolResult
+                      ? excerpt.text
+                      : excerptMarkdown(excerpt.text);
                   const fetching = !excerpt.textUnavailable && excerpt.textLoading && !text;
                   const pageLink =
                     excerpt.url &&
@@ -588,6 +620,7 @@ export const DocumentView = ({
                           n={n}
                           section={section}
                           uses={uses}
+                          lookup={isLookup}
                           back={
                             backTo && {
                               ...backTo,
@@ -617,10 +650,18 @@ export const DocumentView = ({
                           <Paragraph data-size="sm" className="uib-document-view-unavailable">
                             {t('sources.excerptLoading')}
                           </Paragraph>
+                        ) : text && toolResult ? (
+                          <ToolResultView text={text} />
                         ) : text ? (
                           <Markdown
                             text={text}
                             links={false}
+                            {...(isLookup
+                              ? {
+                                  tableName: () =>
+                                    t('sources.lookupTable', { title: documentTitle }),
+                                }
+                              : {})}
                             className="uib-markdown uib-document-view-quote"
                           />
                         ) : (
@@ -632,7 +673,7 @@ export const DocumentView = ({
                           <PageLink
                             href={pageLink}
                             page={page}
-                            name={excerptName(n, section)}
+                            name={excerptName(n, section, isLookup)}
                             title={documentTitle}
                             corpus={corpus}
                             className="uib-document-view-link"
@@ -648,7 +689,11 @@ export const DocumentView = ({
           {onAsk ? (
             <form className="uib-document-view-ask" onSubmit={ask}>
               <Textfield
-                label={t('documentView.askLabel')}
+                label={
+                  isLookup || toolResult
+                    ? t('documentView.askLabelSource')
+                    : t('documentView.askLabel')
+                }
                 description={t('documentView.askHint')}
                 value={question}
                 onChange={(event) =>
