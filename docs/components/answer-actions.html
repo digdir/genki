@@ -416,6 +416,14 @@
                 The reasons are sent in bokmål whatever language the person reads, as genki stores
                 them, so the service reads them the same way.
               </li>
+              <li>
+                Designsystemet's tooltip closes only when focus or the pointer moves to another
+                element in its own page. A thumb's tooltip stayed open when focus left the window,
+                in the portal's «Prøv» frame and when the person switches window or tab, and after
+                «Vis større» it floated away from its button. The blocks' <code>Tooltip</code>
+                closes it when its window loses focus or the pointer leaves the page; dialogs and
+                menus stay open.
+              </li>
             </ul>
           </div>
           <div class="wide">

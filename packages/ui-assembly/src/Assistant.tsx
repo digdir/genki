@@ -3,15 +3,7 @@
 // kunnskapsassistenten, as the UI blocks preview draws it; what the preview never drew follows
 // the design's board 3: Filter in the main column as a strip with «Endre», Chat or Fremgangsmåte
 // in the secondary panel, Dokumentvisning in either, and the secondary panel's tool rule.
-import {
-  Alert,
-  Button,
-  Details,
-  Heading,
-  Paragraph,
-  SkipLink,
-  Tooltip,
-} from '@digdir/designsystemet-react';
+import { Alert, Button, Details, Heading, Paragraph, SkipLink } from '@digdir/designsystemet-react';
 import {
   AnswerActions,
   Approach,
@@ -43,6 +35,7 @@ import {
   Sources,
   Suggestions,
   Threads,
+  Tooltip,
   Welcome,
   answerCopy,
   experimentsOn,
