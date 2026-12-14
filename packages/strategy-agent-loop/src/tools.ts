@@ -1,3 +1,4 @@
+import type { ModelContextItem } from '@genai/contracts';
 import { normaliseCitationMarkers, untrustedData } from '@genai/port-model';
 import { z } from 'zod';
 import {
@@ -12,6 +13,7 @@ import {
   parseCitations,
   sourcesFirst,
   stripSourceLists,
+  textAsSent,
   validateCitations,
 } from './citations.js';
 import { inferQueryIntent, plannedQueryBatch } from './intent.js';
@@ -197,6 +199,8 @@ const searchWarning = (failed: SearchFailure[], hits = true): string =>
 export interface ToolOutcome {
   content: string;
   generated?: string;
+  /** The excerpts the answer call got, by type and as sent, for the `model-context` notice. */
+  context?: ModelContextItem[];
   retrieved?: RetrievalHit[];
   search?: SearchMade;
   read?: { chunks: RetrievalHit[]; auto?: boolean; request?: ReadRequest };
@@ -1221,8 +1225,35 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
       : validation;
   workspace.sourceOrder = ordered;
   for (const d of docs) if (!workspace.chunks.has(d.chunkId)) workspace.chunks.set(d.chunkId, d);
-  return { content: text, generated: text };
+  return {
+    content: text,
+    generated: text,
+    context: modelContextOf(ordered, env.citeBy === 'excerpt' ? 'excerpt' : 'document'),
+  };
 };
+
+/** The excerpts the answer call got, typed by origin and with their text as sent. */
+export const modelContextOf = (ordered: Chunk[], citeBy: CiteBy): ModelContextItem[] =>
+  ordered.map((c) => {
+    const text = textAsSent(c, citeBy);
+    const type: ModelContextItem['type'] =
+      c.own === 'conversation'
+        ? 'conversation-document'
+        : c.own === 'kept'
+          ? c.keptIn === 'project'
+            ? 'project-document'
+            : 'own-document'
+          : 'dataset';
+    return {
+      type,
+      ...(type === 'dataset' && c.dataset !== undefined ? { dataset: c.dataset } : {}),
+      ...(c.document === undefined ? {} : { document: c.document }),
+      chunk: c.chunkId,
+      ...(c.page === undefined ? {} : { page: c.page }),
+      chars: text.length,
+      text,
+    };
+  });
 
 const inspect = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> => {
   const args = inspectArgs.safeParse(raw ?? {});
