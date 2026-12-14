@@ -1439,6 +1439,46 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     expect(heading).toBeTruthy();
   });
 
+  it.each([
+    [
+      120,
+      'Hvilke erfaringer har statlige virksomheter gjort med å innføre digitale selvbetjeningsløsninger for innbyggere, og hvo…',
+    ],
+    [60, 'Hvilke erfaringer har statlige virksomheter gjort med å inn…'],
+  ])(
+    'titles a thread named by its question cut at %i with «…» with the question’s first sentence, cut on a word at 80',
+    async (_, title) => {
+      const question =
+        'Hvilke erfaringer har statlige virksomheter gjort med å innføre digitale selvbetjeningsløsninger for innbyggere, og hvordan måler de nytten når de bruker kunstig intelligens i saksbehandlingen?';
+      const { api } = fakeApi();
+      api.loadThreads = vi.fn(async () => [
+        { id: 't-long', title, updatedAt: Date.now(), service: 'ka' },
+      ]);
+      const stored = await api.loadThread('t-old');
+      api.loadThread = vi.fn(async () => ({
+        ...stored,
+        title,
+        turns: stored.turns.map((turn) => ({ ...turn, question })),
+      }));
+      render(
+        <Assistant
+          api={api}
+          layout={nextLayout}
+          service="ka"
+          tenant="digdir"
+          profile={reader}
+          threadInUrl
+        />,
+      );
+      fireEvent.click(await screen.findByRole('link', { name: title }));
+      const heading = await screen.findByRole('heading', {
+        level: 1,
+        name: 'Hvilke erfaringer har statlige virksomheter gjort med å innføre digitale …',
+      });
+      expect(heading).toBeTruthy();
+    },
+  );
+
   it('leaves a click for a new tab on the rail’s «Ny tråd» to the browser', async () => {
     drawNext();
     fireEvent.click(await screen.findByRole('link', { name: 'En gammel tråd' }));
