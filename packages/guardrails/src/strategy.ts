@@ -3,8 +3,10 @@ import {
   followUpsOf,
   followUpsPart,
   isPlanTurn,
+  modelContextKind,
   textPart,
   type Input,
+  type ModelContextItem,
   type Part,
   type ServiceProvenance,
 } from '@genai/contracts';
@@ -244,11 +246,16 @@ export const guardStrategy = <C>(
       aiDisclosure: info.aiDisclosure ?? defaultDisclosure,
       ...extra,
     });
+    // Whether an answer call was given the instruction, so the log says only what a model got.
+    let instructed = false;
     const guarded = (instruction?: string): InvocationContext => {
       const guard = modelGuard({
         ...(vault ? { vault, restore: pii?.restore ?? true } : {}),
         ...(instruction ? { instruction } : {}),
         onServed: (model) => served.add(model),
+        onInstructed: () => {
+          instructed = true;
+        },
       });
       const serviceResidency = runtime.model?.residency;
       return {
@@ -288,7 +295,16 @@ export const guardStrategy = <C>(
       : entries.flatMap((e) => inlineRule(e) ?? []);
     // The gate masks before the guard adds the goal, so the goal is masked here (ADR 0081).
     const masked = (text: string) => (vault ? vault.mask(text) : text);
-    return { guardrails, provenance, guarded, primaryModel, decider, rules, masked };
+    return {
+      guardrails,
+      provenance,
+      guarded,
+      primaryModel,
+      decider,
+      rules,
+      masked,
+      wasInstructed: () => instructed,
+    };
   };
 
   const ruleRuntime = (ctx: InvocationContext, model: () => Promise<ModelPort>): RuleRuntime => ({
@@ -466,10 +482,8 @@ export const guardStrategy = <C>(
     stream: (scoped: InvocationContext, config: C) => AsyncIterable<Emitted>,
     purposeCleared = false,
   ): AsyncIterable<Emitted> {
-    const { guardrails, provenance, guarded, primaryModel, decider, rules, masked } = await setup(
-      ctx,
-      config,
-    );
+    const { guardrails, provenance, guarded, primaryModel, decider, rules, masked, wasInstructed } =
+      await setup(ctx, config);
     const question = questionOf(input);
     // Input checks read the project's goal and the user context with the question (ADR 0081, 0088).
     const goal = (ctx.userContext?.goal ?? ctx.userInstructions)?.trim();
@@ -596,6 +610,19 @@ export const guardStrategy = <C>(
     let held = '';
     let parts: Part[] | undefined;
 
+    // The user's context as an answer call got it, masked: for the audit log and trace, never a client.
+    const given = userContextItems(ctx.userContext, goal, masked);
+    const givenNotice = (): Emitted[] =>
+      given.length > 0 && wasInstructed()
+        ? [
+            {
+              type: 'kernel.notice',
+              audience: 'audit',
+              data: redactPii({ kind: modelContextKind, items: given }, logCategories),
+            },
+          ]
+        : [];
+
     if (notice && !holds) yield { type: 'kernel.part.delta', data: { text: notice } };
     for await (const event of stream(scoped, assembled.config as C)) {
       if (event.type === 'kernel.part.delta') {
@@ -604,6 +631,7 @@ export const guardStrategy = <C>(
       } else if (event.type === 'kernel.result') {
         parts = event.data as Part[];
       } else if (event.type === 'kernel.interrupt') {
+        yield* givenNotice();
         yield event;
         return;
       } else if (passesThroughUnchanged.has(event.type)) {
@@ -612,6 +640,7 @@ export const guardStrategy = <C>(
         yield { ...event, data: redactPii(event.data, logCategories) };
       }
     }
+    yield* givenNotice();
     if (!parts) return;
 
     let answer = answerText(parts) ?? held;
@@ -762,20 +791,49 @@ export const guardStrategy = <C>(
   }
 };
 
-/** «Om deg» and what was learnt, as plain lines; empty when there is nothing. */
-export const userContextText = (context: UserContext | undefined) => {
+/** «Om deg» as plain lines, and what was learnt, one memory each; both empty when there is nothing. */
+export const userContextParts = (context: UserContext | undefined) => {
   const about = context?.about;
   const memories = context?.memories?.map((m) => m.trim()).filter(Boolean) ?? [];
-  return [
+  const aboutText = [
     about?.role?.trim() ? `Rolle: ${about.role.trim()}` : undefined,
     about?.subjects?.length ? `Fagområder: ${about.subjects.join(', ')}` : undefined,
     about?.note?.trim() ? `Om brukeren: ${about.note.trim()}` : undefined,
+  ]
+    .filter((line): line is string => Boolean(line))
+    .join('\n');
+  return { about: aboutText, memories };
+};
+
+/** «Om deg» and what was learnt, as plain lines; empty when there is nothing. */
+export const userContextText = (context: UserContext | undefined) => {
+  const { about, memories } = userContextParts(context);
+  return [
+    about || undefined,
     memories.length > 0
       ? `Husker fra tidligere tråder:\n${memories.map((m) => `- ${m}`).join('\n')}`
       : undefined,
   ]
     .filter((line): line is string => Boolean(line))
     .join('\n');
+};
+
+/** «Om deg», each memory and the project's goal, typed and masked (ADR 0081, 0088). */
+export const userContextItems = (
+  context: UserContext | undefined,
+  goal: string | undefined,
+  masked: (text: string) => string,
+): ModelContextItem[] => {
+  const { about, memories } = userContextParts(context);
+  const item = (type: ModelContextItem['type'], raw: string): ModelContextItem => {
+    const text = masked(raw);
+    return { type, chars: text.length, text };
+  };
+  return [
+    ...(about ? [item('about', about)] : []),
+    ...memories.map((m) => item('memory', m)),
+    ...(goal ? [item('project-goal', goal)] : []),
+  ];
 };
 
 const userContextMark = /<(?=\/?(?:user_context|project_goal))/gi;

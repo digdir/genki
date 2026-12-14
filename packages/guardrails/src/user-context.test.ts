@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Input } from '@genai/contracts';
+import { modelContextKind, type Input } from '@genai/contracts';
 import type { Emitted, InvocationContext, Strategy, UseOptions } from '@genai/kernel';
 import type { ChatRequest, ChatResult, ModelPort } from '@genai/port-model';
 import { gatedFake } from '@genai/port-model/testing';
@@ -48,6 +48,7 @@ const run = async (
   options: GuardStrategyOptions = {},
   guardrails?: Record<string, unknown>,
   reply: (request: ChatRequest) => string = () => 'Svar.',
+  strategy: Strategy<unknown> = planningAndAnswering(),
 ) => {
   const seen: ChatRequest[] = [];
   const port: ModelPort = {
@@ -75,7 +76,7 @@ const run = async (
     state: { checkpoint: async () => {} },
   } as unknown as InvocationContext;
   const events: Emitted[] = [];
-  for await (const e of guardStrategy(planningAndAnswering(), options).run(
+  for await (const e of guardStrategy(strategy, options).run(
     ctx,
     {
       data: { query: 'Hva er fristen for å søke om tilskudd, og hvordan skal virksomheten søke?' },
@@ -170,5 +171,76 @@ describe('the user context in the answer call', () => {
     expect(parts.find((p) => p.mime === PROVENANCE_MIME)?.body.json?.refused).toBe(true);
     const { events: answered } = await run(undefined);
     expect(JSON.stringify(answered)).not.toContain('"refused"');
+  });
+});
+
+describe('what the answer call got from the user is logged', () => {
+  const contextNotices = (events: Emitted[]) =>
+    events.filter(
+      (e) => e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === modelContextKind,
+    );
+
+  it('logs «Om deg», each earlier-thread memory and the project goal by type, as the model got them, for the audit log only', async () => {
+    const goal = 'Svar i punkter.';
+    const { events } = await run({ ...about, goal });
+    const [notice, ...more] = contextNotices(events);
+    expect(more).toEqual([]);
+    expect(notice?.audience).toBe('audit');
+    expect((notice?.data as { items: unknown[] }).items).toEqual([
+      { type: 'about', chars: 38, text: 'Rolle: Rådgiver\nFagområder: Datadeling' },
+      { type: 'memory', chars: 20, text: 'Jobber med kommunene' },
+      { type: 'project-goal', chars: goal.length, text: goal },
+    ]);
+  });
+
+  it('logs the user context masked, as the model got it, never the personal data', async () => {
+    const fnr = ['158385', '10075'].join('');
+    const { events } = await run(
+      { about: { note: `Mitt nummer er ${fnr}.` } },
+      {},
+      { 'pii-before-model': { categories: ['national-id'] } },
+    );
+    const [notice] = contextNotices(events);
+    expect(JSON.stringify(notice)).not.toContain(fnr);
+    expect(JSON.stringify(notice)).toContain('Mitt nummer er «NATIONAL_ID_1».');
+  });
+
+  it('logs nothing about the user when the run has no user context', async () => {
+    const { events } = await run(undefined);
+    expect(contextNotices(events)).toEqual([]);
+  });
+});
+
+describe('the log says only what a model got', () => {
+  /** A strategy whose only call marks no purpose, as a step-flow model step without stream does. */
+  const planningOnly = (): Strategy<unknown> => ({
+    id: 'fake',
+    version: '1',
+    requires: { kernel: 1, ports: ['model'], features: [] },
+    run: async function* (ctx: InvocationContext) {
+      const model = await ctx.use<ModelPort>('model', { kind: 'model', id: 'm', tenant: 't' });
+      const answer = await model.chat({ messages: [{ role: 'system', content: 'Summarise.' }] });
+      yield {
+        type: 'kernel.result',
+        data: [{ mime: 'text/plain', body: { kind: 'text', text: answer.content } }],
+      };
+    },
+  });
+
+  it('logs nothing about the user when no model call was given the user context', async () => {
+    const { events, calls } = await run(
+      { ...about, goal: 'Svar i punkter.' },
+      {},
+      undefined,
+      () => 'Svar.',
+      planningOnly(),
+    );
+    expect(calls).toBe(1);
+    expect(
+      events.filter(
+        (e) =>
+          e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === modelContextKind,
+      ),
+    ).toEqual([]);
   });
 });
