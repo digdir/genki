@@ -141,6 +141,55 @@ export const kernelOwnedEventTypes = [
 
 export const kernelEventTypes = [...strategyEventTypes, ...kernelOwnedEventTypes] as const;
 
+/** The `kernel.notice` kind for what an answer call was given: for the audit log and trace only. */
+export const modelContextKind = 'model-context';
+
+export const modelContextTypes = [
+  /** «Om deg»: the user's role, subjects and note. */
+  'about',
+  /** A fact the assistant learnt in an earlier thread. */
+  'memory',
+  /** The goal of the project the thread is in. */
+  'project-goal',
+  /** An excerpt of a document in one of the service's datasets. */
+  'dataset',
+  /** An excerpt of a document the user put in the project. */
+  'project-document',
+  /** An excerpt of one of the user's own kept documents. */
+  'own-document',
+  /** An excerpt of a file sent in this conversation. */
+  'conversation-document',
+] as const;
+
+export type ModelContextType = (typeof modelContextTypes)[number];
+
+export interface ModelContextItem {
+  type: ModelContextType;
+  /** The dataset an excerpt came from, where the run knows it. */
+  dataset?: string;
+  document?: string;
+  chunk?: string;
+  page?: number;
+  /** The length of the text as the model got it, before any redaction for the log. */
+  chars: number;
+  /** The text as the model got it, masked as the model saw it. A trace sink gets it only with content. */
+  text: string;
+}
+
+export interface ModelContextNotice {
+  kind: typeof modelContextKind;
+  items: ModelContextItem[];
+}
+
+export const isModelContextNotice = (
+  event: Pick<Event, 'type' | 'data'>,
+): event is Pick<Event<ModelContextNotice>, 'type' | 'data'> =>
+  event.type === 'kernel.notice' &&
+  typeof event.data === 'object' &&
+  event.data !== null &&
+  (event.data as { kind?: unknown }).kind === modelContextKind &&
+  Array.isArray((event.data as { items?: unknown }).items);
+
 export const envelopeEventTypes = [
   'kernel.task.status',
   'kernel.task.spawned',
