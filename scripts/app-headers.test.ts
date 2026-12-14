@@ -48,6 +48,22 @@ const bffFor = (env: Record<string, string>) => {
   };
 };
 
+const configFor = (app: string) => {
+  headersFor({ APP: app });
+  const dir = dirs.at(-1) ?? '';
+  const file = (path: string) => readFileSync(join(dir, path), 'utf8');
+  return {
+    server: file('etc-nginx/conf.d/default.conf'),
+    preview: file('tmp/preview.conf'),
+    headers: file('tmp/headers.conf'),
+    sameOrigin: file('tmp/headers-same-origin.conf'),
+  };
+};
+const block = (conf: string, location: string) =>
+  new RegExp(`location ${location} \\{([^}]*)\\}`).exec(conf)?.[1] ?? '';
+// The test writes the files under a folder of its own in place of /tmp/genki.
+const includes = (name: string) => new RegExp(`include \\S+/${name.replace('.', '\\.')};`);
+
 const frameSrc = (headers: string) => /frame-src ([^;]*);/.exec(headers)?.[1];
 
 describe.skipIf(process.platform === 'win32')('the app headers', () => {
@@ -109,6 +125,25 @@ describe.skipIf(process.platform === 'win32')('the app headers', () => {
     },
   );
 
+  it('caches a hashed file for a year only when it is there, so a missing one’s 404 is not kept', () => {
+    const { server, preview } = configFor('portal');
+    const cache = /map \$status \$genki_asset_cache \{([^}]*)\}/.exec(server)?.[1] ?? '';
+    for (const status of ['200', '206', '304'])
+      expect(cache).toContain(`${status} "public, max-age=31536000, immutable";`);
+    expect(cache).toContain('default "no-store";');
+    expect(cache).not.toMatch(/\b404\b/);
+    for (const assets of [block(server, '/assets/'), block(preview, '/preview/assets/')])
+      expect(assets).toContain('add_header Cache-Control $genki_asset_cache always;');
+    expect(server + preview).not.toMatch(/add_header Cache-Control "[^"]*immutable"/);
+  });
+
+  it.each(['portal', 'console', 'assistant'])(
+    'the %s redirects to a path on the address the browser used, never to nginx’s own port',
+    (app) => {
+      expect(configFor(app).server).toMatch(/server \{[^}]*absolute_redirect off;/);
+    },
+  );
+
   it('answers 301 from an old hostname with path and query, but never on /healthz', () => {
     const conf = read('docker/apps/default.conf.template');
     expect(conf).toContain('return 301 https://$genki_moved_to$request_uri;');
@@ -123,22 +158,6 @@ describe('the service’s app at /preview/', () => {
   beforeEach((context) => {
     if (process.platform === 'win32') context.skip();
   });
-
-  const configFor = (app: string) => {
-    headersFor({ APP: app });
-    const dir = dirs.at(-1) ?? '';
-    const file = (path: string) => readFileSync(join(dir, path), 'utf8');
-    return {
-      server: file('etc-nginx/conf.d/default.conf'),
-      preview: file('tmp/preview.conf'),
-      headers: file('tmp/headers.conf'),
-      sameOrigin: file('tmp/headers-same-origin.conf'),
-    };
-  };
-  const block = (conf: string, location: string) =>
-    new RegExp(`location ${location} \\{([^}]*)\\}`).exec(conf)?.[1] ?? '';
-  // The test writes the files under a folder of its own in place of /tmp/genki.
-  const includes = (name: string) => new RegExp(`include \\S+/${name.replace('.', '\\.')};`);
 
   it("serves the preview with frame-ancestors 'self' and the portal's own files with 'none'", () => {
     const { server, preview, headers, sameOrigin } = configFor('portal');
@@ -164,22 +183,6 @@ describe('the service’s app at /preview/', () => {
       'add_header Cache-Control $genki_asset_cache always;',
     );
     expect(block(preview, '/preview/assets/')).toContain('try_files $uri =404;');
-  });
-
-  it('caches a hashed file for a year only when it is there, so a missing one’s 404 is not kept', () => {
-    const { server, preview } = configFor('portal');
-    const cache = /map \$status \$genki_asset_cache \{([^}]*)\}/.exec(server)?.[1] ?? '';
-    for (const status of ['200', '206', '304'])
-      expect(cache).toContain(`${status} "public, max-age=31536000, immutable";`);
-    expect(cache).toContain('default "no-store";');
-    expect(cache).not.toMatch(/\b404\b/);
-    for (const assets of [block(server, '/assets/'), block(preview, '/preview/assets/')])
-      expect(assets).toContain('add_header Cache-Control $genki_asset_cache always;');
-    expect(server + preview).not.toMatch(/add_header Cache-Control "[^"]*immutable"/);
-  });
-
-  it('redirects to a path on the address the browser used, never to nginx’s own port', () => {
-    expect(configFor('portal').server).toMatch(/server \{[^}]*absolute_redirect off;/);
   });
 
   it.each(['console', 'assistant'])('is no part of the %s, which has no /preview/', (app) => {
