@@ -1,5 +1,6 @@
 import { Heading, Table } from '@digdir/designsystemet-react';
 import { Fragment, type ReactNode } from 'react';
+import { CodeBlock, type CodeCopy } from './CodeBlock.js';
 import { runsIn, type SearchHit } from './textSearch.js';
 
 /** Called with every plain string drawn, in order; the search walks the same code, so no drift. */
@@ -415,6 +416,8 @@ export interface BlockOptions {
   tableName?: ((table: TableFacts) => string) | undefined;
   /** Drawn after the block at this index, such as a figure after the paragraph naming it. */
   after?: ((index: number, blocks: readonly Block[]) => ReactNode) | undefined;
+  /** Gives each code block a button that copies its text, with these words. */
+  codeCopy?: CodeCopy | undefined;
 }
 
 // The size follows the depth, not the level: `###` in an answer is a small heading wherever the
@@ -453,6 +456,12 @@ export const renderBlocks = (
         <p key={k} className="uib-markdown-heading">
           <strong>{inline(block.text, cite, k, links, leaf)}</strong>
         </p>
+      );
+    if (block.kind === 'code' && options.codeCopy)
+      return (
+        <CodeBlock key={k} text={block.text} copy={options.codeCopy}>
+          {leaf(block.text, `${k}-c`)}
+        </CodeBlock>
       );
     if (block.kind === 'code')
       return (
@@ -585,6 +594,7 @@ export const Markdown = ({
   headingLevel,
   tableName,
   after,
+  codeCopy,
 }: {
   text: string;
   cite?: CiteRenderer;
@@ -625,7 +635,12 @@ export const Markdown = ({
 
   return (
     <div className={className}>
-      {renderBlocks(text, cite, links, leaf, undefined, { headingLevel, tableName, after })}
+      {renderBlocks(text, cite, links, leaf, undefined, {
+        headingLevel,
+        tableName,
+        after,
+        codeCopy,
+      })}
     </div>
   );
 };

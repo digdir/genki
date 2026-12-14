@@ -619,6 +619,11 @@ describe('the answer’s states', () => {
     expect(container.childElementCount).toBe(0);
   });
 
+  it('gives a code block in an answer a «Kopier» button', () => {
+    render(<Answer text={'Lim inn dette:\n\n```\nMålet med prosjektet\n```'} sources={[]} />);
+    expect(screen.getByRole('button', { name: 'Kopier' })).toBeTruthy();
+  });
+
   it('warns over a finished answer with no sources, and only then', () => {
     render(<Answer text="Kildene dekker ikke dette." sources={[]} />);
     expect(

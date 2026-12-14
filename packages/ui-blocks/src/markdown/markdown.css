@@ -14,9 +14,23 @@
   .uib-markdown ol {
     padding-left: var(--genai-markdown-list-indent, var(--ds-size-5));
   }
+  /* Wrapped, not scrolled: a text written to be copied out is read whole without scrolling. */
   .uib-markdown pre {
-    overflow-x: auto;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .uib-markdown-code {
+    position: relative;
+  }
+  /* Room for the button, also where an answer sets the padding of its own code blocks. */
+  .uib-markdown .uib-markdown-code > pre {
+    margin: 0;
+    padding-inline-end: var(--ds-size-12);
+  }
+  .uib-markdown-code-copy {
+    position: absolute;
+    inset-block-start: var(--ds-size-1);
+    inset-inline-end: var(--ds-size-1);
   }
   .uib-markdown-table {
     max-width: 100%;
