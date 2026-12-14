@@ -281,6 +281,19 @@ export const generationChunks = async (db: Pool, generation: string) => {
 };
 
 /**
+ * The name of the generation's chunks table when it does not exist, so the nightly check can skip
+ * a catalog generation the server has never filled or has lost (issue 986).
+ */
+export const missingChunksTable = async (db: Pool, generation: string) => {
+  const table = partitionOf('kn_chunks', generation);
+  const { rows } = await db.query<{ found: boolean }>(
+    `select to_regclass($1) is not null as found`,
+    [table],
+  );
+  return rows[0]?.found ? undefined : table;
+};
+
+/**
  * Every dataset with data on the knowledge server: a generation, a change sequence, a document
  * record or a tombstone. The nightly check compares them with the catalog (issue 250).
  */
@@ -554,6 +567,7 @@ export const knowledgeHeavyWork = (owner: Pool) => ({
   drop: (generation: string) => dropGeneration(owner, generation),
   dropDataset: (dataset: string) => dropDataset(owner, dataset),
   chunks: (generation: string) => generationChunks(owner, generation),
+  missingTable: (generation: string) => missingChunksTable(owner, generation),
   datasetsWithData: () => datasetsWithData(owner),
   datasetData: (dataset: string) => datasetData(owner, dataset),
   vacuum: (generation: string, options: VacuumOptions) =>

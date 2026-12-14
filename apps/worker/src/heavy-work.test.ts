@@ -44,6 +44,7 @@ const dataset: DatasetConfig = {
 const server = (overrides: Partial<HeavyServer> = {}): HeavyServer => ({
   state: vi.fn(async () => 'attached' as const),
   chunks: vi.fn(async () => 10),
+  missingTable: vi.fn(async () => undefined),
   vacuum: vi.fn(async () => undefined),
   build: vi.fn(async () => undefined),
   reindex: vi.fn(async () => undefined),
@@ -1183,6 +1184,88 @@ describe('the recall check inside its time', () => {
       'g-mid',
       'g-big',
     ]);
+  });
+
+  describe('a catalog generation without a table (issue 986)', () => {
+    const parts: DatasetConfig = { ...dataset, id: 'digdir/kudos-parts', generation: 'g-parts-1' };
+    const both = () => [parts, dataset];
+    const missing = (generation: string) =>
+      generation === 'g-parts-1' ? 'kn_chunks_g_19222ce036bb' : undefined;
+
+    it('skips a catalog generation the knowledge server has never filled, logs it as never filled with dataset, generation and table, and checks the other generations', async () => {
+      const log = vi.fn();
+      const t = deps(
+        {
+          log,
+          datasets: both,
+          server: server({
+            missingTable: vi.fn(async (generation: string) => missing(generation)),
+            state: vi.fn(async (generation: string) =>
+              generation === 'g-parts-1' ? undefined : ('attached' as const),
+            ),
+          }),
+        },
+        night,
+      );
+      await checkWork(t.deps).handler(job(knowledgeCheckQueue, {}));
+      expect(log).toHaveBeenCalledWith('knowledge recall check skipped', {
+        dataset: 'digdir/kudos-parts',
+        generation: 'g-parts-1',
+        table: 'kn_chunks_g_19222ce036bb',
+        reason: 'never_filled',
+      });
+      expect(t.deps.server.chunks).not.toHaveBeenCalledWith('g-parts-1');
+      expect(vi.mocked(t.deps.server.recall).mock.calls.map(([generation]) => generation)).toEqual([
+        'g-docs-1',
+      ]);
+      expect(log).toHaveBeenCalledWith(
+        'knowledge recall checked',
+        expect.objectContaining({ generation: 'g-docs-1' }),
+      );
+    });
+
+    it('skips a catalog generation whose table is gone while the server still records it, and logs it as table lost', async () => {
+      const log = vi.fn();
+      const t = deps(
+        {
+          log,
+          datasets: both,
+          server: server({
+            missingTable: vi.fn(async (generation: string) => missing(generation)),
+            state: vi.fn(async () => 'attached' as const),
+          }),
+        },
+        night,
+      );
+      await checkWork(t.deps).handler(job(knowledgeCheckQueue, {}));
+      expect(log).toHaveBeenCalledWith('knowledge recall check skipped', {
+        dataset: 'digdir/kudos-parts',
+        generation: 'g-parts-1',
+        table: 'kn_chunks_g_19222ce036bb',
+        reason: 'table_lost',
+      });
+      expect(vi.mocked(t.deps.server.recall).mock.calls.map(([generation]) => generation)).toEqual([
+        'g-docs-1',
+      ]);
+    });
+
+    it('still fails the nightly check on an error other than a missing table', async () => {
+      const denied = Object.assign(new Error('permission denied'), { code: '42501' });
+      const t = deps(
+        {
+          datasets: both,
+          server: server({
+            chunks: vi.fn(async (generation: string) => {
+              if (generation === 'g-parts-1') throw denied;
+              return 10;
+            }),
+          }),
+        },
+        night,
+      );
+      await expect(checkWork(t.deps).handler(job(knowledgeCheckQueue, {}))).rejects.toBe(denied);
+      expect(t.deps.server.recall).not.toHaveBeenCalled();
+    });
   });
 
   it("the recall check logs when each generation's check starts", async () => {

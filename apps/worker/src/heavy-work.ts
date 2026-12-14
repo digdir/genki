@@ -76,6 +76,8 @@ export interface HeavyServer {
   /** Whether a generation is standalone, attached or being dropped; nothing when it does not exist. */
   state(generation: string): Promise<'standalone' | 'attached' | 'detaching' | undefined>;
   chunks(generation: string): Promise<number>;
+  /** The name of the generation's chunks table when it does not exist; nothing when it does. */
+  missingTable(generation: string): Promise<string | undefined>;
   vacuum(generation: string, options: VacuumOptions): Promise<VacuumResult | undefined>;
   build(dataset: DatasetConfig, generation: string, options: MaintenanceOptions): Promise<void>;
   reindex(generation: string, options: MaintenanceOptions): Promise<void>;
@@ -503,13 +505,25 @@ export const checkWork = (deps: HeavyDeps) =>
       );
     // Smallest first, so a large generation takes only the time left.
     const active: { dataset: DatasetConfig; generation: string; chunks: number }[] = [];
-    for (const dataset of deps.datasets())
-      if (dataset.generation)
-        active.push({
-          dataset,
-          generation: dataset.generation,
-          chunks: await deps.server.chunks(dataset.generation),
+    for (const dataset of deps.datasets()) {
+      const generation = dataset.generation;
+      if (!generation) continue;
+      // A catalog generation without a table is skipped, so it does not stop the others: one the
+      // server has no record of was never filled, one it records lost its table (issue 986).
+      const table = await deps.server.missingTable(generation);
+      if (table) {
+        const reason =
+          (await deps.server.state(generation)) === undefined ? 'never_filled' : 'table_lost';
+        deps.log?.('knowledge recall check skipped', {
+          dataset: dataset.id,
+          generation,
+          table,
+          reason,
         });
+        continue;
+      }
+      active.push({ dataset, generation, chunks: await deps.server.chunks(generation) });
+    }
     active.sort((a, b) => a.chunks - b.chunks);
     for (const { dataset, generation, chunks } of active) {
       const { sample: planned } = recallQueries(chunks);
