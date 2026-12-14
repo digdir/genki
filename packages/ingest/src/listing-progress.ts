@@ -1,4 +1,4 @@
-/** One count check of a listing (issue 1630): the rows it read, each count the source gave in order, and the outcome. */
+/** One count check of a listing (issue 1630): rows read, each count given in order, and the outcome. */
 export interface ListingCount {
   /** The query's name, such as `cellar:works:REG`; never its text or a URL. */
   query: string;

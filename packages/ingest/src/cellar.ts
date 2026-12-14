@@ -1,24 +1,4 @@
-/**
- * The cellar source (issue 1376): every EU act in force with an English text, and the Commission's
- * communications (COM) and staff working documents (SWD) from a start date, listed from CELLAR's
- * SPARQL endpoint and read from its XHTML, kept in step by its pipeline's runs like the Kudos fill.
- *
- * The listing is a set of paged SPARQL queries per resource type, never a list: one for the works
- * and their dates, one each for their EuroVoc subjects, directory codes, authors, consolidated
- * versions and amending acts, and the two vocabularies' labels and broader concepts. It counts as
- * complete only when every query's rows equal a COUNT of the same query, and the works listed equal a
- * COUNT of the slice's works. CELLAR's counts move between asks, so a differing count is asked again
- * up to three times; when no answer matches, a gap of at most 0.1% of the nearest is written but not
- * complete, so it deletes nothing, and a larger gap fails the run, which changes and deletes nothing
- * (issue 1630). An act that leaves the listing is deleted after two complete runs (ADR 0042, "Ingestion runs").
- *
- * The act is the document: a new consolidated version is a change to it, read again in place. An
- * amended act is two documents, its articles and annexes from its latest consolidated version in
- * force and its recitals from the act as adopted (issue 1283, Q19). One whose amendments CELLAR has
- * not consolidated at all is skipped as `not_consolidated`; one whose latest consolidation is older
- * than an amendment in force keeps that consolidation, dated in its title and so in every chunk's
- * context line. Every request goes through one pacer, one a second.
- */
+/** The cellar source: EU acts, COM and SWD documents from CELLAR, as docs/curated-list-sources.md says. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Chunk } from './chunk-document.js';
@@ -763,11 +743,7 @@ const listWorks = async (
   };
   // Cleared by a check that passed only within the cap: such a listing is written, but not complete.
   let exact = true;
-  /**
-   * Checks rows read against CELLAR's count, which can differ from one ask to the next (issue 1630):
-   * a differing count is asked again up to three times, and the rows pass when any answer matches.
-   * When none does, a gap of at most 0.1% of the nearest answer, rounded up, passes as not exact.
-   */
+  // CELLAR's count moves between asks (issue 1630): any matching answer passes, else a gap within the cap.
   const checked = async (query: string, read: number, ask: () => Promise<number>) => {
     const counts = [await ask()];
     for (let again = 0; again < cellarCountAsks - 1 && !counts.includes(read); again++) {

@@ -154,7 +154,7 @@ interface FakeCellar {
   short?: (query: string, offset: number) => number;
   /** Added to a slice's COUNT answer. */
   countOff?: Record<string, number>;
-  /** A count's answer by its `what:slice` (`count:REG`, or `works:REG:rows` for a query's row count) and how often it was asked before. */
+  /** A count's answer by its name (`count:REG`, `works:REG:rows`) and how often it was asked before. */
   counts?: (name: string, asked: number) => number | undefined;
   /** An error a request throws instead of an answer, by its URL and how often it was sent before. */
   throws?: (url: string, sentBefore: number) => Error | undefined;
@@ -322,8 +322,7 @@ ${Object.entries(articles)
 
 describe('the cellar listing', () => {
   it("a listing that ends early or whose count differs from CELLAR's count changes and deletes nothing", async () => {
-    // Two regulations with one row each fill a page of two, so a page two short ends the listing early,
-    // a gap over the cap of 0.1% rounded up (issue 1630).
+    // Two regulations with one row each fill a page of two: a page two short is a gap over the cap.
     const gdpr: FakeWork = { celex: '32016R0679', slice: 'REG', title: 'GDPR', date: '2016-04-27' };
     const works = [{ ...aiAct, eif: ['2024-08-01'] }, gdpr, beefDecision];
     const complete = await listAll({ works });
@@ -378,7 +377,7 @@ describe('the cellar listing', () => {
   });
 
   it('a short amendments or subjects page makes the listing incomplete', async () => {
-    // Two rows of each, so a page two short is a gap over the cap of 0.1% rounded up (issue 1630).
+    // Two rows of each, so a page two short is a gap over the cap (issue 1630).
     const amended: FakeWork = {
       ...aiAct,
       subjects: ['3030', '5181'],
@@ -576,7 +575,7 @@ describe('the cellar listing', () => {
   });
 
   it('a new consolidated version replaces its act in place and an unchanged act keeps its vectors', async () => {
-    // Two rows of each, so a page two short is a gap over the cap of 0.1% rounded up (issue 1630).
+    // Two rows of each, so a page two short is a gap over the cap (issue 1630).
     const amended: FakeWork = {
       ...aiAct,
       subjects: ['3030', '5181'],
@@ -724,7 +723,7 @@ describe('the cellar listing', () => {
   });
 
   it('every cellar record carries the reader version in its listing, never in its fields', async () => {
-    // Two rows of each, so a page two short is a gap over the cap of 0.1% rounded up (issue 1630).
+    // Two rows of each, so a page two short is a gap over the cap (issue 1630).
     const amended: FakeWork = {
       ...aiAct,
       subjects: ['3030', '5181'],

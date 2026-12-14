@@ -1,7 +1,7 @@
 import type { ListingProgress } from '@genai/ingest';
 import type { ListingRun, PostgresListingPages } from '@genai/providers-postgres';
 
-/** A run's listing progress on the platform server, logged when a part reads on or the store fails (issue 1416), and at each count check (issue 1630). */
+/** A run's listing progress on the platform server, logged as it reads on, counts or loses its store (issue 1416). */
 export const listingProgressFor = (
   pages: Pick<PostgresListingPages, 'forRun'>,
   run: ListingRun,
