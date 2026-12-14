@@ -448,6 +448,7 @@ export const SourceSettings = ({
         form={form.licence}
         set={(patch) => setForm((f) => ({ ...f, licence: { ...f.licence, ...patch } }))}
         tried={tried}
+        {...(view.licence ? { known: view.licence } : {})}
       />
       {source ? (
         <section aria-labelledby="innlesing-h" className="source-card">

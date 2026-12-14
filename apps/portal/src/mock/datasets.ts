@@ -90,6 +90,8 @@ export const exampleLiveDatasets: DatasetDetailView[] = [
     index: { endpoint: 'kunnskapsserveren' },
     facets: [],
     searchScope: 'tenant',
+    licence: { status: 'licensed', url: 'https://data.norge.no/nlod/no/2.0', label: 'NLOD 2.0' },
+    sourceOwner: { name: 'Testetaten', orgNumber: '974761467' },
     source: 'upload',
     documents: 6,
     chunks: 48,

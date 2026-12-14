@@ -113,10 +113,13 @@ export const LicenceCard = ({
   form,
   set,
   tried,
+  known,
 }: {
   form: LicenceForm;
   set: (patch: Partial<LicenceForm>) => void;
   tried: boolean;
+  /** The stored licence, whose label the API gives when it knows the address. */
+  known?: DatasetLicence;
 }) => {
   const t = useT();
   const problems = tried ? licenceProblems(form) : {};
@@ -146,6 +149,11 @@ export const LicenceCard = ({
           type="url"
           label={t(form.status === 'terms' ? 'datasets.licenceTermsUrl' : 'datasets.licenceUrl')}
           value={form.url}
+          description={
+            known?.label && known.url === form.url.trim()
+              ? t('datasets.licenceKnownAs', { label: known.label })
+              : undefined
+          }
           error={error('url')}
           onChange={(e) => set({ url: e.target.value })}
         />
@@ -200,19 +208,28 @@ export const LicenceCard = ({
   );
 };
 
-/** The same facts, read only, for a member who cannot edit the dataset. */
-export const LicenceFacts = ({ view }: { view: DatasetView }) => {
+/** The same facts, read only: for a member who cannot edit the dataset, and on its Katalog page. */
+export const LicenceFacts = ({
+  view,
+  catalogue = false,
+}: {
+  view: DatasetView;
+  /** On a Katalog page, in its card style, and shown to the owner even when nothing is set. */
+  catalogue?: boolean;
+}) => {
   const t = useT();
   const { licence, sourceOwner } = view;
-  if (!licence && !sourceOwner) return null;
+  if (!licence && !sourceOwner && !(catalogue && view.editable)) return null;
   const owner = sourceOwner
     ? [sourceOwner.name, sourceOwner.orgNumber].filter(Boolean).join(' · ')
     : undefined;
   return (
-    <section aria-labelledby="lisens-h" className="source-card">
-      <h2 id="lisens-h" className="card-title">
-        {t('datasets.licenceHeading')}
-      </h2>
+    <section aria-labelledby="lisens-fakta-h" className={catalogue ? 'c4-card2' : 'source-card'}>
+      <div className={catalogue ? 'c4-card2-head' : undefined}>
+        <h2 id="lisens-fakta-h" className={catalogue ? undefined : 'card-title'}>
+          {t('datasets.licenceHeading')}
+        </h2>
+      </div>
       <dl className="source-dl">
         <div>
           <dt>{t('datasets.licenceFactStatus')}</dt>

@@ -327,6 +327,7 @@ const datasets = {
     'The licence is not known yet, for example because you have asked and are waiting for an answer.',
   licenceUrl: 'Address of the licence',
   licenceTermsUrl: 'Address of the terms',
+  licenceKnownAs: 'Known licence: {label}',
   licenceUrlProblem: 'Write an address that starts with https:// or http://',
   licenceNote: 'Note',
   licenceNoteOptional: 'Note (optional)',

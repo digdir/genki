@@ -324,6 +324,7 @@ export const datasets = defineNamespace({
     'Lisensen er ikke kjent ennå, for eksempel fordi dere har spurt og venter på svar.',
   licenceUrl: 'Adresse til lisensen',
   licenceTermsUrl: 'Adresse til vilkårene',
+  licenceKnownAs: 'Kjent lisens: {label}',
   licenceUrlProblem: 'Skriv en adresse som begynner med https:// eller http://',
   licenceNote: 'Merknad',
   licenceNoteOptional: 'Merknad (valgfritt)',
