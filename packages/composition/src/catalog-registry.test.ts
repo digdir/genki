@@ -569,6 +569,114 @@ describe('dataset fields a later version adds (expand, then contract)', () => {
     expect(saved).toMatchObject({ ok: false, errors: [{ path: 'spec.licnce' }] });
   });
 
+  const storedWithLicence = async () => {
+    const store = new InMemoryConfigEntryStore();
+    await withServer(store);
+    await save(
+      store,
+      'dataset',
+      'digdir/docs',
+      dataset('server', { name: 'Docs', licence }),
+      '2026-11-17T09:22:00Z',
+    );
+    const registry = registryOn(store);
+    await registry.initialize();
+    return registry;
+  };
+
+  it("a catalog save that leaves out a stored field this version doesn't know keeps it", async () => {
+    const registry = await storedWithLicence();
+
+    const saved = await registry.publish({
+      kind: 'dataset',
+      scope: platformScope,
+      id: 'digdir/docs',
+      spec: dataset('server', { name: 'Dokumenter' }),
+      by: 'drift',
+      reason: 'test',
+    });
+
+    expect(saved.ok).toBe(true);
+    expect(registry.get('dataset', 'digdir/docs')?.spec).toMatchObject({
+      name: 'Dokumenter',
+      licence,
+    });
+  });
+
+  it("a catalog save that changes a stored field this version doesn't know is refused", async () => {
+    const registry = await storedWithLicence();
+
+    const saved = await registry.publish({
+      kind: 'dataset',
+      scope: platformScope,
+      id: 'digdir/docs',
+      spec: dataset('server', { name: 'Docs', licence: 'invalid' }),
+      by: 'drift',
+      reason: 'test',
+    });
+
+    expect(saved).toMatchObject({ ok: false, errors: [{ path: 'spec.licence' }] });
+    expect(registry.get('dataset', 'digdir/docs')?.spec.licence).toEqual(licence);
+  });
+
+  it('a new dataset field named like an object built-in is refused', async () => {
+    const registry = await storedWithLicence();
+
+    const saved = await registry.publish({
+      kind: 'dataset',
+      scope: platformScope,
+      id: 'digdir/docs',
+      spec: dataset('server', { name: 'Docs', licence, toString: 'x' }),
+      by: 'drift',
+      reason: 'test',
+    });
+
+    expect(saved).toMatchObject({ ok: false, errors: [{ path: 'spec.toString' }] });
+  });
+
+  it("a git-defined dataset with edits keeps a stored field this version doesn't know", async () => {
+    const store = new InMemoryConfigEntryStore();
+    await save(
+      store,
+      'dataset',
+      'digdir/docs',
+      { name: 'Docs', ...dataset('server', { description: 'Endret', licence }) },
+      '2026-11-17T09:22:00Z',
+    );
+    await save(
+      store,
+      'dataset-edits',
+      'digdir/docs',
+      { fields: ['description'] },
+      '2026-11-17T09:22:00Z',
+    );
+    const registry = registryOn(
+      store,
+      seedWith({
+        endpoints: { server: knowledgeServer },
+        datasets: [{ id: 'digdir/docs', name: 'Docs', ...dataset('server') }],
+      }),
+    );
+    await registry.initialize();
+
+    const saved = await registry.publish({
+      kind: 'dataset',
+      scope: platformScope,
+      id: 'digdir/docs',
+      spec: { name: 'Dokumenter', ...dataset('server', { description: 'Endret' }) },
+      by: 'drift',
+      reason: 'test',
+    });
+
+    expect(saved.ok).toBe(true);
+    expect(registry.get('dataset', 'digdir/docs')?.spec).toMatchObject({
+      name: 'Dokumenter',
+      description: 'Endret',
+      licence,
+    });
+    expect(registry.skipped()).toEqual([]);
+  });
+
   it('an unknown dataset key in knowledge.yaml still fails at start', async () => {
     const registry = new CatalogRegistry({
       seed: seedWith({

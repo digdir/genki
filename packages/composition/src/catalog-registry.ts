@@ -444,7 +444,7 @@ export class CatalogRegistry {
   #followingGit(kind: CatalogKind, scope: string, id: string, spec: Record<string, unknown>) {
     const git = this.#gitSpec(kind, scope, id);
     const fields = this.#edits.get(keyOf(kind, id));
-    return git && fields ? overlay(git, spec, fields) : spec;
+    return git && fields ? { ...overlay(git, spec, fields), ...unknownDatasetFields(spec) } : spec;
   }
 
   #editedAfter(
@@ -839,27 +839,31 @@ export class CatalogRegistry {
             },
           ],
         };
+      const stored =
+        input.kind === 'dataset' && existing ? unknownDatasetFields(existing.spec) : {};
       const { spec, errors } = this.#normalize(
         input.kind,
         input.scope,
-        record(input.spec),
+        { ...stored, ...record(input.spec) },
         this.#slots,
         id,
       );
       if (errors.length > 0) return { ok: false, errors };
       if (input.kind === 'dataset') {
-        // Only a field the entry already stores may be one this version does not know.
-        const added = Object.keys(unknownDatasetFields(spec)).filter(
-          (field) => !(existing && field in existing.spec),
+        // Only a field the entry already stores, with the value it stores, may be one this version does not know.
+        const refused = Object.entries(unknownDatasetFields(spec)).flatMap(([field, value]) =>
+          !Object.hasOwn(stored, field)
+            ? [{ path: `spec.${field}`, message: `unknown dataset field ${field}` }]
+            : same(value, stored[field])
+              ? []
+              : [
+                  {
+                    path: `spec.${field}`,
+                    message: `${field} is not a field this version can change`,
+                  },
+                ],
         );
-        if (added.length > 0)
-          return {
-            ok: false,
-            errors: added.map((field) => ({
-              path: `spec.${field}`,
-              message: `unknown dataset field ${field}`,
-            })),
-          };
+        if (refused.length > 0) return { ok: false, errors: refused };
         const problem = this.#nameGeneration(spec, existing?.spec, input.movedBySwitch === true);
         if (problem) return { ok: false, errors: [problem] };
       }
