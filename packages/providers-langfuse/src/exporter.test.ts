@@ -83,7 +83,6 @@ const attr = (span: OtlpSpan | undefined, key: string) => {
 const personalNumber = '01017012345';
 const secretAnswer = 'Hemmelig svar om saken';
 const secretMemory = 'Husker at Kari jobber med saken';
-const secretExcerpt = 'Fra Karis eget prosjektdokument';
 const keptDocument = '11111111-1111-4111-8111-111111111111';
 const ownDocument = '22222222-2222-4222-8222-222222222222';
 const kari: Principal = {
@@ -169,7 +168,6 @@ const run = async (
                   chunk: 'c1',
                   page: 4,
                   chars: 12,
-                  text: 'Fra Kudos.',
                 },
                 {
                   type: 'project-document',
@@ -177,14 +175,12 @@ const run = async (
                   chunk: `${keptDocument}#0`,
                   page: 2,
                   chars: 10,
-                  text: secretExcerpt,
                 },
                 {
                   type: 'own-document',
                   document: ownDocument,
                   chunk: `${ownDocument}#3`,
                   chars: 8,
-                  text: 'Egen fil.',
                 },
               ],
             },
@@ -526,12 +522,11 @@ describe('what the model got, in the trace', () => {
     ]);
     const raw = received.map((r) => r.raw).join('');
     expect(raw).not.toContain(secretMemory);
-    expect(raw).not.toContain(secretExcerpt);
     expect(raw).not.toContain(keptDocument);
     expect(raw).not.toContain(ownDocument);
   });
 
-  it('sends the text the model got, and the ids of a project document, when the connection opts in to content', async () => {
+  it('sends the user’s text the run kept, and the ids of a project document, when the connection opts in to content', async () => {
     const { url, received } = await collector();
 
     await run({ content: true }, url);
@@ -540,9 +535,9 @@ describe('what the model got, in the trace', () => {
     expect(given.map((i) => i.text)).toEqual([
       'Rolle: Rådgiver',
       secretMemory,
-      'Fra Kudos.',
-      secretExcerpt,
-      'Egen fil.',
+      undefined,
+      undefined,
+      undefined,
     ]);
     expect(given[3]).toMatchObject({
       document: keptDocument,
@@ -560,7 +555,6 @@ describe('what the model got, in the trace', () => {
     const raw = received.map((r) => r.raw).join('');
     expect(attr(contextSpan(received.flatMap((r) => r.spans)), 'genai.context.count')).toBe(5);
     expect(raw).not.toContain(secretMemory);
-    expect(raw).not.toContain(secretExcerpt);
     expect(raw).not.toContain(keptDocument);
     expect(raw).not.toContain(ownDocument);
   });

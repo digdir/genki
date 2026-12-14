@@ -180,29 +180,30 @@ describe('what the answer call got from the user is logged', () => {
       (e) => e.type === 'kernel.notice' && (e.data as { kind?: string }).kind === modelContextKind,
     );
 
-  it('logs «Om deg», each earlier-thread memory and the project goal by type, as the model got them, for the audit log only', async () => {
+  it('logs «Om deg», each earlier-thread memory and the project goal by type and length, never their text, for the audit log only', async () => {
     const goal = 'Svar i punkter.';
     const { events } = await run({ ...about, goal });
     const [notice, ...more] = contextNotices(events);
     expect(more).toEqual([]);
     expect(notice?.audience).toBe('audit');
     expect((notice?.data as { items: unknown[] }).items).toEqual([
-      { type: 'about', chars: 38, text: 'Rolle: Rådgiver\nFagområder: Datadeling' },
-      { type: 'memory', chars: 20, text: 'Jobber med kommunene' },
-      { type: 'project-goal', chars: goal.length, text: goal },
+      { type: 'about', chars: 38 },
+      { type: 'memory', chars: 20 },
+      { type: 'project-goal', chars: goal.length },
     ]);
+    expect(JSON.stringify(notice)).not.toContain('Rådgiver');
   });
 
-  it('logs the user context masked, as the model got it, never the personal data', async () => {
+  it('keeps the user’s text only when the platform asks for it, masked as the model got it, never the personal data', async () => {
     const fnr = ['158385', '10075'].join('');
-    const { events } = await run(
-      { about: { note: `Mitt nummer er ${fnr}.` } },
-      {},
-      { 'pii-before-model': { categories: ['national-id'] } },
-    );
+    const pii = { 'pii-before-model': { categories: ['national-id'] } };
+    const context = { about: { note: `Mitt nummer er ${fnr}.` } };
+    const { events } = await run(context, { contextText: true }, pii);
     const [notice] = contextNotices(events);
     expect(JSON.stringify(notice)).not.toContain(fnr);
     expect(JSON.stringify(notice)).toContain('Mitt nummer er «NATIONAL_ID_1».');
+    const { events: plain } = await run(context, {}, pii);
+    expect(JSON.stringify(contextNotices(plain))).not.toContain('Mitt nummer');
   });
 
   it('logs nothing about the user when the run has no user context', async () => {

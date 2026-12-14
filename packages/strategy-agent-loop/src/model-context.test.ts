@@ -41,7 +41,7 @@ const contextItems = (events: { type: string; data: unknown }[]): ModelContextIt
   events.filter(isModelContextNotice).map((e) => e.data.items);
 
 describe('what the answer call got from the sources is logged', () => {
-  it('logs each excerpt the answer step got by type, dataset or project document, with its text as sent, for the audit log only', async () => {
+  it('logs each excerpt the answer step got by type, dataset or project document, with its length as sent and never its text, for the audit log only', async () => {
     const out = await askAndAnswer();
 
     const [items, ...more] = contextItems(out.audit);
@@ -54,7 +54,6 @@ describe('what the answer call got from the sources is logged', () => {
         chunk: 'c1',
         page: 4,
         chars: '--- page=4 ---\nInnhold i chunk 1.'.length,
-        text: '--- page=4 ---\nInnhold i chunk 1.',
       },
       {
         type: 'dataset',
@@ -62,16 +61,15 @@ describe('what the answer call got from the sources is logged', () => {
         document: 'd2',
         chunk: 'c2',
         chars: 'Innhold i chunk 2.'.length,
-        text: 'Innhold i chunk 2.',
       },
       {
         type: 'project-document',
         document: 'project-doc',
         chunk: 'c3',
         chars: 'Fra prosjektets eget dokument.'.length,
-        text: 'Fra prosjektets eget dokument.',
       },
     ]);
+    expect(JSON.stringify(out.audit)).not.toContain('Fra prosjektets eget dokument.');
     expect(contextItems(out.events)).toEqual([]);
   });
 
@@ -125,11 +123,11 @@ describe('what the answer call got from the sources is logged', () => {
     expect(out.text).toContain('Tildelingsbrevet');
   });
 
-  it('logs the excerpt text with its sentence ids when the service cites by excerpt', async () => {
+  it('counts the excerpt as sent, with its sentence ids, when the service cites by excerpt', async () => {
     const out = await askAndAnswer('excerpt');
 
     const [items] = contextItems(out.audit);
-    expect(items?.[0]?.text).toBe('⟨1⟩ Innhold i chunk 1.');
+    expect(items?.[0]?.chars).toBe('⟨1⟩ Innhold i chunk 1.'.length);
     expect(items?.map((i) => i.type)).toEqual(['dataset', 'dataset', 'project-document']);
   });
 });

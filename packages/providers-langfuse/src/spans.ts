@@ -117,11 +117,11 @@ const kept = new Set<ModelContextItem['type']>([
   'conversation-document',
 ]);
 
-/** Text and a person's own document's ids reach the trace only with content (ADR 0077). */
+/** The text the run kept, and a person's own document's ids, reach the trace only with content (ADR 0077). */
 export const contextItemsForTrace = (items: ModelContextItem[], content: boolean) =>
   items.map(({ text, ...item }) =>
     content
-      ? { ...item, text }
+      ? { ...item, ...(text === undefined ? {} : { text }) }
       : kept.has(item.type)
         ? { type: item.type, chars: item.chars }
         : item,

@@ -697,6 +697,7 @@ const platform = await createPlatform({
     instanceReceivesContent: process.env.LANGFUSE_INSTANCE_RECEIVES_CONTENT === 'true',
     devMode: isDevMode(process.env),
   },
+  ...(tracesContent(process.env) ? { contextText: true } : {}),
   ...(lockdown ? { lockdown: { configuredKeys } } : {}),
   environmentTier,
   testRunnerKeys,

@@ -73,6 +73,8 @@ export interface CustomRuleHooks {
 
 export interface GuardStrategyOptions {
   decisions?: boolean;
+  /** Keep the user's own text in the model-context notice: dev mode with content on only. */
+  contextText?: boolean;
   describe?: (ctx: InvocationContext) => Promise<GuardInfo | undefined>;
   rules?: CustomRuleHooks;
   writtenStandard?: (
@@ -611,7 +613,7 @@ export const guardStrategy = <C>(
     let parts: Part[] | undefined;
 
     // The user's context as an answer call got it, masked: for the audit log and trace, never a client.
-    const given = userContextItems(ctx.userContext, goal, masked);
+    const given = userContextItems(ctx.userContext, goal, masked, options.contextText === true);
     const givenNotice = (): Emitted[] =>
       given.length > 0 && wasInstructed()
         ? [
@@ -823,11 +825,12 @@ export const userContextItems = (
   context: UserContext | undefined,
   goal: string | undefined,
   masked: (text: string) => string,
+  withText = false,
 ): ModelContextItem[] => {
   const { about, memories } = userContextParts(context);
   const item = (type: ModelContextItem['type'], raw: string): ModelContextItem => {
     const text = masked(raw);
-    return { type, chars: text.length, text };
+    return { type, chars: text.length, ...(withText ? { text } : {}) };
   };
   return [
     ...(about ? [item('about', about)] : []),

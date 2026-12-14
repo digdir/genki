@@ -101,6 +101,7 @@ export const setupRuntime = async (
 
   const runtime = await createRuntime({
     agentVocabulary: platformVocabulary,
+    ...(input.contextText ? { contextText: true } : {}),
     organisationName: async (tenant) =>
       (await later.directory().list()).find((t) => t.orgNumber === tenant)?.name,
     lastImport: async (dataset) => {

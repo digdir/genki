@@ -174,8 +174,8 @@ export interface ModelContextItem {
   page?: number;
   /** The length of the text as the model got it, before any redaction for the log. */
   chars: number;
-  /** The text as the model got it, masked as the model saw it. A trace sink gets it only with content. */
-  text: string;
+  /** The user's own text as the model got it, masked, only when the platform keeps it; an excerpt never. */
+  text?: string;
 }
 
 export interface ModelContextNotice {

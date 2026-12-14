@@ -1397,10 +1397,9 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
   };
 };
 
-/** The excerpts the answer call got, typed by origin and with their text as sent. */
+/** The excerpts the answer call got, typed by origin, with the length of each as sent, never its text. */
 export const modelContextOf = (ordered: Chunk[], citeBy: CiteBy): ModelContextItem[] =>
   ordered.map((c) => {
-    const text = textAsSent(c, citeBy);
     const type: ModelContextItem['type'] =
       c.own === 'conversation'
         ? 'conversation-document'
@@ -1415,8 +1414,7 @@ export const modelContextOf = (ordered: Chunk[], citeBy: CiteBy): ModelContextIt
       ...(c.document === undefined ? {} : { document: c.document }),
       chunk: c.chunkId,
       ...(c.page === undefined ? {} : { page: c.page }),
-      chars: text.length,
-      text,
+      chars: textAsSent(c, citeBy).length,
     };
   });
 
