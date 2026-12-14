@@ -107,13 +107,13 @@ A platform dataset in the catalogue file (`apps/api/config/local/knowledge.yaml`
 
 ## Licence and source owner
 
-A dataset may carry `licence` and `sourceOwner` ([ADR 0094](../adr/0094-dataset-licence-and-source-owner.md)). Set them with `PUT /tenants/{tenant}/datasets/{id}` and `manage-datasets` (or `PUT /operator/datasets/{id}` for a platform dataset), on create, or in the entry on the catalog routes; `null` clears either, and a save that leaves them out keeps them.
+A dataset may carry `licence` and `sourceOwner` ([ADR 0094](../adr/0094-dataset-licence-and-source-owner.md)). Set them with `PUT /tenants/{tenant}/datasets/{id}` and `manage-datasets` (or `PUT /operator/datasets/{id}` for a platform dataset), on create, or in the entry on the catalog routes; `null` clears either. A `PUT /tenants/{tenant}/datasets/{id}` or `PUT /operator/datasets/{id}` that leaves them out keeps them; the catalog routes save the whole entry, so an entry there without them clears them.
 
 - `licence.status` is `licensed` (needs `url`, the licence's address, such as `https://data.norge.no/nlod/no/2.0`; `note` is optional), `terms` (needs `url`, the terms page, and a `note` on what they allow) or `unknown` (needs a `note`, such as who was asked and when, and takes no `url`).
 - `licence.credit` is optional in every state: `{"text": {"nb": "...", "en": "..."}, "licence": "<address>", "url": "<address>"}`, with `text.nb` required.
 - `sourceOwner` is `{"name": "...", "orgNumber": "974761467"}`; `orgNumber` is optional and must pass the mod 11 check.
 - Anything else is refused with `400`, on the catalog routes with the path `spec.licence...` or `spec.sourceOwner...`.
-- `GET` gives `licence.label` for a licence address genki knows (CC BY 4.0, CC0 1.0, NLOD 2.0, MIT), and none for another address.
+- `GET` gives `licence.label` for a `licensed` licence at an address genki knows (CC BY 4.0, CC0 1.0, NLOD 2.0, MIT), and none for another address.
 - A platform dataset in `knowledge.yaml` takes both from git, like its other fields. The portal sets them in «Lisens og kildeeier» on the dataset's Innstillinger tab. The credit is not shown with sources in answers yet.
 
 ## Fields a later version adds

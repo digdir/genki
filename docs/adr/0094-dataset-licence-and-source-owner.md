@@ -16,8 +16,8 @@ Whether a source may be read into genki depends on its licence, and the licence 
   - `unknown`: a `note`, such as who was asked and when; no `url`.
   - Any state may carry `credit`, the shape tool sources use (#758): `text.nb` required, `text.en` optional, and optional `licence` and `url` addresses.
 - **`sourceOwner`:** `name`, and `orgNumber` for a Norwegian organisation, checked with the mod 11 rule (`orgNumberValid`, now in `@genai/contracts`).
-- **Every writer meets the rules.** The catalog registry checks both fields on every publish (`#normalize`), so the dataset routes, the generic catalog routes, an engine switch and replay all refuse a wrong shape, with the path `spec.licence...` or `spec.sourceOwner...`. `null` clears either field. A dataset save that does not name them keeps them.
-- **The API names known licences.** `GET` of a dataset gives `licence.label` (CC BY 4.0, CC0 1.0, NLOD 2.0, MIT) when the address is one genki knows, and none for any other address (ADR 0030: display text comes from the API).
+- **Every writer meets the rules.** The catalog registry checks both fields on every publish (`#normalize`), so the dataset routes, the generic catalog routes, an engine switch and replay all refuse a wrong shape (on the catalog routes with the path `spec.licence...` or `spec.sourceOwner...`). The registry stores the checked value, trimmed. `null` clears either field. A save on the dataset routes that does not name them keeps them; a catalog route entry without them clears them.
+- **The API names known licences.** `GET` of a dataset gives `licence.label` (CC BY 4.0, CC0 1.0, NLOD 2.0, MIT) when the status is `licensed` and the address is one genki knows, and none for any other address (ADR 0030: display text comes from the API).
 - **Platform datasets take theirs from git.** The seven datasets in `apps/api/config/local/knowledge.yaml` carry `licence` and `sourceOwner`, kept in step with git like their other fields (ADR 0005). The console has no form for them.
 - **The portal sets them** in a card «Lisens og kildeeier» after «Om dokumentsamlingen» on the dataset's Innstillinger tab, and shows them read only to a member who cannot edit the dataset.
 - **Two releases, expand then contract.** The release before this one keeps a stored dataset field it does not know: it loads the entry, keeps the field through every save and leaves it out of the catalog it runs. Only after that release runs everywhere does this one write the fields, so an older replica during the deploy neither skips a dataset with a licence nor drops the licence on a rename. Later dataset fields reuse the same rule and need one release each.
@@ -48,5 +48,7 @@ Whether a source may be read into genki depends on its licence, and the licence 
 - null clears it: `apps/api/src/configurables.test.ts` "licence: null clears the stored licence"
 - Every writer: `apps/api/src/configurables.test.ts` "the licence rules hold on the generic catalog routes too"
 - The label: `apps/api/src/configurables.test.ts` "the API gives the label for a known licence address and none for another"
+- Only a named licence gets one: `apps/api/src/configurables.test.ts` "only a named licence at an address genki knows gets a label"
+- Stored trimmed: `apps/api/src/configurables.test.ts` "the generic catalog route stores the licence and source owner trimmed"
 - Seeded from git: `apps/api/src/composition.test.ts` "a seeded dataset's licence comes from its git file"
 - The portal card: `apps/portal/src/screens/datasets-live.test.tsx` "the licence card asks for the fields its state needs"

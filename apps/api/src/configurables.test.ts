@@ -913,6 +913,47 @@ describe("a dataset's licence and source owner", () => {
     expect(other.licence.label).toBeUndefined();
     expect(read.licence).toMatchObject({ url: 'https://example.no/vilkar' });
   });
+
+  it('only a named licence at an address genki knows gets a label', async () => {
+    const { call } = await withOwnDataset();
+    const labelOf = async (body: Record<string, unknown>) =>
+      (
+        await json<{ licence: Record<string, unknown> }>(
+          await call(path, 'kari', { method: 'PUT', body: { licence: body } }),
+        )
+      ).licence;
+
+    const proto = await labelOf({ status: 'licensed', url: 'https://__proto__/' });
+    const constructor = await labelOf({ status: 'licensed', url: 'https://constructor/' });
+    const terms = await labelOf({ status: 'terms', url: nlod, note: 'Vilkår, ikke lisens' });
+
+    expect(proto).not.toHaveProperty('label');
+    expect(constructor).not.toHaveProperty('label');
+    expect(terms).not.toHaveProperty('label');
+  });
+
+  it('the generic catalog route stores the licence and source owner trimmed', async () => {
+    const { call, platform } = await withOwnDataset();
+
+    const saved = await call(`/tenants/${digdir}/catalog/dataset/interne-sider`, 'kari', {
+      method: 'PUT',
+      body: {
+        name: 'Interne sider',
+        residency: 'norway',
+        endpoint: 'sok',
+        filters: {},
+        options: { index: 'intranett' },
+        licence: { status: 'unknown', note: '  Spurt 10. des.  ' },
+        sourceOwner: { name: '  DFØ  ' },
+      },
+    });
+
+    expect(saved.status).toBe(200);
+    expect(platform.catalog.get('dataset', `${digdir}/interne-sider`)?.spec).toMatchObject({
+      licence: { status: 'unknown', note: 'Spurt 10. des.' },
+      sourceOwner: { name: 'DFØ' },
+    });
+  });
 });
 
 describe('tenant catalog entries', () => {

@@ -641,7 +641,7 @@ type DatasetBody = z.infer<typeof datasetBody>;
 const licenceView = (stored: unknown) => {
   if (!stored) return {};
   const licence = stored as DatasetLicence;
-  const label = 'url' in licence ? licenceLabel(licence.url) : undefined;
+  const label = licence.status === 'licensed' ? licenceLabel(licence.url) : undefined;
   return { licence: { ...licence, ...(label ? { label } : {}) } };
 };
 

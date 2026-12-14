@@ -93,7 +93,7 @@ datasets:
       url: https://creativecommons.org/licenses/by/4.0/
       credit:
         text:
-          nb: '© European Union, https://eur-lex.europa.eu/. Converted for search from the text CELLAR serves; only the text published in the Official Journal of the European Union is authentic.'
+          nb: '© European Union, https://eur-lex.europa.eu/. Konvertert for søk fra teksten CELLAR leverer; bare teksten som er kunngjort i Den europeiske unions tidende, er rettslig gyldig.'
           en: '© European Union, https://eur-lex.europa.eu/. Converted for search from the text CELLAR serves; only the text published in the Official Journal of the European Union is authentic.'
         licence: https://creativecommons.org/licenses/by/4.0/
         url: https://eur-lex.europa.eu/

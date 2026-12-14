@@ -641,7 +641,8 @@ export class CatalogRegistry {
       ] as const) {
         if (out[field] === undefined) continue;
         const parsed = schema.safeParse(out[field]);
-        if (!parsed.success)
+        if (parsed.success) out[field] = parsed.data;
+        else
           errors.push(
             ...parsed.error.issues.map((i) => ({
               path: ['spec', field, ...i.path.map(String)].join('.'),
