@@ -7,6 +7,7 @@ import type {
   DatasetView,
   LicenceStatus,
 } from '../../api/datasets';
+import { useLocale } from '@genai/i18n/react';
 import { useT, type PlainKey } from '../../i18n';
 
 /** The licence card's fields as typed; status '' is no licence written yet (#1440). */
@@ -16,6 +17,9 @@ export interface LicenceForm {
   note: string;
   creditNb: string;
   creditEn: string;
+  /** The credit's licence and address, kept as stored: the card does not show them. */
+  creditLicence: string;
+  creditUrl: string;
   ownerName: string;
   ownerOrg: string;
 }
@@ -26,6 +30,8 @@ export const licenceFormOf = (view: DatasetView): LicenceForm => ({
   note: view.licence?.note ?? '',
   creditNb: view.licence?.credit?.text.nb ?? '',
   creditEn: view.licence?.credit?.text.en ?? '',
+  creditLicence: view.licence?.credit?.licence ?? '',
+  creditUrl: view.licence?.credit?.url ?? '',
   ownerName: view.sourceOwner?.name ?? '',
   ownerOrg: view.sourceOwner?.orgNumber ?? '',
 });
@@ -60,9 +66,10 @@ export const licenceProblems = (form: LicenceForm): Problems => {
     problems.url = 'datasets.licenceUrlProblem';
   if ((form.status === 'terms' || form.status === 'unknown') && !form.note.trim())
     problems.note = 'datasets.licenceNoteProblem';
-  if (form.creditEn.trim() && !form.creditNb.trim())
+  if (form.status && form.creditEn.trim() && !form.creditNb.trim())
     problems.creditNb = 'datasets.licenceCreditEnProblem';
-  if (form.status && !form.ownerName.trim()) problems.ownerName = 'datasets.licenceOwnerProblem';
+  if (form.ownerOrg.trim() && !form.ownerName.trim())
+    problems.ownerName = 'datasets.licenceOwnerProblem';
   if (form.ownerOrg.trim() && !orgNumberValid(form.ownerOrg.trim()))
     problems.ownerOrg = 'datasets.licenceOrgNumberProblem';
   return problems;
@@ -78,6 +85,8 @@ const licenceOf = (form: LicenceForm): Omit<DatasetLicence, 'label'> | null => {
             nb: form.creditNb.trim(),
             ...(form.creditEn.trim() ? { en: form.creditEn.trim() } : {}),
           },
+          ...(form.creditLicence ? { licence: form.creditLicence } : {}),
+          ...(form.creditUrl ? { url: form.creditUrl } : {}),
         },
       }
     : {};
@@ -97,17 +106,20 @@ const ownerOf = (form: LicenceForm): DatasetSourceOwner | null =>
       }
     : null;
 
-const licenceKeys: (keyof LicenceForm)[] = ['status', 'url', 'note', 'creditNb', 'creditEn'];
-const ownerKeys: (keyof LicenceForm)[] = ['ownerName', 'ownerOrg'];
+const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
 
-/** Only the parts of the card that changed; null clears what was stored. */
+/** Only the parts of the card whose saved value changed; null clears what was stored. */
 export const licenceChange = (
   form: LicenceForm,
   saved: LicenceForm,
-): Pick<DatasetChange, 'licence' | 'sourceOwner'> => ({
-  ...(licenceKeys.some((k) => form[k] !== saved[k]) ? { licence: licenceOf(form) } : {}),
-  ...(ownerKeys.some((k) => form[k] !== saved[k]) ? { sourceOwner: ownerOf(form) } : {}),
-});
+): Pick<DatasetChange, 'licence' | 'sourceOwner'> => {
+  const licence = licenceOf(form);
+  const sourceOwner = ownerOf(form);
+  return {
+    ...(differs(licence, licenceOf(saved)) ? { licence } : {}),
+    ...(differs(sourceOwner, ownerOf(saved)) ? { sourceOwner } : {}),
+  };
+};
 
 export const LicenceCard = ({
   form,
@@ -218,6 +230,7 @@ export const LicenceFacts = ({
   catalogue?: boolean;
 }) => {
   const t = useT();
+  const { locale } = useLocale();
   const { licence, sourceOwner } = view;
   if (!licence && !sourceOwner && !(catalogue && view.editable)) return null;
   const owner = sourceOwner
@@ -250,7 +263,11 @@ export const LicenceFacts = ({
       {licence?.credit ? (
         <div>
           <dt>{t('datasets.licenceFactCredit')}</dt>
-          <dd>{licence.credit.text.nb}</dd>
+          <dd>
+            {locale === 'en'
+              ? (licence.credit.text.en ?? licence.credit.text.nb)
+              : licence.credit.text.nb}
+          </dd>
         </div>
       ) : null}
       {owner ? (
