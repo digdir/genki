@@ -74,6 +74,8 @@ export const nbAnswer = defineNamespace({
   referenceFigure: 'Figur {n}',
   copyReferences: 'Kopier kildeliste',
   referencesCopied: 'Kopiert',
+  copyCode: 'Kopier',
+  codeCopied: 'Kopiert',
 });
 
 export const enAnswer = {
@@ -152,6 +154,8 @@ export const enAnswer = {
   referenceFigure: 'Figure {n}',
   copyReferences: 'Copy reference list',
   referencesCopied: 'Copied',
+  copyCode: 'Copy',
+  codeCopied: 'Copied',
 } satisfies Translation<typeof nbAnswer>;
 
 /**

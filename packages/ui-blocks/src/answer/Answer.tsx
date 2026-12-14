@@ -662,6 +662,7 @@ export const Answer = ({
             className="uib-markdown uib-answer-text"
             headingLevel={headingLevel}
             tableName={tableName}
+            codeCopy={{ label: t('answer.copyCode'), done: t('answer.codeCopied') }}
             after={after}
             highlight={highlight}
           />

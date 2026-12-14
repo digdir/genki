@@ -491,6 +491,8 @@ export const chatLook = {
     'answer.referenceFigure': ['n'],
     'answer.copyReferences': [],
     'answer.referencesCopied': [],
+    'answer.copyCode': [],
+    'answer.codeCopied': [],
     'figure.number': ['n'],
     'figure.showAs': [],
     'figure.tree': [],
