@@ -31,6 +31,7 @@ import {
   type CatalogKind,
   type CatalogRegistry,
   type DatasetSearchScope,
+  unknownDatasetFields,
 } from './catalog-registry.js';
 import { platformScope } from './config-store.js';
 import { keyReachesDataset } from './tenant-gate.js';
@@ -1108,6 +1109,8 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
       kind: 'dataset',
       id: datasetId,
       spec: {
+        // Fields a later version stored stay, so a save here never drops them during a deploy.
+        ...(existing ? unknownDatasetFields(existing.spec) : {}),
         ...datasetSpec(parsed.data, adapterOf(scope, parsed.data.index.endpoint)),
         ...(keptTenants ? { tenants: keptTenants } : {}),
       },
