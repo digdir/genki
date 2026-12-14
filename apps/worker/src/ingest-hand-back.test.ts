@@ -278,6 +278,30 @@ describe("a run's kept listing pages (issue 1416)", () => {
     ]);
   });
 
+  it("logs 'knowledge listing counted' with the run id and safe fields only", async () => {
+    const run = await startRun();
+    const logged: { msg: string; fields: Record<string, unknown> }[] = [];
+    const progress = listingProgressFor(pages, run, (msg, fields) => logged.push({ msg, fields }));
+    progress.counted?.({
+      query: 'cellar:works:REG',
+      rows: 7727,
+      counts: [7719, 7727],
+      outcome: 'matched',
+    });
+    expect(logged).toEqual([
+      {
+        msg: 'knowledge listing counted',
+        fields: {
+          run: run.id,
+          query: 'cellar:works:REG',
+          rows: 7727,
+          counts: [7719, 7727],
+          outcome: 'matched',
+        },
+      },
+    ]);
+  });
+
   it('logs a page store failure by the error name alone', async () => {
     const run = await startRun();
     const logged: { msg: string; fields: Record<string, unknown> }[] = [];

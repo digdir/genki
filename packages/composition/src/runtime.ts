@@ -167,6 +167,7 @@ import {
 } from './config-store.js';
 import type { DatasetDrops } from './dataset-drops.js';
 import { withDocumentScope } from './document-scope.js';
+import { withLeftOutDocuments } from './left-out.js';
 import { mayUseModels, withModelAdmission } from './lockdown.js';
 import { outsideRun } from './outside-run.js';
 import { operationGovernance } from './operation-governance.js';
@@ -890,7 +891,13 @@ export const createRuntime = async (input: RuntimeInput) => {
           ...createAgentRetrieval({ ...ports, narrow: (ids) => narrowedKnowledge(ports, ids) }),
           // The card's facts are the datasets'; the person's own files are listed per run (#1528).
           sourceFacts: (facts, signal) =>
-            sourceFacts(factSources(datasetPorts(ports.sources)), ports.filters, facts, signal),
+            sourceFacts(
+              factSources(datasetPorts(ports.sources)),
+              ports.filters,
+              facts,
+              signal,
+              input.now,
+            ),
           runSources: (signal) => runSourcesOf(ports, signal),
         };
       },
@@ -960,32 +967,38 @@ export const createRuntime = async (input: RuntimeInput) => {
       ...(input.agents ? { agents: input.agents } : {}),
     }),
   ].map((strategy) =>
-    withDocumentScope(
+    withLeftOutDocuments(
       (dataset) => knowledge.resolve(dataset),
-      wrap(
-        withHooks(
-          withSourcesSetting(
-            settings,
-            withGuarantees(
-              guardStrategy(withFollowUps(withSettings(settings, strategy), undefined, heldBack), {
-                decisions: true,
-                rules: ruleHooks,
-                answerLanguage: async (ctx, request, config, question) =>
-                  answerLanguageFor(
-                    settings,
-                    ctx,
-                    request,
-                    config,
-                    question,
-                    await preferences.of(ctx.tenant, ctx.principal),
-                  ),
-                houseStyle: (ctx, _request, config, language) =>
-                  houseStyleFor(settings, ctx, config, language),
-              }),
-              guarantees,
+      withDocumentScope(
+        (dataset) => knowledge.resolve(dataset),
+        wrap(
+          withHooks(
+            withSourcesSetting(
+              settings,
+              withGuarantees(
+                guardStrategy(
+                  withFollowUps(withSettings(settings, strategy), undefined, heldBack),
+                  {
+                    decisions: true,
+                    rules: ruleHooks,
+                    answerLanguage: async (ctx, request, config, question) =>
+                      answerLanguageFor(
+                        settings,
+                        ctx,
+                        request,
+                        config,
+                        question,
+                        await preferences.of(ctx.tenant, ctx.principal),
+                      ),
+                    houseStyle: (ctx, _request, config, language) =>
+                      houseStyleFor(settings, ctx, config, language),
+                  },
+                ),
+                guarantees,
+              ),
             ),
+            { hooks: hookRuntime.forContext, invoke: hookRuntime.invoke },
           ),
-          { hooks: hookRuntime.forContext, invoke: hookRuntime.invoke },
         ),
       ),
     ),

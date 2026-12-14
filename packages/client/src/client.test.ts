@@ -104,6 +104,45 @@ const headedExcerpts = [
 ];
 
 describe('@genai/client requests', () => {
+  it('lists the documents a filter keeps with q, limit and offset in the documented names', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({
+        documents: [{ id: '16334', title: 'Evaluering', fields: { orgs_short: ['DFØ'] } }],
+        total: 812,
+        limit: 25,
+        offset: 25,
+      }),
+    );
+    const client = createClient({ baseUrl: 'http://api', apiKey: 'k', fetch: fetchFn });
+    const filter = { fields: [selection('concerned_years', [2024])] };
+
+    const list = await client.documents({
+      tenant: 'digdir',
+      datasetConfigKey: 'kudos',
+      filter,
+      query: 'dfø',
+      limit: 25,
+      offset: 25,
+    });
+
+    const url = new URL(calls[0]?.url ?? '');
+    expect(url.pathname).toBe('/api/documents');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      tenant: 'digdir',
+      'dataset-config-key': 'kudos',
+      filter: JSON.stringify(filter),
+      q: 'dfø',
+      limit: '25',
+      offset: '25',
+    });
+    expect(list).toEqual({
+      documents: [{ id: '16334', title: 'Evaluering', fields: { orgs_short: ['DFØ'] } }],
+      total: 812,
+      limit: 25,
+      offset: 25,
+    });
+  });
+
   it('sends the API key, the end user and the pinned version as the contract headers', async () => {
     const { calls, fetchFn } = recording(() => Response.json({ data: [] }));
     const client = createClient({
@@ -168,6 +207,20 @@ describe('@genai/client requests', () => {
       },
     });
     expect(answer.conversationId).toBe('k1');
+  });
+
+  it('sends the documents the person left out as genai_left_out beside the filter, and nothing for none', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', apiKey: 'k', fetch: fetchFn });
+    const filters = { fields: [selection('type', ['Evaluering'])] };
+
+    await client.ask({ service: 'ka__default', question: 'Hva?', filters, leftOut: ['16334'] });
+    await client.ask({ service: 'ka__default', question: 'Hva?', filters, leftOut: [] });
+
+    expect(bodyOf(calls[0])).toMatchObject({ filters, genai_left_out: ['16334'] });
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_left_out');
   });
 
   it('maps the sources to one document each with indexed excerpts and the task id', async () => {

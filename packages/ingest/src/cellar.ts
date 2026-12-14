@@ -1,22 +1,4 @@
-/**
- * The cellar source (issue 1376): every EU act in force with an English text, and the Commission's
- * communications (COM) and staff working documents (SWD) from a start date, listed from CELLAR's
- * SPARQL endpoint and read from its XHTML, kept in step by its pipeline's runs like the Kudos fill.
- *
- * The listing is a set of paged SPARQL queries per resource type, never a list: one for the works
- * and their dates, one each for their EuroVoc subjects, directory codes, authors, consolidated
- * versions and amending acts, and the two vocabularies' labels and broader concepts. It counts as
- * complete only when every query's rows equal a COUNT of the same query, and the works listed equal a
- * COUNT of the slice's works; otherwise it fails, and the run changes and deletes nothing. An act that leaves the
- * listing is deleted after two complete runs (ADR 0042, "Ingestion runs").
- *
- * The act is the document: a new consolidated version is a change to it, read again in place. An
- * amended act is two documents, its articles and annexes from its latest consolidated version in
- * force and its recitals from the act as adopted (issue 1283, Q19). One whose amendments CELLAR has
- * not consolidated at all is skipped as `not_consolidated`; one whose latest consolidation is older
- * than an amendment in force keeps that consolidation, dated in its title and so in every chunk's
- * context line. Every request goes through one pacer, one a second.
- */
+/** The cellar source: EU acts, COM and SWD documents from CELLAR, as docs/curated-list-sources.md says. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Chunk } from './chunk-document.js';
@@ -160,6 +142,10 @@ const userAgent = 'genki-cellar-source';
 export const cellarAttempts = 6;
 /** The first retry's wait; each later one waits twice as long (5, 10, 20, 40 and 80 s). */
 export const cellarBackoffMs = 5000;
+/** How often a count is asked in all when it differs from the rows read (issue 1630). */
+export const cellarCountAsks = 4;
+/** The gap a listing may have to the nearest count when no count matches, as a share of it, rounded up. */
+export const cellarCountGap = 0.001;
 /** One trivial query took 179 s on 5 Dec 2026; a query that takes ten minutes has failed. */
 const sparqlTimeoutMs = 600_000;
 const textTimeoutMs = 300_000;
@@ -167,7 +153,7 @@ const defaultPageSize = 5000;
 /** The most a text may hold once its inline images are left out (ADR 0039's file cap). */
 export const cellarMaxTextBytes = 50 * 1024 * 1024;
 
-/** A listing that ended early or whose count differs from CELLAR's: the run changes nothing. */
+/** A listing that ended early or whose rows are over the cap from every count CELLAR gave: the run changes nothing. */
 export class CellarListingIncomplete extends Error {
   override readonly name = 'CellarListingIncomplete';
 }
@@ -729,6 +715,9 @@ const sparqlRows = async (
   }
 };
 
+/** A query's name from its `# cellar:` line, such as `cellar:works:REG`: never its text. */
+const nameOf = (query: string) => query.slice(0, query.indexOf('\n')).replace(/^# /, '');
+
 /** The query counting a query's rows, named as it with `:rows` after its `# cellar:` line. */
 const rowCountQuery = (query: string) => {
   const newline = query.indexOf('\n');
@@ -752,18 +741,37 @@ const listWorks = async (
     const part = partOf(query, access.pageSize ?? defaultPageSize);
     await progress?.drop(part).catch((error: unknown) => progress.failed?.(part, error));
   };
+  // Cleared by a check that passed only within the cap: such a listing is written, but not complete.
+  let exact = true;
+  // CELLAR's count moves between asks (issue 1630): any matching answer passes, else a gap within the cap.
+  const checked = async (query: string, read: number, ask: () => Promise<number>) => {
+    const counts = [await ask()];
+    for (let again = 0; again < cellarCountAsks - 1 && !counts.includes(read); again++) {
+      await http.sleep(cellarBackoffMs * 2 ** again);
+      counts.push(await ask());
+    }
+    const gap = Math.min(...counts.filter(Number.isFinite).map((c) => Math.abs(c - read)));
+    const outcome = counts.includes(read)
+      ? 'matched'
+      : counts.some((c) => Math.abs(c - read) === gap && gap <= Math.ceil(c * cellarCountGap))
+        ? 'in_cap'
+        : 'failed';
+    progress?.counted?.({ query: nameOf(query), rows: read, counts, outcome });
+    if (outcome === 'in_cap') exact = false;
+    return { passed: outcome !== 'failed', counts };
+  };
   // A page that comes back short ends a query, so each query's rows are checked against its count.
   const rows = async (query: string) => {
     const read = await sparqlRows(http, query, signal, access.pageSize, progress);
     if (query.includes('COUNT(')) return read;
-    const counted = Number(
-      (await sparqlRows(http, rowCountQuery(query), signal))[0]?.n ?? Number.NaN,
+    const check = await checked(query, read.length, async () =>
+      Number((await sparqlRows(http, rowCountQuery(query), signal))[0]?.n ?? Number.NaN),
     );
-    if (read.length !== counted) {
+    if (!check.passed) {
       // Its kept pages disagree with CELLAR now, or were short: the next attempt reads it whole.
       await dropPart(query);
       throw new CellarListingIncomplete(
-        `the cellar query ${query.slice(0, query.indexOf('\n'))} gave ${read.length} rows, and CELLAR counts ${counted}`,
+        `the cellar query ${nameOf(query)} gave ${read.length} rows, and CELLAR counts ${check.counts.join(', ')}`,
       );
     }
     return read;
@@ -775,7 +783,7 @@ const listWorks = async (
   const works = new Map<string, Work>();
   for (const slice of slicesOf(spec)) {
     const queries = sliceQueries(slice);
-    const counted = Number((await rows(queries.count))[0]?.n ?? Number.NaN);
+    const countWorks = async () => Number((await rows(queries.count))[0]?.n ?? Number.NaN);
     const own = new Map<string, Work>();
     for (const row of await rows(queries.works)) {
       const celex = row.celex;
@@ -798,11 +806,12 @@ const listWorks = async (
       const eov = day(row.eov);
       if (eov && (!work.endOfValidity || eov > work.endOfValidity)) work.endOfValidity = eov;
     }
-    // Complete or nothing: every page came back, and the works listed are the works CELLAR counts.
-    if (own.size !== counted) {
+    // Every page came back, and the works listed are the works CELLAR counts, or within the cap of them.
+    const tally = await checked(queries.count, own.size, countWorks);
+    if (!tally.passed) {
       await dropPart(queries.works);
       throw new CellarListingIncomplete(
-        `the cellar listing of ${slice.name} gave ${own.size} works, and CELLAR counts ${counted}`,
+        `the cellar listing of ${slice.name} gave ${own.size} works, and CELLAR counts ${tally.counts.join(', ')}`,
       );
     }
     const each = async (query: string | undefined, take: (work: Work, row: Row) => void) => {
@@ -834,7 +843,7 @@ const listWorks = async (
       }
     for (const [celex, work] of own) if (!works.has(celex)) works.set(celex, work);
   }
-  return { works, vocabulary };
+  return { works, vocabulary, exact };
 };
 
 /**
@@ -1103,7 +1112,7 @@ export const cellarListing = (
     documents: async function* () {
       complete = false;
       const today = (access.today ?? osloToday)();
-      const { works, vocabulary } = await listWorks(
+      const { works, vocabulary, exact } = await listWorks(
         spec,
         access,
         options.signal,
@@ -1115,7 +1124,8 @@ export const cellarListing = (
       for (const work of [...works.values()].sort((a, b) => a.celex.localeCompare(b.celex)))
         if (keptBySubjects(work, subjects, vocabulary.eurovoc))
           listed.push(...documentsOf(work, vocabulary, today));
-      complete = true;
+      // A listing that passed a count only within the cap writes what it read, and deletes nothing.
+      complete = exact;
       yield* listed;
     },
     complete: () => complete,

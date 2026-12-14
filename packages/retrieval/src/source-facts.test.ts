@@ -154,3 +154,160 @@ describe('source facts', () => {
     });
   });
 });
+
+interface YearsDoc {
+  id: string;
+  title: string;
+  concerned_years: number[];
+  publish_date: string;
+}
+
+const yearsPort = (docs: YearsDoc[]): KnowledgePort => {
+  const within = (filters?: Record<string, FilterValue>) =>
+    docs.filter((d) =>
+      Object.entries(filters ?? {}).every(([field, value]) => {
+        const clauses =
+          typeof value === 'object' && !Array.isArray(value) && 'all' in value
+            ? value.all
+            : [value];
+        return (
+          field === 'concerned_years' &&
+          clauses.every((c) => (c as number[]).some((y) => d.concerned_years.includes(y)))
+        );
+      }),
+    );
+  const unused = () => Promise.reject(new Error('not used'));
+  return {
+    info: () => ({
+      id: 'digdir/kudos',
+      residency: 'norway',
+      filters: { concerned_years: 'multiselect' },
+      profiles: [],
+      capabilities: ['facets', 'filter.multiselect'],
+    }),
+    search: unused,
+    searchMany: unused,
+    fetch: unused,
+    range: unused,
+    facets: async (fields, filters) => {
+      const counts = new Map<string, number>();
+      for (const d of within(filters))
+        for (const y of d.concerned_years) counts.set(String(y), (counts.get(String(y)) ?? 0) + 1);
+      return Object.fromEntries(
+        fields.map((f) => [f, [...counts].map(([value, count]) => ({ value, count }))]),
+      );
+    },
+    documents: async (request: DocumentsRequest) => {
+      const found = within(request.filters);
+      return {
+        documents: found.slice(0, request.limit ?? 100).map((d) => ({
+          id: d.id,
+          title: d.title,
+          fields: { publish_date: d.publish_date },
+        })),
+        found: found.length,
+      };
+    },
+  };
+};
+
+const span = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+const yearsSource = (docs: YearsDoc[]): FactSource => ({
+  id: 'digdir/kudos',
+  name: 'Kudos',
+  knowledge: yearsPort(docs),
+  valueTypes: { concerned_years: 'integer' },
+});
+
+describe('source facts over a year field with future years', () => {
+  const farFuture: YearsDoc = {
+    id: 'plan',
+    title: 'Tiltaksplan mot 2100',
+    concerned_years: span(2098, 2100),
+    publish_date: '2020-01-15',
+  };
+
+  it('gives the year span of the whole facet, not of the values kept after the cut', async () => {
+    const docs: YearsDoc[] = [
+      {
+        id: 'long',
+        title: 'Klimaplan',
+        concerned_years: span(2000, 2100),
+        publish_date: '2019-01-01',
+      },
+      { id: 'old', title: 'Årsrapport 1995', concerned_years: [1995], publish_date: '1996-03-01' },
+    ];
+
+    const [facts] = await sourceFacts(
+      [yearsSource(docs)],
+      undefined,
+      { newest: 0, maxValues: 50 },
+      signal,
+    );
+
+    expect(facts?.filterValues.concerned_years).toHaveLength(50);
+    expect(facts?.yearSpan).toEqual({ from: '1995', to: '2100' });
+  });
+
+  it('the newest scan skips years after next year', async () => {
+    const docs: YearsDoc[] = [
+      farFuture,
+      {
+        id: 'brev',
+        title: 'Tildelingsbrev 2026',
+        concerned_years: [2026],
+        publish_date: '2026-01-10',
+      },
+    ];
+
+    const [facts] = await sourceFacts(
+      [yearsSource(docs)],
+      undefined,
+      { newest: 5 },
+      signal,
+      () => new Date('2026-12-14T10:00:00Z'),
+    );
+
+    expect(facts?.newestOrder).toBe('date-within-latest-years');
+    expect(facts?.newest.map((d) => d.id)).toEqual(['brev']);
+  });
+
+  it('the newest scan falls back to the plain listing when every year is after next year', async () => {
+    const [facts] = await sourceFacts(
+      [yearsSource([farFuture])],
+      undefined,
+      { newest: 5 },
+      signal,
+      () => new Date('2026-12-14T10:00:00Z'),
+    );
+
+    expect(facts?.newestOrder).toBe('date');
+    expect(facts?.newest.map((d) => d.id)).toEqual(['plan']);
+  });
+
+  it('the newest scan takes this year in Norwegian time', async () => {
+    const docs: YearsDoc[] = [
+      {
+        id: 'next',
+        title: 'Tildelingsbrev 2028',
+        concerned_years: [2028],
+        publish_date: '2026-12-01',
+      },
+      { id: 'later', title: 'Plan 2029', concerned_years: [2029], publish_date: '2026-11-01' },
+    ];
+
+    // 23:30 UTC on 31 December is already 1 January 2027 in Oslo, so next year is 2028.
+    const [facts] = await sourceFacts(
+      [yearsSource(docs)],
+      undefined,
+      { newest: 5 },
+      signal,
+      () => new Date('2026-12-31T23:30:00Z'),
+    );
+
+    expect(facts?.newestOrder).toBe('date-within-latest-years');
+    expect(facts?.newest.map((d) => d.id)).toEqual(['next']);
+  });
+});

@@ -193,7 +193,7 @@ describe('dataset Innhold tab', () => {
     await renderLive(`${veiledere}/content?page=2&size=25&q=Dokument&sort=title&order=asc`, fetch);
     await docsTable();
     expect(listings(calls)[0]).toContain('limit=25&offset=25&query=Dokument&sort=title&order=asc');
-    expect(screen.getByRole('searchbox', { name: 'Søk i titler' })).toHaveProperty(
+    expect(screen.getByRole('searchbox', { name: 'Søk i dokumentene' })).toHaveProperty(
       'value',
       'Dokument',
     );
@@ -262,7 +262,7 @@ describe('dataset Innhold tab', () => {
     const { calls, fetch } = searchable();
     await renderLive(`${veiledere}/content`, fetch);
     await docsTable();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk i titler' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk i dokumentene' }), {
       target: { value: 'Dokument 11' },
     });
     expect(await screen.findByText('1-10 av 10 som passer')).toBeTruthy();
@@ -275,7 +275,7 @@ describe('dataset Innhold tab', () => {
     const { fetch } = recorded();
     await renderLive(`${veiledere}/content`, fetch);
     await docsTable();
-    expect(screen.queryByRole('searchbox', { name: 'Søk i titler' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Søk i dokumentene' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Sorter etter' })).toBeNull();
   });
 
@@ -690,7 +690,7 @@ describe('dataset Innhold tab', () => {
     const { fetch } = recorded();
     await renderLive(`#/datasets/${encodeURIComponent('digdir/kudos')}/content`, fetch);
     await docsTable();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk i titler' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk i dokumentene' }), {
       target: { value: 'finnes-ikke' },
     });
     expect(

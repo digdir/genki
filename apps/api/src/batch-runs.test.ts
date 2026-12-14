@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import type { Principal } from '@genai/contracts';
+import { maxLeftOut, type Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
@@ -842,6 +842,40 @@ describe('batch runs over a document set', () => {
 
     expect(estimate.items).toBe(2);
     expect((estimate.preview as { id: string }[]).map((d) => d.id)).toEqual(['d2', 'd6']);
+  });
+
+  it('leaves the documents the person took out of the selection out of the estimate and so out of the run, each id trimmed and counted once', async () => {
+    const env = await boot();
+
+    const all = await estimateFor(env);
+    const kept = (all.preview as { id: string }[]).map((d) => d.id);
+    const leftOut = [` ${kept[0]}`, `${kept[1]} `, kept[0]];
+    const estimate = await estimateFor(env, { ...annualReports, leftOut });
+
+    expect(estimate.items).toBe(kept.length - 2);
+    expect((estimate.preview as { id: string }[]).map((d) => d.id)).toEqual(kept.slice(2));
+  });
+
+  it(`refuses more than ${maxLeftOut} left-out documents, or a blank one, on an estimate`, async () => {
+    const env = await boot();
+
+    for (const leftOut of [Array.from({ length: maxLeftOut + 1 }, (_, i) => `d${i}`), ['  ']]) {
+      const res = await env.send('POST', `${base}/estimate`, 'kari', {
+        ...annualReports,
+        sample: false,
+        leftOut,
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({
+        errors: [
+          {
+            path: 'leftOut',
+            message: `leftOut is a list of at most ${maxLeftOut} document ids of 1 to 200 characters`,
+          },
+        ],
+      });
+    }
   });
 
   it('cancels a run so the remaining documents are not processed', async () => {

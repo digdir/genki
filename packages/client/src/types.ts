@@ -188,6 +188,8 @@ export interface AskRequest {
   conversationId?: string;
   newConversation?: boolean;
   filters?: FilterSet;
+  /** Documents of the filter's selection the person took out (`genai_left_out`), from `dataset` when given. */
+  leftOut?: string[];
   dataset?: { tenant: string; key: string };
   input?: Record<string, unknown>;
   overrides?: Record<string, unknown>;
@@ -320,6 +322,34 @@ export interface FacetRequest {
   datasetConfigKey: string;
   fields: string[];
   filter?: FilterSet;
+}
+
+export interface DocumentListRequest {
+  tenant: string;
+  datasetConfigKey: string;
+  filter?: FilterSet;
+  /** Keeps the documents whose title, or a value of a declared filter field other than `doc_num`, holds it. */
+  query?: string;
+  /** 1 to 100. */
+  limit?: number;
+  /** A multiple of `limit`, at most 100000. */
+  offset?: number;
+}
+
+export interface ListedDocument {
+  id: string;
+  title?: string;
+  url?: string;
+  /** The dataset's declared filter fields, such as the organisation and the year. */
+  fields: Record<string, unknown>;
+}
+
+export interface DocumentList {
+  documents: ListedDocument[];
+  /** How many documents the filter and query keep, when the index counts them. */
+  total?: number;
+  limit: number;
+  offset: number;
 }
 
 export interface FeedbackRequest {

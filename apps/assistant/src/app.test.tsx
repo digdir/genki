@@ -80,7 +80,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
   delete document.documentElement.dataset.colorScheme;
-  document.head.querySelector('link[data-genki-theme]')?.remove();
+  document.head.querySelectorAll('[data-genki-theme]').forEach((e) => e.remove());
 });
 
 describe('the assistant host', () => {
@@ -166,6 +166,24 @@ describe('the assistant host', () => {
     showTheme({ css: 'https://evil.example/x.css', colorScheme: 'auto' }, document, null);
     showTheme({ css: '/v1/themes/../../x.css', colorScheme: 'auto' }, document, null);
     expect(document.head.querySelector('link[data-genki-theme]')).toBeNull();
+  });
+
+  it('writes a theme it is given as text, and leaves it for a theme stylesheet from genki', () => {
+    const sha = 'a'.repeat(64);
+    showTheme({ css: null, colorScheme: 'auto' }, document, null, ':root { --x: 1; }');
+    expect(document.head.querySelector('style[data-genki-theme]')?.textContent).toBe(
+      ':root { --x: 1; }',
+    );
+    showTheme(
+      { css: `/v1/themes/${sha}.css`, colorScheme: 'auto' },
+      document,
+      null,
+      ':root { --x: 1; }',
+    );
+    expect(document.head.querySelector('style[data-genki-theme]')).toBeNull();
+    expect(document.head.querySelector('link[data-genki-theme]')?.getAttribute('href')).toBe(
+      `/api/v1/themes/${sha}.css`,
+    );
   });
 
   it('asks the person to log in to Genki in one card that names the service, the button last', async () => {

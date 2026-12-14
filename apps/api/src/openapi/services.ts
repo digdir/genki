@@ -1,5 +1,5 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
-import { phaseModelSlots } from '@genai/contracts';
+import { maxLeftOut, maxLeftOutId, phaseModelSlots } from '@genai/contracts';
 import { definitionKinds } from '@genai/definitions';
 import { evalRunStates, metricSummary } from '@genai/eval';
 import { caseChanges } from '../eval-compare.js';
@@ -16,7 +16,7 @@ import { realAnswerRoutes } from './real-answers.js';
 import { liveDraftRoutes } from './live-drafts.js';
 import { designConnectorRoutes } from './design-connector.js';
 import type { PlatformModuleFactory } from '../platform-modules.js';
-import { runSchema } from '../playground.js';
+import { documentedRunSchema } from '../playground.js';
 import { withContentReasons } from './content-reason.js';
 
 const pathParam = (name: string, example?: string) =>
@@ -2401,6 +2401,12 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
           dataset: z.string(),
           filters: z.record(z.string(), filterValue).optional(),
           documents: z.array(z.string()).optional(),
+          leftOut: z
+            .array(z.string().regex(/\S/))
+            .optional()
+            .describe(
+              `Documents of the selection to leave out, with the limits of \`genai_left_out\` on a question: at most ${maxLeftOut} different ids, each 1 to ${maxLeftOutId} characters once trimmed.`,
+            ),
           prompt: z.string().optional(),
           input: z.record(z.string(), inputValue).optional(),
           sample: z.boolean().optional(),
@@ -2829,7 +2835,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     path: '/tenants/{tenant}/playground/runs',
     summary:
       'Run a setup, and optionally a second one to compare, on a text, file or form input; counts towards the monthly quota. Needs manage-services or manage-datasets; each run is a task',
-    request: { params: z.object({ tenant }), body: body(runSchema) },
+    request: { params: z.object({ tenant }), body: body(documentedRunSchema) },
     responses: {
       200: json(
         PlaygroundResult.extend({ compare: PlaygroundResult.optional(), quota: PlaygroundQuota }),
@@ -2847,7 +2853,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     path: '/tenants/{tenant}/playground/runs/stream',
     summary:
       'As /playground/runs, streamed as server-sent events: started, step, remove, delta, retract, status, stats, result or failed per setup, then done with the quota',
-    request: { params: z.object({ tenant }), body: body(runSchema) },
+    request: { params: z.object({ tenant }), body: body(documentedRunSchema) },
     responses: { 200: sse('Event stream'), ...playgroundErrors },
   }),
   createRoute({

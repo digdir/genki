@@ -20,9 +20,11 @@ responsibilities:
   - Draw a code block in a sandboxed frame from the block origin and take only typed, rate-limited messages from it (ADR 0069)
   - Keep the state the blocks share and link their events
   - Call genki for models, threads, facets and answers through one interface
+  - Hand a service's app the draft across a frame of the same origin, and make the framing page's errors its own (app-preview.ts, ADR 0092)
 files:
   - packages/ui-assembly/src/useAssistant.ts
   - packages/ui-assembly/src/Assistant.tsx
+  - packages/ui-assembly/src/app-preview.ts
   - packages/ui-assembly/src/registry.tsx
   - packages/ui-assembly/src/ref-block.tsx
   - packages/ui-assembly/src/block-data.ts

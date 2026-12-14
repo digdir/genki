@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from '@hono/zod-openapi';
-import type { Principal } from '@genai/contracts';
+import { maxLeftOut, maxLeftOutId, type Principal } from '@genai/contracts';
 import { bootPlatform, digdir, testService } from '../testkit.js';
 import { ShareRequestBody } from '../service-requests.js';
 import { serviceRequestRoutes } from './service-requests.js';
@@ -81,6 +81,41 @@ const schemaFor = (method: string, path: string, status: number, type: string) =
 };
 
 describe('services and definitions in the API reference', () => {
+  it('documents leftOut on the playground run, streamed or not, and the batch estimate as a list of document ids with the limits the routes check', async () => {
+    const { send } = await boot();
+    const doc = (await (await send('/openapi.json', 'kari')).json()) as {
+      paths: Record<string, Record<string, { requestBody?: unknown }>>;
+      components?: { schemas?: Record<string, unknown> };
+    };
+    const resolved = (schema: unknown): Record<string, unknown> => {
+      const ref = (schema as { $ref?: string }).$ref;
+      return (ref ? doc.components?.schemas?.[ref.split('/').at(-1) ?? ''] : schema) as Record<
+        string,
+        unknown
+      >;
+    };
+    for (const path of [
+      '/tenants/{tenant}/playground/runs',
+      '/tenants/{tenant}/playground/runs/stream',
+      '/tenants/{tenant}/services/{id}/batch-runs/estimate',
+    ]) {
+      const body = doc.paths[path]?.post?.requestBody as {
+        content: Record<string, { schema: unknown }>;
+      };
+      const request = resolved(body.content['application/json']?.schema);
+      const leftOut = (request.properties as Record<string, Record<string, unknown>>).leftOut;
+
+      expect(leftOut, path).toMatchObject({
+        type: 'array',
+        items: { type: 'string', pattern: '\\S' },
+      });
+      expect(leftOut?.maxItems, path).toBeUndefined();
+      expect(leftOut?.description, path).toContain(
+        `at most ${maxLeftOut} different ids, each 1 to ${maxLeftOutId} characters once trimmed`,
+      );
+    }
+  });
+
   it('documents the share request body the route checks, with its limits', () => {
     const route = serviceRequestRoutes.find(
       (r) =>

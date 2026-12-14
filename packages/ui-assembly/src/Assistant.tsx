@@ -3,15 +3,7 @@
 // kunnskapsassistenten, as the UI blocks preview draws it; what the preview never drew follows
 // the design's board 3: Filter in the main column as a strip with «Endre», Chat or Fremgangsmåte
 // in the secondary panel, Dokumentvisning in either, and the secondary panel's tool rule.
-import {
-  Alert,
-  Button,
-  Details,
-  Heading,
-  Paragraph,
-  SkipLink,
-  Tooltip,
-} from '@digdir/designsystemet-react';
+import { Alert, Button, Details, Heading, Paragraph, SkipLink } from '@digdir/designsystemet-react';
 import {
   AnswerActions,
   Approach,
@@ -43,6 +35,7 @@ import {
   Sources,
   Suggestions,
   Threads,
+  Tooltip,
   Welcome,
   answerCopy,
   experimentsOn,
@@ -144,7 +137,7 @@ const sourcesTool = {
   inlineSize: '100%',
 } as CSSProperties;
 
-// The next look's filter beside the threads: 280 wide, a field's ticks in one column.
+// The next look's filter beside the threads: 312 wide, down to 280, a field's ticks in one column.
 const oneColumnTicks = {
   '--genai-filter-checkboxes-columns': '1',
   inlineSize: '100%',
@@ -155,7 +148,10 @@ const oneColumnTicks = {
 const nextSideWidth = 252;
 const nextToolsWidth = 482;
 const toolsFloor = 336;
-const filterWidth = 280;
+// kunnskapsassistenten#263's 280 and a size-8 more, so the filter's fields have room.
+const filterWidth = 312;
+// Under its design width the card takes back from the filter first, so it docks where 280 did.
+const filterFloor = 280;
 
 export interface ShellSizes {
   primaryWidth?: number | undefined;
@@ -181,6 +177,8 @@ const modifier = () =>
 export interface AssistantProps extends AssistantOptions {
   /** The `id` of `<main>`, the target of «Hopp til hovedinnhold». */
   mainId?: string | undefined;
+  /** Names `<main>`, for a page that holds another `<main>` around the frame it is drawn in. */
+  mainLabel?: string | undefined;
   /** Drawn in a host's preview this wide, on the host's page: no `h1` of its own (`Shell`). */
   frameWidth?: number | undefined;
   /** The pinned edition of each `block: ref`, from the interface's `blocks`. */
@@ -192,6 +190,7 @@ export interface AssistantProps extends AssistantOptions {
 /** The assistant a layout describes, live against the service through `api`. */
 export const Assistant = ({
   mainId,
+  mainLabel,
   frameWidth,
   refBlocks,
   shellSizes,
@@ -201,6 +200,7 @@ export const Assistant = ({
   <AssistantBody
     assistant={useAssistant(options)}
     mainId={mainId}
+    mainLabel={mainLabel}
     frameWidth={frameWidth}
     refBlocks={refBlocks}
     host={options.tenant}
@@ -458,6 +458,7 @@ const approachOf = (
 interface AssistantViewProps {
   assistant: AssistantState;
   mainId?: string | undefined;
+  mainLabel?: string | undefined;
   frameWidth?: number | undefined;
   refBlocks?: RefBlocks | undefined;
   host?: string | undefined;
@@ -483,6 +484,7 @@ const AssistantBody = (props: AssistantViewProps) => (
 const AssistantLayout = ({
   assistant: a,
   mainId = 'main-content',
+  mainLabel,
   frameWidth,
   refBlocks = {},
   host,
@@ -1220,7 +1222,7 @@ const AssistantLayout = ({
         ? {
             size: {
               width: threadsWidth.width + filterWidth,
-              minWidth: threadsWidth.minWidth + filterWidth,
+              minWidth: threadsWidth.minWidth + filterFloor,
               maxWidth: threadsWidth.maxWidth + filterWidth,
             },
             companion: {
@@ -1228,6 +1230,7 @@ const AssistantLayout = ({
               title: t('builder.filter'),
               subtitle: t('filter.appliesNext'),
               width: filterWidth,
+              minWidth: filterFloor,
               keepWidth: true,
               children: <div style={oneColumnTicks}>{filter(undefined, 2)}</div>,
             },
@@ -1830,6 +1833,7 @@ const AssistantLayout = ({
       // panels stay open there.
       {...(Object.keys(mainSize).length > 0 ? { mainSize } : {})}
       mainId={mainId}
+      mainLabel={mainLabel}
       frameWidth={frameWidth}
       initialLayout={a.shellLayout}
       onLayoutChange={a.onShellLayout}

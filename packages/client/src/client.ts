@@ -14,10 +14,13 @@ import type {
   ConversationMessage,
   ConversationPage,
   Dataset,
+  DocumentList,
+  DocumentListRequest,
   FacetField,
   FacetRequest,
   FeedbackRequest,
   FilterField,
+  ListedDocument,
   SearchedDocument,
   Service,
   Source,
@@ -425,6 +428,7 @@ export const createClient = (options: ClientOptions) => {
     ...(request.conversationId ? { conversation_id: request.conversationId } : {}),
     ...(request.newConversation ? { genai_conversation: true } : {}),
     ...(request.filters ? { filters: request.filters } : {}),
+    ...(request.leftOut?.length ? { genai_left_out: request.leftOut } : {}),
     ...(request.dataset
       ? { tenant: request.dataset.tenant, dataset_config_key: request.dataset.key }
       : {}),
@@ -786,6 +790,27 @@ export const createClient = (options: ClientOptions) => {
         call,
       );
       return Array.isArray(body.fields) ? (body.fields as FacetField[]) : [];
+    },
+    documents: async (request: DocumentListRequest, call?: CallOptions): Promise<DocumentList> => {
+      const body = await json(
+        'GET',
+        `/api/documents${query({
+          tenant: request.tenant,
+          'dataset-config-key': request.datasetConfigKey,
+          filter: request.filter ? JSON.stringify(request.filter) : undefined,
+          q: request.query || undefined,
+          limit: request.limit,
+          offset: request.offset,
+        })}`,
+        undefined,
+        call,
+      );
+      return {
+        documents: Array.isArray(body.documents) ? (body.documents as ListedDocument[]) : [],
+        ...(typeof body.total === 'number' ? { total: body.total } : {}),
+        limit: typeof body.limit === 'number' ? body.limit : 0,
+        offset: typeof body.offset === 'number' ? body.offset : 0,
+      };
     },
     feedback: async (request: FeedbackRequest, call?: CallOptions): Promise<void> => {
       await json(

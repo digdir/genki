@@ -433,6 +433,7 @@ export const projectErrors = {
   datasetRequired: 'a dataset is required',
   filtersFieldValues: 'filters must be field values',
   documentsList: 'documents is a list of document ids',
+  leftOutList: 'leftOut is a list of at most {max} document ids of 1 to {length} characters',
   inputObject: 'input is an object of field values',
   estimateFirst: 'Estimate the cost before you start',
   estimateRequired: 'an estimate id is required',

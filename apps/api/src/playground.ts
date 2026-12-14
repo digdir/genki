@@ -27,6 +27,9 @@ import {
   type QuestionReading,
   type UiText,
   type UsagePrice,
+  leftOutList,
+  maxLeftOut,
+  maxLeftOutId,
 } from '@genai/contracts';
 import { BlobError, pathIn } from '@genai/port-blob';
 import { TABLE_MIME } from '@genai/strategy-step-flow';
@@ -126,6 +129,8 @@ export interface PlaygroundRunRequest {
   input: PlaygroundInput;
   history?: PlaygroundTurn[];
   answerLanguage?: 'nb' | 'nn' | 'en';
+  /** Documents of the reader's filter the person took out, left out of every search as `genai_left_out` is. */
+  leftOut?: string[];
 }
 
 export interface PlaygroundSearchNote {
@@ -364,9 +369,22 @@ const fileSchema = z.union([
   z.strictObject({ name: z.string().min(1).optional(), sample: z.literal(true) }),
 ]);
 
+const leftOutMessage = `leftOut is a list of at most ${maxLeftOut} document ids of 1 to ${maxLeftOutId} characters`;
+
 export const runSchema = z.strictObject({
   setup: setupSchema,
   answerLanguage: z.enum(['nb', 'nn', 'en']).optional(),
+  // Read whole, so any refusal is one error at leftOut with the catalogued message, as on the estimate.
+  leftOut: z
+    .unknown()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) return undefined;
+      const read = leftOutList(value);
+      if (read.ok) return read.ids;
+      ctx.addIssue({ code: 'custom', message: leftOutMessage });
+      return z.NEVER;
+    }),
   compareWith: setupSchema.optional(),
   history: z
     .array(
@@ -402,6 +420,16 @@ export const runSchema = z.strictObject({
       text: z.string().trim().optional(),
     }),
   ]),
+});
+
+/** The run body as the API reference shows it, with `leftOut` as the ids that `leftOutList` takes. */
+export const documentedRunSchema = runSchema.extend({
+  leftOut: z
+    .array(z.string().regex(/\S/))
+    .optional()
+    .describe(
+      `Ids of documents the reader's filter keeps that the person took out, left out of every search: at most ${maxLeftOut} different ids, each 1 to ${maxLeftOutId} characters once trimmed.`,
+    ),
 });
 
 const defaultFields: PlaygroundField[] = [
@@ -1430,6 +1458,9 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         ...(d.setup.service?.variant ? { variant: d.setup.service.variant } : {}),
         input: 'fields' in prepared.request.input ? prepared.request.input.fields : {},
         ...(prepared.request.history ? { history: prepared.request.history } : {}),
+        ...(prepared.request.leftOut?.length
+          ? { data: { leftOut: { documents: prepared.request.leftOut } } }
+          : {}),
         ...(onEvent ? { onEvent } : {}),
         ...(prepared.reading ? { reading: prepared.reading } : {}),
       });

@@ -434,6 +434,7 @@ export const projectErrors = defineNamespace({
   datasetRequired: 'en dokumentsamling er påkrevd',
   filtersFieldValues: 'filters må være feltverdier',
   documentsList: 'documents er en liste med dokument-id-er',
+  leftOutList: 'leftOut er en liste med høyst {max} dokument-id-er på 1 til {length} tegn',
   inputObject: 'input er et objekt med feltverdier',
   estimateFirst: 'Beregn kostnaden før du starter',
   estimateRequired: 'en id for kostnadsberegningen er påkrevd',

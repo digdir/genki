@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 ARG NODE_IMAGE=node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
-ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+ARG NGINX_IMAGE=nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
@@ -37,10 +37,17 @@ FROM build AS apps-build
 RUN for app in portal console assistant; do \
       (cd "apps/$app" && npx vite build --outDir "/web/$app") || exit 1; \
     done
+# The hosted app's own build once more, for the portal to frame as a service's preview at /preview/.
+RUN cd apps/assistant && npx vite build --base /preview/ --outDir /web/portal/preview
 RUN find /web -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.html' \) \
       -size +1k -exec gzip -9 -k -n {} +
 
 FROM ${NGINX_IMAGE} AS apps
+# Run as nginx (uid 101), as nginx-unprivileged did: its last build is 1.31.7, behind nginx's own image.
+RUN sed -i -e '/^user /d' -e 's#^pid .*#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf && \
+    sed -i '/^http {/a \    client_body_temp_path /tmp/client_temp;\n    proxy_temp_path /tmp/proxy_temp;\n    fastcgi_temp_path /tmp/fastcgi_temp;\n    uwsgi_temp_path /tmp/uwsgi_temp;\n    scgi_temp_path /tmp/scgi_temp;' /etc/nginx/nginx.conf && \
+    chown -R 101:0 /var/cache/nginx /etc/nginx && chmod -R g+w /var/cache/nginx /etc/nginx
+USER 101
 COPY --from=apps-build /web /usr/share/nginx/html
 COPY docker/apps/default.conf.template /etc/genki/default.conf.template
 COPY docker/apps/headers.conf /etc/nginx/genki-headers.conf

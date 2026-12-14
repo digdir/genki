@@ -425,7 +425,7 @@ const datasets = {
   docStatusFailed: 'Failed',
   docStatusPending: 'Pending',
   docStatusLabel: 'Status',
-  docSearchLabel: 'Search titles',
+  docSearchLabel: 'Search the documents',
   docSearchPlaceholder: 'For example allocation letter 2025',
   docFilterAll: 'All',
   docOptionCount: '{label} ({amount})',

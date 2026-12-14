@@ -555,6 +555,35 @@ export const endpoints: Endpoint[] = [
     },
   },
   {
+    id: 'ds-documents',
+    area: 'datasets',
+    method: 'GET',
+    path: '/api/documents',
+    summary: 'apirefData.ds-documents.summary',
+    desc: 'apirefData.ds-documents.desc',
+    right: 'admds',
+    params: [
+      ['tenant', 'query', 'text', 'apirefData.ds-facets.p.tenant'],
+      ['dataset-config-key', 'query', 'text', 'apirefData.ds-facets.p.dataset-config-key'],
+      ['filter', 'query', 'text', 'apirefData.ds-documents.p.filter'],
+      ['q', 'query', 'text', 'apirefData.ds-documents.p.q'],
+      ['limit', 'query', 'integer', 'apirefData.ds-documents.p.limit'],
+      ['offset', 'query', 'integer', 'apirefData.ds-documents.p.offset'],
+    ],
+    response: {
+      documents: [
+        {
+          id: '16334',
+          title: 'Evaluering av tilskuddsordningen',
+          fields: { orgs_short: ['DFØ'], concerned_years: 2024 },
+        },
+      ],
+      total: 812,
+      limit: 25,
+      offset: 0,
+    },
+  },
+  {
     id: 'inn-catalog',
     area: 'settings',
     method: 'GET',

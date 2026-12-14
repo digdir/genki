@@ -80,6 +80,22 @@ describe('a panel’s companion column', () => {
     expect(box().style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 230px)');
   });
 
+  it('gives way first, down to its floor, where a panel that keeps its width is drawn under its design width', () => {
+    draw({
+      primary: {
+        label: 'Tråder og filter',
+        title: 'Tråder',
+        children: <a href="/t/1">En tråd</a>,
+        size: { width: 660, minWidth: 630 },
+        companion: { label: 'Filter for tråden', width: 230, minWidth: 200, keepWidth: true },
+      },
+    });
+    const box = primary().querySelector('.uib-shell-box') as HTMLElement;
+    expect(box.style.getPropertyValue('--uib-shell-lead-width')).toBe(
+      'calc(100% - clamp(200px, calc(100% - 430px), 230px))',
+    );
+  });
+
   it('gives the panel’s own column a fixed width by default, so the companion takes every resize', () => {
     draw();
     const box = () => primary().querySelector('.uib-shell-box') as HTMLElement;
