@@ -1,4 +1,4 @@
-import { Button, Heading, SkipLink, Tooltip } from '@digdir/designsystemet-react';
+import { Button, Heading, SkipLink } from '@digdir/designsystemet-react';
 import { SidebarLeftIcon, SidebarRightIcon, XMarkIcon } from '@navikt/aksel-icons';
 import {
   useCallback,
@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { classes } from '../dom.js';
+import { Tooltip } from '../tooltip/Tooltip.js';
 import { useMedia, useScrollPadding, useScrollTabStop, useViewportWidth } from './hooks.js';
 import { useT } from './i18n.js';
 import {
