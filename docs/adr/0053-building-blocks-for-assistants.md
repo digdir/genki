@@ -36,7 +36,7 @@ The styling rules are Designsystemet's own: its components sit in cascade layers
 
 ## Consequences
 
-- `@genai/ui-assembly`, and through it the hosted assistant, depends on `@genai/ui-blocks`, and so does the portal, whose preview draws the assembly in its try mode. Of this repository's packages it depends on `@genai/i18n`, and on `@genai/contracts` for the list of built-in block ids (ADR 0067), both without dependencies of their own, so it stays usable outside this repository; its icons come from `@navikt/aksel-icons`.
+- `@genai/ui-assembly`, and through it the hosted assistant, depends on `@genai/ui-blocks`, and so does the portal, whose preview frames the hosted assistant in its try mode (ADR 0092). Of this repository's packages it depends on `@genai/i18n`, and on `@genai/contracts` for the list of built-in block ids (ADR 0067), both without dependencies of their own, so it stays usable outside this repository; its icons come from `@navikt/aksel-icons`.
 - The lint reads a new block's sheet as soon as it is in a folder, and runs in `npm test`. A new block brings its own test that reads its props against its page, as `approach/docs.test.ts` does.
 - The variables and props are public once the package is published: renaming one then breaks a host. Until then they may still change.
 - What a component needs from the platform shows up as gaps. Approach is the first: the stream sends tool calls and agent iterations, but not what the assistant understood, how many documents it read or what it did not find. Those need the step frames in `docs/frontend-contract.md` to carry more, which is a separate change.

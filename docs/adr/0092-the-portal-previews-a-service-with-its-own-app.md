@@ -29,7 +29,7 @@ The service builder's «Prøv», in the service page's «Utforming» tab, drew t
 
 ## Consequences
 
-- The apps image builds `apps/assistant` twice. The portal's first load does not grow: the frame is a page of its own. The host's own build leaves the preview out when it is built (`main.tsx` loads `preview.tsx` only when its base is `/preview/`); the shared `HostAssistant` and the written theme add under 1 kB gzip to its first load, whose budget is 279 kB.
+- The apps image builds `apps/assistant` twice. The portal's first load does not grow: the frame is a page of its own. The host's own build leaves the preview out when it is built (`main.tsx` loads `preview.tsx` only when its base is `/preview/`); the shared `HostAssistant` and the written theme add under 1 kB gzip to its first load, whose budget is 282 kB.
 - A browser without `moveBefore` loads the frame again when the preview is shown larger or smaller, or comes back from «Plasser»: the thread comes back, an answer on its way does not.
 - The portal's scoped theme (`scopeThemeCss`, `ThemedPreview`) stays for the design page's stage; the try view asks for it unscoped.
 - A preview that leaves something out that the host draws, the menu, pages and the rest listed above, differs from the address until the portal can hand it over.
