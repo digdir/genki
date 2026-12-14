@@ -173,6 +173,8 @@ export interface KnowledgeHandlerDeps {
    * embedding come from the switch, since the catalog still names the previous engine (ADR 0025).
    */
   switchDataset?(run: IngestionExecution, signal: AbortSignal): Promise<DatasetConfig | undefined>;
+  /** The chunking of a rebuild the run's engine switch makes; none otherwise (issue 1237). */
+  switchChunking?(run: IngestionExecution): Promise<unknown>;
   /** Makes a generation that does not exist yet, standalone, as the knowledge server's owner. */
   prepare?(dataset: DatasetConfig, generation: string): Promise<void>;
   /** Whether the generation exists, read as the writer, so only a missing one needs the owner. */
@@ -340,10 +342,16 @@ const recipeChunking = (chunking: ChunkDocumentConfig | typeof copiedChunking) =
       }
     : chunking;
 
+/** The run's pipeline spec, with a rebuilding switch's chunking (issue 1237). */
 const specOf = async (deps: KnowledgeHandlerDeps, run: IngestionExecution) => {
   const parsed = pipelineSpec.safeParse(await deps.pipeline(run));
   if (!parsed.success) throw new Error(`pipeline ${run.pipeline} v${run.pipelineVersion} is gone`);
-  return parsed.data;
+  const rebuilt = run.engineSwitch ? await deps.switchChunking?.(run) : undefined;
+  if (rebuilt === undefined) return parsed.data;
+  const chunking = pipelineSpec.shape.chunking.safeParse(rebuilt);
+  if (!chunking.success)
+    throw new Error(`the chunking of engine switch ${run.engineSwitch} cannot be read`);
+  return { ...parsed.data, chunking: chunking.data };
 };
 
 /** The dataset a run writes, and the generation: the one its record names, else the active one. */

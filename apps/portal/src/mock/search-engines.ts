@@ -11,7 +11,15 @@ import type { MockHandler } from '../mock';
 import { reasonProblem } from '../components/ReasonField';
 
 export type EngineScenario =
-  'builtin' | 'elasticsearch' | 'no-facets' | 'switching' | 'worse' | 'failed' | 'no-test-set';
+  | 'builtin'
+  | 'elasticsearch'
+  | 'no-facets'
+  | 'switching'
+  | 'worse'
+  | 'failed'
+  | 'no-test-set'
+  /** A ready rebuild of the dataset by section on its own engine, compared as better. */
+  | 'rebuild';
 
 export interface SearchEnginesMockOptions {
   scenario?: EngineScenario;
@@ -287,6 +295,13 @@ export const searchEnginesMock = (options: SearchEnginesMockOptions = {}): MockH
           state: 'ready',
           comparison: exampleComparisons.worse,
           minimumReasonLength: 20,
+        });
+      if (options.scenario === 'rebuild')
+        fresh.switch = newSwitch(dataset, fresh, fresh.endpoint, 'reingest', {
+          progress: { percent: 100, documents: 48312, total: 48312 },
+          state: 'ready',
+          comparison: exampleComparisons.better,
+          chunking: { strategy: { kind: 'parts-section', splitMaxLength: 4000 } },
         });
       if (options.scenario === 'failed')
         fresh.switch = newSwitch(dataset, fresh, 'opensearch-sev', 'copy', {
