@@ -3674,6 +3674,24 @@ describe('a service without a reranker', () => {
     return (await res.json()) as { result: { isError: boolean } };
   };
 
+  it("a seeded dataset's licence comes from its git file", async () => {
+    const { platform } = await boot(undefined, { seedOnly: true });
+    const git = (
+      yaml('knowledge.yaml') as {
+        datasets: { id: string; licence?: unknown; sourceOwner?: unknown }[];
+      }
+    ).datasets;
+    const spec = (id: string) => platform.catalog.get('dataset', id)?.spec;
+
+    expect(git.filter((d) => !d.licence || !d.sourceOwner).map((d) => d.id)).toEqual([]);
+    for (const d of git)
+      expect(spec(d.id), d.id).toMatchObject({ licence: d.licence, sourceOwner: d.sourceOwner });
+    expect(spec('digdir/stortinget')).toMatchObject({
+      licence: { status: 'licensed', url: 'https://data.norge.no/nlod/no/2.0' },
+      sourceOwner: { name: 'Stortinget', orgNumber: '971524960' },
+    });
+  });
+
   it('the API starts and seeds its services and catalog with no search engine settings', async () => {
     const { platform } = await boot(undefined, { seedOnly: true });
     const admin = createAdmin({

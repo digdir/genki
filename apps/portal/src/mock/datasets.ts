@@ -56,6 +56,15 @@ export const exampleLiveDatasets: DatasetDetailView[] = [
     residency: 'norway',
     index: { endpoint: 'elastic-digdir' },
     facets: ['type', 'orgs_long'],
+    licence: {
+      status: 'terms',
+      url: 'https://kudos.dfo.no/apne-data',
+      note: 'Kudos kaller dokumentene offentlige og tilbyr dem som åpne data, men navngir ingen lisens.',
+    },
+    sourceOwner: {
+      name: 'Direktoratet for forvaltning og økonomistyring (DFØ)',
+      orgNumber: '986252932',
+    },
     source: 'kudos',
     documents: null,
     chunks: null,
@@ -733,6 +742,10 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
         if (change.filters) dataset.filters = change.filters;
         if (change.facets) dataset.facets = change.facets;
         if (change.valueTypes) dataset.valueTypes = change.valueTypes;
+        if (change.licence === null) delete dataset.licence;
+        else if (change.licence) dataset.licence = change.licence;
+        if (change.sourceOwner === null) delete dataset.sourceOwner;
+        else if (change.sourceOwner) dataset.sourceOwner = change.sourceOwner;
         return json(dataset);
       }
       if (method === 'DELETE') {
