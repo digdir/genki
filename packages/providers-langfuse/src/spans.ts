@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto';
-import type { Event, Ref, Task, Usage } from '@genai/contracts';
+import {
+  isModelContextNotice,
+  type Event,
+  type ModelContextItem,
+  type Ref,
+  type Task,
+  type Usage,
+} from '@genai/contracts';
 import { experimentAttributes, itemAttributes, type Experiment } from './experiment.js';
 
 export type AnyValue =
@@ -101,6 +108,34 @@ export interface BuildInput {
 const experimentOf = ({ experiment }: BuildInput) =>
   experiment ? experimentAttributes(experiment, rootSpanIdFor(experiment.rootTask)) : {};
 
+const sendsField = (input: BuildInput, field: 'input' | 'output' | 'expected_output') =>
+  input.content && (input.fields === undefined || input.fields.includes(field));
+
+const kept = new Set<ModelContextItem['type']>([
+  'project-document',
+  'own-document',
+  'conversation-document',
+]);
+
+/** Text and a person's own document's ids reach the trace only with content (ADR 0077). */
+export const contextItemsForTrace = (items: ModelContextItem[], content: boolean) =>
+  items.map(({ text, ...item }) =>
+    content
+      ? { ...item, text }
+      : kept.has(item.type)
+        ? { type: item.type, chars: item.chars }
+        : item,
+  );
+
+/** «about:1, memory:3, dataset:6», in the order the types were first given. */
+export const contextSummary = (events: Event[]) => {
+  const counts = new Map<string, number>();
+  for (const event of events)
+    if (isModelContextNotice(event))
+      for (const item of event.data.items) counts.set(item.type, (counts.get(item.type) ?? 0) + 1);
+  return counts.size === 0 ? undefined : [...counts].map(([type, n]) => `${type}:${n}`).join(', ');
+};
+
 const childSpans = (input: BuildInput, parent: string): OtlpSpan[] => {
   const { events, traceId, taskId, environment } = input;
   const spans: OtlpSpan[] = [];
@@ -138,6 +173,24 @@ const childSpans = (input: BuildInput, parent: string): OtlpSpan[] => {
           'genai.requests': data.usage?.requests,
           'langfuse.observation.cost_details':
             cost === undefined ? undefined : json({ total: cost / 1_000_000 }),
+        }),
+      });
+    } else if (isModelContextNotice(event)) {
+      const items = contextItemsForTrace(event.data.items, sendsField(input, 'input'));
+      spans.push({
+        traceId,
+        spanId: spanIdFor(taskId, `context:${event.seq}`),
+        parentSpanId: parent,
+        name: 'model context',
+        kind: KIND_INTERNAL,
+        startTimeUnixNano: nanos(event.ts),
+        endTimeUnixNano: nanos(event.ts),
+        attributes: attributes({
+          ...common,
+          'langfuse.observation.type': 'span',
+          'genai.context.types': [...new Set(items.map((i) => i.type))],
+          'genai.context.count': items.length,
+          'langfuse.observation.input': json(items),
         }),
       });
     } else if (event.type === 'kernel.resource.used') {
@@ -204,9 +257,8 @@ const childSpans = (input: BuildInput, parent: string): OtlpSpan[] => {
 };
 
 const rootSpan = (input: BuildInput, terminal: Event): OtlpSpan => {
-  const { task, taskId, events, content, fields } = input;
-  const sends = (field: 'input' | 'output' | 'expected_output') =>
-    content && (fields === undefined || fields.includes(field));
+  const { task, taskId, events } = input;
+  const sends = (field: 'input' | 'output' | 'expected_output') => sendsField(input, field);
   const status = ((terminal.data ?? {}) as { status?: string }).status;
   const error = events.find((e) => e.type === 'kernel.error' && e.audience === 'audit')?.data as
     { code?: string; message?: string } | undefined;
@@ -214,7 +266,7 @@ const rootSpan = (input: BuildInput, terminal: Event): OtlpSpan => {
   const inputEvent = events.find((e) => e.type === 'kernel.task.input');
   const resultEvent = events.find((e) => e.type === 'kernel.result');
   const statusMessage = error
-    ? content && fields === undefined && error.message
+    ? input.content && input.fields === undefined && error.message
       ? `${error.code}: ${error.message}`
       : error.code
     : undefined;
@@ -252,6 +304,7 @@ const rootSpan = (input: BuildInput, terminal: Event): OtlpSpan => {
           `${i.dataset}${i.generation ? `@${i.generation}` : ''}${i.collections?.length ? ` (${i.collections.join(', ')})` : ''}`,
       ),
       'genai.error.code': error?.code,
+      'genai.context.summary': contextSummary(events),
       'langfuse.observation.input':
         sends('input') && inputEvent
           ? json((inputEvent.data as { input?: unknown }).input)

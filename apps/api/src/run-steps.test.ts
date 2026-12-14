@@ -1350,3 +1350,16 @@ describe('a step of a tool with its own data (#758)', () => {
     ]);
   });
 });
+
+describe('what the model got', () => {
+  it('leaves what the model was given out of the timeline, not as an unknown event', () => {
+    seq = 0;
+    const steps = mapRun(
+      [notice(0, { kind: 'model-context', items: [{ type: 'dataset', chars: 3, text: 'abc' }] })],
+      { details: true },
+    ).steps;
+
+    expect(steps).toEqual([]);
+    expect(JSON.stringify(steps)).not.toContain('abc');
+  });
+});

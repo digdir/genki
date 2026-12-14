@@ -1,7 +1,13 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { textPart, type Event, type Principal, type Task } from '@genai/contracts';
+import {
+  modelContextKind,
+  textPart,
+  type Event,
+  type Principal,
+  type Task,
+} from '@genai/contracts';
 import {
   createKernel,
   envSecrets,
@@ -76,6 +82,10 @@ const attr = (span: OtlpSpan | undefined, key: string) => {
 
 const personalNumber = '01017012345';
 const secretAnswer = 'Hemmelig svar om saken';
+const secretMemory = 'Husker at Kari jobber med saken';
+const secretExcerpt = 'Fra Karis eget prosjektdokument';
+const keptDocument = '11111111-1111-4111-8111-111111111111';
+const ownDocument = '22222222-2222-4222-8222-222222222222';
 const kari: Principal = {
   kind: 'employee',
   issuer: 'test',
@@ -143,6 +153,41 @@ const run = async (
             type: 'kernel.notice',
             data: { text: `Søker etter ${personalNumber}` },
             span: { id: 'retrieve' },
+          };
+          yield {
+            type: 'kernel.notice',
+            audience: 'audit',
+            data: {
+              kind: modelContextKind,
+              items: [
+                { type: 'about', chars: 15, text: 'Rolle: Rådgiver' },
+                { type: 'memory', chars: secretMemory.length, text: secretMemory },
+                {
+                  type: 'dataset',
+                  dataset: 'digdir/kudos',
+                  document: 'd1',
+                  chunk: 'c1',
+                  page: 4,
+                  chars: 12,
+                  text: 'Fra Kudos.',
+                },
+                {
+                  type: 'project-document',
+                  document: keptDocument,
+                  chunk: `${keptDocument}#0`,
+                  page: 2,
+                  chars: 10,
+                  text: secretExcerpt,
+                },
+                {
+                  type: 'own-document',
+                  document: ownDocument,
+                  chunk: `${ownDocument}#3`,
+                  chars: 8,
+                  text: 'Egen fil.',
+                },
+              ],
+            },
           };
           const port = await ctx.use<{ chat(): Promise<string> }>('model', model);
           const answer = await port.chat();
@@ -443,5 +488,80 @@ describe('export queue', () => {
       ['generation'],
       ['agent', 'generation'],
     ]);
+  });
+});
+
+describe('what the model got, in the trace', () => {
+  const contextSpan = (spans: OtlpSpan[]) => spans.find((s) => s.name === 'model context');
+  const items = (span: OtlpSpan | undefined) =>
+    JSON.parse(String(attr(span, 'langfuse.observation.input'))) as Record<string, unknown>[];
+
+  it('sends what the model got as a span with the type and length of each item, and the text only with content', async () => {
+    const { url, received } = await collector();
+
+    const { task } = await run({}, url);
+
+    const spans = received.flatMap((r) => r.spans);
+    const root = spans.find((s) => attr(s, 'genai.task.id') === task);
+    const span = contextSpan(spans);
+    expect(span?.parentSpanId).toBe(root?.spanId);
+    expect(attr(span, 'genai.context.types')).toEqual([
+      'about',
+      'memory',
+      'dataset',
+      'project-document',
+      'own-document',
+    ]);
+    expect(attr(span, 'genai.context.count')).toBe(5);
+    expect(attr(root, 'genai.context.summary')).toBe(
+      'about:1, memory:1, dataset:1, project-document:1, own-document:1',
+    );
+    // A kept document's excerpt: its type and length only, never its ids or page.
+    expect(items(span)).toEqual([
+      { type: 'about', chars: 15 },
+      { type: 'memory', chars: secretMemory.length },
+      { type: 'dataset', dataset: 'digdir/kudos', document: 'd1', chunk: 'c1', page: 4, chars: 12 },
+      { type: 'project-document', chars: 10 },
+      { type: 'own-document', chars: 8 },
+    ]);
+    const raw = received.map((r) => r.raw).join('');
+    expect(raw).not.toContain(secretMemory);
+    expect(raw).not.toContain(secretExcerpt);
+    expect(raw).not.toContain(keptDocument);
+    expect(raw).not.toContain(ownDocument);
+  });
+
+  it('sends the text the model got, and the ids of a project document, when the connection opts in to content', async () => {
+    const { url, received } = await collector();
+
+    await run({ content: true }, url);
+
+    const given = items(contextSpan(received.flatMap((r) => r.spans)));
+    expect(given.map((i) => i.text)).toEqual([
+      'Rolle: Rådgiver',
+      secretMemory,
+      'Fra Kudos.',
+      secretExcerpt,
+      'Egen fil.',
+    ]);
+    expect(given[3]).toMatchObject({
+      document: keptDocument,
+      chunk: `${keptDocument}#0`,
+      page: 2,
+    });
+    expect(given[4]).toMatchObject({ document: ownDocument, chunk: `${ownDocument}#3` });
+  });
+
+  it('sends no text of what the model got for a kept turn, also when content is on', async () => {
+    const { url, received } = await collector();
+
+    await run({ content: true }, url, false, undefined, undefined, async () => true);
+
+    const raw = received.map((r) => r.raw).join('');
+    expect(attr(contextSpan(received.flatMap((r) => r.spans)), 'genai.context.count')).toBe(5);
+    expect(raw).not.toContain(secretMemory);
+    expect(raw).not.toContain(secretExcerpt);
+    expect(raw).not.toContain(keptDocument);
+    expect(raw).not.toContain(ownDocument);
   });
 });
