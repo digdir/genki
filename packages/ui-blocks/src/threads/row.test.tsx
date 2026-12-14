@@ -171,8 +171,9 @@ describe('a row whose answer is done', () => {
     const title = link().querySelector('.uib-threads-thread-title');
     expect(title?.nextElementSibling?.querySelector('.ds-badge')).toBeTruthy();
     fireEvent.pointerEnter(link());
+    // After the title, outside its clamp of a few lines, so a long title cannot cut it off.
     const boxTitle = overlay()?.querySelector('.uib-threads-overlay-title');
-    expect(boxTitle?.lastElementChild?.classList.contains('ds-badge')).toBe(true);
+    expect(boxTitle?.nextElementSibling?.classList.contains('ds-badge')).toBe(true);
   });
 
   it('shows nothing extra for a row that is not done', () => {

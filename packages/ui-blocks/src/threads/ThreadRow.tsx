@@ -202,12 +202,10 @@ export const ThreadRow = ({
           onDismiss={hide}
           onPointerLeave={leave}
         >
-          <span className="uib-threads-overlay-title">
-            {title}
-            {/* The box covers the row's dot where it stands over the row, so it repeats it. */}
-            {done ? (
-              <Badge className="uib-threads-overlay-done" data-color="accent" data-size="sm" />
-            ) : null}
+          {/* The box covers the row's dot where it stands over the row, so it repeats it. */}
+          <span className="uib-threads-overlay-line">
+            <span className="uib-threads-overlay-title">{title}</span>
+            {done ? <Badge data-color="accent" data-size="sm" /> : null}
           </span>
           {meta(false)}
         </RowOverlay>

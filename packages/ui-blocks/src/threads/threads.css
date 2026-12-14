@@ -118,9 +118,14 @@
     display: inline-flex;
     flex-shrink: 0;
   }
-  .uib-threads-overlay-done {
-    margin-inline-start: var(--genai-threads-done-gap, var(--ds-size-2));
-    vertical-align: middle;
+  /* Outside the title's clamp, so a title cut after its last line keeps its dot. */
+  .uib-threads-overlay-line {
+    display: flex;
+    align-items: center;
+    gap: var(--genai-threads-done-gap, var(--ds-size-2));
+  }
+  .uib-threads-overlay-line > .uib-threads-overlay-title {
+    min-inline-size: 0;
   }
   /* One line: titles are the person's own questions; the box shows the rest. */
   .uib-threads-thread-title {
