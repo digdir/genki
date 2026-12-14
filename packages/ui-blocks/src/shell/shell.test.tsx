@@ -190,6 +190,19 @@ describe('the button that folds a panel', () => {
     expect(row(primary())).toEqual(['Tråder', 'Skjul']);
     expect(row(secondary())[0]).toBe('');
   });
+
+  it("closes the panel toggle's tooltip when the window loses focus", () => {
+    draw();
+    act(() => button('Skjul tråder og filter').focus());
+    const tooltip = document.querySelector<HTMLElement>('.ds-tooltip');
+    expect(tooltip?.textContent).toBe('Skjul tråder og filter');
+    expect(tooltip?.matches(':popover-open')).toBe(true);
+    // The page around a frame takes the focus: the frame's window, not its button, hears it.
+    act(() => {
+      window.dispatchEvent(new FocusEvent('blur'));
+    });
+    expect(tooltip?.matches(':popover-open')).toBe(false);
+  });
 });
 
 describe('the edge between a panel and the main column', () => {
@@ -1137,6 +1150,14 @@ describe('in a host’s preview of a fixed width', () => {
     draw();
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Hopp til hovedinnhold' })).toBeTruthy();
+  });
+
+  it('names its main landmark when the host gives a name, and a host’s preview draws none to name', () => {
+    draw({ mainLabel: 'Tjenesten i forhåndsvisningen' });
+    expect(screen.getByRole('main', { name: 'Tjenesten i forhåndsvisningen' })).toBeTruthy();
+    cleanup();
+    const { container } = draw({ frameWidth: 1280, mainLabel: 'Tjenesten i forhåndsvisningen' });
+    expect(container.querySelector('.uib-shell-main')?.hasAttribute('aria-label')).toBe(false);
   });
 
   it('titles the main column below the host’s own `h1`', () => {

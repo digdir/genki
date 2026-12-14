@@ -92,7 +92,7 @@ Drop what you have shown when a frame has `"retract": true`. Mark every answer a
 
 ## 4. Run it
 
-The template builds to static files served by `nginxinc/nginx-unprivileged`, configured from the environment at start (`PUBLIC_URL`, `GENKI_API_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, see its README). Run it in a Container Apps environment of your own with a managed certificate for your hostname. It keeps no state, so any number of replicas work.
+The template builds to static files served by nginx as a non-root user (uid 101), configured from the environment at start (`PUBLIC_URL`, `GENKI_API_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, see its README). Run it in a Container Apps environment of your own with a managed certificate for your hostname. It keeps no state, so any number of replicas work.
 
 The page's CSP allows scripts and styles from its own origin only and connections to its own origin and the issuer. Keep it that strict: tokens live in `sessionStorage`, so any script on the page can act as the person while the tab is open. Never keep them in `localStorage`.
 

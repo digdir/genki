@@ -25,5 +25,6 @@ export * from './plan/index.js';
 export * from './screened/index.js';
 export * from './builder/index.js';
 export * from './looks/index.js';
+export { Tooltip } from './tooltip/Tooltip.js';
 export { nb as uiBlocksNb, en as uiBlocksEn } from './catalogues.js';
 export { Markdown, type Links } from './markdown/Markdown.js';

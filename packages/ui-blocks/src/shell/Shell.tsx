@@ -1,4 +1,4 @@
-import { Button, Heading, SkipLink, Tooltip } from '@digdir/designsystemet-react';
+import { Button, Heading, SkipLink } from '@digdir/designsystemet-react';
 import { SidebarLeftIcon, SidebarRightIcon, XMarkIcon } from '@navikt/aksel-icons';
 import {
   useCallback,
@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { classes } from '../dom.js';
+import { Tooltip } from '../tooltip/Tooltip.js';
 import { useMedia, useScrollPadding, useScrollTabStop, useViewportWidth } from './hooks.js';
 import { useT } from './i18n.js';
 import {
@@ -106,6 +107,8 @@ export interface ShellCompanion {
   width: number;
   /** Keeps `width` whatever the panel's width, so the panel's own column takes every change. */
   keepWidth?: boolean | undefined;
+  /** With `keepWidth`: under the panel's design width it gives way first, down to this. */
+  minWidth?: number | undefined;
 }
 
 /** Something the host asks of a panel, once per object: `open`, `offer` or `close-drawers`. */
@@ -140,6 +143,8 @@ export interface ShellProps {
   mainSize?: Partial<ShellMainSize> | undefined;
   /** The `id` of `<main>`, the target of «Hopp til hovedinnhold». */
   mainId?: string | undefined;
+  /** Names `<main>`, for a page that holds another `<main>` around the frame it is drawn in. */
+  mainLabel?: string | undefined;
   /** The layout to start from, as stored from `onLayoutChange`. Read once. */
   initialLayout?: ShellLayout | undefined;
   /** The reader changed the layout. The host stores it, and passes it back as `initialLayout`. */
@@ -179,6 +184,7 @@ export const Shell = ({
   mainActions,
   mainSize,
   mainId = 'main-content',
+  mainLabel,
   initialLayout,
   onLayoutChange,
   request,
@@ -422,6 +428,7 @@ export const Shell = ({
         <Main
           className={classes('uib-shell-main', mainFocusable && 'ds-focus--inset')}
           id={mainId}
+          aria-label={Main === 'main' ? mainLabel : undefined}
           inert={filled !== undefined}
           // Observes only whether the focus is on the region itself.
           onBlur={(event) => {
@@ -715,10 +722,13 @@ const Side = ({
         <div className="uib-shell-content">{companion.children}</div>
       </section>
     ) : null;
+  const designLead = (geometry.panels[side]?.width ?? width) - (companion?.width ?? 0);
   const leadWidth = companion?.keepWidth
-    ? `calc(100% - ${companion.width}px)`
+    ? companion.minWidth !== undefined && companion.minWidth < companion.width
+      ? `calc(100% - clamp(${companion.minWidth}px, calc(100% - ${designLead}px), ${companion.width}px))`
+      : `calc(100% - ${companion.width}px)`
     : companion
-      ? `${Math.max((geometry.panels[side]?.width ?? width) - companion.width, 0)}px`
+      ? `${Math.max(designLead, 0)}px`
       : undefined;
   const withCompanion = companion !== undefined && !railed;
 
