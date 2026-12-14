@@ -1945,15 +1945,25 @@ describe("a new thread's title (kunnskapsassistenten #289)", () => {
     return (JSON.parse(init.body as string) as { title: string }).title;
   };
 
-  it('names a thread by its question’s first line, cut at 60 characters with «…», as genki does', async () => {
-    const question = `  Lag en prompt til deg selv ut fra dette:   Vi har fått en bestilling fra departementet om å kartlegge KI-bruk
+  it('names a thread by its question’s first line, cut at 120 characters with «…», as genki’s titleOf does', async () => {
+    const question = `  Lag en prompt til deg selv ut fra dette:   Vi har fått en bestilling fra departementet om å kartlegge KI-bruken i statlige virksomheter og kommuner
 Delprompt 1: finn eksempler fra staten.
 Delprompt 2: finn eksempler fra kommunene.`;
 
     const title = await titleSent(question);
 
-    expect(title).toBe('Lag en prompt til deg selv ut fra dette: Vi har fått en bes…');
-    expect([...title]).toHaveLength(60);
+    expect(title).toBe(
+      'Lag en prompt til deg selv ut fra dette: Vi har fått en bestilling fra departementet om å kartlegge KI-bruken i statlig…',
+    );
+    expect([...title]).toHaveLength(120);
+  });
+
+  it('keeps a whole question of up to 120 characters as the thread’s name', async () => {
+    const question =
+      'Hvordan har lønnsutgiftene i Digitaliseringsdirektoratet utviklet seg fra 2020 til 2024, fordelt på kvinner og menn?';
+    expect([...question].length).toBeGreaterThan(60);
+    expect([...question].length).toBeLessThanOrEqual(120);
+    expect(await titleSent(question)).toBe(question);
   });
 
   it('keeps a short question whole, its spaces as one', async () => {
