@@ -27,6 +27,18 @@ describe('dev:all', () => {
     expect(portOf('api')).toBe(8080);
   });
 
+  it('serves the service’s app for the portal’s preview from its own build at /preview/, through the portal', () => {
+    const preview = devProcesses({}).find((p) => p.name === 'preview');
+    expect(preview?.port).toBe(5178);
+    expect(preview?.args).toEqual(
+      expect.arrayContaining(['apps/assistant', '--port', '5178', '--base', '/preview/']),
+    );
+    const portal = readFileSync(join(repoRoot, 'apps/portal/vite.config.ts'), 'utf8');
+    const proxied =
+      /'\/preview\/': \{\s*target: `http:\/\/localhost:\$\{process\.env\.GENAI_PREVIEW_PORT \?\? 5178\}`,\s*ws: true,?\s*\}/;
+    expect(portal).toMatch(proxied);
+  });
+
   it('signs the apps in locally through the platform login, with one proxy key for the API and the apps', () => {
     const processes = devProcesses({});
     const api = processes.find((p) => p.name === 'api')?.env ?? {};
@@ -134,6 +146,7 @@ describe('dev:all', () => {
       GENAI_API_PORT: '8100',
       GENAI_PORTAL_PORT: '8101',
       GENAI_CONSOLE_PORT: '8102',
+      GENAI_PREVIEW_PORT: '8103',
     });
     const byName = Object.fromEntries(processes.map((p) => [p.name, p]));
 
@@ -142,7 +155,9 @@ describe('dev:all', () => {
       ['worker', 8081],
       ['portal', 8101],
       ['console', 8102],
+      ['preview', 8103],
     ]);
+    expect(byName.portal?.env).toMatchObject({ GENAI_PREVIEW_PORT: '8103' });
     expect(byName.api?.env).toMatchObject({ GENAI_DEV_MODE: 'true', PORT: '8100' });
     expect(byName.console?.env).toMatchObject({
       GENAI_API_PORT: '8100',

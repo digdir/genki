@@ -1139,6 +1139,14 @@ describe('in a host’s preview of a fixed width', () => {
     expect(screen.getByRole('link', { name: 'Hopp til hovedinnhold' })).toBeTruthy();
   });
 
+  it('names its main landmark when the host gives a name, and a host’s preview draws none to name', () => {
+    draw({ mainLabel: 'Tjenesten i forhåndsvisningen' });
+    expect(screen.getByRole('main', { name: 'Tjenesten i forhåndsvisningen' })).toBeTruthy();
+    cleanup();
+    const { container } = draw({ frameWidth: 1280, mainLabel: 'Tjenesten i forhåndsvisningen' });
+    expect(container.querySelector('.uib-shell-main')?.hasAttribute('aria-label')).toBe(false);
+  });
+
   it('titles the main column below the host’s own `h1`', () => {
     draw({ frameWidth: 1280, frame: 'cards', mainTitle: 'Ny tråd' });
     expect(screen.getByRole('heading', { level: 2, name: 'Ny tråd' })).toBeTruthy();

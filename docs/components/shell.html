@@ -194,13 +194,20 @@
                 readers.
               </li>
               <li>
-                <code>frameWidth</code>: drawn in a host's preview of that width, as a builder's try
-                view draws it. The shell lays out for that width, not the window's, leaves the
-                page's <code>&lt;main&gt;</code> and skip links to the host, and titles the main
+                <code>frameWidth</code>: drawn in a host's preview of that width, as Utforming draws
+                a built-in block. The builder's «Prøv» frames the service's own app instead, a page
+                of its own (ADR 0092). The shell lays out for that width, not the window's, leaves
+                the page's <code>&lt;main&gt;</code> and skip links to the host, and titles the main
                 column with an <code>h2</code>. A frame too narrow for an open panel beside the main
                 column gets the same panel over the shell, inside the frame, as a 1280 frame does
                 with a panel 660 wide: the host's page around it stays in reach and is never dimmed.
                 Where a page has no <code>matchMedia</code>, no media query matches.
+              </li>
+              <li>
+                <code>mainLabel</code>: names the shell's <code>&lt;main&gt;</code>, for a page
+                drawn in a frame of a page that has a <code>&lt;main&gt;</code> of its own, as the
+                builder's «Prøv» frames the service's app. A host's preview of a fixed width draws
+                no <code>&lt;main&gt;</code>, so it names none.
               </li>
               <li>
                 <code>gap</code> and <code>rail</code>: 32 and 67 by default, 12 and 76 for cards.
@@ -971,9 +978,10 @@
               over «Ingen kilder ennå»; a touch of snow along the top of «Ny tråd» and the send
               button, gone while either has the keyboard's focus; snow on the field; a hat on the
               reader's avatar and, in the cards frame, falling snow behind the cards, never in a
-              preview. Every string twinkles in step. No snow falls and the lights stand still for a
-              reader who prefers reduced motion. All of it is hidden from screen readers, and
-              buttons, links and focus keep their look.
+              preview drawn in a host's page (<code>frameWidth</code>); «Prøv» frames the service's
+              own app, which draws it as at its address. Every string twinkles in step. No snow
+              falls and the lights stand still for a reader who prefers reduced motion. All of it is
+              hidden from screen readers, and buttons, links and focus keep their look.
             </p>
             <div class="table-wrap">
               <table>
