@@ -3,7 +3,13 @@ import { LocaleProvider } from '@genai/i18n/react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DatasetView } from '../../api/datasets';
-import { LicenceFacts, licenceChange, licenceFormOf, licenceProblems } from './LicenceCard';
+import {
+  LicenceCard,
+  LicenceFacts,
+  licenceChange,
+  licenceFormOf,
+  licenceProblems,
+} from './LicenceCard';
 
 afterEach(cleanup);
 
@@ -60,6 +66,28 @@ describe('the licence card', () => {
     );
 
     expect(licenceProblems(form)).toEqual({});
+  });
+});
+
+describe('the licence card hint', () => {
+  it('names a known licence only while the state is a licence, not terms', () => {
+    const known = { status: 'licensed' as const, url: nlod, label: 'NLOD 2.0' };
+    const view = viewWith({ licence: known });
+    const card = (status: 'licensed' | 'terms') =>
+      render(
+        <LicenceCard
+          form={{ ...licenceFormOf(view), status }}
+          set={() => undefined}
+          tried={false}
+          known={known}
+        />,
+      );
+
+    card('licensed');
+    expect(screen.queryByText('Kjent lisens: NLOD 2.0')).not.toBeNull();
+    cleanup();
+    card('terms');
+    expect(screen.queryByText('Kjent lisens: NLOD 2.0')).toBeNull();
   });
 });
 

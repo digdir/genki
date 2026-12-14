@@ -162,7 +162,7 @@ export const LicenceCard = ({
           label={t(form.status === 'terms' ? 'datasets.licenceTermsUrl' : 'datasets.licenceUrl')}
           value={form.url}
           description={
-            known?.label && known.url === form.url.trim()
+            form.status === 'licensed' && known?.label && known.url === form.url.trim()
               ? t('datasets.licenceKnownAs', { label: known.label })
               : undefined
           }
