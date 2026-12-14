@@ -1249,6 +1249,91 @@ describe('the recall check inside its time', () => {
       ]);
     });
 
+    const dropped = () => Object.assign(new Error('relation does not exist'), { code: '42P01' });
+
+    it('skips a generation whose table is dropped after it was found, while its chunks are counted, and checks the others', async () => {
+      const log = vi.fn();
+      let gone = false;
+      const t = deps(
+        {
+          log,
+          datasets: both,
+          server: server({
+            missingTable: vi.fn(async (generation: string) =>
+              gone ? missing(generation) : undefined,
+            ),
+            chunks: vi.fn(async (generation: string) => {
+              if (generation !== 'g-parts-1') return 10;
+              gone = true;
+              throw dropped();
+            }),
+          }),
+        },
+        night,
+      );
+      await checkWork(t.deps).handler(job(knowledgeCheckQueue, {}));
+      expect(log).toHaveBeenCalledWith('knowledge recall check skipped', {
+        dataset: 'digdir/kudos-parts',
+        generation: 'g-parts-1',
+        table: 'kn_chunks_g_19222ce036bb',
+        reason: 'table_lost',
+      });
+      expect(vi.mocked(t.deps.server.recall).mock.calls.map(([generation]) => generation)).toEqual([
+        'g-docs-1',
+      ]);
+    });
+
+    it('skips a generation whose table is dropped during its recall sample, and checks the others', async () => {
+      const log = vi.fn();
+      let gone = false;
+      const t = deps(
+        {
+          log,
+          datasets: both,
+          server: server({
+            missingTable: vi.fn(async (generation: string) =>
+              gone ? missing(generation) : undefined,
+            ),
+            chunks: vi.fn(async (generation: string) => (generation === 'g-parts-1' ? 1 : 10)),
+            recall: vi.fn(async (generation: string) => {
+              if (generation !== 'g-parts-1') return { recall: 1, queries: 50, cut: false };
+              gone = true;
+              throw dropped();
+            }),
+          }),
+        },
+        night,
+      );
+      await checkWork(t.deps).handler(job(knowledgeCheckQueue, {}));
+      expect(log).toHaveBeenCalledWith('knowledge recall check skipped', {
+        dataset: 'digdir/kudos-parts',
+        generation: 'g-parts-1',
+        table: 'kn_chunks_g_19222ce036bb',
+        reason: 'table_lost',
+      });
+      expect(log).toHaveBeenCalledWith(
+        'knowledge recall checked',
+        expect.objectContaining({ generation: 'g-docs-1' }),
+      );
+    });
+
+    it('still fails the nightly check on a missing-relation error while the generation table is there', async () => {
+      const other = dropped();
+      const t = deps(
+        {
+          datasets: both,
+          server: server({
+            chunks: vi.fn(async (generation: string) => {
+              if (generation === 'g-parts-1') throw other;
+              return 10;
+            }),
+          }),
+        },
+        night,
+      );
+      await expect(checkWork(t.deps).handler(job(knowledgeCheckQueue, {}))).rejects.toBe(other);
+    });
+
     it('still fails the nightly check on an error other than a missing table', async () => {
       const denied = Object.assign(new Error('permission denied'), { code: '42501' });
       const t = deps(

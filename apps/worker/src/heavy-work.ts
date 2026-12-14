@@ -503,6 +503,27 @@ export const checkWork = (deps: HeavyDeps) =>
           error: error instanceof Error ? error.message : String(error),
         }),
       );
+    const skip = (dataset: DatasetConfig, generation: string, table: string, reason: string) =>
+      deps.log?.('knowledge recall check skipped', {
+        dataset: dataset.id,
+        generation,
+        table,
+        reason,
+      });
+    // A table dropped while the check runs is skipped too; any other error still fails the check.
+    const lost = async <T>(dataset: DatasetConfig, generation: string, work: Promise<T>) => {
+      try {
+        return { value: await work };
+      } catch (error) {
+        const table =
+          (error as { code?: string }).code === '42P01'
+            ? await deps.server.missingTable(generation)
+            : undefined;
+        if (!table) throw error;
+        skip(dataset, generation, table, 'table_lost');
+        return undefined;
+      }
+    };
     // Smallest first, so a large generation takes only the time left.
     const active: { dataset: DatasetConfig; generation: string; chunks: number }[] = [];
     for (const dataset of deps.datasets()) {
@@ -511,17 +532,12 @@ export const checkWork = (deps: HeavyDeps) =>
       // A generation without a table is skipped, not fatal to the rest (issue 986).
       const table = await deps.server.missingTable(generation);
       if (table) {
-        const reason =
-          (await deps.server.state(generation)) === undefined ? 'never_filled' : 'table_lost';
-        deps.log?.('knowledge recall check skipped', {
-          dataset: dataset.id,
-          generation,
-          table,
-          reason,
-        });
+        const state = await deps.server.state(generation);
+        skip(dataset, generation, table, state === undefined ? 'never_filled' : 'table_lost');
         continue;
       }
-      active.push({ dataset, generation, chunks: await deps.server.chunks(generation) });
+      const chunks = await lost(dataset, generation, deps.server.chunks(generation));
+      if (chunks) active.push({ dataset, generation, chunks: chunks.value });
     }
     active.sort((a, b) => a.chunks - b.chunks);
     for (const { dataset, generation, chunks } of active) {
@@ -532,11 +548,13 @@ export const checkWork = (deps: HeavyDeps) =>
         continue;
       }
       deps.log?.('knowledge recall check started', { generation, chunks, planned });
-      const sample = await deps.server.recall(generation, {
-        sample: planned,
-        stop,
-        signal: job.signal,
-      });
+      const drawn = await lost(
+        dataset,
+        generation,
+        deps.server.recall(generation, { sample: planned, stop, signal: job.signal }),
+      );
+      if (!drawn) continue;
+      const sample = drawn.value;
       if (!sample) {
         deps.log?.('knowledge recall check skipped', { generation, reason: 'no vectors' });
         continue;
