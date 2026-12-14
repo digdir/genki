@@ -183,11 +183,7 @@ const registryOnly: Partial<Record<CatalogKind, string[]>> = {
 
 const knownDatasetFields = new Set([...catalogDatasetFields, ...(registryOnly.dataset ?? [])]);
 
-/**
- * The fields of a stored dataset that this version does not know. A later version may have
- * added them while this one still runs during a deploy: this version keeps them in the entry
- * and through every save, and leaves them out of the catalog it checks and runs.
- */
+/** Stored dataset fields a later version added: kept in the entry, left out of the run catalog. */
 export const unknownDatasetFields = (spec: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(spec).filter(([k]) => !knownDatasetFields.has(k)));
 
