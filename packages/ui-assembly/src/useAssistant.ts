@@ -2178,8 +2178,7 @@ export const useAssistant = ({
   const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
     Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
   );
-  // genki's own trial beside the profile's: the step frames under Fremgangsmåte are for those who
-  // work on the service, so they are drawn only for a reader who turns them on.
+  // genki's own trial beside the profile's: the step frames, only for readers who turn them on.
   const experiments: readonly AssistantExperiment[] = [
     ...(profile?.experiments ?? []).filter((e) => e.id !== technicalDetailsFlag),
     ...(approachOn
