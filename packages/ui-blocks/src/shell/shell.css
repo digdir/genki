@@ -908,6 +908,12 @@
       var(--genai-shell-divider-color, var(--ds-color-neutral-border-subtle));
   }
 
+  /* Over a long companion the panel's own content keeps its height, up to half the drawer; the companion scrolls. */
+  .uib-shell-fill > .uib-shell-box > .uib-shell-content:has(~ .uib-shell-companion) {
+    flex-shrink: 0;
+    max-block-size: var(--genai-shell-drawer-content-max-height, 50%);
+  }
+
   /* Something new in «Endringslogg»: the accent's dot. */
   .uib-shell-profile-news {
     flex: 0 0 auto;
