@@ -148,6 +148,15 @@ describe('the Shell styles', () => {
     expect(css).toContain('.uib-shell-close { flex: 0 0 auto; margin-inline-start: auto; }');
   });
 
+  it('keep the panel’s own content at its height over a long companion in a drawer, up to half of it, and scroll the companion', () => {
+    expect(css).toContain(
+      '.uib-shell-fill > .uib-shell-box > .uib-shell-content:has(~ .uib-shell-companion) { flex-shrink: 0; max-block-size: var(--genai-shell-drawer-content-max-height, 50%); }',
+    );
+    expect(css).toContain(
+      '.uib-shell-fill .uib-shell-companion { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0;',
+    );
+  });
+
   it('never hide the main column, so it comes back as it was when the panel over it closes', () => {
     const rules = css.match(/[^{}]*\{[^{}]*\}/g) ?? [];
     const hiding = rules.filter(

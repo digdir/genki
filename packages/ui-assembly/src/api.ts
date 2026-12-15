@@ -6,6 +6,7 @@ import {
   createClient,
   planOf,
   type AnswerPlan,
+  type DocumentList,
   type FilterSet,
   type RefineRequest,
   type SearchedDocument,
@@ -171,7 +172,16 @@ export interface AskParams {
   followUps?: boolean | undefined;
   mode?: string | undefined;
   keep?: readonly string[] | undefined;
+  /** Documents of the filter's selection the reader took out, left out of the search. */
+  leftOut?: readonly string[] | undefined;
   signal: AbortSignal;
+}
+
+/** One page of the documents a filter keeps, searched in their title and field values. */
+export interface DocumentsPage {
+  query?: string | undefined;
+  limit: number;
+  offset: number;
 }
 
 export interface AssistantApi {
@@ -190,6 +200,12 @@ export interface AssistantApi {
   ): Promise<FilterField[]>;
   /** The line under a document's title in «Dokumenter», where the profile says how to find it. */
   loadAbout(dataset: DatasetRef, documentId: string): Promise<readonly string[] | undefined>;
+  /** The documents a filter keeps, a page at a time, for «Dokumentene som blir med». */
+  loadDocuments?(
+    dataset: DatasetRef,
+    filters: FilterSet | undefined,
+    page: DocumentsPage,
+  ): Promise<DocumentList>;
   /** Makes the thread first when there is none, then asks into it, as kunnskapsassistenten does. */
   ask(params: AskParams): AsyncGenerator<StreamEvent, void>;
   cancel?(taskId: string): Promise<void>;
@@ -269,6 +285,9 @@ export const FACETS_URL_LIMIT = 8_000;
 
 /** The most values genki's filter takes in a field (`maxOptions` in adapter-rest). */
 export const FILTER_VALUES_LIMIT = 100;
+
+/** How many documents «Dokumentene som blir med» lists at first, and «Vis 25 til» adds. */
+export const DOCUMENTS_PAGE = 25;
 
 /** A field with more values chosen, and more left out, than genki's filter takes. */
 export class FilterTooLarge extends Error {
@@ -836,22 +855,28 @@ export const createGenkiApi = ({
     return (await response.json()) as T;
   };
 
-  // A shared collection's facets are asked under its owner's tenant, as a question is.
-  const getFacets = <T>(dataset: DatasetRef, fields: string, filter?: FilterSet | object) => {
-    const query = new URLSearchParams({
-      tenant: dataset.tenant || tenant,
-      'dataset-config-key': dataset.key,
-      fields,
-      ...(filter ? { filter: JSON.stringify(filter) } : {}),
-    });
-    const path = `/api/facets?${query}`;
+  // A filter goes in the address, so one too long for genki fails here, before any request.
+  const getFiltered = <T>(route: string, query: URLSearchParams) => {
+    const path = `${route}?${query}`;
     const length = `${baseUrl}${path}`.length;
     if (length > FACETS_URL_LIMIT)
       return Promise.reject(
-        new HttpError(431, `facets address of ${length} characters, over ${FACETS_URL_LIMIT}`),
+        new HttpError(431, `${route} address of ${length} characters, over ${FACETS_URL_LIMIT}`),
       );
     return getJson<T>(path);
   };
+
+  // A shared collection's facets are asked under its owner's tenant, as a question is.
+  const getFacets = <T>(dataset: DatasetRef, fields: string, filter?: FilterSet | object) =>
+    getFiltered<T>(
+      '/api/facets',
+      new URLSearchParams({
+        tenant: dataset.tenant || tenant,
+        'dataset-config-key': dataset.key,
+        fields,
+        ...(filter ? { filter: JSON.stringify(filter) } : {}),
+      }),
+    );
 
   const aboutCache = new Map<string, Promise<readonly string[] | undefined>>();
 
@@ -1187,6 +1212,22 @@ export const createGenkiApi = ({
       return found;
     },
 
+    // Under the collection's owner, as its facets are.
+    loadDocuments: (dataset, filters, page) => {
+      const query = page.query?.trim();
+      return getFiltered<DocumentList>(
+        '/api/documents',
+        new URLSearchParams({
+          tenant: dataset.tenant || tenant,
+          'dataset-config-key': dataset.key,
+          ...(filters ? { filter: JSON.stringify(filters) } : {}),
+          ...(query ? { q: query } : {}),
+          limit: String(page.limit),
+          offset: String(page.offset),
+        }),
+      );
+    },
+
     ask: async function* (params) {
       let conversationId = params.conversationId;
       if (!conversationId) {
@@ -1232,6 +1273,7 @@ export const createGenkiApi = ({
           ...(params.followUps ? { followUps: true } : {}),
           ...(params.mode ? { mode: params.mode } : {}),
           ...(params.keep?.length ? { keep: [...params.keep] } : {}),
+          ...(params.leftOut?.length ? { leftOut: [...params.leftOut] } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },
       );

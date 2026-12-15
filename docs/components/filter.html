@@ -198,10 +198,13 @@
                 <code>DocumentsInScope</code>: «Dokumentene som blir med», a box under the panel's
                 rows. Its summary, «Assistenten leser fra 8 781 av 45 778 dokumenter i Kudos», takes
                 <code>count</code>, <code>total</code> and <code>corpus</code>. The list under it,
-                each document with its type, organisation, year, pages and a tick to leave it out,
-                is drawn only when the host passes <code>documents</code> and
-                <code>onIncludedChange</code>; the platform sends neither yet. In a box too narrow
-                for both, «Skjul» goes under the title.
+                each document with a tick to leave it out, is drawn when the host passes
+                <code>documents</code> and <code>onIncludedChange</code>. A host that pages and
+                searches the list passes <code>query</code>, <code>onQueryChange</code>,
+                <code>matching</code> and <code>onShowMore</code>, and the box draws «Vis 25 til»
+                and «Viser 25 av 8 781. Snevre inn for å se alt.» (props on
+                <a href="documents.html">Documents</a>). In a box too narrow for both, «Skjul» goes
+                under the title.
               </li>
             </ul>
             <h2>Related</h2>
@@ -328,6 +331,30 @@
                 one failed. Without <code>onUpload</code> the zone is switched off and says «Kommer
                 snart». Files go up one at a time; a rejected upload does not stop the next, and the
                 same file can be picked again.
+              </li>
+              <li>
+                <strong>«Dokumentene som blir med» in the panel</strong> (issue 1593): the UI
+                assembly lists what the filter keeps from <code>GET /api/documents</code>, also with
+                no filter chosen, in id order: 25 at first, «Vis 25 til», and a search by title or a
+                value of the dataset's filter fields that asks genki again once the reader pauses.
+                Each document is a tick with its title and «virksomhet, år» under it, from the
+                profile's <code>about</code> fields, and all are ticked at first. An unticked
+                document goes with the next question as <code>genai_left_out</code>, beside the
+                filter. The count above leaves out only the unticked documents the filter is known
+                to keep, because genki said so by the profile's <code>about.idField</code> or a page
+                listed them, so it never says fewer than the question reads. When the filter
+                changes, an unticked document stays out while the new filter keeps it, and one the
+                filter no longer keeps is forgotten. At most 500 can be taken out, genki's own limit
+                from <code>@genai/contracts</code>. In the builder's preview they go to the
+                playground run as <code>leftOut</code>. What was taken out belongs to the thread, as
+                the filter does: «Ny tråd», another thread and another collection forget it, and it
+                is kept only while the page is open. A filter too large to ask with shows its error
+                in the box, and so does an address too long to send (431). A dataset whose engine
+                cannot list documents (501 on the plain list, on any page) keeps the count alone and
+                forgets what was taken out, so nothing hidden goes with a question; a 501 on a
+                search keeps the list and the ticks and says the collection cannot be searched; and
+                a 403 says the reader may not see the list, keeping any pages already listed, and on
+                the first page forgets what was taken out. None of these offers «Prøv igjen».
               </li>
             </ul>
           </div>
@@ -959,6 +986,11 @@
               <li>
                 The platform's facets carry no label for a field or a value. A host names the fields
                 for now, and a value is shown as it is stored.
+              </li>
+              <li>
+                What the reader took out of «Dokumentene som blir med» is not stored with the thread
+                or in the browser, as the filter is, so a reload or coming back to the thread
+                forgets it: should it be stored?
               </li>
             </ul>
           </div>

@@ -11,6 +11,7 @@ import {
   type AssistantApi,
   type AssistantProfile,
   type CorpusProfile,
+  type DocumentList,
   type FieldSpec,
   type ProjectsApi,
   type ThreadRow,
@@ -482,6 +483,20 @@ export const createDraftApi = ({
 
     loadAbout: async () => undefined,
 
+    // A page of what the reader's filter keeps, in the dataset's tenant as its facets are.
+    loadDocuments: async (dataset, filters, page) => {
+      const found = await datasetOf(dataset.key);
+      const query = new URLSearchParams({
+        tenant: found?.tenant || dataset.tenant || tenant,
+        'dataset-config-key': dataset.key,
+        ...(filters ? { filter: JSON.stringify(filters) } : {}),
+        ...(page.query?.trim() ? { q: page.query.trim() } : {}),
+        limit: String(page.limit),
+        offset: String(page.offset),
+      });
+      return (await api.getJson(`/api/documents?${query}`)) as DocumentList;
+    },
+
     ask: async function* (params) {
       // A new thread asked into a project the visit does not have asks nothing, as on the server.
       const inProject = params.conversationId ? undefined : params.projectId;
@@ -563,6 +578,7 @@ export const createDraftApi = ({
                 setup: run,
                 input: { text: params.question, ...(files.length ? { files } : {}) },
                 ...(history.length ? { history } : {}),
+                ...(params.leftOut?.length ? { leftOut: [...params.leftOut] } : {}),
               },
               push,
               params.signal,
