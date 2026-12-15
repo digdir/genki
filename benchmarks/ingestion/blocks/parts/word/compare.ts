@@ -67,7 +67,8 @@ const child = (e: Element | undefined, name: string) =>
   e ? elements(e).find((c) => isW(c, name)) : undefined;
 
 const parse = (xml: string) =>
-  new DOMParser({ onError: () => undefined }).parseFromString(xml, 'application/xml').documentElement as Element;
+  new DOMParser({ onError: () => undefined }).parseFromString(xml, 'application/xml')
+    .documentElement as Element;
 
 /** A paragraph's text as Word shows it: `w:t` and tabs, never field codes or deleted text. */
 const textOf = (p: Element) => {
