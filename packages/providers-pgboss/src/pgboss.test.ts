@@ -216,27 +216,27 @@ describe('pg-boss on the platform server', () => {
     });
     await queue.stop();
     const reader = await start(login({ role: WORKER }), { works: false });
+    const now = new Date();
     await pool.query(
-      `update pgboss.job set start_after = now() - interval '3 days' where name = $1`,
-      [`${backlogged.name}.dead`],
+      `update pgboss.job set start_after = $2::timestamptz - interval '3 days' where name = $1`,
+      [`${backlogged.name}.dead`, now],
     );
     await reader.send(backlogged, { tenant: ORG_A });
     await pool.query(
-      `update pgboss.job set start_after = now() - interval '45 minutes'
+      `update pgboss.job set start_after = $2::timestamptz - interval '45 minutes'
         where name = $1 and state = 'created'`,
-      [backlogged.name],
+      [backlogged.name, now],
     );
     await reader.send(
       deferred,
       { tenant: ORG_A },
-      { startAfter: new Date(Date.now() + 3_600_000) },
+      { startAfter: new Date(now.getTime() + 3_600_000) },
     );
 
-    const backlog = await reader.backlog(new Date());
+    const backlog = await reader.backlog(now);
     const of = (name: string) => backlog.find((entry) => entry.queue === name);
     expect(of(backlogged.name)?.queued).toBe(1);
-    expect(of(backlogged.name)?.oldestQueuedSeconds).toBeGreaterThanOrEqual(45 * 60);
-    expect(of(backlogged.name)?.oldestQueuedSeconds).toBeLessThan(50 * 60);
+    expect(of(backlogged.name)?.oldestQueuedSeconds).toBe(45 * 60);
     expect(of(deferred.name)).toEqual({ queue: deferred.name, queued: 1, oldestQueuedSeconds: 0 });
     expect(of(`${backlogged.name}.dead`)).toBeUndefined();
     expect(failed).toHaveLength(1);
