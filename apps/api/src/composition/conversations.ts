@@ -15,9 +15,9 @@ import { serviceMemoryOf, serviceMemoryInUse } from '../memory-routes.js';
 import { seeingInternalServices } from '../internal-services.js';
 import { actorOf } from '../admin.js';
 import { deleteConversationFiles, deleteConversationDocuments } from '../runtime-documents.js';
-import { runDocumentFolder, keptLoginOf } from '@genai/jobs';
+import { runDocumentFolder, keptLoginOf, guestKeptLogin } from '@genai/jobs';
 import type { LoginMode } from '@genai/identity';
-import { endGuestsOnModeChange } from '../app-guests.js';
+import { endGuestsOnModeChange, type GuestRecord } from '../app-guests.js';
 import type { Principal } from '@genai/contracts';
 import { answerIn } from '../answer-document.js';
 import type { PlatformInput } from './input.js';
@@ -105,10 +105,21 @@ export const setupConversations = (
       await deleteConversationDocuments(blobStore, owner.tenant, id, known);
     }
   };
+  const guestOwnData = async (guest: GuestRecord) => {
+    if (input.kept) {
+      const login = guestKeptLogin(guest.tenant, guest.client, guest.issuer, guest.personKey);
+      const user = await input.kept.store.userOf(login, false);
+      const ids = user ? await input.kept.store.markUserDeleting(guest.tenant, user) : [];
+      for (const document of ids)
+        await input.kept.sendDelete({ tenant: guest.tenant, document }).catch(() => undefined);
+    }
+    await userMemory.clearUser(guest.tenant, `${guest.issuer}|${guest.personKey}`);
+  };
   const guestErasure = {
     conversations,
     conversationDeleted,
     projects: userProjects,
+    ownData: guestOwnData,
     warn: (message: string, fields?: Record<string, string>) =>
       input.logger?.(message, fields ?? {}),
   };

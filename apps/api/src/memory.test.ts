@@ -6,6 +6,7 @@ import {
   type StoredTurn,
 } from '@genai/conversations';
 import type { Principal } from '@genai/contracts';
+import { guestPolicy, type ClientDefinition } from '@genai/identity';
 import { gateQuota, quotaExhaustedMessage } from '@genai/jobs';
 import { originOf } from './draft-runner.js';
 import {
@@ -496,6 +497,109 @@ describe('the memory routes', () => {
       body: JSON.stringify({ text: 'Jobber med sak 2024' }),
     });
     expect(patch.status).toBe(400);
+  });
+});
+
+describe('memory for a guest of a hosted app', () => {
+  const guestOf = (tenant: string, client: string, subject: string): Principal => ({
+    kind: 'guest',
+    issuer: 'test',
+    subject,
+    tenant,
+    confinedTo: { tenant, service: 'husk', client },
+  });
+  const eier: Principal = {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'eier',
+    tenant: digdir,
+    authorizedFor: [{ org: digdir, actions: ['use-services', 'manage-services'] }],
+  };
+  const boot = async (memory: boolean) => {
+    const booted = await bootPlatform({
+      people: {
+        guest: guestOf(digdir, 'husk-web', 'guest-key'),
+        'guest-other': guestOf(digdir, 'husk-web', 'other-key'),
+        'guest-app-b': guestOf(digdir, 'husk-b', 'other-app-key'),
+      },
+      policy: (inner) => guestPolicy(inner),
+    });
+    const service = testService('husk');
+    const published = await booted.admin.publish(eier, {
+      definition: memory ? { ...service, spec: { ...service.spec, memory: {} } } : service,
+      files,
+      reason: 'Tjeneste for gjester',
+    });
+    expect(published.ok).toBe(true);
+    for (const id of ['husk-web', 'husk-b'])
+      await booted.platform.clients.save({
+        definition: {
+          apiVersion: 'genai/v1',
+          kind: 'Client',
+          metadata: { tenant: digdir, id },
+          spec: {
+            service: 'husk',
+            kind: 'browser',
+            channels: ['openai', 'conversations'],
+            allowedOrigins: [],
+            hosted: true,
+            login: { mode: 'anyone-with-id', guestLimit: { questionsPerDay: 50 } },
+          },
+        } as ClientDefinition,
+        version: 1,
+        updatedAt: '2026-12-15T10:00:00.000Z',
+        updatedBy: 'test',
+      });
+    return booted;
+  };
+
+  it('a guest gets memory only when the service has memory on', async () => {
+    const off = await boot(false);
+    const refused = await off.send('/api/memory?service=husk', 'guest');
+    expect(refused.status).toBe(404);
+    expect(await refused.json()).toMatchObject({ code: 'memory_off' });
+
+    const { send } = await boot(true);
+    const saved = await send('/api/memory/about?service=husk', 'guest', {
+      method: 'PUT',
+      body: { role: 'Søker' },
+    });
+    expect(saved.status).toBe(200);
+    const mine = await readJson<{ about: unknown }>(
+      await send('/api/memory?service=husk', 'guest'),
+    );
+    expect(mine.about).toEqual({ role: 'Søker' });
+  });
+
+  it('a guest’s memory is its own: another guest or a guest of another app gets none', async () => {
+    const { send } = await boot(true);
+    await send('/api/memory/about?service=husk', 'guest', {
+      method: 'PUT',
+      body: { role: 'Søker' },
+    });
+    for (const as of ['guest-other', 'guest-app-b']) {
+      const theirs = await readJson<{ about: unknown }>(await send('/api/memory?service=husk', as));
+      expect(theirs.about, as).toEqual({});
+    }
+  });
+});
+
+describe('erasing one login’s memory', () => {
+  it('clears the login’s memory in every service of its tenant, and no one else’s', async () => {
+    const store = new InMemoryUserMemoryStore();
+    const elsewhere = { ...owner, service: 'annen' };
+    const nabo = { ...owner, user: 'test|ola' };
+    const otherTenant = { ...owner, tenant: other };
+    for (const who of [owner, elsewhere, nabo, otherTenant])
+      await store.add(who, { text: 'Jobber med datadeling' });
+    await store.saveProfile(owner, { about: { role: 'Rådgiver' } });
+
+    expect(await store.clearUser(digdir, owner.user)).toBe(2);
+    expect(await store.list(owner)).toEqual([]);
+    expect(await store.list(elsewhere)).toEqual([]);
+    expect((await store.profile(owner)).about).toEqual({});
+    expect(await store.list(nabo)).toHaveLength(1);
+    expect(await store.list(otherTenant)).toHaveLength(1);
   });
 });
 

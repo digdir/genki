@@ -1,5 +1,5 @@
 import type { Principal } from '@genai/contracts';
-import { MemoryKeptDocuments } from '@genai/jobs';
+import { guestKeptLogin, MemoryKeptDocuments } from '@genai/jobs';
 import type { InvocationContext } from '@genai/kernel';
 import type { KnowledgePort } from '@genai/port-knowledge';
 import type { PrivateHit, PrivateReach } from '@genai/providers-pgvector';
@@ -80,6 +80,8 @@ const setUp = async () => {
   const ingridUser =
     (await store.userOf({ tenant: digdir, issuer, subject: 'ingrid' }, true)) ?? '';
   const kariInNav = (await store.userOf({ tenant: nav, issuer, subject: 'kari' }, true)) ?? '';
+  const guestUser =
+    (await store.userOf(guestKeptLogin(digdir, 'assistent-web', issuer, 'guest-key'), true)) ?? '';
   const kariDoc = await store.add(digdir, {
     id: '11111111-1111-4111-8111-111111111111',
     user: kariUser,
@@ -112,6 +114,13 @@ const setUp = async () => {
       document: '33333333-3333-4333-8333-333333333333',
       position: 0,
       text: 'Ferieplan i Nav',
+    },
+    {
+      tenant: digdir,
+      scope: `user:${guestUser}`,
+      document: '44444444-4444-4444-8444-444444444444',
+      position: 0,
+      text: 'Gjestens søknadsutkast',
     },
   ]);
   const marked: string[] = [];
@@ -232,6 +241,30 @@ describe('searching kept documents in a run', () => {
     expect((await searchFor(context(ingrid), deps)).map((h) => h.text)).toEqual([
       'Ingrid sin ferieplan',
     ]);
+  });
+
+  it('a guest’s own chat turn searches its kept documents, and no one else’s turn does', async () => {
+    const { deps } = await setUp();
+    const guestOf = (client: string, tenant = digdir): Principal => ({
+      kind: 'guest',
+      issuer,
+      subject: 'guest-key',
+      tenant,
+      confinedTo: { tenant, service: 'assistent', client },
+    });
+
+    expect(
+      (await searchFor(context(guestOf('assistent-web')), deps, kept, 'søknadsutkast')).map(
+        (h) => h.text,
+      ),
+    ).toEqual(['Gjestens søknadsutkast']);
+    for (const other of [
+      guestOf('assistent-b'),
+      guestOf('assistent-web', nav),
+      person('guest-key'),
+      { ...guestOf('assistent-web'), confinedTo: { tenant: nav, service: 'assistent' } },
+    ] as Principal[])
+      expect(await searchFor(context(other), deps, kept, 'søknadsutkast')).toEqual([]);
   });
 
   it('a batch, eval, playground or test run never reads kept documents', async () => {

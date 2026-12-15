@@ -58,7 +58,7 @@ export const setupModuleDeps = (
       | 'traceDeliveries'
       | 'traceSinks'
     > &
-    Pick<UsageParts, 'quota' | 'serviceSpend'> &
+    Pick<UsageParts, 'appGuests' | 'guestLimitOf' | 'quota' | 'serviceSpend'> &
     Pick<
       RuntimeParts,
       | 'agentPlugins'
@@ -107,6 +107,7 @@ export const setupModuleDeps = (
   const {
     agentPlugins,
     answerOf,
+    appGuests,
     blobStore,
     caseSlots,
     catalogSecrets,
@@ -128,6 +129,7 @@ export const setupModuleDeps = (
     evaluators,
     externalTargets,
     flags,
+    guestLimitOf,
     hookRuntime,
     hosting,
     ingestSources,
@@ -222,6 +224,8 @@ export const setupModuleDeps = (
     ...(input.kept ? { kept: input.kept } : {}),
     ownProject,
     answerOf,
+    guestLimitOf,
+    appGuests,
     prices,
     quota,
     serviceSpend,

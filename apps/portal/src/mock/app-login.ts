@@ -63,9 +63,13 @@ const validLimit = (limit: GuestLimit | undefined) => {
   if (!limit || (limit.questionsPerDay === undefined && limit.krPerDay === undefined)) return false;
   const q = limit.questionsPerDay;
   const kr = limit.krPerDay;
+  const whole = (n: number | undefined, max: number) =>
+    n === undefined || (Number.isInteger(n) && n >= 1 && n <= max);
   return (
-    (q === undefined || (Number.isInteger(q) && q >= 1 && q <= 1000)) &&
-    (kr === undefined || (kr > 0 && kr <= 10000))
+    whole(q, 1000) &&
+    (kr === undefined || (kr > 0 && kr <= 10000)) &&
+    whole(limit.keptDocuments, 500) &&
+    whole(limit.keptMegabytes, 2000)
   );
 };
 

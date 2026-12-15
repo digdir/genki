@@ -248,6 +248,20 @@ export class PostgresUserMemoryStore implements UserMemoryStore {
     return count;
   }
 
+  async clearUser(tenant: string, user: string) {
+    const hash = hashOwner({ tenant, user, service: '' });
+    const services = await withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<{ service: string }>(
+        'select distinct service from user_memory where tenant = $1 and owner_hash = $2',
+        [tenant, hash],
+      );
+      return rows.map((r) => r.service);
+    });
+    let cleared = 0;
+    for (const service of services) cleared += await this.clear({ tenant, service, user });
+    return cleared;
+  }
+
   services() {
     return withPlatformAccess(this.pool, 'user memory retention', async (client) => {
       const rows = await client.query<{ tenant: string; service: string }>(

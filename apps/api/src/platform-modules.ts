@@ -1,4 +1,5 @@
-import type { ClientStore } from '@genai/identity';
+import type { ClientStore, GuestLimit } from '@genai/identity';
+import type { AppGuestStore } from './app-guests.js';
 import type { FoundAnswer } from './answer-document.js';
 import type { KeptDocumentsService } from './kept-documents.js';
 import type { BlockDraftStore } from '@genai/block-ops';
@@ -101,6 +102,8 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
     conversation: string,
     task: string,
   ) => Promise<FoundAnswer | undefined>;
+  guestLimitOf?: (tenant: string, client: string) => Promise<GuestLimit | undefined>;
+  appGuests?: Pick<AppGuestStore, 'guests'>;
   prices: Record<string, ModelPrice>;
   quota?(
     tenant: string,
