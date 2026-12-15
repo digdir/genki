@@ -500,8 +500,7 @@
     isolation: isolate;
   }
 
-  /* Over the shell's whole box, no dialog, no backdrop, no top layer: the main column stays in
-     view, dimmed, and the panel is a sheet at its own width from its own edge. */
+  /* Over the shell's box, no dialog or top layer: a sheet from its own edge beside a dimmed shell. */
   .uib-shell-fill {
     position: absolute;
     inset: 0;
@@ -516,12 +515,31 @@
     );
   }
 
+  /* In dark mode the text colour is light, so the dimming takes a token that is dark there. */
+  [data-color-scheme='dark'] .uib-shell-fill {
+    background: color-mix(
+      in srgb,
+      var(--genai-shell-drawer-scrim-color-dark, var(--ds-color-neutral-base-contrast-default)) 40%,
+      transparent
+    );
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-color-scheme='auto'] .uib-shell-fill {
+      background: color-mix(
+        in srgb,
+        var(--genai-shell-drawer-scrim-color-dark, var(--ds-color-neutral-base-contrast-default))
+          40%,
+        transparent
+      );
+    }
+  }
+
   .uib-shell-fill[data-side='secondary'] {
     align-items: flex-end;
   }
 
-  /* As wide as the shell where the shell is narrower, so a phone still gets the whole width.
-     `min-block-size: 0` lets the content scroll; the head row starts closer to the top. */
+  /* At most the shell's width, so a phone gets all of it; `min-block-size: 0` lets it scroll. */
   .uib-shell-fill > .uib-shell-box {
     --_shell-region: var(--genai-shell-drawer-background, var(--ds-color-neutral-surface-default));
 

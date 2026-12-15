@@ -1,4 +1,4 @@
-// The shell's model, pure: beside a main column, two panels that fold, resize and fill the shell.
+// The shell's model, pure: beside a main column, two panels that fold, resize and open as sheets.
 
 /** A side panel. `primary` stands before the main column, `secondary` after it. */
 export type ShellSide = 'primary' | 'secondary';
@@ -204,7 +204,7 @@ export const withCollapsed = (state: ShellState, side: ShellSide, collapsed: boo
 export const withOneOpen = (state: ShellState, keep: ShellSide) =>
   state.collapsed[keep] ? state : withCollapsed(state, otherSide(keep), true);
 
-/** Fold both, on entering drawer mode: an open panel there fills the shell, over the main column. */
+/** Fold both, on entering drawer mode: an open panel there is a sheet over the main column. */
 export const withAllCollapsed = (state: ShellState) =>
   shellSides.reduce((next, side) => withCollapsed(next, side, true), state);
 

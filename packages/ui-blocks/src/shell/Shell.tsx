@@ -536,7 +536,7 @@ const Side = ({
   const [resizing, setResizing] = useState(false);
   if (resizing && drawer) setResizing(false);
 
-  // Ahead of the repair below: focus in as it fills the shell, and back to what opened it after.
+  // Ahead of the repair below: focus in as the sheet opens, and back to what opened it after.
   const wasFilled = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {

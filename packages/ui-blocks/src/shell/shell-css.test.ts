@@ -46,6 +46,7 @@ const neutralPins = [
   '--genai-shell-drawer-background',
   // The dimming beside an open panel's sheet, a shade of the neutral text as a scrim is.
   '--genai-shell-drawer-scrim-color',
+  '--genai-shell-drawer-scrim-color-dark',
   '--genai-shell-primary-background',
   // The profile menu's top: the reader's name and organisation, the panel's own words.
   '--genai-shell-profile-organisation-color',
@@ -162,9 +163,16 @@ describe('the Shell styles', () => {
     );
   });
 
-  it('dim the main column beside the sheet with the neutral text colour at 40 %, on no ground of the panel’s own', () => {
+  it('dim the main column beside the sheet at 40 % with a colour that is dark in either mode, on no ground of the panel’s own', () => {
     expect(css).toContain(
       'background: color-mix(in srgb, var(--genai-shell-drawer-scrim-color, var(--ds-color-neutral-text-default)) 40%, transparent);',
+    );
+    // The text colour is light in dark mode; base-contrast is black there.
+    const dark =
+      'background: color-mix(in srgb, var(--genai-shell-drawer-scrim-color-dark, var(--ds-color-neutral-base-contrast-default)) 40%, transparent);';
+    expect(css).toContain(`[data-color-scheme='dark'] .uib-shell-fill { ${dark} }`);
+    expect(css).toContain(
+      `@media (prefers-color-scheme: dark) { [data-color-scheme='auto'] .uib-shell-fill { ${dark} } }`,
     );
     expect(css).toMatch(
       /\.uib-shell-fill > \.uib-shell-box \{[^}]*background: var\(--genai-shell-drawer-background,/,
